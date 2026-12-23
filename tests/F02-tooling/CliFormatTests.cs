@@ -34,6 +34,36 @@ internal static class CliFormatTests
                 Check.Equal("Formatted formatter-messy-basic.agni.\n", result.Output, "standard output");
                 Check.Equal(expected, await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false), "file text");
             }),
+            ("fmt gives the reason it could not write to a read-only file", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("fmt-read-only");
+                const string source = "fn  main() {}\n";
+                string path = await kit.WriteAsync("locked.agni", source, cancellationToken).ConfigureAwait(false);
+                FileAttributes original = File.GetAttributes(path);
+                try
+                {
+                    File.SetAttributes(path, original | FileAttributes.ReadOnly);
+                    ProcessResult result = await kit.AgniAsync(cancellationToken, "fmt", "locked.agni", "--json").ConfigureAwait(false);
+                    Check.Equal(2, result.ExitCode, result.Error);
+                    using JsonDocument json = JsonDocument.Parse(result.Output);
+                    Check.Equal("not-written", json.RootElement.GetProperty("status").GetString(), "status");
+                    Check.Equal("AGNI3680", json.RootElement.GetProperty("code").GetString(), "code");
+                    Check.Contains("the folder or the file is read-only", json.RootElement.GetProperty("message").GetString()!);
+                    Check.Equal(source, await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false), "file text");
+                }
+                finally
+                {
+                    File.SetAttributes(path, original);
+                }
+            }),
+            ("fmt check quotes a file name with spaces", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("fmt-space");
+                await kit.WriteAsync("with space.agni", "fn  main() {}\n", cancellationToken).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(cancellationToken, "fmt", "--check", "with space.agni").ConfigureAwait(false);
+                Check.Equal(1, result.ExitCode, "layout exit code");
+                Check.Contains("Run 'agni fmt \"with space.agni\"'", result.Error);
+            }),
             ("fmt of a file already in layout changes nothing", static async cancellationToken =>
             {
                 using CliKit kit = CliKit.Open("fmt-same");
@@ -46,6 +76,17 @@ internal static class CliFormatTests
                 byte[] after = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
                 Check.True(before.AsSpan().SequenceEqual(after), "same bytes");
                 Check.Equal(written, File.GetLastWriteTimeUtc(path), "file not rewritten");
+            }),
+            ("fmt keeps a one-line value if at the end of an else", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("fmt-else-value");
+                const string source = "fn choose(a: Bool, b: Bool) -> Int {\n    if a {\n        1\n    } else {\n        if b { 2 } else { 3 }\n    }\n}\n";
+                string path = await kit.WriteAsync("choose.agni", source.Replace("{ 2 }", "{2}", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+                ProcessResult rewrite = await kit.AgniAsync(cancellationToken, "fmt", "choose.agni").ConfigureAwait(false);
+                Check.Equal(0, rewrite.ExitCode, rewrite.Error);
+                Check.Equal(source, await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false), "formatted text");
+                ProcessResult check = await kit.AgniAsync(cancellationToken, "fmt", "--check", "choose.agni").ConfigureAwait(false);
+                Check.Equal(0, check.ExitCode, check.Error);
             }),
             ("fmt removes a byte order mark", static async cancellationToken =>
             {

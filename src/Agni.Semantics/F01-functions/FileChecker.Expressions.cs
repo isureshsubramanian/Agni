@@ -48,6 +48,7 @@ internal sealed partial class FileChecker
 
     private AgniType CheckExpression(SyntaxNode expression)
     {
+        _cancellationToken.ThrowIfCancellationRequested();
         AgniType? expected = TakeExpected();
         return Record(expression, IsBroken(expression) ? AgniType.Error : Compute(expression, expected));
     }

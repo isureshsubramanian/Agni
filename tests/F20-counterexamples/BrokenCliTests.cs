@@ -17,6 +17,32 @@ internal static class BrokenCliTests
             [
                 ("text counterexample", Verify_shows_the_broken_promise_with_its_inputs_and_stop),
                 ("JSON counterexample", Verify_json_carries_the_counterexample),
+                ("unconfirmed search preview and count", static async token =>
+                {
+                    using CliKit kit = CliKit.Open("f20-search-preview");
+                    await kit.WriteAsync("search.agni", """
+                        fn bump(n: Int) -> Int
+                            requires n >= 0 and n <= 7
+                            ensures result >= n
+                        { return n + 1 }
+
+                        fn use_bump(n: Int) -> Int
+                            requires n >= 0 and n <= 7
+                            ensures result > n
+                        { return bump(n) }
+                        """, token).ConfigureAwait(false);
+                    const string note = "a search also ran use_bump with (n = 0), (n = 1), (n = 2), (n = 3), (n = 4) (3 more) and did not confirm a break";
+                    ProcessResult text = await kit.AgniAsync(token, "verify", "search.agni").ConfigureAwait(false);
+                    string unwrapped = string.Join(' ', text.Output.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                    Check.Contains(note, unwrapped);
+
+                    ProcessResult json = await kit.AgniAsync(token, "verify", "search.agni", "--json").ConfigureAwait(false);
+                    using JsonDocument document = JsonDocument.Parse(json.Output);
+                    JsonElement promise = document.RootElement.GetProperty("promises").EnumerateArray()
+                        .Single(static item => item.GetProperty("text").GetString() == "ensures result > n");
+                    Check.Contains(note, promise.GetProperty("reason").GetString() ?? string.Empty);
+                    Check.Equal(8, promise.GetProperty("searchInputCount").GetInt32(), "inputs run after screening");
+                }),
             ],
             cancellationToken);
 
@@ -159,7 +185,10 @@ internal static class BrokenCliTests
                 string saved = await File.ReadAllTextAsync(Path.Combine(kit.Folder, row.File), cancellationToken).ConfigureAwait(false);
                 if (row.File is "map.agni" or "set.agni")
                 {
-                    Check.Contains("test \"measure verify failing input\"", saved);
+                    string argument = row.File == "set.agni" ? "Set([1, 2])" : result.Output
+                        .Split('\n').Single(static line => line.Contains("it fails when run with items = [", StringComparison.Ordinal))
+                        .Split("items = ", 2, StringSplitOptions.None)[1].TrimEnd();
+                    Check.Contains("test \"measure verify failing input\" {\n    let _ = measure(" + argument + ")\n}", saved);
                 }
                 else
                 {

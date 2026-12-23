@@ -119,11 +119,12 @@ public static class CoreBuiltInData
         return InUse([file], CoreNames.SingleFile);
     }
 
-    internal static IReadOnlyList<CoreDataType> InUse(IEnumerable<CheckedFile> files, CoreNames names)
+    internal static IReadOnlyList<CoreDataType> InUse(IEnumerable<CheckedFile> files, CoreNames names, CancellationToken cancellationToken = default)
     {
         var found = new SortedDictionary<string, CoreDataType>(StringComparer.Ordinal);
         foreach (AgniType type in files.SelectMany(file => file.TypesInUse()))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (Describe(type, names) is { } data && !found.TryAdd(data.Name, data) && !SameRanges(found[data.Name], data))
             {
                 found[data.Name] = WithoutRanges(data);

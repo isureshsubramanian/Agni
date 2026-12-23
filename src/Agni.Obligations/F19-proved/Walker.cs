@@ -59,6 +59,7 @@ public static class ObligationGenerator
         var tests = new List<FunctionSummary>();
         foreach (CoreFunction test in program.Tests)
         {
+            facts.CancellationToken.ThrowIfCancellationRequested();
             string caller = LoopVerdicts.TestCaller(test.Name);
             if (only is not null && !only.Contains(caller))
             {
@@ -175,6 +176,7 @@ internal sealed partial class Walker
             var arguments = new List<Sym>();
             foreach (CoreLocal parameter in function.Parameters)
             {
+                facts.CancellationToken.ThrowIfCancellationRequested();
                 Sym value = WithItemRule(FreshReal(parameter.Type, parameter.RangeType, parameter.Name, path), parameter.RangeShape);
                 if (Mode.TwinListLength is { } count && value is ListSym list)
                 {
@@ -238,6 +240,7 @@ internal sealed partial class Walker
 
         while (next is not null)
         {
+            facts.CancellationToken.ThrowIfCancellationRequested();
             switch (next.Head)
             {
                 case SequenceFrame sequence when sequence.Index >= sequence.Statements.Count:
@@ -299,7 +302,7 @@ internal sealed partial class Walker
         {
             case CoreSet set:
             {
-                Sym value = Eval(set.Value, null, path, promise: false);
+                Sym value = NameLet(set, Eval(set.Value, null, path, promise: false), path);
                 path.Locals = path.Locals.SetItem(set.Local.Index, value);
                 return next;
             }
@@ -464,6 +467,7 @@ internal sealed partial class Walker
         checking = check.Kind is CoreCheckKind.Requires or CoreCheckKind.Ensures
             ? new PromiseSite(check.Kind == CoreCheckKind.Requires ? ObligationKind.Requires : ObligationKind.Ensures, (check.Condition as CoreCall)?.Function, check.Span, check)
             : null;
+        ensuresWrittenItemVisits = 0;
         Formula condition;
         try
         {
@@ -562,6 +566,7 @@ internal sealed partial class Walker
         }
 
         Formula goal = Formula.AllOf(goals);
+        bool quantifiedAddition = binders.Count > 0 && primitive.Operation == CoreOperation.AddInt;
         var obligation = new Obligation(
             function.Name,
             site.Kind,
@@ -569,12 +574,17 @@ internal sealed partial class Walker
             null,
             site.Span,
             goal,
-            path.Facts,
+            quantifiedAddition ? path.Facts.AddRange(binders) : path.Facts,
             site.Check is null ? Limits.InvariantArithmetic : Limits.PromiseArithmetic)
         {
             Check = site.Check,
         };
         Found.Add(site.Check is not null && lineFacts is not null ? Leaning(obligation, path) : obligation);
+        if (quantifiedAddition)
+        {
+            return;
+        }
+
         int before = path.Facts.Count;
         path.Assume(goal);
         if (site.Check is not null && lineFacts is not null && path.Facts.Count > before)
@@ -592,7 +602,7 @@ internal sealed partial class Walker
 
         string? limit = LimitOf([value], path, division: true);
         Formula range = Ranges.Int(value);
-        Found.Add(new Obligation(function.Name, ObligationKind.Overflow, null, primitive, primitive.Span, range, path.Facts, limit)
+        Found.Add(new Obligation(function.Name, ObligationKind.Overflow, null, primitive, primitive.Span, range, OverflowFacts(value, path), limit)
         {
             Beyond = Beyond.Overflows(value, path.Facts),
         });

@@ -48,6 +48,21 @@ internal static class AssistLoopTests
                     Check.Equal(Layout(Overflow + "\n\n" + DoubleFn + "\n"), await existing.ReadAsync(rowToken).ConfigureAwait(false));
                 }),
                 ("the files the program uses are sent and only the named file changes", Used_files_are_sent),
+                ("a repair round may correct a range type added in an earlier round", static async rowToken =>
+                {
+                    const string Typo = "type Percent = Int where value >= 0 and valu <= 100";
+                    const string Fixed = "type Percent = Int where value >= 0 and value <= 100";
+                    const string Use = "fn whole(p: Percent) -> Int {\n    return p\n}";
+                    using AssistKit kit = await OpenAsync("range-repair", rowToken).ConfigureAwait(false);
+                    var model = new RecordedModelConnection("alpha", Typo + "\n\n" + Use, Fixed);
+                    AssistResult result = await kit.RunAsync(model, rowToken).ConfigureAwait(false);
+                    Check.Equal(AssistStatus.Done, result.Status, "status: " + Describe(result));
+                    Check.True(result.Rounds[0].CheckErrors > 0, "round 1 has check errors");
+                    Check.SameItems(["replaced type Percent"], result.Rounds[1].Changes, "round 2 changes");
+                    string written = await kit.ReadAsync(rowToken).ConfigureAwait(false);
+                    Check.Contains(Fixed, written);
+                    Check.DoesNotContain("valu <=", written);
+                }),
             ],
             cancellationToken);
 
@@ -253,9 +268,11 @@ internal static class AssistLoopTests
         var model = new RecordedModelConnection("alpha", over, at);
         AssistResult result = await kit.RunAsync(model, cancellationToken).ConfigureAwait(false);
         Check.Equal(AssistStatus.Done, result.Status, "status: " + Describe(result));
-        Problem(result.Rounds[0], DiagnosticCodes.AssistReplyTooLong.Code, "60,001 characters");
+        Problem(result.Rounds[0], DiagnosticCodes.AssistReplyTooLong.Code, "the reply exceeds the limit of 60,000 characters, so it was not read.");
         Check.Contains(AssistLoop.ProblemLabel + DiagnosticCodes.AssistReplyTooLong.Code, Sent(model.Requests[1]));
         Check.SameItems(["added function larger"], result.Rounds[1].Changes, "a reply of exactly 60,000 characters is read");
+        Check.Contains("Round 1: AGNI3652:", AssistCommand.RoundLine(result.Rounds[0]));
+        Check.Contains("Round 2: added function larger.", AssistCommand.RoundLine(result.Rounds[1]));
     }
 
     private static async Task Time_limit(CancellationToken cancellationToken)

@@ -168,7 +168,8 @@ prover does not follow yet, so it was not checked when the loop is first reached
 | `it depends on what '.get' on a list finds, which the prover does not follow yet` | index with a guard instead |
 | `it depends on the list that sort(...) gives, and the prover does not follow sort yet` | accept it, or write your own sort with promises |
 | `it uses is_sorted or same_items on items of a type parameter, which the prover does not follow yet` | use `List<Int>`, `List<Float>` or `List<Text>` |
-| `a 'forall' or 'exists' there calls a function or reads something the prover cannot describe for every item` | simplify the condition |
+| `the prover cannot describe how the condition of a 'forall' or 'exists' is evaluated` | simplify the condition |
+| `the prover cannot use facts established separately for each item of a 'forall' or 'exists'` | simplify the condition |
 | `that the list index or slice is always inside the list is not proved, so it keeps its run-time check` | guard the index or add a `requires` on the length |
 | `that the text index or slice is always inside the text is not proved, so it keeps its run-time check` | guard the index |
 
@@ -259,7 +260,9 @@ steps (exact rounding work)" with the code `solver-out-of-steps`. The limits are
 Other decimal and text limits read `it depends on decimals or text outside the prover's
 arithmetic model`, or for numeric interpolation such as `"{n}".length`
 `it depends on decimals or text outside the prover's arithmetic model: here a number is written as
-text (such as "{x}"), and the prover does not follow how a number is written`.
+text (such as "{x}"), and the prover does not follow how a number is written`. When lists or maps
+are compared, text in the collection type alone does not cause this reason. Comparing a text
+value read from a map can still give the decimals-or-text reason.
 
 ### Other reasons
 
@@ -269,6 +272,7 @@ text (such as "{x}"), and the prover does not follow how a number is written`.
 | `it depends on a keeper declared in another file, whose invariant lines the prover does not see` | accept it |
 | `a value is built from too many operations for the prover to follow` | split the work into helpers with promises |
 | `the function has too many paths through it to check one by one` | split the function |
+| `the whole-number search grew beyond 4000 facts` | a long chain of steps ties the value exactly to several inputs: move each stretch of about 20 steps into a helper function whose `ensures` states what it computes (an `assert` in between does not help) |
 | `it depends on a construct the prover does not model yet` | accept it |
 | `the prover could not reach this range fit check, so it is still checked as the program runs` | accept it |
 | `the prover could not check the conversion inside this promise, so it is still checked as the program runs` | accept it |
@@ -292,7 +296,10 @@ of them is a bug report.
   broken` (also after `the candidate inputs ... were run`): the checker does not run code from a
   package DLL; the run stops at the first package call. It is still checked when the program runs.
 - `a search also ran f with (x = 0), (x = 1) and did not confirm a break`: the inputs the search
-  ran after screening, in run order.
+  ran after screening, in run order. A longer list shows the first five tuples followed by
+  `(1,234 more)` before `and did not confirm a break`. In `verify --json`,
+  `searchInputCount` gives the total number of tuples in the displayed note and appears only
+  when the reason includes that note.
 - `the candidate inputs ... do not meet '...', so they are not reported as broken`.
 - `the candidate inputs ... were not run, because the limit of 200 runs for this file was reached`
   (also for a test or `main()`): move some functions to another file, or write a test.
@@ -329,6 +336,8 @@ of them is a bug report.
 - `the candidate input ... could not be checked against the rule of ... (...), because checking it
   calls package code the checker does not run, so it is not reported as broken`.
 
+Verification and test output show a used module relative to the entry file's folder. SARIF locations keep full paths. Existing relative file fields in command JSON keep their spelling. In verification text, long `not sure` reasons continue on indented lines.
+
 ## `agni test --generated`
 
 ```
@@ -338,28 +347,34 @@ BROKEN      half  (failed on input 3)
             Agni stopped the program: ...
             saved as the test "half generated failing input" at the end of math.agni; 'agni test' repeats it
 NOT TESTED  apply: the type fn(Int) -> Int is not generated yet
+main was not called.
 Result: 1 tested, 1 broken, 1 not tested, 3 total in 0.4 s (seed 1, up to 100 inputs per function)
 ```
 
+- The report says `main was called.` or `main was not called.` JSON uses `"mainCalled"`.
+  When a twin also has generated checks of its own, the function appears once. The twin
+  comparison is included with it, under `"twinComparison"` in JSON. The counts and the total
+  count each function once, and a broken twin comparison makes the function broken, also in its
+  top-level JSON `"outcome"`.
 - `TESTED` may add `; 12 more did not meet its type rules` and `; m more reached package code,
   which the checker does not run`. Tested is not a proof.
 - `BROKEN` shows the smallest failing input (`input: none (it takes no parameters)` for none) and
   the stop. The last line is `saved as the test "..." at the end of ...; 'agni test' repeats it`,
   `already saved as a test in ...`, or `not saved: ...` with why: `it was found by checking ... against
   the file it refines, and such failures are saved only when you ask: run '... --generated --save'
-  to save it as a test`; `it failed only because the
+  to save it as a test` (a path with spaces or other special characters is put in double quotes, as in `run 'agni test "my file.agni" --generated --save'`); `it failed only because the
   reference interpreter's budget of 1,000,000 steps ran out. A compiled 'agni test' run has no
   step budget, so a saved test would not repeat the failure. Look for a loop that runs too long or
-  never ends`; `it failed only because the reference interpreter stops calls nested more than
-  10,000 deep. A compiled 'agni test' run goes on until the stack runs out and then stops with
-  'out of stack: calls nested too deep', which may be much deeper or not happen at all, ...`; `the time limit for the whole run ran out while the test Agni wrote for it
+  never ends`; `the time limit for the whole run ran out while the test Agni wrote for it
   was being run again, so it was not saved`; or `the test Agni wrote for it does not compile
   (...)`, `... was not found after compiling` or `... did not fail the same way when compiled and
   run as 'agni test' runs it (...)`, each ending `so it was not saved; this is a bug in agni,
   please report it`.
 - `... has no function with an ensures line or a range fit check, so no generated tests ran.`
-- `The time limit of ... for the whole run ran out while inputs were being generated for ...`:
-  give the run more time or test fewer functions.
+- `Some inputs were too deep for the test runner (limit: 10,000 nested calls).` These inputs
+  do not count as failures. JSON includes `inputsTooDeep` and `depthMessage` in the function report.
+- `The time limit of <duration> for the whole run ran out while inputs were being generated for <function>. <N> inputs ran for <function>, and no further functions were tested.`
+  The report uses `1 input` for a single run. JSON includes `inputsTried` for the interrupted function.
 
 ### NOT TESTED reasons
 
@@ -372,7 +387,8 @@ Result: 1 tested, 1 broken, 1 not tested, 3 total in 0.4 s (seed 1, up to 100 in
 | `the type ... is not generated yet` (function values) and `the type ... is not known to the generator` | write a `test` block |
 | `a ForeignError comes only from .NET, so it is not generated` | write a `test` block |
 | `the keeper Stock is declared in another file, so its invariant cannot be checked on generated values` | test it in the keeper's own file |
-| `a requires length exceeds the generation limit of 4096` | lower the length in the `requires` |
+| `a requires length exceeds the generation limit of 1000000` | lower the list, map, set or text length in the `requires` |
+| `no generated input completed` | the call-depth message gives the limit |
 | `an exact size requested by a requires line could not be generated` | write a `test` block for that size |
 | `none of the 100 generated inputs met its requires lines or type rules` | loosen or simplify the `requires`, or write a test |
 | `all 100 generated inputs reached package code, which the checker does not run` | write a `test` block |
@@ -401,12 +417,22 @@ Result: 1 tested, 1 broken, 1 not tested, 3 total in 0.4 s (seed 1, up to 100 in
 
 ## Contract sheet and approval lock
 
+The contract sheet and audit report list Proved package postconditions used by the caller under
+`Library promises taken on trust`. Both list Guarded package postconditions under
+`Guarded library promises checked at run time`. The `Taken on trust` total excludes Guarded promises.
+In JSON, `libraryAssumptions` holds the trusted package promises, `guardedLibraryPromises` holds
+the Guarded package promises, and `assumptionCount` is the trust total.
+The approval file includes both verdicts in `libraryAssumptions` and counts both in its
+`assumptionCount`. Changing either verdict to the other requires re-approval (`AGNI3629`).
+
 - `Broken: fails when run as pay with account = Account(balance: 0), fee = 0` on the contract
   sheet: the inputs that break the promise above it.
 - `AGNI3040` (`calls positive, which changed`): a helper that a promise or type rule calls
   changed. Put the helper back, or ask a person to approve.
 - `AGNI3043` (`is now Guarded, but a person approved it as Proved`): another change lowered this
   verdict. Put the old promise back or fix the caller.
+- `AGNI3046` (`The baseline <file> cannot be used: <problems>. Nothing is approved until a person restores it.`):
+  the baseline could not be parsed or failed validation. Approval leaves the file as it was.
 - `total-1-a3f9  quantity = 3, price = 250 gives 750: correct?`: a question for a person from
   `agni contracts --examples`; never answer it yourself.
 - `added by assist, waiting for review` in `agni audit`: a person runs `agni contracts --approve`.

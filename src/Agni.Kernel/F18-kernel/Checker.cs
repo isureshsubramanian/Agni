@@ -54,12 +54,18 @@ internal sealed class Checker
             Refusal.Unless(lines.Count > 1, "the certificate has no steps");
             for (step = 1; step < lines.Count; step++)
             {
-                Refusal.Unless(step <= budget, $"the step budget of {budget} steps is used up");
-                Refusal.Unless(lines[step].Trim(' ').Length > 0, "empty lines are not allowed");
+                if (step > budget)
+                {
+                    throw new Refusal($"the step budget of {budget} steps is used up");
+                }
+
+                Refusal.Unless(lines[step].AsSpan().Trim(' ').Length > 0, "empty lines are not allowed");
                 reader.Load(lines[step]);
-                Refusal.Unless(
-                    string.Equals(reader.Next("the step number"), step.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal),
-                    $"this line must start with its step number {step}; steps are numbered 1, 2, 3 and so on");
+                if (!string.Equals(reader.Next("the step number"), step.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal))
+                {
+                    throw new Refusal($"this line must start with its step number {step}; steps are numbered 1, 2, 3 and so on");
+                }
+
                 Node fact = Apply(reader.Next("a rule name"), goal);
                 facts.Add(fact);
                 scopeOf.Add(open.Count > 0 ? open[^1] : 0);
@@ -155,7 +161,11 @@ internal sealed class Checker
             {
                 BigInteger index = reader.Integer("an assumption number");
                 Node c = reader.Conclusion();
-                Refusal.Unless(index >= 1 && index <= assumptions.Count, $"there is no assumption {index}; the caller gave {assumptions.Count}");
+                if (index < 1 || index > assumptions.Count)
+                {
+                    throw new Refusal($"there is no assumption {index}; the caller gave {assumptions.Count}");
+                }
+
                 Need(Tree.Same(c, assumptions[(int)index - 1]), rule);
                 return c;
             }

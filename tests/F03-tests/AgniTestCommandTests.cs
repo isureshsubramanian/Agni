@@ -18,6 +18,26 @@ internal static class AgniTestCommandTests
                 ("Safety stop", A_safety_check_stop_fails_only_that_test),
                 ("Mixed JSON outcomes", Json_reports_each_test_with_its_outcome_output_and_message),
                 ("Passing JSON outcomes", Json_of_an_all_passing_run),
+                ("Tests of used files, each once, grouped by file", static async cancellationToken =>
+                {
+                    using TestKit kit = TestKit.Open("used-files");
+                    string intent = new string('/', 2) + " Gives the number unchanged.\n";
+                    await File.WriteAllTextAsync(Path.Combine(kit.Folder, "units.agni"),
+                        intent + "pub fn one(n: Int) -> Int {\n    return n\n}\n\ntest \"units keep the number\" {\n    assert one(3) == 3\n}\n", cancellationToken).ConfigureAwait(false);
+                    await File.WriteAllTextAsync(Path.Combine(kit.Folder, "prices.agni"),
+                        "use units\n\n" + intent + "pub fn same(n: Int) -> Int {\n    return units.one(n)\n}\n\ntest \"prices keep the number\" {\n    assert same(4) == 4\n}\n", cancellationToken).ConfigureAwait(false);
+                    await File.WriteAllTextAsync(Path.Combine(kit.Folder, "app.agni"),
+                        "use prices\nuse units\n\nfn main() {\n    print(\"{prices.same(units.one(1))}\")\n}\n\ntest \"app runs\" {\n    assert prices.same(2) == 2\n}\n", cancellationToken).ConfigureAwait(false);
+                    ProcessResult result = await kit.AgniAsync(cancellationToken, "test", "app.agni").ConfigureAwait(false);
+                    Check.Equal(0, result.ExitCode, "exit code: " + result.Output + result.Error);
+                    Check.Equal(
+                        "Tests in app.agni:\nPASS  app runs  (# ms)\n"
+                        + "Tests in prices.agni:\nPASS  prices keep the number  (# ms)\n"
+                        + "Tests in units.agni:\nPASS  units keep the number  (# ms)\n"
+                        + "Result: 3 passed, 0 failed, 3 total in # s\n",
+                        TestKit.WithoutTimes(result.Output),
+                        "report");
+                }),
             ],
             static row => row.Label,
             static (row, token) => row.Verify(token),
@@ -154,7 +174,7 @@ internal static class AgniTestCommandTests
                 ("No tests JSON", A_file_with_no_tests_in_json),
                 ("Source mistakes text", A_file_with_mistakes_runs_nothing_and_gives_1),
                 ("Source mistakes JSON", A_file_with_mistakes_in_json_says_not_built),
-                ("No file or a folder", No_file_or_a_folder_is_still_not_available),
+                ("Missing operand and folder operand", No_file_is_not_available_and_a_folder_is_a_usage_error),
             ],
             static row => row.Label,
             static (row, token) => row.Verify(token),
@@ -359,7 +379,7 @@ internal static class AgniTestCommandTests
         Check.Contains("is not an Agni file", other.Error);
     }
 
-    private static async Task No_file_or_a_folder_is_still_not_available(CancellationToken cancellationToken)
+    private static async Task No_file_is_not_available_and_a_folder_is_a_usage_error(CancellationToken cancellationToken)
     {
         using TestKit kit = TestKit.Open("not-available");
         ProcessResult none = await kit.AgniAsync(cancellationToken, "test", "--json").ConfigureAwait(false);
@@ -370,8 +390,8 @@ internal static class AgniTestCommandTests
         }
 
         ProcessResult folder = await kit.AgniAsync(cancellationToken, "test", ".").ConfigureAwait(false);
-        Check.Equal(3, folder.ExitCode, "folder exit code");
-        Check.Contains("is not built yet", folder.Error);
+        Check.Equal(2, folder.ExitCode, "folder exit code");
+        Check.Contains("'.' is a folder, not a file. 'agni test' takes one .agni file.", folder.Error);
     }
 
     [Test]

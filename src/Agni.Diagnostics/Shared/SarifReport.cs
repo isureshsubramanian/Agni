@@ -53,7 +53,11 @@ public sealed record SarifEntry
 
     public string? RuleTitle { get; }
 
-    public static SarifEntry FromDiagnostic(Diagnostic diagnostic)
+    public bool HasPosition { get; init; } = true;
+
+    public static SarifEntry FromDiagnostic(Diagnostic diagnostic) => FromDiagnostic(diagnostic, null);
+
+    public static SarifEntry FromDiagnostic(Diagnostic diagnostic, string? path)
     {
         ArgumentNullException.ThrowIfNull(diagnostic);
         LinePosition start = diagnostic.Location.Start;
@@ -61,9 +65,12 @@ public sealed record SarifEntry
             diagnostic.Code,
             diagnostic.Severity,
             diagnostic.Message,
-            diagnostic.Location.File.Path,
+            path ?? diagnostic.Location.File.Path,
             start.Line,
-            start.Column);
+            start.Column)
+        {
+            HasPosition = diagnostic.HasPosition,
+        };
     }
 }
 
@@ -118,7 +125,9 @@ public static class SarifReport
         }
 
         byte[] bytes = Utf8NoMark.GetBytes(ToJson(entries, indented: true));
-        await File.WriteAllBytesAsync(reportPath, bytes, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        await File.WriteAllBytesAsync(reportPath, bytes, CancellationToken.None).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
     }
 
     public static void Write(Utf8JsonWriter writer, IEnumerable<SarifEntry> entries)
@@ -198,10 +207,14 @@ public static class SarifReport
             writer.WriteStartObject("artifactLocation");
             writer.WriteString("uri", ArtifactUri(entry.File));
             writer.WriteEndObject();
-            writer.WriteStartObject("region");
-            writer.WriteNumber("startLine", entry.Line);
-            writer.WriteNumber("startColumn", entry.Column);
-            writer.WriteEndObject();
+            if (entry.HasPosition)
+            {
+                writer.WriteStartObject("region");
+                writer.WriteNumber("startLine", entry.Line);
+                writer.WriteNumber("startColumn", entry.Column);
+                writer.WriteEndObject();
+            }
+
             writer.WriteEndObject();
             writer.WriteEndObject();
             writer.WriteEndArray();

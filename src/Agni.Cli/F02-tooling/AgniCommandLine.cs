@@ -37,6 +37,12 @@ public static class AgniCommandLine
             cancellationToken.ThrowIfCancellationRequested();
             (CommandLineInput? input, IReadOnlyList<string> problems) = CommandLineInput.Parse(args);
             command = input?.Command?.Name;
+            bool servingMcp = input is { Kind: RequestKind.Command, Command.Name: McpServer.Name, Operands.Count: 0 };
+            if (servingMcp)
+            {
+                args = [McpServer.Name];
+            }
+
             InternalError.ThrowIfTestHookIsSet();
             if (input is null)
             {
@@ -84,6 +90,18 @@ public static class AgniCommandLine
         if (command.Name == AddCommand.Name)
         {
             return await AddCommand.RunAsync(input, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (command.Name == McpServer.Name)
+        {
+            if (input.Operands.Count != 0)
+            {
+                return await ReportUsageAsync(["'agni mcp' takes no operands."], input.Json, output, error, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            using var reader = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false), detectEncodingFromByteOrderMarks: false);
+            return await McpServer.RunAsync(reader, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         int? handled = await SingleFileCommands.TryRunAsync(input, output, error, cancellationToken).ConfigureAwait(false);
@@ -235,11 +253,11 @@ public static class AgniCommandLine
 
         text.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  {CommandCatalog.Json.Name,-18} {CommandCatalog.Json.Description}");
         text.AppendLine();
-        text.AppendLine(command.Name is NewCommand.Name or AddCommand.Name ? "Status: built."
+        text.AppendLine(command.Name is NewCommand.Name or AddCommand.Name or McpServer.Name ? "Status: built."
             : SingleFileCommands.IsBuilt(command.Name)
             ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Status: works on one .agni file; the rest is not built yet.")
             : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Status: not built yet."));
-        string? detail = SingleFileCommands.Detail(command.Name);
+        string? detail = command.Name == McpServer.Name ? McpServer.Detail : SingleFileCommands.Detail(command.Name);
         if (detail is not null)
         {
             text.AppendLine(detail);

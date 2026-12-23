@@ -696,7 +696,7 @@ internal sealed partial class CodeGenBody
             _function.NameSpan);
     }
 
-    private RuntimeLocation Locate(TextSpan span) => _context.Program.Locate(span);
+    private RuntimeLocation Locate(TextSpan span) => _context.Locate(span);
 
     private void MarkLine(TextSpan span)
     {

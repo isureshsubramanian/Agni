@@ -67,6 +67,13 @@ internal static class ProvedArithmeticTests
                         new("size", "ensures result >= 0"),
                         new("size", "ensures result == x or result == -x")
                     ]),
+                new("500 lets in a chain",
+                    "fn chain(x: Int) -> Int requires x >= 0 and x <= 1000 ensures result == x + 499 {\n    let v0 = x\n"
+                        + string.Concat(Enumerable.Range(1, 499).Select(static i => $"    let v{i} = v{i - 1} + 1\n"))
+                        + "    return v499\n}\n",
+                    [
+                        new("chain", "ensures result == x + 499")
+                    ], OverflowFunction: "chain", Replay: true),
             ],
             cancellationToken);
     }

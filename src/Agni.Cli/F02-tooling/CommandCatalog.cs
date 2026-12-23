@@ -27,7 +27,7 @@ public static class CommandCatalog
 
     public static IReadOnlyList<CommandInfo> All { get; } =
     [
-        new("new", "create a new Agni project", "F02", [], "<name>"),
+        new("new", "create a new Agni project", "F02", [NewCommand.Library], "<name>"),
         new("build", "compile a project", "F02", [
                 LibraryBuild.Pack,
                 ProofCache.NoCache,
@@ -59,7 +59,7 @@ public static class CommandCatalog
                 new("--seen", "<ids|all>", "mark specification findings as seen with --approve --by <name>: finding ids separated by commas, or all for every open one"),
                 new("--approve", null, "write the baseline and list what changed (a person's approval)"),
                 new("--examples", null, "show example cases to confirm, each with an id"),
-                new("--answer", "<id=yes|no,...>", "answer example cases; a yes is saved as a test"),
+                new("--answer", "<full-id=yes|no,...>", "answer example cases using the full ids from --examples, including their fingerprints; a yes is saved as a test"),
             ],
             "[path]"),
         new("spec", "review what a specification promises", "F32",
@@ -69,6 +69,7 @@ public static class CommandCatalog
         new("explain", "explain a result in plain words", "F33", [], "<subject>"),
         new(AddCommand.Name, "add or update a NuGet package", "F35", [AddCommand.Version], "<name>"),
         new("doc", "produce the reference of a library", "F35", [DocCommand.Out], "[path]"),
+        new(McpServer.Name, "serve Agni tools over MCP on standard input and output", "F37", [], ""),
         new("assist", "let an AI model write code, checked and repaired by Agni", "F37", [AssistCommand.Rounds, AssistCommand.Tasks, AssistCommand.Runs], "<file.agni> \"<task>\""),
         new("edit", "change code by structured instruction", "F38", EditCommand.Options, "<file.agni> <instruction>"),
     ];

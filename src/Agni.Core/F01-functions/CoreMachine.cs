@@ -11,6 +11,7 @@ internal sealed partial class CoreMachine
     private readonly CoreRunLimits _limits;
     private readonly CancellationToken _cancellationToken;
     private readonly bool _countExpressions;
+    private readonly CoreFunction? _trackedMain;
     private readonly Dictionary<string, CoreFunction> _functions;
     private long _steps;
     private int _depth;
@@ -23,6 +24,7 @@ internal sealed partial class CoreMachine
         _limits = limits;
         _cancellationToken = cancellationToken;
         _countExpressions = countExpressions;
+        _trackedMain = limits.MainCalled is null ? null : program.Main;
         _functions = program.Functions.ToDictionary(f => f.Name, StringComparer.Ordinal);
     }
 
@@ -64,6 +66,11 @@ internal sealed partial class CoreMachine
         }
 
         EnterCall(function);
+        if (ReferenceEquals(function, _trackedMain))
+        {
+            _limits.MainCalled?.Invoke();
+        }
+
         string? outerOwner = _promiseOwner;
         try
         {
@@ -410,6 +417,11 @@ internal sealed partial class CoreMachine
                     ? FormatInterfaceValue(a[0])
                     : CoreText.Of(a[0]!, textType);
             case CoreOperation.Concat:
+                if (a.Length > 1 && a.Sum(static piece => (long)((string)piece!).Length) > SizeLimit.LargestText)
+                {
+                    throw Stop(StopKind.TooLarge, at, SizeLimit.Details("text", "UTF-16 code units", SizeLimit.LargestText));
+                }
+
                 var text = new StringBuilder();
                 foreach (object? piece in a)
                 {
@@ -421,7 +433,7 @@ internal sealed partial class CoreMachine
                 return System.Collections.Immutable.ImmutableList.CreateRange(
                     AgniOrder.Sort((System.Collections.Immutable.ImmutableList<object?>)a[0]!));
             case CoreOperation.SequenceToList:
-                return MaterializeSequence((CoreSequence)a[0]!);
+                return MaterializeSequence((CoreSequence)a[0]!, at);
             case CoreOperation.Print:
                 _output.Write(string.Concat((string)a[0]!, ProgramOutput.LineEnd));
                 return null;

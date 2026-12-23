@@ -134,9 +134,12 @@ internal sealed class CoreNames(CheckedProgram? program)
 
 public static partial class CoreLowering
 {
-    public static CoreProgram Lower(CheckedProgram program)
+    public static CoreProgram Lower(CheckedProgram program) => LowerProgram(program, CancellationToken.None);
+
+    public static CoreProgram LowerProgram(CheckedProgram program, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
+        cancellationToken.ThrowIfCancellationRequested();
         if (program.HasErrors)
         {
             Diagnostic first = program.AllDiagnostics.First(d => d.Severity == Severity.Error);
@@ -147,12 +150,12 @@ public static partial class CoreLowering
 
         if (program.Files.Count == 1)
         {
-            return Lower(program.EntryFile);
+            return LowerFile(program.EntryFile, CoreNames.SingleFile, cancellationToken: cancellationToken);
         }
 
         var names = new CoreNames(program);
-        var types = CoreBuiltInData.InUse(program.Files.Values, names)
-            .Concat(program.Files.Values.SelectMany(file => DeclaredTypes(file, names)))
+        var types = CoreBuiltInData.InUse(program.Files.Values, names, cancellationToken)
+            .Concat(program.Files.Values.SelectMany(file => DeclaredTypes(file, names, cancellationToken)))
             .DistinctBy(type => type.Name, StringComparer.Ordinal)
             .ToDictionary(type => type.Name, StringComparer.Ordinal);
         var functions = new List<CoreFunction>();
@@ -170,6 +173,7 @@ public static partial class CoreLowering
         int offset = 0;
         foreach ((string module, CheckedFile file) in program.Files.OrderBy(pair => Path.GetFileName(pair.Value.Tree.File.Path), StringComparer.Ordinal))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             sources.Add(module, file.Tree.File);
             if (file.Tree.Root.ChildNode(SyntaxKind.RefinesLine) is { } line && line.ChildTokens().FirstOrDefault(static t => t.Kind is TokenKind.Name or TokenKind.TypeName) is { } target)
             {
@@ -178,9 +182,10 @@ public static partial class CoreLowering
             positions.Add(new CoreModuleSource(module, file.Tree.File, offset) { IsPackage = program.Contracts.ContainsKey(module) });
             var relocate = new ModulePositions(offset);
             offset = checked(offset + file.Tree.File.Text.Length + 1);
-            CoreProgram lowered = LowerFile(file, names, types);
+            CoreProgram lowered = LowerFile(file, names, types, cancellationToken);
             foreach (CoreFunction function in lowered.Functions)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (owners.TryAdd(function.Name, module))
                 {
                     CoreFunction moved = relocate.Function(function);

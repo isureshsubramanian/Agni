@@ -22,6 +22,12 @@ internal sealed partial class Walker
 
     private int writtenItemVisits;
 
+    private readonly Dictionary<string, int> mostWrittenItemVisitsByEnsures = new(StringComparer.Ordinal);
+
+    private int ensuresWrittenItemVisits;
+
+    private int allWrittenItemVisits;
+
     private static Term Len(Term list) => Term.Apply(LengthName, [list]);
 
     private static Term At(Term list, Term index) => Term.Apply(ItemName, [list, index]);
@@ -363,7 +369,8 @@ internal sealed partial class Walker
         var added = path.Facts.Skip(savedFacts.Count).ToList();
         path.Facts = savedFacts;
         path.Memo = savedMemo;
-        bool follows = body is not null && !added.Any(f => Substitution.Mentions(f, k.Text));
+        bool needsItemFacts = added.Any(f => Substitution.Mentions(f, k.Text));
+        bool follows = body is not null && !needsItemFacts;
         if (follows && added.Count > 0)
         {
             path.Assume(Formula.Forall(k.Text, Formula.IfThen(range, Formula.AllOf(added))));
@@ -372,7 +379,7 @@ internal sealed partial class Walker
         LookupsInRange(k, range, inside, path);
         if (!follows)
         {
-            path.Note(Limits.Quantifier);
+            path.Note(body is null ? Limits.Quantifier : Limits.QuantifierItemFacts);
             return Fresh(CoreType.Bool, "all", path, 0);
         }
 
@@ -402,7 +409,8 @@ internal sealed partial class Walker
                 break;
             }
 
-            if (++writtenItemVisits > ObligationGenerator.MaxPaths || Found.Count > ObligationGenerator.MaxObligations)
+            CountWrittenItemVisit();
+            if (writtenItemVisits > ObligationGenerator.MaxPaths || ++allWrittenItemVisits > ObligationGenerator.MaxPaths * 32 || Found.Count > ObligationGenerator.MaxObligations)
             {
                 throw new TooManyPaths();
             }
@@ -429,6 +437,21 @@ internal sealed partial class Walker
         }
 
         return new BoolSym(result);
+    }
+
+    private void CountWrittenItemVisit()
+    {
+        if (checking is { Kind: ObligationKind.Ensures, Helper: { } helper })
+        {
+            if (++ensuresWrittenItemVisits <= mostWrittenItemVisitsByEnsures.GetValueOrDefault(helper))
+            {
+                return;
+            }
+
+            mostWrittenItemVisitsByEnsures[helper] = ensuresWrittenItemVisits;
+        }
+
+        writtenItemVisits++;
     }
 
     private static Formula EachItem(Formula inner, string k, int count, bool all)

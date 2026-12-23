@@ -166,7 +166,7 @@ internal sealed partial class Walker
     {
         var other = new Walker(program, facts, simple)
         {
-            Mode = Mode with { Nested = true, Hints = [], CheckHints = false },
+            Mode = Mode with { Nested = true, Hints = [], CheckHints = false, NamedLets = new HashSet<CoreStatement>(ReferenceEqualityComparer.Instance) },
             names = names,
             opaque = opaque,
             readingTwin = true,

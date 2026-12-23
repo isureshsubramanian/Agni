@@ -81,7 +81,7 @@ internal static class FeedbackCliTests
         await MarkImportantAsync(kit, cancellationToken, "transfer").ConfigureAwait(false);
         ProcessResult refused = await kit.AgniAsync(cancellationToken, "check", Bank).ConfigureAwait(false);
         Check.Equal(1, refused.ExitCode, "refused");
-        Check.Contains("feedback-bank.agni:1:1: error AGNI3101: feedback-bank.baseline.json lists transfer as important, but this file has no function transfer.", refused.Error);
+        Check.Contains("feedback-bank.agni: error AGNI3101: feedback-bank.baseline.json lists transfer as important, but this file has no function transfer.", refused.Error);
     }
 
     [Test(Smoke = true)]

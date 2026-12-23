@@ -43,7 +43,14 @@ public static class DiagnosticJson
         writer.WriteString("code", diagnostic.Code);
         writer.WriteString("severity", DiagnosticText.SeverityWord(diagnostic.Severity));
         writer.WriteString("message", diagnostic.Message);
-        WriteLocation(writer, diagnostic.Location);
+        if (diagnostic.HasPosition)
+        {
+            WriteLocation(writer, diagnostic.Location);
+        }
+        else
+        {
+            writer.WriteString("file", ShownPaths.Source(diagnostic.Location.File.Path));
+        }
 
         writer.WriteStartArray("related");
         foreach (RelatedLocation related in diagnostic.Related)

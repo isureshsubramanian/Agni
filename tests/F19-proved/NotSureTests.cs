@@ -42,6 +42,10 @@ internal static class NotSureTests
             ("unbounded sum",
                 "fn add(a: Int, b: Int) -> Int {\n    return a + b\n}\n",
                 "add", "one addition", "a + b may overflow", null, null, 0, false),
+            ("division after equality of lists containing maps",
+                "fn divide(a: List<Map<Text, Int>>, b: List<Map<Text, Int>>, d: Int) -> Int {\n    if a == b {\n        return 100 / d\n    }\n    return 0\n}\n",
+                "divide", "one divisor check", "the divisor may be zero", null,
+                "that the divisor is never 0 is not proved", null, false),
             ("partially bounded product",
                 "fn scale(q: Int, p: Int) -> Int\n    requires q >= 0 and q <= 1000 and p >= 0\n{\n    return q * p\n}\n",
                 "scale", "one multiplication", "q * p may overflow when p is large", null,
@@ -148,6 +152,11 @@ internal static class NotSureTests
                     "fn size(m: Map<Text, Int>) -> Int\n    ensures result >= 0\n{\n    return m.length\n}\n",
                     [
                         new("size", "ensures result >= 0", "it depends on maps")
+                    ]),
+                new("equality of lists containing maps with text keys",
+                    "fn same(a: List<Map<Text, Int>>, b: List<Map<Text, Int>>) -> Bool\n    requires a == b\n    ensures result\n{\n    return a == b\n}\n",
+                    [
+                        new("same", "ensures result", "it depends on a construct the prover does not model yet")
                     ]),
                 new("foreign result",
                     "foreign \"System.Math\" {\n    fn Abs(number: Int) -> Int\n}\n\nfn size(x: Int) -> Int\n    requires x > -100 and x < 100\n    ensures result >= 0\n{\n    return Abs(x)\n}\n",

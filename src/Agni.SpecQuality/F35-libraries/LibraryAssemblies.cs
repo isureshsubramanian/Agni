@@ -130,7 +130,12 @@ public static class LibraryAssemblies
             BlobReader blob = block.GetReader();
             blob.Offset = (int)resource.Offset;
             int length = blob.ReadInt32();
-            if (length < 0 || length > LargestContractBytes || length > directory.Size - (int)resource.Offset - sizeof(int))
+            if (length > LargestContractBytes)
+            {
+                throw new BadImageFormatException("the contract resource exceeds the 16 MiB limit");
+            }
+
+            if (length < 0 || length > directory.Size - (int)resource.Offset - sizeof(int))
             {
                 throw new BadImageFormatException("the contract resource has an impossible length");
             }

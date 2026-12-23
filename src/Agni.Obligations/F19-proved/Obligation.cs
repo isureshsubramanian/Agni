@@ -248,7 +248,9 @@ public static class Limits
 
     public const string Finishing = "the promise holds whenever the function finishes, but that it always finishes is not proved: ";
 
-    public const string Quantifier = "a 'forall' or 'exists' there calls a function or reads something the prover cannot describe for every item";
+    public const string Quantifier = "the prover cannot describe how the condition of a 'forall' or 'exists' is evaluated";
+
+    public const string QuantifierItemFacts = "the prover cannot use facts established separately for each item of a 'forall' or 'exists'";
 
     public const string TooManyPaths = "the function has too many paths through it to check one by one";
 
@@ -299,6 +301,6 @@ public static class Limits
     public static string SolverUnknowns(int unknowns, int most) => SolverReason.TooManyUnknowns(unknowns, most);
 
     public static bool IsValueLimit(string limit) => limit is NonLinear or TwoProducts or Bits or BitMask or ShiftAmount or DecimalsAndText or FunctionValue or Collections or Division
-        or Foreign or TooLarge or SetChanged or ListLookup or Captured
+        or Foreign or TooLarge or SetChanged or ListLookup or Captured or Unknown
         or FloatRounding or FloatRemainder or FloatNegation or FloatRoundValue or TextOfNumber;
 }

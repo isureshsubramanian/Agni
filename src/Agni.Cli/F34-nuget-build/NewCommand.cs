@@ -10,9 +10,18 @@ internal static class NewCommand
 
     public const string StartingVersion = "0.1.0";
 
+    public const string LibraryOption = "--lib";
+
+    public static readonly OptionInfo Library = new(LibraryOption, null, "make a library project instead of a program");
+
     public const string Detail =
         "Creates a folder with this name holding agni.toml (the project file: name, version 0.1.0 and the default target), "
-        + "main.agni, a program that prints a greeting, and .gitignore. A folder that already exists and is not empty is left as it is.";
+        + "main.agni (a program that prints a greeting), .gitignore, .vscode/tasks.json, .vscode/launch.json, "
+        + ".vscode/settings.json, .vscode/extensions.json and .github/workflows/agni.yml. "
+        + "A folder that already exists and is not empty is left as it is. "
+        + "With --lib, as in 'agni new --lib shop', it makes a library instead: agni.toml also says kind = \"library\" and has authors and description lines, "
+        + "<name>.agni replaces main.agni and holds one pub fn with one test, .vscode/launch.json is omitted and .vscode/tasks.json has no agni run task. "
+        + "The library workflow also runs agni build --pack.";
 
     private static readonly UTF8Encoding Utf8NoMark = new(false, true);
 
@@ -21,6 +30,14 @@ internal static class NewCommand
 
     public static string MainText(string name) =>
         $"fn main() {{\n    print(\"Hello from {name}!\")\n}}\n";
+
+    public static string LibraryProjectFileText(string name) =>
+        ProjectFileText(name)
+        + $"kind = \"{ProjectFileReader.LibraryKind}\"\nauthors = \"{name} authors\"\ndescription = \"The {name} library.\"\n";
+
+    public static string LibraryText() =>
+        "\n\u002F\u002F Gives a greeting for the person with this name.\npub fn greeting(person: Text) -> Text {\n    return \"Hello, {person}!\"\n}\n\n"
+        + "test \"greeting names the person\" {\n    assert greeting(\"Asha\") == \"Hello, Asha!\"\n}\n";
 
     public const string IgnoreText = "bin/\nobj/\n.agni/\n";
 
@@ -36,6 +53,8 @@ internal static class NewCommand
         }
 
         string name = input.Operands[0];
+        bool library = input.Options.ContainsKey(LibraryOption);
+        string source = library ? name + ".agni" : "main.agni";
         string folder = Path.GetFullPath(name);
         if (File.Exists(folder))
         {
@@ -51,18 +70,29 @@ internal static class NewCommand
                 input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        (string File, string Text)[] files =
+        List<(string File, string Text)> files =
         [
-            (ProjectFileReader.FileName, ProjectFileText(name)),
-            ("main.agni", MainText(name)),
+            (ProjectFileReader.FileName, library ? LibraryProjectFileText(name) : ProjectFileText(name)),
+            (source, library ? LibraryText()[1..] : MainText(name)),
             (".gitignore", IgnoreText),
+            (".vscode/tasks.json", ProjectTemplates.Tasks(source, library)),
+            (".vscode/settings.json", ProjectTemplates.Settings),
+            (".vscode/extensions.json", ProjectTemplates.Extensions),
+            (".github/workflows/agni.yml", ProjectTemplates.Workflow(source, library, AgniCommandLine.Version)),
         ];
+        if (!library)
+        {
+            files.Add((".vscode/launch.json", ProjectTemplates.Launch));
+        }
+
         try
         {
             Directory.CreateDirectory(folder);
             foreach ((string file, string text) in files)
             {
-                await File.WriteAllTextAsync(Path.Combine(folder, file), text, Utf8NoMark, cancellationToken).ConfigureAwait(false);
+                string path = Path.Combine(folder, file);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                await File.WriteAllTextAsync(path, text, Utf8NoMark, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -87,8 +117,11 @@ internal static class NewCommand
             return ExitCodes.Failures;
         }
 
-        string main = Path.Join(name, "main.agni");
-        string message = $"Created the project {name} in the folder {name}: agni.toml, main.agni and .gitignore. Run it with 'agni run {main}'.";
+        string main = Path.Join(name, source);
+        string fileList = string.Join(", ", files.Select(static file => file.File));
+        string message = library
+            ? $"Created the library {name} in the folder {name}: {fileList}. Build it with 'agni build {main}' and run its test with 'agni test {main}'."
+            : $"Created the project {name} in the folder {name}: {fileList}. Run it with 'agni run {main}'.";
         if (input.Json)
         {
             string json = AgniCommandLine.Json(Name, w =>

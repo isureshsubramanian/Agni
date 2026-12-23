@@ -12,6 +12,10 @@ such as `shop.agniproj` beside `agni.toml` and your `.agni` files:
 <Project Sdk="Agni.Sdk/1.0.0" />
 ```
 
+The SDK runs Agni from the folder containing the `.agniproj`. MSBuild diagnostic source paths
+are relative to that folder where possible, with `/` separators. Across Windows drives, Agni
+uses its normal project-relative source path.
+
 Then run `dotnet build shop.agniproj`. A C# project can add
 `<ProjectReference Include="../shop/shop.agniproj" />` and call the Agni project's public functions
 as ordinary static methods, such as `Shop.orders.total_cents(...)`.
@@ -123,7 +127,12 @@ agni new shop
 cd shop
 ```
 
-This creates `agni.toml` (the project file), `main.agni` and a `.gitignore`.
+This creates `agni.toml`, `main.agni`, `.gitignore`, `.vscode/tasks.json`,
+`.vscode/launch.json`, `.vscode/settings.json`, `.vscode/extensions.json` and
+`.github/workflows/agni.yml`.
+
+For `agni new --lib shop`, `shop.agni` replaces `main.agni`, the scaffold omits
+`.vscode/launch.json` and `tasks.json` has no `agni run` task. The library workflow also runs `agni build shop.agni --pack`.
 
 ### 2. Write a function with promises
 
@@ -213,7 +222,7 @@ agni explain main.agni:7
 | Require everything proved (for CI) | `agni verify main.agni --all-proved` |
 | Run the program | `agni run main.agni` |
 | Run the tests | `agni test main.agni` |
-| Try generated inputs against promises | `agni test main.agni --generated` |
+| Try generated inputs against promises and see whether `main` was called | `agni test main.agni --generated` |
 | Format the code | `agni fmt main.agni` |
 | Understand a result | `agni explain main.agni:12` |
 | List promises in plain words | `agni contracts main.agni` |
@@ -263,8 +272,8 @@ foreign "Humanizer.NumberToWordsExtension" {
 }
 ```
 
-Packages are downloaded by the .NET SDK and pinned in `agni.lock` with exact versions and
-content hashes, so every machine builds the same thing. .NET objects such as `HttpClient` and
+Projects with packages need a working .NET SDK. Agni uses it to download packages and pins
+them in `agni.lock` with exact versions and content hashes, so every machine builds the same thing. .NET objects such as `HttpClient` and
 generic types such as `Queue<T>` can be used too. See the network example in
 [`skills/agni/examples/network`](https://github.com/isureshsubramanian/Agni/blob/main/skills/agni/examples/network).
 
@@ -325,7 +334,9 @@ Small challenges that show what Agni can do. Each takes a few minutes.
   list of non-negative numbers, and add the loop `invariant` Agni asks for until it says
   `Proved`.
 - **Let Agni invent the tests.** Run `agni test main.agni --generated` and see it try inputs
-  against your `ensures` lines.
+  against your `ensures` lines. It samples required text lengths up to 1,000,000 characters
+  and skips inputs that exceed 10,000 nested calls. When most sampled inputs fail `requires`,
+  Agni tries for 100 valid runs in at most 2,000 ordinary samples per function.
 - **Read your code as a contract.** Run `agni contracts main.agni` and see every promise in
   plain words, the way a reviewer would.
 - **Call .NET.** Bind `System.Math.Max` with a `foreign` block and use it from Agni.
@@ -354,7 +365,8 @@ group at a time:
 dotnet run --project tests/Agni.Tests.csproj -c Release -- --feature F01-functions
 ```
 
-Agni is built and tested on macOS, Linux and Windows. Release steps are in
+Agni is built and tested on macOS, Linux and Windows. The repository uses 64-character (SHA-256)
+commit ids, so the commit each package records is 64 characters long. Release steps are in
 [RELEASING.md](https://github.com/isureshsubramanian/Agni/blob/main/RELEASING.md).
 
 ## License

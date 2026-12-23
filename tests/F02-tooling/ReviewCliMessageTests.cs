@@ -10,6 +10,20 @@ internal static class ReviewCliMessageTests
         CaseRows.RunAsync(
             [
                 ("folder named like an agni file is a usage error", A_folder_named_like_an_agni_file_is_a_usage_error),
+                ("ordinary folder is a usage error", static async token =>
+                {
+                    using CliKit kit = CliKit.Open("review-folder");
+                    ProcessResult result = await kit.AgniAsync(token, "run", ".").ConfigureAwait(false);
+                    Check.Equal(2, result.ExitCode, "run exit code");
+                    Check.Contains("'.' is a folder, not a file.", result.Error);
+                }),
+                ("uppercase extension is recognized on Windows", static async token =>
+                {
+                    using CliKit kit = CliKit.Open("review-extension");
+                    await kit.WriteAsync("main.AGNI", "fn main() {}\n", token).ConfigureAwait(false);
+                    ProcessResult result = await kit.AgniAsync(token, "check", "main.AGNI").ConfigureAwait(false);
+                    Check.Equal(OperatingSystem.IsWindows() ? 0 : 2, result.ExitCode, result.Error);
+                }),
                 ("build and test refuse a file named like a dotnet library", Build_and_test_refuse_a_file_named_like_a_dotnet_library),
                 ("run of a file named like a dotnet library does not crash", ReviewFoundTests.Run_of_a_file_named_like_a_dotnet_library_does_not_crash),
             ],

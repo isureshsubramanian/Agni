@@ -9,6 +9,8 @@ namespace Agni.Obligations;
 
 public sealed record ObligationResult(Obligation Obligation, bool Proved, string Reason, string? Certificate)
 {
+    public int? SearchInputCount { get; init; }
+
     public Candidate? Candidate { get; init; }
 
     public string? CandidateProblem { get; init; }
@@ -22,6 +24,8 @@ public sealed record ObligationResult(Obligation Obligation, bool Proved, string
 
 public sealed record PromiseVerdict(string Function, CorePromise Promise, bool Proved, string Reason)
 {
+    public int? SearchInputCount { get; init; }
+
     public bool IsTwin { get; init; }
 
     public Counterexample? Counterexample { get; init; }
@@ -37,6 +41,8 @@ public sealed record PromiseVerdict(string Function, CorePromise Promise, bool P
 
 public sealed record OverflowVerdict(string Function, CorePrimitive Operation, bool Proved, string Reason)
 {
+    public int? SearchInputCount { get; init; }
+
     public Counterexample? Counterexample { get; init; }
 
     public int? Bound { get; init; }
@@ -48,6 +54,8 @@ public sealed record OverflowVerdict(string Function, CorePrimitive Operation, b
 
 public sealed record AssertVerdict(string Function, CoreCheck Check, bool Proved, string Reason)
 {
+    public int? SearchInputCount { get; init; }
+
     public Counterexample? Counterexample { get; init; }
 
     public int? Bound { get; init; }
@@ -262,14 +270,14 @@ public static partial class Verifier
             (set, results, retried) = (outcome.Set, outcome.Results, outcome.Retried);
         }
 
-        List<ObligationResult> leaned = PromiseLines.Run(program, set, results, again => Run(again, null));
+        List<ObligationResult> leaned = PromiseLines.Run(program, set, results, again => Run(again, null), cancellationToken);
         if (!ReferenceEquals(leaned, results))
         {
             results = leaned;
             set = set with { Obligations = [.. results.Select(static r => r.Obligation)] };
         }
 
-        (results, List<ProofStepVerdict> steps) = Obligations.ProofSteps.Settle(program, set, results, alone => Run([alone], null)[0]);
+        (results, List<ProofStepVerdict> steps) = Obligations.ProofSteps.Settle(program, set, results, alone => Run([alone], null)[0], cancellationToken);
         if (pending is { Count: > 0 } && effort.CertificateStore is { } store)
         {
             foreach (ObligationResult result in results)
@@ -284,18 +292,18 @@ public static partial class Verifier
             }
         }
 
-        List<LoopVerdict> allLoops = [.. LoopVerdicts.Judge(program, set, results).Select(l => retried.Contains(l.Function) ? l with { OthersRetried = true } : l)];
+        List<LoopVerdict> allLoops = [.. LoopVerdicts.Judge(program, set, results, cancellationToken).Select(l => retried.Contains(l.Function) ? l with { OthersRetried = true } : l)];
         List<LoopVerdict> shownLoops = onlyFunctions is null ? allLoops : [.. allLoops.Where(l => IsNamedOrLifted(l.Function, onlyFunctions))];
         List<ProofStepVerdict> shownSteps = onlyFunctions is null ? steps : [.. steps.Where(s => IsNamedOrLifted(s.Function, onlyFunctions))];
-        return new VerificationReport(Promises(program, set.Functions, set.Tests, results, allLoops, onlyFunctions), Overflows(results, onlyFunctions), results)
+        return new VerificationReport(Promises(program, set.Functions, set.Tests, results, allLoops, onlyFunctions, cancellationToken), Overflows(results, onlyFunctions), results)
         {
             Functions = set.Functions,
             Loops = shownLoops,
             Tests = set.Tests,
             ProofSteps = shownSteps,
-            Asserts = Checks(program, set.Functions, results, allLoops, onlyFunctions),
-            RangeFits = Checks(program, set.Functions.Concat(TestCheckSummaries(set.Tests)), results, allLoops, onlyFunctions, rangeFits: true),
-            Keepers = KeeperVerdicts.Judge(program, set.Functions, results, allLoops, onlyFunctions),
+            Asserts = Checks(program, set.Functions, results, allLoops, onlyFunctions, rangeFits: false, cancellationToken),
+            RangeFits = Checks(program, set.Functions.Concat(TestCheckSummaries(set.Tests)), results, allLoops, onlyFunctions, rangeFits: true, cancellationToken),
+            Keepers = KeeperVerdicts.Judge(program, set.Functions, results, allLoops, onlyFunctions, cancellationToken),
             ProofWork = work,
             SolverWork = effort.Account?.Used ?? 0,
             OnlyFunctions = onlyFunctions,
@@ -371,7 +379,10 @@ public static partial class Verifier
                 obligation.Check is { IsRangeFit: true, Condition: CoreCall rule } ? rule.Function : null);
     }
 
-    public static VerificationReport Rebuild(CoreProgram program, VerificationReport report, IReadOnlyList<ObligationResult> results)
+    public static VerificationReport Rebuild(CoreProgram program, VerificationReport report, IReadOnlyList<ObligationResult> results) =>
+        RebuildReport(program, report, results, CancellationToken.None);
+
+    public static VerificationReport RebuildReport(CoreProgram program, VerificationReport report, IReadOnlyList<ObligationResult> results, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(report);
@@ -379,15 +390,15 @@ public static partial class Verifier
         program = Obligations.ProofSteps.View(program);
         List<ObligationResult> all = [.. results];
         IReadOnlySet<string>? only = report.OnlyFunctions;
-        return new VerificationReport(Promises(program, report.Functions, report.Tests, all, [.. report.Loops], only), Overflows(all, only), all)
+        return new VerificationReport(Promises(program, report.Functions, report.Tests, all, [.. report.Loops], only, cancellationToken), Overflows(all, only), all)
         {
             Functions = report.Functions,
             Loops = report.Loops,
             Tests = report.Tests,
             ProofSteps = report.ProofSteps,
-            Asserts = Checks(program, report.Functions, all, report.Loops, only),
-            RangeFits = Checks(program, report.Functions.Concat(TestCheckSummaries(report.Tests)), all, report.Loops, only, rangeFits: true),
-            Keepers = KeeperVerdicts.Judge(program, report.Functions, all, report.Loops, only),
+            Asserts = Checks(program, report.Functions, all, report.Loops, only, rangeFits: false, cancellationToken),
+            RangeFits = Checks(program, report.Functions.Concat(TestCheckSummaries(report.Tests)), all, report.Loops, only, rangeFits: true, cancellationToken),
+            Keepers = KeeperVerdicts.Judge(program, report.Functions, all, report.Loops, only, cancellationToken),
             ProofWork = report.ProofWork,
             SolverWork = report.SolverWork,
             OnlyFunctions = only,
@@ -709,16 +720,18 @@ public static partial class Verifier
                 certificate);
     }
 
-    private static List<PromiseVerdict> Promises(CoreProgram program, IReadOnlyList<FunctionSummary> functions, IReadOnlyList<FunctionSummary> tests, List<ObligationResult> results, List<LoopVerdict> loops, IReadOnlySet<string>? only = null)
+    private static List<PromiseVerdict> Promises(CoreProgram program, IReadOnlyList<FunctionSummary> functions, IReadOnlyList<FunctionSummary> tests, List<ObligationResult> results, List<LoopVerdict> loops, IReadOnlySet<string>? only, CancellationToken cancellationToken)
     {
         var verdicts = new List<PromiseVerdict>();
         var summaries = functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
-        var facts = new ProgramFacts(program);
+        var facts = new ProgramFacts(program, cancellationToken);
         var crowded = functions.Where(static f => f.TooComplex is not null).Select(static f => f.Name).ToList();
         var walkedTests = tests.Where(static t => t.TooComplex is null).Select(static t => t.Name).ToHashSet(StringComparer.Ordinal);
         var crowdedTests = tests.Where(static t => t.TooComplex is not null).Select(static t => t.Name).ToList();
+        HashSet<string> uncheckedCallees = UncheckedCallees(program, summaries, walkedTests, cancellationToken);
         foreach (CoreFunction function in program.Functions)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!summaries.TryGetValue(function.Name, out FunctionSummary? summary) || !IsNamedOrLifted(function.Name, only))
             {
                 continue;
@@ -729,9 +742,10 @@ public static partial class Verifier
                 verdicts.Add(TwinVerdict(program, facts, function, simple, summaries, results, loops));
             }
 
-            bool notVisited = UncheckedCaller(program, summaries, walkedTests, function.Name);
+            bool notVisited = uncheckedCallees.Contains(function.Name);
             foreach (CorePromise promise in function.Promises.Concat(function.InheritedPromises))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (function.Library is not null && (promise.Kind == CorePromiseKind.Ensures
                     || (!notVisited && !results.Any(r => r.Obligation.Helper == promise.Helper)
                         && !crowded.Any(c => facts.Calls(c, function.Name))
@@ -743,7 +757,7 @@ public static partial class Verifier
                 PromiseVerdict verdict = promise.Kind == CorePromiseKind.Ensures
                     ? Ensures(program, function, promise, summary, results)
                     : Requires(program, function.Name, promise, results, crowded.Any(c => facts.Calls(c, function.Name)) || crowdedTests.Any(t => TestCalls(program, t, function.Name)),
-                        notVisited || (function.InheritedPromises.Contains(promise) && UncheckedInterfaceCaller(program, summaries, walkedTests, promise.Helper)));
+                        notVisited || (function.InheritedPromises.Contains(promise) && UncheckedInterfaceCaller(program, summaries, walkedTests, promise.Helper, cancellationToken)));
                 bool callsValue = string.Equals(verdict.Reason, Limits.MayNotFinishValue, StringComparison.Ordinal);
                 if ((verdict.Proved || callsValue) && promise.Kind == CorePromiseKind.Ensures
                     && facts.MayNotFinish(function.Name, f => Finishes(program, facts, summaries, f, results)) is { } endless)
@@ -770,6 +784,7 @@ public static partial class Verifier
 
         foreach (var ((iface, member), contract) in program.InterfaceContracts)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (program.InterfaceImplementations.Keys.Any(key => key.Interface == iface && key.Member == member)
                 || !IsNamedOrLifted(iface + "." + member, only))
             {
@@ -779,7 +794,7 @@ public static partial class Verifier
             foreach (CorePromise promise in contract.Where(static p => p.Kind == CorePromiseKind.Requires))
             {
                 verdicts.Add(Requires(program, iface + "." + member, promise, results, crowdedCaller: false,
-                    UncheckedInterfaceCaller(program, summaries, walkedTests, promise.Helper)));
+                    UncheckedInterfaceCaller(program, summaries, walkedTests, promise.Helper, cancellationToken)));
             }
         }
 
@@ -811,37 +826,44 @@ public static partial class Verifier
         && CoreWalk.Expressions(found.Body).Any(e => e is CoreCall call && string.Equals(call.Function, name, StringComparison.Ordinal));
 
     private static bool UncheckedInterfaceCaller(CoreProgram program, Dictionary<string, FunctionSummary> walked,
-        HashSet<string> walkedTests, string helper)
+        HashSet<string> walkedTests, string helper, CancellationToken cancellationToken)
     {
         return program.Functions.Concat(program.Tests).Any(caller =>
-            (caller.Kind == CoreFunctionKind.Test ? !walkedTests.Contains(caller.Name)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return (caller.Kind == CoreFunctionKind.Test ? !walkedTests.Contains(caller.Name)
                 : !walked.TryGetValue(caller.Name, out var summary) || summary.TooComplex is not null)
             && CoreWalk.Statements(caller.Body).OfType<CoreCheck>().Any(check =>
-                check.Kind == CoreCheckKind.Requires && check.Condition is CoreCall call && call.Function == helper));
+                check.Kind == CoreCheckKind.Requires && check.Condition is CoreCall call && call.Function == helper);
+        });
     }
 
-    private static bool UncheckedCaller(CoreProgram program, Dictionary<string, FunctionSummary> walked, HashSet<string> walkedTests, string name)
+    private static HashSet<string> UncheckedCallees(CoreProgram program, Dictionary<string, FunctionSummary> walked, HashSet<string> walkedTests, CancellationToken cancellationToken)
     {
+        var callees = new HashSet<string>(StringComparer.Ordinal);
+        ParallelTasks tasks = ParallelTasks.Of(program, cancellationToken);
         foreach (CoreFunction caller in program.Functions.Concat(program.Tests))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             bool visited = caller.Kind == CoreFunctionKind.Function
-                ? walked.ContainsKey(caller.Name) || (ParallelTasks.Of(program).OwnerOf(caller.Name) is { } owner && walked.ContainsKey(owner))
+                ? walked.ContainsKey(caller.Name) || (tasks.OwnerOf(caller.Name) is { } owner && walked.ContainsKey(owner))
                 : walkedTests.Contains(caller.Name);
             foreach (CoreExpression expression in CoreWalk.Expressions(caller.Body))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 switch (expression)
                 {
-                    case CoreFunctionValue value when string.Equals(value.Function, name, StringComparison.Ordinal):
-                        return true;
-                    case CoreCall call when !visited && string.Equals(call.Function, name, StringComparison.Ordinal):
-                        return true;
-                    default:
+                    case CoreFunctionValue value:
+                        callees.Add(value.Function);
+                        break;
+                    case CoreCall call when !visited:
+                        callees.Add(call.Function);
                         break;
                 }
             }
         }
 
-        return false;
+        return callees;
     }
 
     private static PromiseVerdict Ensures(CoreProgram program, CoreFunction function, CorePromise promise, FunctionSummary summary, List<ObligationResult> results, ObligationKind kind = ObligationKind.Ensures)
@@ -869,7 +891,7 @@ public static partial class Verifier
 
         if ((mine.FirstOrDefault(static r => !r.Proved && !r.ReliesOnUnproved) ?? mine.FirstOrDefault(static r => !r.Proved)) is { } failed)
         {
-            return new PromiseVerdict(function.Name, promise, false, failed.ReliesOnUnproved ? failed.Reason : AtReturn(program, function, failed.Obligation.Check?.Condition.Span ?? failed.Obligation.Span) + ": " + failed.Reason);
+            return new PromiseVerdict(function.Name, promise, false, failed.ReliesOnUnproved ? failed.Reason : AtReturn(program, function, failed.Obligation.Check?.Condition.Span ?? failed.Obligation.Span) + ": " + failed.Reason) { SearchInputCount = failed.SearchInputCount };
         }
 
         if (summary.MayNotFinish is { } open)
@@ -878,7 +900,7 @@ public static partial class Verifier
         }
 
         return LoopVerdicts.Unfinished(program, function.Name, results) is { } unfinished
-            ? new PromiseVerdict(function.Name, promise, false, unfinished)
+            ? new PromiseVerdict(function.Name, promise, false, unfinished.Reason) { SearchInputCount = unfinished.SearchInputCount }
             : new PromiseVerdict(function.Name, promise, true, ProvedReason);
     }
 
@@ -907,7 +929,7 @@ public static partial class Verifier
         }
 
         return (calls.FirstOrDefault(static r => !r.Proved && !r.ReliesOnUnproved) ?? calls.FirstOrDefault(static r => !r.Proved)) is { } failed
-            ? new PromiseVerdict(function, promise, false, failed.ReliesOnUnproved ? failed.Reason : "the call on " + Where(program, failed.Obligation.Span) + " in " + program.ShownName(failed.Obligation.Function) + ": " + failed.Reason)
+            ? new PromiseVerdict(function, promise, false, failed.ReliesOnUnproved ? failed.Reason : "the call on " + Where(program, failed.Obligation.Span) + " in " + program.ShownName(failed.Obligation.Function) + ": " + failed.Reason) { SearchInputCount = failed.SearchInputCount }
             : new PromiseVerdict(function, promise, true, ProvedReason);
     }
 
@@ -940,7 +962,7 @@ public static partial class Verifier
     private static OverflowVerdict Overflow(ObligationResult result) =>
         result.Counterexample is { } broken
             ? new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, false, (result.Obligation.Kind switch { ObligationKind.DivisorNotZero => "it divides by zero ", ObligationKind.ShiftCount => "its shift count is outside 0 to 63 ", ObligationKind.TextInRange => "its text index is out of range ", ObligationKind.ListInRange => "its list index is out of range ", _ => "it overflows " }) + (broken.FixedCall ? "when " + broken.CalledText + " is run" : "when run with " + broken.Shown)) { Counterexample = broken }
-            : new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, result.Proved, result.Reason);
+            : new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, result.Proved, result.Reason) { SearchInputCount = result.SearchInputCount };
 
     private static string AtReturn(CoreProgram program, CoreFunction function, TextSpan span) =>
         function.IsLemma && span.Length <= 1 && span.Start + span.Length == function.Span.Start + function.Span.Length
@@ -952,7 +974,9 @@ public static partial class Verifier
     {
         ArgumentNullException.ThrowIfNull(program);
         LinePosition position = program.PositionAt(span.Start, span);
-        string file = program.Modules is null ? string.Empty : program.SourceAt(span).Path + ", ";
+        SourceFile source = program.SourceAt(span);
+        string file = program.Modules is null ? string.Empty
+            : (source.TypedPath ?? ShownPaths.FromEntry(program.Source.Path, source.Path)) + ", ";
         return file + "line " + position.Line.ToString(CultureInfo.InvariantCulture) + ", column " + position.Column.ToString(CultureInfo.InvariantCulture);
     }
 

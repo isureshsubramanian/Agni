@@ -436,7 +436,7 @@ internal sealed partial class Walker
 
     private bool HasDecimalOrText(CoreType type, HashSet<string> seen) =>
         type.Kind is CoreTypeKind.FloatType or CoreTypeKind.Text
-        || (type.IsData || type.Kind is CoreTypeKind.List or CoreTypeKind.Set or CoreTypeKind.Map)
+        || (type.IsData || type.Kind is CoreTypeKind.List or CoreTypeKind.Set)
             && type.Arguments.Any(argument => HasDecimalOrText(argument, seen))
         || type.IsData && seen.Add(type.Name) && program.FindDataType(type.Name) is { } data
             && data.Cases.Any(item => item.Fields.Any(field => HasDecimalOrText(field.Type, seen)));

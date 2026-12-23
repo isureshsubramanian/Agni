@@ -8,18 +8,19 @@ internal static class PromiseLines
         CoreProgram program,
         ObligationSet set,
         List<ObligationResult> results,
-        Func<IReadOnlyList<Obligation>, List<ObligationResult>> prove)
+        Func<IReadOnlyList<Obligation>, List<ObligationResult>> prove, CancellationToken cancellationToken)
     {
         if (!results.Any(static r => r.Obligation.Leans.Count > 0))
         {
             return results;
         }
 
-        List<ObligationResult> settled = ProofSteps.Settle(program, set, results, o => prove([o])[0]).Results;
+        List<ObligationResult> settled = ProofSteps.Settle(program, set, results, o => prove([o])[0], cancellationToken).Results;
         var holds = new Dictionary<(string Function, int Group, string Helper), bool>();
         var final = new List<ObligationResult>(results);
         foreach (int i in Enumerable.Range(0, results.Count).OrderBy(i => results[i].Obligation.Leans.Count))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Obligation obligation = results[i].Obligation;
             bool proved = settled[i].Proved;
             if (proved && obligation.Alone is { } alone

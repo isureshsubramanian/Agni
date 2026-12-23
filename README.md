@@ -101,7 +101,12 @@ agni new shop
 cd shop
 ```
 
-This creates `agni.toml` (the project file), `main.agni` and a `.gitignore`.
+This creates `agni.toml`, `main.agni`, `.gitignore`, `.vscode/tasks.json`,
+`.vscode/launch.json`, `.vscode/settings.json`, `.vscode/extensions.json` and
+`.github/workflows/agni.yml`.
+
+For `agni new --lib shop`, `shop.agni` replaces `main.agni`, the scaffold omits
+`.vscode/launch.json` and `tasks.json` has no `agni run` task. The library workflow also runs `agni build shop.agni --pack`.
 
 ### 2. Write a function with promises
 
@@ -191,7 +196,7 @@ agni explain main.agni:7
 | Require everything proved (for CI) | `agni verify main.agni --all-proved` |
 | Run the program | `agni run main.agni` |
 | Run the tests | `agni test main.agni` |
-| Try generated inputs against promises | `agni test main.agni --generated` |
+| Try generated inputs against promises and see whether `main` was called | `agni test main.agni --generated` |
 | Format the code | `agni fmt main.agni` |
 | Understand a result | `agni explain main.agni:12` |
 | List promises in plain words | `agni contracts main.agni` |
@@ -241,8 +246,8 @@ foreign "Humanizer.NumberToWordsExtension" {
 }
 ```
 
-Packages are downloaded by the .NET SDK and pinned in `agni.lock` with exact versions and
-content hashes, so every machine builds the same thing. .NET objects such as `HttpClient` and
+Projects with packages need a working .NET SDK. Agni uses it to download packages and pins
+them in `agni.lock` with exact versions and content hashes, so every machine builds the same thing. .NET objects such as `HttpClient` and
 generic types such as `Queue<T>` can be used too. See the network example in
 [`skills/agni/examples/network`](skills/agni/examples/network).
 
@@ -291,6 +296,46 @@ agni assist main.agni "add a function that applies a coupon"
 Agni checks and verifies each reply and sends any problems back, for up to 8 rounds. It writes
 the file only when the code is clean and nothing new is broken.
 
+For a ready-made model program, publish the adapter in
+[`integrations/assist-adapter/`](integrations/assist-adapter/README.md) and point `AGNI_MODEL_A` at
+it. It uses Microsoft.Extensions.AI to reach OpenAI, Azure OpenAI or Ollama, reads its settings
+from environment variables, and is a separate program, so Agni itself still uses no packages
+and holds no keys.
+
+### Connect Agni over MCP
+
+Run `agni mcp` to expose `check`, `verify`, `test`, `explain`, `audit` and `edit` to an
+MCP client over standard input and output. The server supports the MCP initialization
+handshake through protocol version `2025-11-25`. Put `agni` on the client's PATH and pass
+absolute file paths or paths relative to the server's working directory. Tools return the same
+JSON as the CLI's `--json` option. Edits go through the same approval lock as `agni edit`.
+
+**Claude Code**
+
+```sh
+claude mcp add agni -- agni mcp
+```
+
+**VS Code** (`.vscode/mcp.json`)
+
+```json
+{
+  "servers": {
+    "agni": { "type": "stdio", "command": "agni", "args": ["mcp"] }
+  }
+}
+```
+
+**Cursor** (`.cursor/mcp.json`)
+
+```json
+{
+  "mcpServers": {
+    "agni": { "command": "agni", "args": ["mcp"] }
+  }
+}
+```
+
 ## Things to try next
 
 Small challenges that show what Agni can do. Each takes a few minutes.
@@ -303,7 +348,9 @@ Small challenges that show what Agni can do. Each takes a few minutes.
   list of non-negative numbers, and add the loop `invariant` Agni asks for until it says
   `Proved`.
 - **Let Agni invent the tests.** Run `agni test main.agni --generated` and see it try inputs
-  against your `ensures` lines.
+  against your `ensures` lines. It samples required text lengths up to 1,000,000 characters
+  and skips inputs that exceed 10,000 nested calls. When most sampled inputs fail `requires`,
+  Agni tries for 100 valid runs in at most 2,000 ordinary samples per function.
 - **Read your code as a contract.** Run `agni contracts main.agni` and see every promise in
   plain words, the way a reviewer would.
 - **Call .NET.** Bind `System.Math.Max` with a `foreign` block and use it from Agni.
@@ -332,7 +379,8 @@ group at a time:
 dotnet run --project tests/Agni.Tests.csproj -c Release -- --feature F01-functions
 ```
 
-Agni is built and tested on macOS, Linux and Windows. Release steps are in
+Agni is built and tested on macOS, Linux and Windows. The repository uses 64-character (SHA-256)
+commit ids, so the commit each package records is 64 characters long. Release steps are in
 [RELEASING.md](RELEASING.md).
 
 ## License

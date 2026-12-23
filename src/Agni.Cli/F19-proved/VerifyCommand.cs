@@ -104,7 +104,9 @@ internal static class VerifyCommand
         if (program is null || report is null)
         {
             if (reportPath is not null
-                && await SingleFileCommands.TryWriteReportAsync(reportPath, diagnostics.Select(SarifEntry.FromDiagnostic), json, output, error, cancellationToken).ConfigureAwait(false) is int failedErrorReport)
+                && await SingleFileCommands.TryWriteReportAsync(reportPath, diagnostics.Select(diagnostic =>
+                    SarifEntry.FromDiagnostic(diagnostic)),
+                    json, output, error, cancellationToken).ConfigureAwait(false) is int failedErrorReport)
             {
                 return failedErrorReport;
             }
@@ -136,10 +138,10 @@ internal static class VerifyCommand
             int plainCount = report.Results.Count;
             if (run is not null)
             {
-                run = run with { Report = Verifier.Rebuild(program, run.Report, confirmed[plainCount..]) };
+                run = run with { Report = Verifier.RebuildReport(program, run.Report, confirmed[plainCount..], cancellationToken) };
             }
 
-            report = Verifier.Rebuild(program, report, confirmed[..plainCount]);
+            report = Verifier.RebuildReport(program, report, confirmed[..plainCount], cancellationToken);
             compiledDuration = watch.Elapsed;
         }
 
@@ -176,9 +178,10 @@ internal static class VerifyCommand
         await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
         foreach (CheckedFile file in ProgramCommands.InFileOrder(checkedProgram))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             SourceFile current = file.Tree.File;
             VerificationReport local = ProgramCommands.ForFile(program, report, current, includeLibraryRequires: true);
-            await output.WriteAsync((Text(CoreProgram.ShownPath(current), program, local, bound) + ProofOutput.Text(local, holes)).AsMemory(), cancellationToken).ConfigureAwait(false);
+            await output.WriteAsync((Text(current == program.Source ? source.Path : ShownPaths.FromEntry(source.Path, current.Path), program, local, bound) + ProofOutput.Text(local, holes, program)).AsMemory(), cancellationToken).ConfigureAwait(false);
         }
         if (wantsAllProved && !allProved)
         {
@@ -350,7 +353,7 @@ internal static class VerifyCommand
             byte[] mark = input.HasByteOrderMark ? [0xEF, 0xBB, 0xBF] : [];
             try
             {
-                await SavedTestBodies.ReplaceAsync(input.Path, input.Text, [.. mark, .. new UTF8Encoding(false).GetBytes(written)], cancellationToken).ConfigureAwait(false);
+                await SavedTestBodies.ReplaceAsync(input.Path, input.Bytes, [.. mark, .. new UTF8Encoding(false).GetBytes(written)], cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
             {
@@ -459,7 +462,7 @@ internal static class VerifyCommand
             return (null, null);
         }
 
-        CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
+        CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.LowerProgram(checkedProgram, cancellationToken), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
         VerificationReport report = await Counterexamples.VerifyAsync(
             program, new VerifyOptions { CertificateStore = store }, runMain: true, runs, progress, SolverBudget.Default, cancellationToken).ConfigureAwait(false);
         return (program, report);
@@ -633,7 +636,36 @@ internal static class VerifyCommand
         text.Append(proved ? ProvedWord + "    " : NotSureWord + "  ").Append(what).Append('\n');
         if (!proved)
         {
-            text.Append("          ").Append(reason).Append('\n');
+            AppendReason(text, reason);
+        }
+    }
+
+    internal static void AppendReason(StringBuilder text, string reason)
+    {
+        const int width = 90;
+        const string indent = "          ";
+        foreach (string line in reason.ReplaceLineEndings("\n").Split('\n'))
+        {
+            ReadOnlySpan<char> rest = line.AsSpan();
+            while (rest.Length > width)
+            {
+                int split = rest[..(width + 1)].LastIndexOf(' ');
+                if (split <= 0)
+                {
+                    int next = rest[width..].IndexOf(' ');
+                    if (next < 0)
+                    {
+                        break;
+                    }
+
+                    split = width + next;
+                }
+
+                text.Append(indent).Append(rest[..split]).Append('\n');
+                rest = rest[(split + 1)..].TrimStart();
+            }
+
+            text.Append(indent).Append(rest).Append('\n');
         }
     }
 
@@ -659,7 +691,7 @@ internal static class VerifyCommand
         writer.WriteString("function", program.ShownName(broken.Function));
         writer.WriteString("id", StableId(program, broken.Function));
         CoreFunction? function = broken.Test is { } test ? program.FindTest(test) : program.FindFunction(broken.Function);
-        writer.WriteString("file", ShownPaths.Source(function is null ? program.Source.Path : program.SourceAt(function.Span).Path));
+        writer.WriteString("file", JsonFile(program, function is null ? program.Source.Path : program.SourceAt(function.Span).Path));
         writer.WriteStartArray("inputs");
         foreach (CounterexampleInput input in broken.Inputs)
         {
@@ -740,6 +772,7 @@ internal static class VerifyCommand
             WriteBound(writer, promise.IsBounded ? promise.Bound : null);
             writer.WriteString("reason", promise.Reason);
             WriteReasonCode(writer, promise.Reason);
+            WriteSearchInputCount(writer, promise.SearchInputCount);
             WriteCounterexample(writer, program, promise.Counterexample);
             writer.WriteEndObject();
         }
@@ -767,6 +800,7 @@ internal static class VerifyCommand
 
             writer.WriteString("reason", loop.Reason);
             WriteReasonCode(writer, loop.Reason);
+            WriteSearchInputCount(writer, loop.SearchInputCount);
             WriteCounterexample(writer, program, loop.Counterexample);
             writer.WriteEndObject();
         }
@@ -785,6 +819,7 @@ internal static class VerifyCommand
             WriteBound(writer, overflow.IsBounded ? overflow.Bound : null);
             writer.WriteString("reason", overflow.Reason);
             WriteReasonCode(writer, overflow.Reason);
+            WriteSearchInputCount(writer, overflow.SearchInputCount);
             WriteCounterexample(writer, program, overflow.Counterexample);
             writer.WriteEndObject();
         }
@@ -813,6 +848,7 @@ internal static class VerifyCommand
             WriteBound(writer, assert.IsBounded ? assert.Bound : null);
             writer.WriteString("reason", assert.Reason);
             WriteReasonCode(writer, assert.Reason);
+            WriteSearchInputCount(writer, assert.SearchInputCount);
             WriteCounterexample(writer, program, assert.Counterexample);
             writer.WriteEndObject();
         }
@@ -841,6 +877,7 @@ internal static class VerifyCommand
             WriteBound(writer, keeper.IsBounded ? keeper.Bound : null);
             writer.WriteString("reason", keeper.Reason);
             WriteReasonCode(writer, keeper.Reason);
+            WriteSearchInputCount(writer, keeper.SearchInputCount);
             WriteCounterexample(writer, program, keeper.Counterexample);
             writer.WriteEndObject();
         }
@@ -848,6 +885,17 @@ internal static class VerifyCommand
         writer.WriteEndArray();
     }
 
+
+    private static string JsonFile(CoreProgram program, string path) =>
+        ShownPaths.FromEntry(program.Source.Path, ShownPaths.Source(path));
+
+    private static void WriteSearchInputCount(Utf8JsonWriter writer, int? count)
+    {
+        if (count is { } searched)
+        {
+            writer.WriteNumber("searchInputCount", searched);
+        }
+    }
 
     internal static void WriteReasonCode(Utf8JsonWriter writer, string reason)
     {
@@ -860,7 +908,7 @@ internal static class VerifyCommand
     internal static void WritePlace(Utf8JsonWriter writer, CoreProgram program, TextSpan span)
     {
         LinePosition position = program.PositionAt(span.Start, span);
-        writer.WriteString("file", ShownPaths.Source(program.SourceAt(span).Path));
+        writer.WriteString("file", JsonFile(program, program.SourceAt(span).Path));
         writer.WriteNumber("line", position.Line);
         writer.WriteNumber("column", position.Column);
     }

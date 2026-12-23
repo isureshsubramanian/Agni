@@ -21,8 +21,140 @@ internal static class GeneratedCommandTests
         [
             ("saved failure reproduces", A_broken_function_is_caught_shown_and_saved_as_a_test_that_agni_test_repeats),
             ("saved imported range", A_saved_set_with_an_imported_range_repeats),
+            ("saved empty set", async token =>
+            {
+                using TestKit kit = TestKit.Open("generated-empty-set");
+                string path = Path.Combine(kit.Folder, "empty.agni");
+                await File.WriteAllTextAsync(path, """
+                    fn count(mut items: Set<Byte>) -> Int
+                        ensures result == items.length + 1
+                    {
+                        return items.length
+                    }
+                    """, token).ConfigureAwait(false);
+                ProcessResult generated = await kit.AgniAsync(token, "test", "empty.agni", "--generated").ConfigureAwait(false);
+                Check.Equal(1, generated.ExitCode, generated.Output + generated.Error);
+                Check.Contains("input: items = Set([])", generated.Output);
+                string saved = await File.ReadAllTextAsync(path, token).ConfigureAwait(false);
+                Check.Contains("test \"count generated failing input\" {\n    var items: Set<Byte> = Set([])\n    let _ = count(mut items)\n}", saved);
+
+                ProcessResult again = await kit.AgniAsync(token, "test", "empty.agni").ConfigureAwait(false);
+                Check.Equal(1, again.ExitCode, again.Output + again.Error);
+                Check.Contains("FAIL  count generated failing input", again.Output);
+                Check.Contains("count broke its promise ensures result == items.length + 1", again.Output);
+            }),
             ("no duplicate on rerun", A_second_run_does_not_save_the_same_test_twice),
             ("no ensures lines", A_file_without_ensures_lines_has_no_generated_tests),
+            ("eligible main was called", static async token =>
+            {
+                using TestKit kit = TestKit.Open("generated-main");
+                await File.WriteAllTextAsync(Path.Combine(kit.Folder, "main.agni"),
+                    "fn main() -> Int\n    ensures result == 0\n{\n    return 0\n}\n", token).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(token, "test", "main.agni", "--generated").ConfigureAwait(false);
+                Check.Equal(0, result.ExitCode, result.Error);
+                Check.Contains("main was called.\n", result.Output.ReplaceLineEndings("\n"));
+            }),
+            ("large text requirements", static async token =>
+            {
+                using TestKit kit = TestKit.Open("generated-large-text");
+                await File.WriteAllTextAsync(Path.Combine(kit.Folder, "long.agni"), """
+                    fn minimum(s: Text) -> Int
+                        requires s.length >= 100000
+                        ensures result >= 100000
+                    { return s.length }
+
+                    fn exact(s: Text) -> Int
+                        requires s.length == 100001
+                        ensures result == 100001
+                    { return s.length }
+                    """, token).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(token, "test", "long.agni", "--generated").ConfigureAwait(false);
+                Check.Equal(0, result.ExitCode, result.Output + result.Error);
+                Check.Contains("TESTED      minimum  (100 inputs;", result.Output);
+                Check.Contains("TESTED      exact  (100 inputs;", result.Output);
+                await File.WriteAllTextAsync(Path.Combine(kit.Folder, "longfail.agni"), """
+                    fn long_fail(s: Text) -> Int
+                        requires s.length >= 100000
+                        ensures result == 0
+                    { return s.length }
+                    """, token).ConfigureAwait(false);
+                ProcessResult failing = await kit.AgniAsync(token, "test", "longfail.agni", "--generated").ConfigureAwait(false);
+                Check.Equal(1, failing.ExitCode, failing.Output + failing.Error);
+                Check.Contains("BROKEN      long_fail", failing.Output);
+                Check.Contains("... (cut short)", failing.Output);
+                Check.Contains("not saved: the failing input is too long to save as a test", failing.Output);
+
+                await File.WriteAllTextAsync(Path.Combine(kit.Folder, "rare.agni"), """
+                    fn rare(s: Text) -> Bool
+                        requires s.length == 10 and s == "x"
+                        ensures result
+                    { return true }
+
+                    fn later() -> Bool
+                        ensures result
+                    { return true }
+                    """, token).ConfigureAwait(false);
+                ProcessResult retry = await kit.AgniAsync(token, "test", "rare.agni", "--generated", "--time-limit", "10s").ConfigureAwait(false);
+                Check.Equal(0, retry.ExitCode, retry.Output + retry.Error);
+                Check.Contains("NOT TESTED  rare: none of the 2001 generated inputs met its requires lines or type rules", retry.Output);
+                Check.Contains("TESTED      later  (1 input)", retry.Output);
+            }),
+            ("large list requirements", static async token =>
+            {
+                using TestKit kit = TestKit.Open("generated-large-list");
+                string path = Path.Combine(kit.Folder, "long.agni");
+                await File.WriteAllTextAsync(path, """
+                    fn count(xs: List<Int>) -> Int
+                        requires xs.length <= 100000
+                        ensures result <= 100000
+                    { return xs.length }
+
+                    fn too_short(xs: List<Int>) -> Int
+                        requires xs.length <= 100000
+                        ensures result < 100000
+                    { return xs.length }
+                    """, token).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(token, "test", "long.agni", "--generated").ConfigureAwait(false);
+                Check.Equal(1, result.ExitCode, result.Output + result.Error);
+                Check.Contains("TESTED      count  (100 inputs)", result.Output);
+                Check.Contains("BROKEN      too_short  (failed on input 1)", result.Output);
+                Check.Contains("input: xs = [", result.Output);
+                Check.Contains("... (cut short)", result.Output);
+                Check.Contains("not saved: the failing input is too long to save as a test", result.Output);
+            }),
+            ("text generation cap", static async token =>
+            {
+                using TestKit kit = TestKit.Open("generated-text-cap");
+                await File.WriteAllTextAsync(Path.Combine(kit.Folder, "cap.agni"), """
+                    fn too_long(s: Text) -> Int
+                        requires s.length >= 200_000_000
+                        ensures result >= 200_000_000
+                    { return s.length }
+
+                    fn loose_upper(s: Text) -> Int
+                        requires s.length <= 1_000_000_000
+                        ensures result <= 1_000_000_000
+                    { return s.length }
+                    """, token).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(token, "test", "cap.agni", "--generated").ConfigureAwait(false);
+                Check.Equal(0, result.ExitCode, result.Output + result.Error);
+                Check.Contains("NOT TESTED  too_long: a requires length exceeds the generation limit of 1000000", result.Output);
+                Check.Contains("TESTED      loose_upper  (100 inputs)", result.Output);
+            }),
+            ("large upper bound still tests empty text", static async token =>
+            {
+                using TestKit kit = TestKit.Open("generated-upper-text");
+                await File.WriteAllTextAsync(Path.Combine(kit.Folder, "upper.agni"), """
+                    fn first(s: Text) -> Text
+                        requires s.length <= 100_000
+                        ensures result.length == 1
+                    { return s[0] }
+                    """, token).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(token, "test", "upper.agni", "--generated").ConfigureAwait(false);
+                Check.Equal(1, result.ExitCode, result.Output + result.Error);
+                Check.Contains("BROKEN      first", result.Output);
+                Check.Contains("input: s = \"\"", result.Output);
+            }),
             ("async fn saved and repeated", A_broken_async_fn_is_saved_with_await_and_an_async_fn_that_calls_dotnet_is_refused),
         ];
 
@@ -45,6 +177,7 @@ internal static class GeneratedCommandTests
             + "      Agni stopped the program: withdraw broke its promise ensures result == balance - amount at tested-broken.agni:8:5\n"
             + "      saved as the test \"withdraw generated failing input\" at the end of tested-broken.agni; 'agni test' repeats it\n"
             + "TESTED      deposit  (100 inputs; 504 more did not meet its requires lines or type rules)\n"
+            + "main was not called.\n"
             + "Result: 1 tested, 1 broken, 0 not tested, 2 total in # s (seed 1, up to 100 inputs per function)\n",
             TestKit.WithoutTimes(result.Output),
             "report");
@@ -81,6 +214,7 @@ internal static class GeneratedCommandTests
             + "      Agni stopped the program: both broke its promise ensures result == count(xs) + count(xs) + 1 at both.agni:15:5\n"
             + "      saved as the test \"both generated failing input\" at the end of both.agni; 'agni test' repeats it\n"
             + "NOT TESTED  size_of: it calls .NET, directly or through another function, and such a call may change things outside the program\n"
+            + "main was not called.\n"
             + "Result: 1 tested, 1 broken, 1 not tested, 3 total in # s (seed 1, up to 100 inputs per function)\n",
             TestKit.WithoutTimes(result.Output),
             "report");
@@ -186,7 +320,7 @@ internal static class GeneratedCommandTests
         await CopyAsync(kit, "tested-none.agni", cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "test", "tested-none.agni", "--generated").ConfigureAwait(false);
         Check.Equal(0, result.ExitCode, "exit code");
-        Check.Equal("tested-none.agni has no function with an ensures line or a range fit check, so no generated tests ran.\n", result.Output, "message");
+        Check.Equal("tested-none.agni has no function with an ensures line or a range fit check, so no generated tests ran.\nmain was not called.\n", result.Output, "message");
         ProcessResult json = await kit.AgniAsync(cancellationToken, "test", "tested-none.agni", "--generated", "--json").ConfigureAwait(false);
         using JsonDocument doc = JsonDocument.Parse(json.Output);
         Check.Equal("no-tests", doc.RootElement.GetProperty("status").GetString(), "status");

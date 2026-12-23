@@ -17,6 +17,15 @@ public static class ShownPaths
         return Slashes(Path.GetRelativePath(folder, path));
     }
 
+    public static string FromEntry(string entry, string path)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(path);
+        return path == entry || !Path.IsPathFullyQualified(path)
+            ? Slashes(path)
+            : Relative(Path.GetDirectoryName(Path.GetFullPath(entry))!, path);
+    }
+
     public static string Full(string path)
     {
         ArgumentNullException.ThrowIfNull(path);

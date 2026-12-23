@@ -6,8 +6,10 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
 
 ## Reading agni's answers: exit codes and `--json`
 
-- Every mistake has a code such as `AGNI2005`, a position (`file.agni:6:5`), a plain message and
-  often a suggested fix. In `--json` the fixes are exact text edits. A fix marked
+- Diagnostics have a code such as `AGNI2005`, a plain message and often a suggested fix.
+  A source position appears as `file.agni:6:5` when known. When an approval diagnostic has
+  no source position, its JSON includes the file and omits `start`, `end`, `offset` and `length`.
+  In `--json` the fixes are exact text edits. A fix marked
   **machine-safe** can be applied as it is; read any other fix before applying it.
 - Exit codes of `agni`: `0` success; `1` the file has mistakes, a test failed, or a layout check
   failed; `2` the command was used wrongly; `3` this command is not built yet; `130` stopped with
@@ -29,6 +31,8 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
     that tools can match on: the function's own name (`total`), or for a function value the id of the
     function it is written in, then `.fn@line:column` where it is made (`main.fn@12:9`).
     A Broken that could not be confirmed in compiled code has a `"note"` in its counterexample.
+    A reason with a search note shows up to five input tuples. `"searchInputCount"` gives the
+    total number of tuples run in that search.
     A `not sure` from the algebra solver also has a `"reasonCode"`, such as `solver-no-proof` or
     `solver-out-of-steps`; the codes and what to do are in
     [Solver reason codes](PROOF-MESSAGES.md#solver-reason-codes) and
@@ -39,10 +43,12 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
   - a command that is not built yet: `not-available`
   - any command, when `agni` itself has a bug: `internal-error` (exit code `70`)
   - a command that could not write its output (a read-only folder, or a file another program is
-    using): `not-written` with `"code": "AGNI3680"` (exit code `2`). Two commands differ:
-    `contracts --approve` that cannot write the baseline gives `errors` with `AGNI3046` (exit
-    code `1`), and `fmt` that cannot write the file gives `usage-error` with the problem `The
-    formatted file could not be written.` (exit code `2`)
+    using): `not-written` with `"code": "AGNI3680"` (exit code `2`). This includes `fmt` write
+    failures and `contracts --approve` when it cannot write the baseline. The `"message"` gives the
+    reason.
+
+A folder passed where a source file is expected is a usage error. For example,
+`agni run .` reports `'.' is a folder, not a file. 'agni run' takes one .agni file.`
 
 ## The mistakes you will meet most
 
@@ -55,7 +61,7 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
 | `AGNI1009` `AGNI1011` | number spelled wrongly, `007` | use the one spelling |
 | `AGNI1103` | a `(`, `[` or `{` never closed | add the closing bracket; for a missing `}` the fix goes where the indentation shows the block ends, and names that block's `{`: check it before applying |
 | `AGNI2001` | unknown name | check the spelling; declare it first |
-| `AGNI2004` | a name declared twice in one function | choose a new name |
+| `AGNI2004` | a name declared twice in one function, or a match binding named like a function, as in `OverCapacity(room)` when a function `room` exists | choose a new name; for a match binding the message suggests one, such as `r` |
 | `AGNI2005` | a value of the wrong type | make the types agree |
 | `AGNI2006` | Int and Float mixed | `.to_float()` or `.round()` |
 | `AGNI2007` | operator does not fit the type, such as `+` or `<` on text | insert values into text; order texts with `compare_text(a, b)` |
@@ -119,7 +125,7 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
 | `AGNI3003` | a function of a range type other than `from` | `Quantity.from(n)` |
 | `AGNI3004` | a written value that breaks a range type's rule, such as `copies: 1001` for `Copies` | write a value that keeps the rule, or `Copies.from(n)` and handle the `Err` |
 | `AGNI3010` | a range rule that no value meets, such as `value > 5 and value < 3` | correct the rule |
-| `AGNI3046` | a `.baseline.json` file that cannot be read, written or parsed | fix its permissions or restore the reviewed baseline |
+| `AGNI3046` | a `.baseline.json` file that cannot be read, written or parsed. A refused `--approve` leaves the file as it was, except that AGNI3441 records acknowledgements | fix its permissions or restore the reviewed baseline |
 | `AGNI3081` | an `--answer` id for an example that changed since it was shown, or a source file that changed or could not be written while saving `yes` | run `--examples` again; a person answers the new ids |
 | `AGNI3140` | `forall` or `exists` outside a promise | write a loop, or move it into a promise |
 | `AGNI3141` | `forall` or `exists` over something that is not a list, a set or a range | go through a range `0..n` or a list |
@@ -226,8 +232,8 @@ These codes appear in the SARIF report from `agni verify --report`.
 
 | Code | Meaning and next step |
 |---|---|
-| `AGNI3440` | Approval needs a current quality record for the important function, including checks and a usable second opinion. In Agni 1.0 no command writes that record (`agni spec --second-opinion` changes no file), so a file with an important function cannot be approved: tell the person ([The approval lock](PROOFS.md#the-approval-lock)). |
-| `AGNI3441` | A finding needs acknowledgement, or `--seen` was used with an unknown finding or without `--approve --by <name>`. Both approvers must acknowledge every open finding for an important function. A single unknown `--seen` id is this error (exit 1); unknown ids in a list of two or more are a usage error (exit 2). |
+| `AGNI3440` | Approval needs a current quality record for the important function. The diagnostic identifies missing specification checks, a missing second opinion, or both. Set `AGNI_MODEL_A` and `AGNI_MODEL_B` and run `agni spec file.agni --second-opinion` before approving. See [Promise quality](PROOFS.md#promise-quality). |
+| `AGNI3441` | A finding needs acknowledgement, or `--seen` was used with an unknown finding or without `--approve --by <name>`. After `agni spec file.agni --second-opinion`, each of two people uses `agni contracts file.agni --approve --by <name> --seen <finding-id>` for every open finding on an important function. The first refusal records that reviewer's acknowledgements so the second reviewer can approve. A single unknown id is this error (exit 1). An unknown id in a list of two or more is a usage error (exit 2). |
 | `AGNI3442` | The `requires` lines cannot all hold. Review the reported conflict. |
 | `AGNI3443` | The promise holds for any result. Specify what the function gives back. |
 | `AGNI3444` | The promise accepts a wrong version. Review the reported input and result. |
@@ -307,20 +313,30 @@ problem: the code, then `agni.toml:line:column`, then the message.
 
 ## MSBuild
 
+With `--msbuild`, Agni resolves each diagnostic source path relative to Agni's working directory and writes it with `/`. Agni.Sdk sets that directory to the folder containing the `.agniproj`. When a relative path cannot be formed, such as across Windows drives, Agni uses its normal project-relative source path.
+
 | Code | Fix |
 |---|---|
 | `AGNI3619` | Place `agni.toml` beside the `.agniproj` and fix the reported build failure or missing output. A library needs exactly one entry file, the `.agni` file no other file there uses. After Agni's own errors, one `AGNI3619` line on the `.agniproj` says the project was not built: fix the errors above it. |
 
 ## Writing files
 
-A command that cannot write its output stops with `AGNI3680` and exit code `2`. Two differ:
-`agni contracts --approve` that cannot write the baseline stops with `AGNI3046` and exit code
-`1`, and `agni fmt` that cannot write the file prints `The formatted file could not be written.`
-with exit code `2` (`--json` status `usage-error`); the file is left unchanged. An unreadable runtime dependency is a build failure that names
-the asset. A build stages its outputs before replacing individual files. If publication fails,
+A command that cannot write its output stops with `AGNI3680` and exit code `2`, including
+`agni contracts --approve` when the baseline cannot be written. For example,
+`agni fmt` on a read-only file prints `error AGNI3680: agni could not write 'main.agni', so the command stopped: agni may not write there (the folder or the file is read-only). Make that folder and its files writable, or run the command in a folder agni can write to.` Its JSON status is `not-written`.
+An unreadable runtime dependency is a build failure that names
+the asset. A build whose output folder already holds `Agni.Runtime.dll` from another Agni version
+stops with `AGNI3681` before writing anything, for example `error: AGNI3681: The output folder '/home/asha/shop/bin' already holds Agni.Runtime.dll from Agni 1.0.0, but this build uses Agni 1.0.1, so nothing was written. Programs and libraries built by different Agni versions cannot share one folder. Delete the old outputs in that folder (with Agni.Sdk, run dotnet clean), then build again.` A build stages its outputs before replacing individual files. If publication fails,
 Agni attempts to restore the previous files. If restoration fails, Agni reports the recovery
 folder and keeps the backups. The next build attempts to recover an interrupted publication
-before writing new output. Other programs opening files in `bin/` during publication can see
+before writing new output. Recovery replaces or removes only files that are exactly what the
+interrupted build wrote. If another program wrote a file at an output path after the interruption,
+recovery leaves it as it is and reports a conflict that names the file
+(`Another program wrote this file after the interrupted build, so Agni left it as it is.`):
+move it out of the output folder or delete it, then build again. A plain library build and the next pack also clean up what a killed
+`agni build --pack` left behind (`.agni/pack-stage` and `bin/.agni-pack-*`). If that clean-up
+cannot finish, the message names the leftover (`Agni could not clean up '<path>', left by an interrupted agni build --pack: ...`):
+close programs that use files in `bin/`, make the leftover writable or move it out of the project folder, then build again. Other programs opening files in `bin/` during publication can see
 intermediate changes.
 
 If recovery reports a conflict, stop builds and other programs using the output. Make the output
@@ -343,16 +359,23 @@ needs write access to the lock directory to create it.
 If the error says exclusive file locking is unavailable, run the build on a filesystem that
 supports it and, on Unix, unset `DOTNET_SYSTEM_IO_DISABLEFILELOCKING` if it is enabled.
 
+Generated tests skip inputs that exhaust the reference interpreter’s call depth and report
+`Some inputs were too deep for the test runner (limit: 10,000 nested calls).`
+The reference interpreter reports the same size-limit stops as compiled code when a list or text grows past its limit.
+
 When compiled test confirmation cannot read a runtime asset or write its files,
 `test --generated` and `verify --compiled` keep the interpreter's failing verdict and report the
 confirmation problem. `verify --save` also requests compiled confirmation. If confirmation is
 unavailable or the source cannot be written, the failing test is not saved. Source updates are
-staged beside the source before replacement. If the file was changed by another program during
-the run, Agni leaves it as it is and says so; run the command again.
+staged beside the source before replacement. Just before replacing the file in one step, Agni
+compares its bytes, including a byte order mark, with what it read. If another program changed the
+file during the run, Agni leaves it as it is and says so (`the file was changed by another program
+while agni was running, so agni left it as it is; run the command again`); run the command again.
 
 | Code | Fix |
 |---|---|
 | `AGNI3680` | Make the named folder and its files writable, or wait until the other program using the file has finished, and run the command again. |
+| `AGNI3681` | The output folder holds `Agni.Runtime.dll` from another Agni version. Delete the old outputs in that folder (with Agni.Sdk, run `dotnet clean`), then build again. |
 
 ## Libraries
 
@@ -366,12 +389,12 @@ reading a built library or package.
 | `AGNI3621` | Add a `version` line, as in `version = "1.0.0"`, before `agni build --pack`. |
 | `AGNI3622` | Write `kind = "library"` in `agni.toml`, or build without `--pack`. |
 | `AGNI3623` | Use an Agni-built library with `Agni.Contract.json`, or bind a plain .NET DLL with `foreign`. |
-| `AGNI3624` | The DLL or its contract is damaged: build the library again. |
+| `AGNI3624` | Rebuild the library if the DLL or contract is damaged. If the contract exceeds the 16 MiB limit, reduce its size and rebuild. |
 | `AGNI3625` | The library was built by a newer Agni: update Agni. |
 | `AGNI3626` | The `.nupkg` is not one `agni build --pack` wrote, or it is damaged: pack it again. |
-| `AGNI3627` | Check the library alias, contract declaration or DLL signature named in the message. |
+| `AGNI3627` | Check the library alias, contract declaration or DLL signature named in the message. If the public function has no unique DLL entry, packing reports a diagnostic at each collision declaration. Use the function names, files, lines and columns to identify which declaration to rename. |
 | `AGNI3628` | Rebuild and review the package if a re-verified promise verdict or external interface coverage differs from what the package records. |
-| `AGNI3629` | Review the changed library assumptions and approve the caller again. |
+| `AGNI3629` | Review the changed library assumptions, including any change between Guarded and Proved, and approve the caller again. |
 | `AGNI3630` | The library has a Broken verdict outside a `test` block (a promise, loop promise, assert, keeper rule, range fit check or arithmetic check). `agni build` refused it and wrote nothing into `bin/`, with or without `--pack`. Fix what the message names, then build again. |
 | `AGNI3631` | Add `authors` and `description` lines to `agni.toml`, as in `authors = "Asha Rao"` and `description = "Prices for a small shop."`, before `agni build --pack`. |
 | `AGNI3632` | The package was built by an Agni from before 1.0 (a preview) and has records or choices, which Agni 1.0 cannot load from it. `agni add`, `check`, `verify`, `build`, `run` and `dotnet build` refuse it before anything runs. Rebuild the library with Agni 1.0 (`agni build --pack`) and use the new package. A preview package without records or choices still works. |
@@ -392,7 +415,7 @@ Broken verdicts originating in a `test` block never block a library build or `--
 |---|---|
 | `AGNI3650` | `agni assist` has no model connection. Set `AGNI_MODEL_A` to the program that answers; nothing was sent. |
 | `AGNI3651` | The model reply was empty, was not Agni or named nothing to place. Reply with whole functions, lemmas, records or new type declarations with `where` rules only, with no other words and no code fences. |
-| `AGNI3652` | The model reply had more than 60,000 characters and was not read. Reply with only the functions, lemmas, records and new type declarations that change. |
+| `AGNI3652` | The reply exceeds the limit of 60,000 characters, so it was not read. Reply with only the functions, lemmas, records or type declarations the task needs, with no other words. |
 | `AGNI3653` | The reply could not be placed: it changed the first line of an existing function, changed an existing type declaration, named an item of another file, or held another kind of declaration. |
 | `AGNI3654` | Every round ended with a problem, so the file was not changed. Give a clearer task or fix the reported problems by hand. |
 | `AGNI3655` | The approval lock refused the proposal. The file was not changed; the proposal is in `file.agni.assist`. Review the proposal before applying it and approving the updated promises. |
@@ -411,7 +434,7 @@ Restore errors can include the message from the .NET SDK.
 | `AGNI3670` | Create `agni.toml` (`agni new` makes one) and list the package under `[packages]`. |
 | `AGNI3671` | Add `Name = "exact version"` under `[packages]`, or correct the name in `use package`. |
 | `AGNI3672` | Correct the package name or version in `agni.toml`, or add the package source to `nuget.config`. |
-| `AGNI3673` | Fix what the .NET SDK reports (often a package source that cannot be reached), then run again. |
+| `AGNI3673` | Projects with packages need a working .NET SDK. Fix the SDK, package source or file problem reported by Agni, then run again. If restore succeeded and Agni could not update `agni.toml` and `agni.lock`, fix the reported file problem and rerun `agni add`. |
 | `AGNI3674` | Find out why the package changed; delete its line from `agni.lock` only if the new content is trusted. |
 | `AGNI3675` | Use a version of the package that has a library for the target, or another package. |
 | `AGNI3676` | Undo the hand edit of `agni.lock`, or delete `agni.lock` to have it written again. |
@@ -430,7 +453,7 @@ Restore errors can include the message from the .NET SDK.
 | `AGNI0001` | The compiler or its tests reference a NuGet package. Remove the package reference. |
 | `AGNI1001` | A character is invalid outside text and comments. Delete it or put it inside quoted text. |
 | `AGNI1003` | A text literal is missing its closing quote. Add the quote. |
-| `AGNI1004` | A text literal uses an unknown escape. Use a supported escape or escape the backslash itself. |
+| `AGNI1004` | A text literal uses an unknown escape. Use a supported escape or escape the backslash itself. For `\r`, the fix is `Write a carriage return as \u{D}`. |
 | `AGNI1006` | A text interpolation is missing its closing brace. Close the inserted expression. |
 | `AGNI1007` | A whole-number literal is outside the Int range. Use a value that fits. |
 | `AGNI1010` | A number has an underscore in the wrong place. Use underscores only between digits. |
@@ -482,7 +505,7 @@ Restore errors can include the message from the .NET SDK.
 | `AGNI3045` | The program takes more on trust than the baseline permits. Remove the new assumptions or have them reviewed for approval. |
 | `AGNI3046` | The approved baseline cannot be read or written. Restore a valid baseline file, or make it and its folder writable, and retry. |
 | `AGNI3080` | A public function lacks an intent line. Describe what it does in the comment above its declaration. |
-| `AGNI3100` | An important function requires a second approval. Ask another reviewer to approve it. |
+| `AGNI3100` | An important function needs two named approvals. With zero names it says `A first person approves with --approve --by <name>.` With one name it says `A second person approves with --approve --by <name>.` |
 | `AGNI3101` | A configured important function cannot be found. Correct the configured name or restore the declaration. |
 | `AGNI3102` | A `--by` name is not valid, or an approval or flag-clearing command for an important function has no `--by`. Supply a valid name with `--by`. |
 | `AGNI3103` | A re-review flag is still open, or `--clear` cannot run: the function is unknown, has no flag, there is no usable baseline, or `--approve` was given too. A person clears a flag with `--clear <function>` (adding `--by <name>` for an important function, which needs two different names). |

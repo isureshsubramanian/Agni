@@ -1,11 +1,21 @@
 using System.Collections.Immutable;
+using Agni.Diagnostics;
 
 namespace Agni.Core;
 
 internal sealed partial class CoreMachine
 {
-    private ImmutableList<object?> MaterializeSequence(CoreSequence sequence) =>
-        ImmutableList.CreateRange(Enumerate(sequence));
+    private ImmutableList<object?> MaterializeSequence(CoreSequence sequence, TextSpan at)
+    {
+        var list = ImmutableList.CreateBuilder<object?>();
+        foreach (object? item in Enumerate(sequence))
+        {
+            CheckListSize((long)list.Count + 1, at);
+            list.Add(item);
+        }
+
+        return list.ToImmutable();
+    }
 
     private IEnumerable<object?> Enumerate(CoreSequence sequence)
     {

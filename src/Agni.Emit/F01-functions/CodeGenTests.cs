@@ -78,7 +78,8 @@ public static class CodeGenTests
             return Outcome.Failed<ProgramWriter>(string.Join(" ", wrappers.Problems));
         }
 
-        var context = new CodeGenContext(program, type.Document!, library.Value, methods) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog, Runtime = runtime, Entries = entries };
+        string RuntimePath(SourceFile source) => source.TypedPath ?? ShownPaths.FromEntry(program.Source.Path, source.Path);
+        var context = new CodeGenContext(program, type.Document!, library.Value, methods, RuntimePath) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog, Runtime = runtime, Entries = entries };
         InterfaceWriter.Define(writer, context);
         CodeGenBody.WriteFunctions(context, entries, imports.Value);
 

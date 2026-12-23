@@ -57,6 +57,8 @@ public static class RangeHints
 
     public const int MostHintGoals = 1500;
 
+    public const int MostLetGoals = 3000;
+
     public static IReadOnlyList<RangeHint> Candidates(CoreFunction function)
     {
         ArgumentNullException.ThrowIfNull(function);
@@ -128,12 +130,12 @@ public static class RangeHints
         Build(program, effort, verified, new HashSet<string>(StringComparer.Ordinal), null, cancellationToken);
 
     internal static ObligationSet Generate(CoreProgram program, ProofEffort effort, List<VerifiedHint>? verified, IReadOnlySet<string>? only, CancellationToken cancellationToken) =>
-        Build(program, effort, verified, new HashSet<string>(StringComparer.Ordinal), WalkTargets(program, only), cancellationToken);
+        Build(program, effort, verified, new HashSet<string>(StringComparer.Ordinal), WalkTargets(program, only, cancellationToken), cancellationToken);
 
     internal static ObligationSet Without(CoreProgram program, ProofEffort effort, IReadOnlySet<string> dropped, IReadOnlySet<string> only, CancellationToken cancellationToken) =>
         Build(program, effort, null, dropped, only, cancellationToken);
 
-    private static HashSet<string>? WalkTargets(CoreProgram program, IReadOnlySet<string>? only)
+    private static HashSet<string>? WalkTargets(CoreProgram program, IReadOnlySet<string>? only, CancellationToken cancellationToken)
     {
         if (only is null)
         {
@@ -141,10 +143,11 @@ public static class RangeHints
         }
 
         CoreProgram viewed = ProofSteps.View(program);
-        var facts = new ProgramFacts(viewed);
+        var facts = new ProgramFacts(viewed, cancellationToken);
         var targets = new HashSet<string>(StringComparer.Ordinal);
         foreach (CoreFunction function in viewed.Functions)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!CoreWalk.IsPromiseHelper(function.Name) && !CoreDataNames.IsHelper(function.Name)
                 && Verifier.IsNamedOrLifted(function.Name, only))
             {
@@ -154,6 +157,7 @@ public static class RangeHints
 
         foreach (CoreFunction test in viewed.Tests)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             string caller = LoopVerdicts.TestCaller(test.Name);
             if (only.Contains(test.Name) || only.Contains(caller))
             {
@@ -167,6 +171,7 @@ public static class RangeHints
         var pending = new Stack<string>(targets);
         while (pending.Count > 0)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (viewed.FindFunction(pending.Pop()) is not { } current)
             {
                 continue;
@@ -196,6 +201,7 @@ public static class RangeHints
 
         foreach (CoreFunction lifted in viewed.Functions)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!CoreWalk.IsPromiseHelper(lifted.Name) && !CoreDataNames.IsHelper(lifted.Name)
                 && Verifier.IsNamedOrLifted(lifted.Name, targets))
             {
@@ -210,74 +216,77 @@ public static class RangeHints
     {
         ArgumentNullException.ThrowIfNull(program);
         program = ProofSteps.View(program);
-        var facts = new ProgramFacts(program);
+        var facts = new ProgramFacts(program, cancellationToken);
         var obligations = new List<Obligation>();
         var functions = new List<FunctionSummary>();
         var trusts = new List<ProofTrust>();
         var proved = new Dictionary<string, bool>(StringComparer.Ordinal);
         int goals = 0;
+        int letGoals = 0;
         long hintWork = 0;
-        ParallelTasks tasks = ParallelTasks.Of(program);
+        ParallelTasks tasks = ParallelTasks.Of(program, cancellationToken);
         foreach (CoreFunction function in tasks.WalkOrder(program.Functions))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (CoreWalk.IsPromiseHelper(function.Name) || CoreDataNames.IsHelper(function.Name) || (only is not null && !only.Contains(function.Name))
                 || tasks.SkipsWalk(function.Name, functions))
             {
                 continue;
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
             string? mayNotFinish = Termination.Open(function, facts);
             IReadOnlyList<RangeHint> live = Candidates(function);
+            HashSet<CoreStatement> lets = Walker.NameableLets(function);
             Walker? walker = null;
-            for (int round = 0; live.Count > 0 && walker is null; round++)
+            for (int round = 0; (live.Count > 0 || lets.Count > 0) && walker is null; round++)
             {
-                var trial = new Walker(program, facts, function) { Mode = new WalkMode { Hints = live, CheckHints = true, Dropped = dropped, SkipTwins = effort.ForBuild } };
+                var trial = new Walker(program, facts, function)
+                {
+                    Mode = new WalkMode { Hints = live, CheckHints = live.Count > 0, NamedLets = lets, Dropped = dropped, SkipTwins = effort.ForBuild },
+                };
                 if (!trial.Walk() || round >= MostRounds || goals + trial.HintGoals.Count > MostHintGoals)
                 {
                     live = [];
+                    lets.Clear();
                     break;
                 }
 
+                if (letGoals + trial.LetGoals.Count > MostLetGoals)
+                {
+                    lets.Clear();
+                    continue;
+                }
+
                 goals += trial.HintGoals.Count;
+                letGoals += trial.LetGoals.Count;
                 var failed = new HashSet<int>();
                 foreach (HintGoal goal in trial.HintGoals)
                 {
-                    if (failed.Contains(goal.Hint))
-                    {
-                        continue;
-                    }
-
-                    string key = goal.Obligation.Goal.Text + "\n" + string.Join("\n", goal.Obligation.Assumptions.Select(static a => a.Text));
-                    if (!proved.TryGetValue(key, out bool holds))
-                    {
-                        if (effort.FileWorkBudget <= 0 || hintWork > effort.FileWorkBudget)
-                        {
-                            holds = false;
-                        }
-                        else
-                        {
-                            (ObligationResult hintResult, long spent) = Verifier.ProveWithWork(goal.Obligation, effort with { ForBuild = false }, cancellationToken);
-                            hintWork += spent;
-                            holds = hintResult.Proved;
-                        }
-
-                        proved.Add(key, holds);
-                    }
-
-                    if (!holds)
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!failed.Contains(goal.Hint) && !Holds(goal.Obligation))
                     {
                         failed.Add(goal.Hint);
                     }
                 }
 
-                if (failed.Count == 0)
+                var unnamed = new HashSet<CoreStatement>(ReferenceEqualityComparer.Instance);
+                foreach (LetGoal goal in trial.LetGoals)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!unnamed.Contains(goal.Let) && !Holds(goal.Obligation))
+                    {
+                        unnamed.Add(goal.Let);
+                    }
+                }
+
+                if (failed.Count == 0 && unnamed.Count == 0)
                 {
                     walker = trial;
                 }
                 else
                 {
                     live = [.. live.Where(h => !failed.Contains(h.Id))];
+                    lets.ExceptWith(unnamed);
                 }
             }
 
@@ -295,6 +304,28 @@ public static class RangeHints
             obligations.AddRange(walker.Found.Select(o => o with { Inputs = walker.Inputs }));
             trusts.AddRange(walker.Trusts);
             functions.Add(new FunctionSummary(function.Name, mayNotFinish, null));
+        }
+
+        bool Holds(Obligation goal)
+        {
+            string key = goal.Goal.Text + "\n" + string.Join("\n", goal.Assumptions.Select(static a => a.Text));
+            if (!proved.TryGetValue(key, out bool holds))
+            {
+                if (effort.FileWorkBudget <= 0 || hintWork > effort.FileWorkBudget)
+                {
+                    holds = false;
+                }
+                else
+                {
+                    (ObligationResult hintResult, long spent) = Verifier.ProveWithWork(goal, effort with { ForBuild = false }, cancellationToken);
+                    hintWork += spent;
+                    holds = hintResult.Proved;
+                }
+
+                proved.Add(key, holds);
+            }
+
+            return holds;
         }
 
         List<FunctionSummary> tests = only is null

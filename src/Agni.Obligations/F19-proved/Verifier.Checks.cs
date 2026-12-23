@@ -34,13 +34,14 @@ public static partial class Verifier
     private static IEnumerable<FunctionSummary> TestCheckSummaries(IEnumerable<FunctionSummary> tests) =>
         tests.Select(static test => test with { Name = LoopVerdicts.TestCaller(test.Name) });
 
-    private static List<AssertVerdict> Checks(CoreProgram program, IEnumerable<FunctionSummary> functions, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops, IReadOnlySet<string>? only, bool rangeFits = false)
+    private static List<AssertVerdict> Checks(CoreProgram program, IEnumerable<FunctionSummary> functions, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops, IReadOnlySet<string>? only, bool rangeFits, CancellationToken cancellationToken)
     {
         var verdicts = new List<AssertVerdict>();
         var summaries = functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
-        ParallelTasks tasks = ParallelTasks.Of(program);
+        ParallelTasks tasks = ParallelTasks.Of(program, cancellationToken);
         foreach (CoreFunction function in rangeFits ? program.Functions.Concat(program.Tests) : program.Functions)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (rangeFits && IsPackageCode(program, function))
             {
                 continue;
@@ -62,6 +63,7 @@ public static partial class Verifier
                 : AssertsOf(function);
             foreach (CoreCheck check in checks)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 verdicts.Add(JudgeCheck(program, owner, check, summary, results, loops));
             }
         }
@@ -72,6 +74,7 @@ public static partial class Verifier
                 .ToLookup<ObligationResult, CoreCheck>(static r => r.Obligation.Check!, ReferenceEqualityComparer.Instance);
             foreach (CoreFunction helper in program.Functions.Where(static f => f.IsPromise || CoreWalk.IsPromiseHelper(f.Name)))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (IsPackageCode(program, helper) || summaries.ContainsKey(helper.Name))
                 {
                     continue;
@@ -139,7 +142,7 @@ public static partial class Verifier
 
         if ((mine.FirstOrDefault(static r => !r.Proved && !r.ReliesOnUnproved) ?? mine.FirstOrDefault(static r => !r.Proved)) is { } failed)
         {
-            return new AssertVerdict(owner, check, false, failed.Reason);
+            return new AssertVerdict(owner, check, false, failed.Reason) { SearchInputCount = failed.SearchInputCount };
         }
 
         LoopVerdict? weak = loops.FirstOrDefault(l => l.Promise.IsInvariant && !l.Proved && !l.OthersRetried

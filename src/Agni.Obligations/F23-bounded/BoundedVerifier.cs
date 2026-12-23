@@ -74,13 +74,13 @@ public static class BoundedVerifier
         VerificationReport? replayed, CancellationToken cancellationToken)
     {
         program = ProofSteps.View(program);
-        var facts = new ProgramFacts(program);
+        var facts = new ProgramFacts(program, cancellationToken);
         var obligations = new List<Obligation>();
         var summaries = new List<FunctionSummary>();
         var cutoffs = new List<(string Function, Obligation Cutoff)>();
         var tallies = new Dictionary<string, BoundedTally>(StringComparer.Ordinal);
         var trusts = new List<ProofTrust>();
-        ParallelTasks tasks = ParallelTasks.Of(program);
+        ParallelTasks tasks = ParallelTasks.Of(program, cancellationToken);
         foreach (CoreFunction function in tasks.WalkOrder(program.Functions))
         {
             if (CoreWalk.IsPromiseHelper(function.Name) || CoreDataNames.IsHelper(function.Name) || tasks.SkipsWalk(function.Name, summaries))
@@ -232,7 +232,7 @@ public static class BoundedVerifier
             {
                 if (CalleesFinish(program, found.Function, bounded, [.. plain.Results]))
                 {
-                    found = found with { Proved = true, Reason = Verifier.ProvedReason };
+                    found = found with { Proved = true, Reason = Verifier.ProvedReason, SearchInputCount = null };
                 }
                 else if (Judged(mine.Select(static r => r.Obligation.Function), bounded) is null)
                 {
@@ -244,10 +244,31 @@ public static class BoundedVerifier
             if (!found.Proved && (!allProved || Untried(found.Reason) || string.Equals(found.Reason, Limits.UncheckedCaller, StringComparison.Ordinal)
                 || string.Equals(found.Reason, Limits.NoCaller, StringComparison.Ordinal)))
             {
-                string? why = found.IsTwin && mine.Any(static r => r.Obligation.TwinListBound is not null)
-                    ? mine.FirstOrDefault(static r => !r.Proved)?.Reason : null;
-                promises.Add(why is not null || Untried(found.Reason)
-                    ? before with { Reason = before.Reason + WithBound(bounded.Bound, why ?? found.Reason) } : before);
+                ObligationResult? failure = found.IsTwin && mine.Any(static r => r.Obligation.TwinListBound is not null)
+                    ? mine.FirstOrDefault(static r => !r.Proved) : null;
+                if (failure is not null)
+                {
+                    string why = failure.Reason;
+                    if (before.SearchInputCount is not null && failure.SearchInputCount is not null)
+                    {
+                        int note = why.LastIndexOf("; a search also ran ", StringComparison.Ordinal);
+                        if (note >= 0)
+                        {
+                            why = why[..note];
+                        }
+                    }
+
+                    promises.Add(before with
+                    {
+                        Reason = before.Reason + WithBound(bounded.Bound, why),
+                        SearchInputCount = before.SearchInputCount ?? failure.SearchInputCount,
+                    });
+                }
+                else
+                {
+                    promises.Add(Untried(found.Reason) ? before with { Reason = before.Reason + WithBound(bounded.Bound, found.Reason) } : before);
+                }
+
                 continue;
             }
 
@@ -255,7 +276,7 @@ public static class BoundedVerifier
             {
                 List<ObligationResult> comparisons = [.. mine.Where(static r => r.Obligation.TwinComparison)];
                 promises.Add(Reachable(comparisons, bounded.Effort)
-                    ? before with { Bound = bounded.Bound, Reason = BoundedTwins.Describe(listBound) }
+                    ? before with { Bound = bounded.Bound, Reason = BoundedTwins.Describe(listBound), SearchInputCount = null }
                     : before with { Reason = before.Reason + Unreached(bounded.Bound) });
                 continue;
             }
@@ -271,11 +292,11 @@ public static class BoundedVerifier
             {
                 if (found.IsTwin && TwinPromotionFailure(program, mine, twinOwners, bounded) is { } failure)
                 {
-                    promises.Add(before with { Bound = bounded.Bound, Reason = failure + TwinNotRun });
+                    promises.Add(before with { Bound = bounded.Bound, Reason = failure + TwinNotRun, SearchInputCount = null });
                     continue;
                 }
 
-                promises.Add(found with { Reason = Verifier.ProvedReason });
+                promises.Add(found with { Reason = Verifier.ProvedReason, SearchInputCount = null });
                 continue;
             }
 
@@ -286,7 +307,9 @@ public static class BoundedVerifier
             }
 
             string reason = cut + (found.Proved ? string.Empty : "; " + found.Reason);
-            promises.Add(Reachable(mine, bounded.Effort) ? before with { Bound = bounded.Bound, Reason = reason } : before with { Reason = before.Reason + Unreached(bounded.Bound) });
+            promises.Add(Reachable(mine, bounded.Effort)
+                ? before with { Bound = bounded.Bound, Reason = reason, SearchInputCount = found.Proved ? null : found.SearchInputCount }
+                : before with { Reason = before.Reason + Unreached(bounded.Bound) });
         }
 
         var overflows = new List<OverflowVerdict>();
@@ -309,8 +332,8 @@ public static class BoundedVerifier
             {
                 List<ObligationResult> mine = [.. bounded.Report.Results.Where(r => ReferenceEquals(r.Obligation.Operation, found.Operation))];
                 overflows.Add(Judged([found.Function], bounded) is not { } reason
-                    ? found with { Reason = Verifier.ProvedReason }
-                    : Reachable(mine, bounded.Effort) ? before with { Bound = bounded.Bound, Reason = reason }
+                    ? found with { Reason = Verifier.ProvedReason, SearchInputCount = null }
+                    : Reachable(mine, bounded.Effort) ? before with { Bound = bounded.Bound, Reason = reason, SearchInputCount = null }
                     : before with { Reason = before.Reason + Unreached(bounded.Bound) });
             }
         }
@@ -345,13 +368,13 @@ public static class BoundedVerifier
             string? cut = Judged([found.Function], bounded);
             if (found.Proved && cut is null)
             {
-                asserts.Add(found with { Reason = Verifier.ProvedReason });
+                asserts.Add(found with { Reason = Verifier.ProvedReason, SearchInputCount = null });
                 continue;
             }
 
             string reason = (cut ?? Reason(bounded.Bound, loops: true, recursion: false)) + (found.Proved ? string.Empty : "; " + found.Reason);
             asserts.Add(Reachable(mine, bounded.Effort)
-                ? before with { Bound = bounded.Bound, Reason = reason }
+                ? before with { Bound = bounded.Bound, Reason = reason, SearchInputCount = found.Proved ? null : found.SearchInputCount }
                 : before with { Reason = before.Reason + Unreached(bounded.Bound) });
         }
 

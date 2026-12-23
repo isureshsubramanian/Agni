@@ -41,6 +41,8 @@ public static class Verdicts
 
 public sealed record SheetPromise(string Kind, string Text, Verdict Verdict, string Reading, TextSpan Span)
 {
+    public string? DisplayText { get; init; }
+
     public string? InheritedFrom { get; init; }
 
     public bool AcceptedLower { get; init; }

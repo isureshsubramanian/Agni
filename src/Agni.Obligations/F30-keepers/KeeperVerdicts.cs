@@ -4,6 +4,8 @@ namespace Agni.Obligations;
 
 public sealed record KeeperVerdict(string Function, CoreCheck Check, bool Proved, string Reason)
 {
+    public int? SearchInputCount { get; init; }
+
     public Counterexample? Counterexample { get; init; }
 
     public int? Bound { get; init; }
@@ -34,12 +36,13 @@ public static class KeeperVerdicts
     }
 
     internal static List<KeeperVerdict> Judge(
-        CoreProgram program, IReadOnlyList<FunctionSummary> functions, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops, IReadOnlySet<string>? only)
+        CoreProgram program, IReadOnlyList<FunctionSummary> functions, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops, IReadOnlySet<string>? only, CancellationToken cancellationToken = default)
     {
         var verdicts = new List<KeeperVerdict>();
         var summaries = functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
         foreach (CoreFunction function in program.Functions)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (CoreWalk.IsPromiseHelper(function.Name) || !summaries.TryGetValue(function.Name, out FunctionSummary? summary)
                 || !Verifier.IsNamedOrLifted(function.Name, only))
             {
@@ -48,6 +51,7 @@ public static class KeeperVerdicts
 
             foreach (CoreCheck check in ChecksOf(function))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 verdicts.Add(One(program, function, check, summary, results, loops));
             }
         }
@@ -82,7 +86,7 @@ public static class KeeperVerdicts
 
         if ((mine.FirstOrDefault(static r => !r.Proved && !r.ReliesOnUnproved) ?? mine.FirstOrDefault(static r => !r.Proved)) is { } failed)
         {
-            return new KeeperVerdict(function.Name, check, false, failed.Reason);
+            return new KeeperVerdict(function.Name, check, false, failed.Reason) { SearchInputCount = failed.SearchInputCount };
         }
 
         LoopVerdict? weak = loops.FirstOrDefault(l => l.Promise.IsInvariant && !l.Proved && !l.OthersRetried
@@ -124,13 +128,13 @@ public static class KeeperVerdicts
             string? cut = judged([found.Function]);
             if (found.Proved && cut is null)
             {
-                merged.Add(found with { Reason = Verifier.ProvedReason });
+                merged.Add(found with { Reason = Verifier.ProvedReason, SearchInputCount = null });
                 continue;
             }
 
             string reason = (cut ?? BoundedVerifier.Reason(bound, loops: true, recursion: false)) + (found.Proved ? string.Empty : "; " + found.Reason);
             merged.Add(reachable(mine)
-                ? before with { Bound = bound, Reason = reason }
+                ? before with { Bound = bound, Reason = reason, SearchInputCount = found.Proved ? null : found.SearchInputCount }
                 : before with { Reason = before.Reason + BoundedVerifier.Unreached(bound) });
         }
 

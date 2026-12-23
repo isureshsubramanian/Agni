@@ -407,17 +407,17 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
 ## Checking promises: `agni verify` and `agni test --generated`
 
 - An Agni library call must satisfy its published `requires`. Only recorded Proved library
-  `ensures` supply assumptions. `agni audit` lists them, and the approval lock counts and
-  tracks them by package and version. `agni verify --libraries` re-verifies the packaged sources
-  and stops before reporting caller verdicts if public signatures, type declarations (including range rules), type rules, keeper rules, promise verdicts, or interface coverage differ from the package record ([AGNI3628](PROOF-MESSAGES.md#libraries-and-the-proof-cache)).
+  `ensures` supply assumptions. `agni audit` lists them and reports Guarded package postconditions
+  separately under `Guarded library promises checked at run time`. The audit trust total excludes
+  those Guarded promises. The approval lock records both verdicts by package and version, counts both in its assumption total, and asks for re-approval (`AGNI3629`) when one changes.
+  `agni verify --libraries` re-verifies the packaged sources and stops before reporting caller verdicts if public signatures, type declarations (including range rules), type rules, keeper rules, promise verdicts, or interface coverage differ from the package record ([AGNI3628](PROOF-MESSAGES.md#libraries-and-the-proof-cache)).
 - Check, verify and program builds put kernel-accepted proofs in `.agni/cache` beside the project file
   or beside the source file. The kernel re-checks a cached certificate before use, so
   caching never changes an answer. `--no-cache` and a set `CI` variable disable reads and writes.
-- `agni test file.agni --generated` runs no written tests. Each function with an `ensures` line, a fit check in its body, or a `requires` line whose check holds a fit check gets generated inputs; such a function with no parameters is called once. A function with none of these, `main` included, is never called, so a stop inside it is not reported. Agni screens inputs against the type rules and `requires` lines, then runs the eligible ones (the same inputs every run: the seed defaults to 1 and is shown in the result; `--seed <n>` changes it). The default target is 100 runs per function; explicit length attempts can exceed it. `TESTED` means no tested input stopped execution or broke a promise (the verdict Tested, not a proof); `BROKEN` shows the smallest input that still stops (shrunk) and the stop message, and the failing call is added to the end of the file as an ordinary test named `<function> generated failing input`, so `agni test` repeats it until the function is fixed. This write happens without `--save`; only a twin failure waits for `--save`, and without it its line says `not saved: ...` with the command to save it. When a failure cannot be saved, the line says why. Any stop counts, overflow included, and so does a fit failure inside a `requires` line. Bound inputs with `requires` (`requires x >= 0 and x <= 1000`). The exact lines and every `NOT TESTED` reason are in [agni test --generated](PROOF-MESSAGES.md#agni-test---generated).
+- `agni test file.agni --generated` runs no written tests. Each function with an `ensures` line, a fit check in its body, or a `requires` line whose check holds a fit check gets generated inputs; such a function with no parameters is called once. A function with none of these, `main` included, is never called, so a stop inside it is not reported. This is by design, as in Go, Rust and C# test tools, because `main` usually prints, reads files or waits for input: to check it, give it an `ensures` line, write a test, or run the program. The report says `main was called.` or `main was not called.` Agni screens inputs against the type rules and `requires` lines, then runs the eligible ones (the same inputs every run: the seed defaults to 1 and is shown in the result; `--seed <n>` changes it). The default target is 100 valid runs per function. When most sampled inputs fail a `requires` line, Agni can try up to 20 times the target in ordinary samples (2,000 by default). If it reaches that cap, it reports the inputs that ran or why none ran and continues to the next function. The timeout reports how many inputs ran for the interrupted function. Explicit length attempts can exceed the target. `TESTED` means no tested input stopped execution or broke a promise (the verdict Tested, not a proof); `BROKEN` shows the smallest input that still stops (shrunk) and the stop message, and the failing call is added to the end of the file as an ordinary test named `<function> generated failing input`, so `agni test` repeats it until the function is fixed. This write happens without `--save`; only a twin failure waits for `--save`, and without it its line says `not saved: ...` with the command to save it. When a failure cannot be saved, the line says why. Program stops count, including overflow, growth past the list or text size limit, and fit failures inside a `requires` line. Inputs that exceed the interpreter’s 10,000-call depth limit are skipped with a message. Bound inputs with `requires` (`requires x >= 0 and x <= 1000`). The exact lines and every `NOT TESTED` reason are in [agni test --generated](PROOF-MESSAGES.md#agni-test---generated).
 
-  Generated tests first try lengths from direct comparisons between a list, set, map or Text parameter's `.length` and a written Int in a `requires` line: the written length for equality and inclusive bounds, the adjacent permitted length for a strict bound, and both ends of a written interval. Text lengths count Unicode code points. These attempts come before ordinary sampling, even when the requested sample count is smaller than the number of length choices. Every candidate still has to pass screening before the function runs. A requested length above 4,096, or one the generator cannot make exactly, leaves the function `NOT TESTED` if no failure is found.
-
-  Generated inputs include whole numbers, floats, text, booleans, bytes, records, choices, `T?`, lists, maps and sets, including supported nested values and range types. Ordinary generation makes lists and sets of up to eight items, maps of up to six entries, and Text of up to eight code points. After input discards outnumber runs, the fallback planner can try sizes from zero to ten for list and set parameters in a function with a `requires` line or for those parameters with range metadata. It can reuse lengths from earlier inputs that ran. Duplicates can reduce ordinary set and map sizes. Range types constrain Int, Float, Text and Byte values. Use `requires` to constrain a collection length. Async functions (`async fn`) can be tested too. Functions with unconstrained type parameters or generic functions whose type parameters lack test examples, sequence (`Seq`) or function inputs, or calls to .NET in the body or in a `requires` line are `NOT TESTED`. This also applies to inputs with `ForeignError`, keepers declared in another file, or interfaces with no record the generator can provide. The report gives the reason. Exit code 1 when one is broken.
+  Generated tests first try lengths from direct comparisons between a list, set, map or Text parameter's `.length` and a written Int in a `requires` line: the written length for equality and inclusive bounds, the adjacent permitted length for a strict bound, and both ends of a written interval within the planning limits. Text lengths count Unicode code points. These attempts come before ordinary sampling, even when the requested sample count is smaller than the number of length choices. Every candidate still has to pass screening before the function runs. The generator tries the shortest planned length for each parameter first. It mixes ordinary text samples with large lengths from lower bounds and equality. An upper bound alone never adds a text length above 4,096 to the plan. Lists, maps, sets and Text have a generation limit of 1,000,000 items, entries or code points, as appropriate. For values longer than 4,096, each shrinking pass tries the empty value, the two halves, and the value with a quarter, an eighth and so on down to one item, entry or code point removed from its end. A shown input longer than 200 characters is cut short, and a failing input whose test would pass 20,000 characters is not saved. A requested length past its limit or an exact length the generator cannot make leaves the function `NOT TESTED` if no failure is found.
+  Generated inputs include whole numbers, floats, text, booleans, bytes, records, choices, `T?`, lists, maps and sets, including supported nested values and range types. Ordinary generation makes lists and sets of up to eight items, maps of up to six entries, and Text of up to eight code points. After input discards outnumber runs, the fallback planner can try sizes from zero to ten for list and set parameters in a function with a `requires` line or for those parameters with range metadata. It can reuse lengths up to 4,096 from earlier inputs that ran. Duplicates can reduce ordinary set and map sizes. Range types constrain Int, Float, Text and Byte values. Use `requires` to constrain a collection length. Async functions (`async fn`) can be tested too. Functions with unconstrained type parameters or generic functions whose type parameters lack test examples, sequence (`Seq`) or function inputs, or calls to .NET in the body or in a `requires` line are `NOT TESTED`. This also applies to inputs with `ForeignError`, keepers declared in another file, or interfaces with no record the generator can provide. The report gives the reason. Exit code 1 when one is broken.
 - `agni verify file.agni`: `Broken` is shown only after Agni ran the function with the inputs it
   found and saw the same stop; the line under it gives the inputs and the stop message follows
   ([Broken lines](PROOF-MESSAGES.md#broken-lines)). A call in a `test` block that breaks a
@@ -437,7 +437,7 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
   A `not sure` line may say candidate inputs ran without failing. Unproved or broken ordinary promises retain their run-time checks. `agni verify` exits with 1 if anything is Broken, otherwise 0, even if much is `not sure`.
   Agents may use Broken inputs to fix code. Use `--save` only when asked; it confirms inputs
   in compiled tests and saves confirmed failures as tests (a broken test block is already a test,
-  and a broken call in `main` is already in the file, so nothing is added for them). A `Broken`
+  and a broken call in `main` is already in the file, so nothing is added for them). A save writes a complete new copy of the file and swaps it in, so a crash never leaves a half-written file; the copy keeps the file's read and write permissions (on Windows also its access lists) but not hard links, its owner or extended attributes. A `Broken`
   inside a function value stays `Broken` with `--compiled` or `--save`, with a note that it could not
   be confirmed in compiled code or saved as a test (a test cannot call a function value by name;
   [Notes under Broken](PROOF-MESSAGES.md#notes-under-broken)). The summary line counts promises and arithmetic checks, then loop promises (each `invariant` and loop `decreases` line), asserts, range fit checks and keeper invariant checks when present ([The verify report](PROOF-MESSAGES.md#the-verify-report)), and `--json` lists arithmetic checks under `"arithmetic"`. In the built .NET program only `pub fn`s are public methods; every other function (including `main`) is `internal`, so C# callers can enter Agni code only through a `pub fn`'s checked entry.
@@ -503,6 +503,11 @@ arithmetic check is still checked every time the program runs.
 - **Very large functions and expressions are slow to verify.** In Agni 1.0 a single function of
   hundreds of statements, or a single expression with tens of thousands of operators, can make
   `agni verify` slow and use a lot of memory. Split such code into smaller functions.
+  A chain of hundreds of whole-number `let` lines proves quickly when the promise gives a range
+  (`ensures result >= -7500 and result <= 158500`), even with several inputs; a promise that ties
+  the result exactly to two or more inputs (`ensures result == 151 * x - 150 * y`) may stay `not sure`
+  after a few dozen steps, and `assert` lines between them do not help: move each stretch of about
+  20 steps into a helper function whose `ensures` states what it computes, and call the helpers.
 - **`a * b` of two unknown values fits only when both sides have known limits.** The limits
   come from range types, `requires`, loop facts and `invariant` lines. With `type Quantity = Int
   where value >= 0 and value <= 1000000` and `type Price = Int where value >= 0 and value <=
@@ -627,10 +632,10 @@ the failure. For example, adding 1.0 to 9007199254740992.0 leaves it unchanged.
 For a fit check, `x = 9.223372036854776e18` can reproduce a `.round()` overflow.
 For whole-number input slots that the breaking-input search varies, its candidates
 include numbers written in the function, its own and inherited promises, and
-arguments to its calls. It includes the whole number one below and one above
-each such number when they fit the input type. A search note for an unconfirmed
-failure lists the input tuples the search actually ran after screening, in run
-order.
+arguments to its calls, plus the whole number one below and one above each such
+number when they fit the input type. A search note for an unconfirmed failure shows
+up to the first five input tuples run after screening, in order, then `(1,234 more)`
+when there are more; `searchInputCount` in `verify --json` gives their total.
 A failed lemma stays `not sure`.
 
 ## Type facts on the contract sheet
@@ -662,6 +667,10 @@ Type rules declared in the file that no function header reaches come after the t
 
 ## The approval lock
 
+On the contract sheet for a package caller, the `Taken on trust` total counts the Proved package
+postconditions used by the caller. Guarded package postconditions are checked at run time and
+appear separately. In the JSON sheet they appear in `guardedLibraryPromises`.
+
 People approve promises; you do not. When `name.baseline.json` sits next to `name.agni`, it is
 the approval file. `agni check`, `agni build` and `agni run` refuse the file until
 the sheet matches the approved contracts: a changed promise (`AGNI3040`), a new one (`AGNI3041`), a removed one (`AGNI3042`), a
@@ -671,6 +680,7 @@ one `AGNI3042`. A baseline written before type facts existed has no `"typeFacts"
 approving no type rules, so every type rule on the sheet is reported as new (`AGNI3041`) until a
 person approves the sheet once; `--approve` lists them as added. Spacing and code inside a function do not count, except helpers that promises and type rules call (below).
 Never write, edit or delete a baseline file yourself. Put the approved promise back or ask a person to run `agni contracts name.agni --approve`, which writes the baseline and lists what changed. Only people approve. A new `foreign` binding is reported as `AGNI3044` alone.
+A refused `--approve` leaves the baseline as it was (AGNI3441 still records `--seen` marks); an unreadable or damaged one gives `AGNI3046` until a person restores the reviewed copy.
 `agni assist` can write checked new functions with `requires`, `ensures`, `invariant` or `decreases` and new `type ... where` rules if verification finds nothing newly Broken and the lock allows the other changes.
 The baseline holds the pending marks. `agni audit` lists them as "added by assist, waiting for review" and exits 1 until a person runs `agni contracts --approve`. New or stronger contracts on existing functions still need prior approval.
 
@@ -699,7 +709,11 @@ contract sheet). Put the old promise back, or fix the caller; a person approves 
 
 A person may list functions as important in the baseline (`"important": ["withdraw"]`). An
 important function needs two different names recorded by people with `--approve --by <name>`;
-fewer than two names is refused (`AGNI3100`), and a listed name with no function is refused (`AGNI3101`). **In Agni 1.0 this two-approver flow cannot be completed with the documented commands:** `--approve` of a file with an important function also needs a quality record with specification checks and a second opinion in the baseline (`AGNI3440`, see [Promise quality](#promise-quality)), and no command writes such a record (`agni spec --second-opinion` changes no file). Tell the person that an important function blocks approval of its file. When a baseline exists and a broken
+fewer than two names is refused (`AGNI3100`). Its hint names the first approver when there are
+zero names and the second approver when there is one. A listed name with no function is refused
+(`AGNI3101`). Run `agni spec file.agni --second-opinion` before the two reviewers approve.
+Approval needs the saved checks and a usable second opinion for the current promise
+(`AGNI3440`, see [Promise quality](#promise-quality)). When a baseline exists and a broken
 promise stops `agni run`, that promise is flagged for re-review in the baseline (`"reReview"`), and
 `agni audit file.agni` lists every flag; before a baseline exists, a stop creates no baseline and leaves no flag (set `AGNI_STOP_REPORT=<file>` while running to record stops for `agni audit file.agni --stops <file>`). Only a person clears a flag with
 `agni contracts file.agni --clear <function>`; for an important function the person adds
@@ -725,34 +739,15 @@ This holds for every declared type rule, even one no function uses: adding one i
 
 ## Promise quality
 
-Run `agni spec file.agni` to find conflicting requirements, promises that admit any result,
-and gaps in input cases or result parts, for that file's functions; calls into other files of the program use their promises. Each wrong version shown differs from the real body
-on a tried input yet meets the promise in proof or generated tests; a Tested-only version is
-labelled “not proved”. The score counts the wrong versions caught: all is strong, at least
-half fair, fewer weak, none tried no rating. Suggestions give a checked stronger promise or
-point to `agni contracts file.agni --examples`. Wrong versions and gaps are capped at eight
-each; the checks share a 200,000,000-work-unit budget per file. Skipped probes give reasons
-(`old(...)`, `mut` or `owned` parameters, async or generic functions, lemmas, and functions inside a record, choice or keeper).
+Run `agni spec file.agni` to find conflicting requirements, promises that admit any result, and gaps in input cases or result parts, for that file's functions; calls into other files of the program use their promises. Each wrong version shown differs from the real body on a tried input yet meets the promise in proof or generated tests; a Tested-only version is labelled “not proved”. The score counts the wrong versions caught: all is strong, at least half fair, fewer weak, none tried no rating. Suggestions give a checked stronger promise or point to `agni contracts file.agni --examples`. Wrong versions and gaps are capped at eight each; the checks share a 200,000,000-work-unit budget per file. Skipped probes give reasons (`old(...)`, `mut` or `owned` parameters, async or generic functions, lemmas, and functions inside a record, choice or keeper).
 
-Set `AGNI_MODEL_A` and `AGNI_MODEL_B` to executable paths: JSON request on standard input,
-text reply on standard output, 120-second limit, Ctrl+C honoured, replies over 4,000
-characters refused. A model can read the promise back to compare with the intent line.
-`--second-opinion` asks both models separately for promise lines from the header, intent
-and type rules, and compares them with each other and the file (one retry on a compile error).
+Set `AGNI_MODEL_A` and `AGNI_MODEL_B` to executable paths: JSON request on standard input, text reply on standard output, 120-second limit, Ctrl+C honoured, replies over 4,000 characters refused. A model can read the promise back to compare with the intent line. If read-back fails, `agni spec` prints one `read-back not done for <function>: <reason>` line for that function. With `--json`, the status goes to standard error. `--second-opinion` asks both models separately for promise lines from the header, intent and type rules, and compares them with each other and the file (one retry on a compile error).
 
-`spec` reads the source and baseline and changes no file. It exits 0 with no open findings, 1 for open findings,
-impossible requirements or source errors, and 2 for usage errors. Approval of an important function needs a
-current baseline quality record with specification checks run and a usable second opinion; in
-Agni 1.0 no command writes that record, so such an approval is always refused with `AGNI3440`
-(see [The approval lock](#the-approval-lock)).
-Both approvers acknowledge each open finding (optional for other functions) with
-`agni contracts file.agni --approve --by <name> --seen <finding-id>`; `--seen id1,id2` marks
-several, `--seen all` every open one (none open: nothing recorded). The ids are those
-`--approve` finds, which can differ from the ids `agni spec` printed. A single unknown id is
-error `AGNI3441` (exit 1); unknown ids in a list of two or more are a usage error (exit 2) naming
-them. Either way nothing is recorded. Seen findings stay in the text with
-a mark; impossible requirements stay open, also under `all`. Changing the promise invalidates
-the record. The approval command reads it from the baseline, so the report alone cannot satisfy it.
+`spec` saves quality results for the important functions it checks when the baseline already lists them. It updates only the baseline's `quality` section and keeps acknowledgements for findings that are still open with the same id for the current promise. A promise change makes the saved record stale. A run without a usable second opinion saves the checks and keeps the saved opinion and its acknowledged findings while the promise is unchanged. Approval reports which part of the current record is missing (`AGNI3440`). When the baseline cannot be written (for example, it is read-only), `spec` prints why on standard error, saves nothing and keeps its exit code. Every command that writes the baseline first checks that no other command changed it since it was read; if one did, nothing is written and the message says to run the command again (`agni run` tries again by itself when it flags a stop).
+
+`spec` exits 0 with no open findings, 1 for open findings, impossible requirements or source errors, and 2 for usage errors. When fewer than two models are configured, `spec --second-opinion` still saves checks for important functions and exits 2.
+
+After reviewing the findings from `agni spec file.agni --second-opinion`, each of two people runs `agni contracts file.agni --approve --by <name> --seen <finding-id>` for the current findings. Use `--seen id1,id2` for several findings or `--seen all` for all open findings except impossible requirements. When findings await a second reviewer, the first approval attempt returns `AGNI3441` and records that reviewer's marks. The second reviewer can then approve. The first reviewer runs `agni contracts file.agni --approve --by <name>` again to save their approval name and complete the two-name lock. Acknowledgements are optional for other functions. For important functions the finding ids come from the saved quality record. A single unknown id is `AGNI3441` (exit 1). An unknown id in a list of two or more is a usage error (exit 2) naming the unknown ids. Either way nothing is recorded. Seen findings stay in the text with a mark. Impossible requirements stay open in spec output and require an explicit id if acknowledged.
 
 ## Editing with `agni edit`
 

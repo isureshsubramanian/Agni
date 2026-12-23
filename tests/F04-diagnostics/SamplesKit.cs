@@ -10,9 +10,9 @@ namespace Agni.Tests.Diagnostics;
 
 internal static class SamplesKit
 {
-    public static readonly string[] NotProducibleYet = ["AGNI0001", "AGNI2207", "AGNI3045", "AGNI3187", "AGNI3623", "AGNI3672", "AGNI3673", "AGNI3674", "AGNI3675", "AGNI3677", "AGNI3680"];
+    public static readonly string[] NotProducibleYet = ["AGNI0001", "AGNI2207", "AGNI3045", "AGNI3187", "AGNI3623", "AGNI3672", "AGNI3673", "AGNI3674", "AGNI3675", "AGNI3677", "AGNI3680", "AGNI3681"];
 
-    public static readonly IReadOnlyDictionary<string, (int Line, int Column, string? Text)> DocumentedPositions = new Dictionary<string, (int Line, int Column, string? Text)>(StringComparer.Ordinal)
+    public static readonly IReadOnlyDictionary<string, (int? Line, int? Column, string? Text)> DocumentedPositions = new Dictionary<string, (int? Line, int? Column, string? Text)>(StringComparer.Ordinal)
     {
         ["AGNI1001"] = (2, 19, "#"),
         ["AGNI1002"] = (2, 18, ";"),
@@ -147,15 +147,15 @@ internal static class SamplesKit
         ["AGNI3042"] = (2, 4, "with_tip"),
         ["AGNI3043"] = (4, 5, "ensures result >= n"),
         ["AGNI3044"] = (3, 5, "fn Min(a: Int, b: Int) -> Int"),
-        ["AGNI3046"] = (1, 1, ""),
+        ["AGNI3046"] = (null, null, null),
         ["AGNI3080"] = (6, 8, "tax_cents"),
-        ["AGNI3081"] = (1, 1, ""),
+        ["AGNI3081"] = (null, null, null),
         ["AGNI3100"] = (2, 4, "withdraw"),
-        ["AGNI3101"] = (1, 1, ""),
-        ["AGNI3102"] = (1, 1, ""),
-        ["AGNI3103"] = (1, 1, ""),
-        ["AGNI3440"] = (1, 1, ""),
-        ["AGNI3441"] = (1, 1, ""),
+        ["AGNI3101"] = (null, null, null),
+        ["AGNI3102"] = (null, null, null),
+        ["AGNI3103"] = (null, null, null),
+        ["AGNI3440"] = (3, 5, "requires amount > 0 and amount <= balance"),
+        ["AGNI3441"] = (null, null, null),
         ["AGNI3140"] = (2, 12, "forall"),
         ["AGNI3141"] = (2, 25, "n"),
         ["AGNI3142"] = (7, 9, "decreases"),

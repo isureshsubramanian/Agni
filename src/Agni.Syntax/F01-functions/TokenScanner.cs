@@ -21,19 +21,22 @@ internal sealed partial class TokenScanner
     private double _floatValue;
     private string? _decodedText;
 
-    public TokenScanner(SourceFile file)
-        : this(file, 0)
+    public TokenScanner(SourceFile file, CancellationToken cancellationToken = default)
+        : this(file, 0, cancellationToken)
     {
     }
 
-    private TokenScanner(SourceFile file, int fixDepth)
+    private TokenScanner(SourceFile file, int fixDepth, CancellationToken cancellationToken)
     {
         _file = file;
         _text = file.Text;
         _fixDepth = fixDepth;
+        _cancellationToken = cancellationToken;
     }
 
     private readonly int _fixDepth;
+
+    private readonly CancellationToken _cancellationToken;
 
     public IReadOnlyList<Diagnostic> Diagnostics => _diagnostics;
 
@@ -41,6 +44,7 @@ internal sealed partial class TokenScanner
     {
         while (true)
         {
+            _cancellationToken.ThrowIfCancellationRequested();
             int fullStart = _pos;
             SkipLeadingTrivia();
             if (_pos >= _text.Length)
@@ -388,7 +392,9 @@ internal sealed partial class TokenScanner
             DiagnosticCodes.UnknownEscape,
             TextSpan.FromBounds(start, _pos),
             $"'{_text.AsSpan(start, _pos - start)}' is not an escape. The escapes are \\\" \\\\ \\n \\t \\{{ \\}} and \\u{{...}}.",
-            Fix("Keep the backslash itself", new TextSpan(start, 1), "\\\\", machineSafe: false));
+            c == 'r'
+                ? Fix("Write a carriage return as \\u{D}", new TextSpan(start, 2), "\\u{D}", machineSafe: false)
+                : Fix("Keep the backslash itself", new TextSpan(start, 1), "\\\\", machineSafe: false));
     }
 
     private void ScanCharacterNumber(int start)

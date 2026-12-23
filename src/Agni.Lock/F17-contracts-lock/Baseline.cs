@@ -80,10 +80,10 @@ public sealed record Baseline(
         return Path.ChangeExtension(sourcePath, null) + Extension;
     }
 
-    public static Task WriteTextAtomicallyAsync(string path, string text, CancellationToken cancellationToken) =>
-        WriteBytesAtomicallyAsync(path, new System.Text.UTF8Encoding(false).GetBytes(text), cancellationToken);
+    public static Task WriteTextAtomicallyAsync(string path, string text, string? readText, CancellationToken cancellationToken) =>
+        WriteBytesAtomicallyAsync(path, new System.Text.UTF8Encoding(false).GetBytes(text), readText, cancellationToken);
 
-    public static async Task WriteBytesAtomicallyAsync(string path, byte[] bytes, CancellationToken cancellationToken)
+    public static async Task WriteBytesAtomicallyAsync(string path, byte[] bytes, string? readText, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(bytes);
@@ -97,6 +97,22 @@ public sealed record Baseline(
         {
             await File.WriteAllBytesAsync(temporary, bytes, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
+            string? current;
+            try
+            {
+                current = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+            {
+                current = null;
+            }
+
+            if (!string.Equals(current, readText, StringComparison.Ordinal))
+            {
+                throw new BaselineChangedException(
+                    $"another command changed {Path.GetFileName(path)} while this one was working, so nothing was written. Run the command again");
+            }
+
             File.Move(temporary, path, overwrite: true);
         }
         finally
@@ -259,8 +275,9 @@ public sealed record Baseline(
                 || StringOf(item, "version") is not { Length: > 0 } version
                 || StringOf(item, "function") is not { Length: > 0 } function
                 || StringOf(item, "promise") is not { Length: > 0 } promise
-                || StringOf(item, "verdict") != "Proved"
-                || !assumptions.Add(new LibraryAssumption(library, version, function, promise, "Proved")))
+                || StringOf(item, "verdict") is not { } verdict
+                || verdict is not ("Proved" or "Guarded")
+                || !assumptions.Add(new LibraryAssumption(library, version, function, promise, verdict)))
             {
                 problems.Add("libraryAssumptions contains an invalid or duplicate library promise");
             }
@@ -521,4 +538,21 @@ public sealed record Baseline(
         item.ValueKind == JsonValueKind.Object && item.TryGetProperty(property, out JsonElement value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
+}
+
+public sealed class BaselineChangedException : IOException
+{
+    public BaselineChangedException()
+    {
+    }
+
+    public BaselineChangedException(string message)
+        : base(message)
+    {
+    }
+
+    public BaselineChangedException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
 }

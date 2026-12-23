@@ -15,6 +15,16 @@ internal static class ProgramRunner
         CancellationToken cancellationToken) =>
         RunAsync(dotnet, programPath, arguments, new Dictionary<string, string>(StringComparer.Ordinal), output, error, cancellationToken);
 
+    public static Task<int> RunAsync(
+        string dotnet,
+        string programPath,
+        IReadOnlyList<string> arguments,
+        IReadOnlyDictionary<string, string> environment,
+        TextWriter output,
+        TextWriter error,
+        CancellationToken cancellationToken) =>
+        RunAsync(dotnet, programPath, arguments, environment, output, error, false, cancellationToken);
+
     public static async Task<int> RunAsync(
         string dotnet,
         string programPath,
@@ -22,6 +32,7 @@ internal static class ProgramRunner
         IReadOnlyDictionary<string, string> environment,
         TextWriter output,
         TextWriter error,
+        bool closeInput,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(environment);
@@ -29,7 +40,7 @@ internal static class ProgramRunner
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
-            RedirectStandardInput = false,
+            RedirectStandardInput = closeInput,
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = Environment.CurrentDirectory,
@@ -49,6 +60,11 @@ internal static class ProgramRunner
 
         using var process = new Process { StartInfo = start };
         process.Start();
+        if (closeInput)
+        {
+            process.StandardInput.Close();
+        }
+
         void StopOnExit(object? sender, EventArgs e) => Stop(process);
         AppDomain.CurrentDomain.ProcessExit += StopOnExit;
         using PosixSignalRegistration onTerminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, _ => Stop(process));

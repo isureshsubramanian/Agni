@@ -19,7 +19,7 @@ internal static class SpecCommand
     public const string SecondOpinionOption = "--second-opinion";
 
     public const string Detail =
-        "Reviews what each function's promise says, without changing any file. For every function with requires or ensures lines it shows one block: "
+        "Reviews what each function's promise says. For checked important functions it saves quality results in the existing baseline. For every function with requires or ensures lines it shows one block: "
         + "requires lines that can never all be true, a promise that holds for any result, the score (how many wrong versions of the code the promise catches: "
         + "strong, fair or weak), the gaps, a suggested stronger promise, the read-back by a connected model and up to 3 example cases with the result the code gives. "
         + "It ends with a count line. With --second-opinion two model connections (AGNI_MODEL_A and AGNI_MODEL_B) each write a promise from the header and the "
@@ -49,13 +49,18 @@ internal static class SpecCommand
         string? reportPath = input.Options.GetValueOrDefault(CommandCatalog.Report.Name);
         bool secondOpinion = input.Options.ContainsKey(SecondOpinionOption);
         IReadOnlyList<IModelConnection> connections = SpecModels.Current();
-        if (secondOpinion && connections.Count < 2)
+        SyntaxTree tree = checkedProgram.EntryFile.Tree;
+        (string Name, FunctionSyntax Function)[] functions =
+            [.. SpecReport.CollectFunctions(tree).Where(static f => f.Value.Promises.Any()).Select(static f => (f.Key, f.Value))];
+
+        bool missingModels = secondOpinion && connections.Count < 2;
+        if (missingModels && (checkedProgram.HasErrors
+            || !await SpecQualityBaseline.HasImportantAsync(source.Path, functions.Select(static f => f.Name), cancellationToken).ConfigureAwait(false)))
         {
             return await AgniCommandLine.ReportUsageAsync([SecondOpinionRun.FewerThanTwoConnections], input.Json, output, error, cancellationToken)
                 .ConfigureAwait(false);
         }
 
-        SyntaxTree tree = checkedProgram.EntryFile.Tree;
         Diagnostic[] diagnostics = [.. checkedProgram.AllDiagnostics];
         if (checkedProgram.HasErrors)
         {
@@ -69,14 +74,20 @@ internal static class SpecCommand
             PrepareVerification = static program => LibraryProvided.ForProjectVerification(program, ProjectTarget.Project),
         };
         var budget = new SpecBudget();
-        (string Name, FunctionSyntax Function)[] functions =
-            [.. SpecReport.CollectFunctions(tree).Where(static f => f.Value.Promises.Any()).Select(static f => (f.Key, f.Value))];
-
         var findings = new List<SpecFinding>();
         var reports = new List<FunctionReport>();
         foreach ((string name, FunctionSyntax function) in functions)
         {
             reports.Add(await InspectAsync(spec, tree, name, function, budget, findings, cancellationToken).ConfigureAwait(false));
+        }
+
+        var checks = reports.ToDictionary(static report => report.Name, static report => report.NotChecked is null, StringComparer.Ordinal);
+        if (missingModels)
+        {
+            await ReportUnsavedAsync(await SpecQualityBaseline.SaveAsync(source.Path, checkedProgram, checks, findings, [], cancellationToken).ConfigureAwait(false),
+                error, cancellationToken).ConfigureAwait(false);
+            return await AgniCommandLine.ReportUsageAsync([SecondOpinionRun.FewerThanTwoConnections], input.Json, output, error, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
@@ -106,7 +117,9 @@ internal static class SpecCommand
             findings[i] = await SpecSteps.SuggestAsync(spec, findings[i], budget, cancellationToken).ConfigureAwait(false);
         }
 
-        IReadOnlySet<string> seen = await SpecSteps.MarkedSeenAsync(spec, tree, checkedProgram.EntryFile, findings, cancellationToken).ConfigureAwait(false);
+        await ReportUnsavedAsync(await SpecQualityBaseline.SaveAsync(source.Path, checkedProgram, checks, findings, opinion?.Records ?? [], cancellationToken).ConfigureAwait(false),
+            error, cancellationToken).ConfigureAwait(false);
+        IReadOnlySet<string> seen = await SeenFindings.SeenIdsAsync(source.Path, checkedProgram, findings, cancellationToken).ConfigureAwait(false);
         bool hasOpenFindings = findings.Any(f => IsOpen(f, seen));
         int exitCode = hasOpenFindings ? ExitCodes.Failures : ExitCodes.Success;
         if (reportPath is not null)
@@ -473,6 +486,14 @@ internal static class SpecCommand
         if (examples is { Cases.Count: 0 })
         {
             w.WriteString("examplesReason", examples.Reason);
+        }
+    }
+
+    private static async Task ReportUnsavedAsync(string? problem, TextWriter error, CancellationToken cancellationToken)
+    {
+        if (problem is not null)
+        {
+            await error.WriteLineAsync(problem.AsMemory(), cancellationToken).ConfigureAwait(false);
         }
     }
 }

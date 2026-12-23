@@ -1,3 +1,4 @@
+using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
 using Agni.Cli;
@@ -11,6 +12,8 @@ namespace Agni.Tests.Agent;
 
 internal static class AssistCommandTests
 {
+    private static readonly string[] McpToolNames = ["check", "verify", "test", "explain", "audit", "edit"];
+
     [Test]
     private static Task Assist_text_json_and_exit_codes(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
@@ -19,8 +22,113 @@ internal static class AssistCommandTests
                 ("json: the same as one object", Json_output),
                 ("exit codes: usage errors send nothing, a model program is asked", Exit_codes),
                 ("help and AGNI3653 name lemmas and new type rules", Help_and_reply_rules_include_lemmas_and_new_type_rules),
+                ("MCP initializes and lists all six tool schemas", McpListsToolsAsync),
+                ("MCP check returns the CLI's error JSON", static async rowToken =>
+                {
+                    using AssistKit kit = await OpenAsync("mcp-check", rowToken, DoubleFnWithTypeError).ConfigureAwait(false);
+                    await CompareMcpCallAsync("check", new { file = kit.Path }, ["check", kit.Path], rowToken).ConfigureAwait(false);
+                }),
+                ("MCP edit returns the CLI's approval lock refusal", static async rowToken =>
+                {
+                    using AssistKit kit = await OpenAsync("mcp-edit-lock", rowToken).ConfigureAwait(false);
+                    await kit.ApproveAsync(rowToken).ConfigureAwait(false);
+                    await CompareMcpCallAsync("edit", new { file = kit.Path, edit = "remove-line", fn = "add", line = "ensures result == a + b" },
+                        ["edit", kit.Path, "remove-line", "--fn", "add", "--line", "ensures result == a + b"], rowToken).ConfigureAwait(false);
+                    await kit.UnchangedAsync(rowToken).ConfigureAwait(false);
+                }),
+                ("an old proposal agni wrote is removed at the start and another file stops the run", static async rowToken =>
+                {
+                    using AssistKit kit = await OpenAsync("cli-old-proposal", rowToken).ConfigureAwait(false);
+                    await File.WriteAllTextAsync(kit.Proposal, "fn earlier() -> Int {\n    return 1\n}\n", rowToken).ConfigureAwait(false);
+                    (int code, _, string error) = await kit.CliAsync(new RecordedModelConnection("alpha", DoubleFn), rowToken).ConfigureAwait(false);
+                    Check.Equal(0, code, "exit code: " + error);
+                    Check.True(!File.Exists(kit.Proposal), "the old proposal is removed");
+                    Check.DoesNotContain("Move it away", error);
+
+                    using AssistKit other = await OpenAsync("cli-other-proposal", rowToken).ConfigureAwait(false);
+                    await File.WriteAllTextAsync(other.Proposal, "Notes for later: {", rowToken).ConfigureAwait(false);
+                    (int otherCode, _, string otherError) = await other.CliAsync(new RecordedModelConnection("alpha", DoubleFn), rowToken).ConfigureAwait(false);
+                    Check.Equal(2, otherCode, "exit code: " + otherError);
+                    Check.Equal("Notes for later: {", await File.ReadAllTextAsync(other.Proposal, rowToken).ConfigureAwait(false));
+                    Check.Contains("shop.agni.assist does not look like a proposal agni assist wrote", otherError);
+                }),
             ],
             cancellationToken);
+
+    private static async Task McpListsToolsAsync(CancellationToken cancellationToken)
+    {
+        const string initialize = """{"jsonrpc":"2.0","id":"init","method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}""";
+        const string initialized = """{"jsonrpc":"2.0","method":"notifications/initialized"}""";
+        const string list = """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""";
+        using var inputBytes = new MemoryStream(Encoding.UTF8.GetBytes(string.Join('\n', initialize, initialized, list)));
+        using var outputBytes = new MemoryStream();
+        using var input = new StreamReader(inputBytes, Encoding.UTF8);
+        using var output = new StreamWriter(outputBytes, new UTF8Encoding(false), leaveOpen: true);
+        using var error = new StringWriter();
+        Check.Equal(0, await McpServer.RunAsync(input, output, error, cancellationToken).ConfigureAwait(false));
+        Check.Equal(string.Empty, error.ToString());
+        string[] lines = Encoding.UTF8.GetString(outputBytes.ToArray()).TrimEnd().Split('\n');
+        Check.Equal(2, lines.Length);
+        using JsonDocument handshake = JsonDocument.Parse(lines[0]);
+        Check.Equal("init", handshake.RootElement.GetProperty("id").GetString());
+        JsonElement result = handshake.RootElement.GetProperty("result");
+        Check.Equal("2025-11-25", result.GetProperty("protocolVersion").GetString());
+        Check.Equal("agni", result.GetProperty("serverInfo").GetProperty("name").GetString());
+        Check.Equal(AgniCommandLine.Version, result.GetProperty("serverInfo").GetProperty("version").GetString());
+        Check.Equal(JsonValueKind.Object, result.GetProperty("capabilities").GetProperty("tools").ValueKind);
+        using JsonDocument listing = JsonDocument.Parse(lines[1]);
+        Check.Equal(2, listing.RootElement.GetProperty("id").GetInt32());
+        JsonElement.ArrayEnumerator tools = listing.RootElement.GetProperty("result").GetProperty("tools").EnumerateArray();
+        Check.SameItems(McpToolNames,
+            tools.Select(tool => tool.GetProperty("name").GetString()!).ToArray());
+        foreach (JsonElement tool in tools)
+        {
+            JsonElement schema = tool.GetProperty("inputSchema");
+            Check.Equal("object", schema.GetProperty("type").GetString());
+            Check.Equal("string", schema.GetProperty("properties").GetProperty("file").GetProperty("type").GetString());
+        }
+    }
+
+    private static async Task CompareMcpCallAsync(string name, object arguments, string[] cli, CancellationToken cancellationToken)
+    {
+        using var expected = new StringWriter();
+        using var error = new StringWriter();
+        Check.Equal(1, await AgniCommandLine.RunAsync([.. cli, "--json"], expected, error, cancellationToken).ConfigureAwait(false));
+        if (name == "edit")
+        {
+            Check.Contains("approval lock refused it", expected.ToString());
+        }
+
+        string request = JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 3, method = "tools/call", @params = new { name, arguments } });
+        using var requests = new AnonymousPipeServerStream(PipeDirection.In);
+        using var responses = new AnonymousPipeServerStream(PipeDirection.Out);
+        using var send = new AnonymousPipeClientStream(PipeDirection.Out, requests.ClientSafePipeHandle);
+        using var receive = new AnonymousPipeClientStream(PipeDirection.In, responses.ClientSafePipeHandle);
+        using var input = new StreamReader(requests, Encoding.UTF8, leaveOpen: true);
+        using var output = new StreamWriter(responses, new UTF8Encoding(false), leaveOpen: true);
+        Task<int> serving = McpServer.RunAsync(input, output, error, cancellationToken);
+        try
+        {
+            using var writer = new StreamWriter(send, new UTF8Encoding(false), leaveOpen: true);
+            using var reader = new StreamReader(receive, Encoding.UTF8, leaveOpen: true);
+            await writer.WriteLineAsync(request.AsMemory(), cancellationToken).ConfigureAwait(false);
+            await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+            using JsonDocument response = JsonDocument.Parse(await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) ?? string.Empty);
+            Check.Equal(3, response.RootElement.GetProperty("id").GetInt32());
+            JsonElement result = response.RootElement.GetProperty("result");
+            Check.True(result.GetProperty("isError").GetBoolean(), "the tool exit code indicates failure");
+            JsonElement content = result.GetProperty("content").EnumerateArray().Single();
+            Check.Equal("text", content.GetProperty("type").GetString());
+            Check.Equal(expected.ToString(), content.GetProperty("text").GetString(), "the full CLI JSON");
+        }
+        finally
+        {
+            await send.DisposeAsync().ConfigureAwait(false);
+            Check.Equal(0, await serving.ConfigureAwait(false));
+        }
+
+        Check.Equal(string.Empty, error.ToString());
+    }
 
     private static async Task Text_output(CancellationToken cancellationToken)
     {

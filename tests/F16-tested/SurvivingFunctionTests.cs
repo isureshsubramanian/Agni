@@ -55,6 +55,30 @@ internal static class SurvivingFunctionTests
                     Check.Equal(1, Caught(report, "list_edge", "ensures result != 9").InputsTried, "list endpoint is tried before sampling");
                     Check.Equal(1, Caught(report, "set_exact", "ensures result != 7").InputsTried, "exact set length is tried before sampling");
                 }),
+                ("shared budget for set item range checks", static async rowToken =>
+                {
+                    GeneratedReport report = await RunAsync("""
+                        fn valid(n: Int) -> Bool { return n >= 0 or n < 0 }
+                        fn pair(n: Int) -> Bool { return valid(n) and valid(n) }
+                        fn slow(n: Int) -> Bool { return pair(n) and pair(n) }
+                        type Key = Int where slow(value)
+
+                        fn one(xs: Set<Key>) -> Int
+                            requires xs.length == 1
+                            ensures result > 0
+                        { return xs.length }
+
+                        fn many(xs: Set<Key>) -> Int
+                            requires xs.length == 128
+                            ensures result > 0
+                        { return xs.length }
+                        """, rowToken, Options with { Inputs = 1, StepBudget = 500 }).ConfigureAwait(false);
+                    Check.Equal(GeneratedOutcome.Tested, Only(report, "one").Outcome, "one item fits the step budget");
+                    GeneratedFunctionReport many = Only(report, "many");
+                    Check.Equal(GeneratedOutcome.NotTested, many.Outcome, "a large set uses up the shared step budget");
+                    Check.Equal(0, many.InputsTried, "the over-budget set never reaches the function");
+                    Check.Contains("met its requires lines or type rules", many.Reason);
+                }),
                 ("both map and text range endpoints", static async rowToken =>
                 {
                     GeneratedReport report = await RunAsync("""

@@ -9,35 +9,36 @@ public static class Checker
     public static CheckedFile Check(SyntaxTree tree)
     {
         ArgumentNullException.ThrowIfNull(tree);
-        return CheckAndValidateFixes(tree, null);
+        return CheckAndValidateFixes(tree, null, CancellationToken.None);
     }
 
     public static CheckedFile Check(SyntaxTree tree, ReferenceSet references)
     {
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(references);
-        return CheckAndValidateFixes(tree, references);
+        return CheckAndValidateFixes(tree, references, CancellationToken.None);
     }
 
     private const int RepairBudget = 20;
 
-    private static CheckedFile CheckAndValidateFixes(SyntaxTree tree, ReferenceSet? references)
+    internal static CheckedFile CheckAndValidateFixes(SyntaxTree tree, ReferenceSet? references, CancellationToken cancellationToken)
     {
-        CheckedFile file = Run(tree, references);
+        CheckedFile file = Run(tree, references, cancellationToken: cancellationToken);
         int budget = RepairBudget;
-        Diagnostic[] syntax = [.. tree.Diagnostics.Select(d => ValidateSyntaxFix(d, file, references, ref budget))];
+        Diagnostic[] syntax = [.. tree.Diagnostics.Select(d => ValidateSyntaxFix(d, file, references, ref budget, cancellationToken))];
         if (!syntax.SequenceEqual(tree.Diagnostics))
         {
             file.Tree = new SyntaxTree(tree.File, tree.Root, syntax);
         }
 
-        file.Diagnostics = [.. file.Diagnostics.Select(d => RecheckSemanticFixes(d, file, references, ref budget))];
+        file.Diagnostics = [.. file.Diagnostics.Select(d => RecheckSemanticFixes(d, file, references, ref budget, cancellationToken))];
 
         return file;
     }
 
-    private static Diagnostic ValidateSyntaxFix(Diagnostic diagnostic, CheckedFile file, ReferenceSet? references, ref int budget)
+    private static Diagnostic ValidateSyntaxFix(Diagnostic diagnostic, CheckedFile file, ReferenceSet? references, ref int budget, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         bool quote = diagnostic.Code == DiagnosticCodes.TextNotClosed.Code;
         bool close = diagnostic.Code == DiagnosticCodes.MissingClosingBracket.Code;
         bool number = diagnostic.Code == DiagnosticCodes.MalformedNumber.Code;
@@ -58,7 +59,7 @@ public static class Checker
             }
 
             var candidate = new SuggestedFix(fix.Title, [edit], isMachineSafe: true);
-            if (!RepairChecks(diagnostic, candidate, file, references, ref budget))
+            if (!RepairChecks(diagnostic, candidate, file, references, ref budget, cancellationToken))
             {
                 continue;
             }
@@ -80,8 +81,9 @@ public static class Checker
         return new Diagnostic(diagnostic.Code, diagnostic.Severity, message, location, diagnostic.Related, [chosen, .. diagnostic.Fixes.Skip(1)]);
     }
 
-    private static Diagnostic RecheckSemanticFixes(Diagnostic diagnostic, CheckedFile file, ReferenceSet? references, ref int budget)
+    private static Diagnostic RecheckSemanticFixes(Diagnostic diagnostic, CheckedFile file, ReferenceSet? references, ref int budget, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (diagnostic.Severity != Severity.Error || !diagnostic.Fixes.Any(f => f.IsMachineSafe)
             || !(diagnostic.Code == DiagnosticCodes.UnknownName.Code || diagnostic.Code == DiagnosticCodes.TypeMismatch.Code
                 || diagnostic.Code == DiagnosticCodes.MissingReturn.Code))
@@ -92,14 +94,14 @@ public static class Checker
         var fixes = new List<SuggestedFix>();
         foreach (SuggestedFix fix in diagnostic.Fixes)
         {
-            fixes.Add(!fix.IsMachineSafe || RepairChecks(diagnostic, fix, file, references, ref budget)
+            fixes.Add(!fix.IsMachineSafe || RepairChecks(diagnostic, fix, file, references, ref budget, cancellationToken)
                 ? fix : new SuggestedFix(fix.Title, fix.Edits, false));
         }
 
         return new Diagnostic(diagnostic.Code, diagnostic.Severity, diagnostic.Message, diagnostic.Location, diagnostic.Related, fixes);
     }
 
-    private static bool RepairChecks(Diagnostic diagnostic, SuggestedFix fix, CheckedFile file, ReferenceSet? references, ref int budget)
+    private static bool RepairChecks(Diagnostic diagnostic, SuggestedFix fix, CheckedFile file, ReferenceSet? references, ref int budget, CancellationToken cancellationToken)
     {
         if (budget == 0)
         {
@@ -114,7 +116,7 @@ public static class Checker
             return false;
         }
 
-        SyntaxTree repaired = Parser.Parse(new SourceFile(file.Tree.File.Path, result.Text));
+        SyntaxTree repaired = Parser.ParseSource(new SourceFile(file.Tree.File.Path, result.Text), cancellationToken);
         var known = new List<(string Code, string Message, TextSpan Span)>();
         foreach (Diagnostic error in file.AllDiagnostics)
         {
@@ -130,7 +132,7 @@ public static class Checker
             return false;
         }
 
-        return Run(repaired, references).AllDiagnostics.All(d =>
+        return Run(repaired, references, cancellationToken: cancellationToken).AllDiagnostics.All(d =>
             d.Severity != Severity.Error || known.Remove((d.Code, d.Message, d.Location.Span)));
     }
 
@@ -153,12 +155,12 @@ public static class Checker
         return new TextSpan(span.Start + delta, span.Length);
     }
 
-    internal static CheckedFile Run(SyntaxTree tree, ReferenceSet? references, ModuleScope? modules = null)
+    internal static CheckedFile Run(SyntaxTree tree, ReferenceSet? references, ModuleScope? modules = null, CancellationToken cancellationToken = default)
     {
         var plain = new HashSet<SyntaxNode>(ReferenceEqualityComparer.Instance);
         while (true)
         {
-            var checker = new FileChecker(tree, modules) { References = references, PlainVars = plain };
+            var checker = new FileChecker(tree, modules, cancellationToken) { References = references, PlainVars = plain };
             CheckedFile file = checker.Run();
             if (checker.RangeVarsNotKept.Count == 0)
             {

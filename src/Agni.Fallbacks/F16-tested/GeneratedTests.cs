@@ -32,6 +32,12 @@ public sealed record GeneratedTestOptions
     public int Inputs { get; init; } = DefaultInputs;
 
     public long StepBudget { get; init; } = DefaultStepBudget;
+
+    public Action? MainCalled { get; init; }
+
+    public bool RetryRejectedRequirements { get; init; }
+
+    public Action<int, int>? InputProgress { get; init; }
 }
 
 public sealed record GeneratedFunctionReport(
@@ -45,6 +51,8 @@ public sealed record GeneratedFunctionReport(
     public string InputRules { get; init; } = "its type rules";
 
     public int PackageSkipped { get; init; }
+
+    public int DepthSkipped { get; init; }
 
     public IReadOnlyList<GeneratedInput> FailingInput { get; init; } = [];
 
@@ -63,6 +71,8 @@ public sealed record GeneratedFunctionReport(
     public string? TwinBody { get; init; }
 
     public string? TwinSource { get; init; }
+
+    public string Target { get; init; } = Name;
 }
 
 public sealed record GeneratedReport(ulong Seed, int InputsPerFunction, IReadOnlyList<GeneratedFunctionReport> Functions)
@@ -76,6 +86,8 @@ public sealed record GeneratedReport(ulong Seed, int InputsPerFunction, IReadOnl
 
 public static partial class GeneratedTests
 {
+    private const int RetryAttemptFactor = 20;
+
     public static IReadOnlyList<CoreFunction> Candidates(CoreProgram program)
     {
         ArgumentNullException.ThrowIfNull(program);
@@ -110,13 +122,15 @@ public static partial class GeneratedTests
             {
                 string name = program.NameInFile(function);
                 starting?.Invoke(name);
-                reports.Add(await TestAsync(program, function, null, options, unchecked(options.Seed ^ NameSeed(name)), reach, VerifyProgramAsync, cancellationToken).ConfigureAwait(false));
+                reports.Add(await TestAsync(program, function, null, options, unchecked(options.Seed ^ NameSeed(name)), reach, VerifyProgramAsync, cancellationToken).ConfigureAwait(false)
+                    with { Target = function.Name });
             }
 
             if (TwinPromises.SimpleOf(program, function) is { } simple)
             {
                 starting?.Invoke(function.Name);
-                reports.Add(await TestAsync(program, function, simple, options, unchecked(options.Seed ^ NameSeed(function.Name)), reach, VerifyProgramAsync, cancellationToken).ConfigureAwait(false));
+                reports.Add(await TestAsync(program, function, simple, options, unchecked(options.Seed ^ NameSeed(function.Name)), reach, VerifyProgramAsync, cancellationToken).ConfigureAwait(false)
+                    with { Target = function.Name });
             }
         }
 
@@ -176,22 +190,33 @@ public static partial class GeneratedTests
 
         var random = new SplitMix(seed);
         var maker = new ValueMaker(program, random) { WrittenNumbers = WrittenNumbers(program, function) };
-        var limits = new CoreRunLimits { StepBudget = options.StepBudget };
+        bool hasRangeMembers = maker.HasRangeMembers(function);
+        var limits = new CoreRunLimits { StepBudget = options.StepBudget, MainCalled = options.MainCalled };
         CorePromise[] requires = [.. function.Promises.Concat(function.InheritedPromises).Where(static p => p.Kind == CorePromiseKind.Requires)];
         string inputRules = requires.Length > 0 ? "its requires lines or type rules" : "its type rules";
         bool requiresAny = requires.Length > 0;
         int tried = 0;
+        int depthSkipped = 0;
+        int rejectedRequirements = 0;
         int skipped = 0;
         int attempts = 0;
         bool incomplete = false;
         int packageSkips = 0;
         int most = function.Parameters.Count == 0 ? 1 : options.Inputs * GeneratedTestOptions.DiscardFactor;
+        long retryLimit = (long)options.Inputs * RetryAttemptFactor;
         bool[] collections = [.. function.Parameters.Select(p => ValueMaker.IsCollection(p.Type) && (requiresAny || p.RangeShape is not null || p.RangeType is not null))];
         var metLengths = new List<int?[]>();
-        List<int?[]> explicitLengths = ExplicitLengths(program, function, requires, out bool tooLarge);
+        List<int?[]> explicitLengths = ExplicitLengths(program, function, requires, out int? exceededLimit);
+        int?[][] largeTextPlans = [.. explicitLengths.Where(plan => plan.Where((length, i) =>
+            length > MostOrdinaryLength && function.Parameters[i].Type.Kind == CoreTypeKind.Text).Any())];
+        int[] textSlots = [.. Enumerable.Range(0, function.Parameters.Count).Where(i =>
+            function.Parameters[i].Type.Kind == CoreTypeKind.Text && largeTextPlans.Any(plan => plan[i] > MostOrdinaryLength))];
+        var acceptedTextPlans = new List<int?[]>();
         int nextLength = 0;
         bool lengthUnavailable = false;
-        while (nextLength < explicitLengths.Count || (tried < options.Inputs && attempts < most))
+        while (nextLength < explicitLengths.Count || (tried < options.Inputs && (attempts < most
+            || (attempts < retryLimit && options.RetryRejectedRequirements && exceededLimit is null && !lengthUnavailable
+                && function.Parameters.Count > 0 && rejectedRequirements > attempts / 2))))
         {
             cancellationToken.ThrowIfCancellationRequested();
             bool explicitLength = nextLength < explicitLengths.Count;
@@ -202,14 +227,33 @@ public static partial class GeneratedTests
 
             int size = 1 + (Math.Min(tried, options.Inputs) * 99 / Math.Max(1, options.Inputs - 1));
             int?[] lengths = explicitLength ? explicitLengths[nextLength++] : PlanLengths(random, collections, metLengths, skipped > tried);
+            if (!explicitLength && largeTextPlans.Length > 0 && attempts % 2 == 0)
+            {
+                lengths = (int?[])lengths.Clone();
+                int?[] textPlan = acceptedTextPlans.Count > 0
+                    ? acceptedTextPlans[random.Below(acceptedTextPlans.Count)]
+                    : largeTextPlans[(attempts / 2 - 1) % largeTextPlans.Length];
+                foreach (int slot in textSlots)
+                {
+                    lengths[slot] = textPlan[slot];
+                }
+            }
+
             Generated[] inputs;
+            var rangeBudget = hasRangeMembers ? new RangeInputs.CollectionBudget(limits.StepBudget) : null;
             try
             {
-                inputs = await maker.MakeInputsAsync(function, size, options.StepBudget, lengths, cancellationToken).ConfigureAwait(false);
+                inputs = await maker.MakeInputsAsync(function, size, rangeBudget, lengths, cancellationToken).ConfigureAwait(false);
             }
             catch (CannotGenerateException cannot)
             {
                 return Skip(cannot.Message);
+            }
+
+            if (rangeBudget is { Exhausted: true })
+            {
+                skipped++;
+                continue;
             }
 
             if (explicitLength && inputs.Where((input, i) => lengths[i] is int wanted && InputLength(input) != wanted).Any())
@@ -220,7 +264,7 @@ public static partial class GeneratedTests
             }
 
             object[] values = [.. inputs.Select(static i => i.Value!)];
-            if (!await RangeInputs.MeetsAsync(program, function, values, limits, cancellationToken).ConfigureAwait(false)
+            if (!await RangeInputs.MeetsAsync(program, function, values, limits, null, rangeBudget, cancellationToken).ConfigureAwait(false)
                 || !await KeeperInputs.MeetAsync(program, values, limits, cancellationToken).ConfigureAwait(false))
             {
                 skipped++;
@@ -234,8 +278,19 @@ public static partial class GeneratedTests
                 continue;
             }
 
+            if (rejected?.Outcome == CoreRunOutcome.TooDeep)
+            {
+                options.InputProgress?.Invoke(tried, ++depthSkipped);
+                continue;
+            }
+
             if (rejected is not null && (simple is not null || !IsRangeStop(rejected)))
             {
+                if (!explicitLength && rejected.Outcome == CoreRunOutcome.Finished)
+                {
+                    rejectedRequirements++;
+                }
+
                 skipped++;
                 continue;
             }
@@ -247,7 +302,13 @@ public static partial class GeneratedTests
                 continue;
             }
 
-            if (simple is not null && run.Outcome is CoreRunOutcome.OutOfSteps or CoreRunOutcome.TooDeep)
+            if (run.Outcome == CoreRunOutcome.TooDeep)
+            {
+                options.InputProgress?.Invoke(tried, ++depthSkipped);
+                continue;
+            }
+
+            if (simple is not null && run.Outcome == CoreRunOutcome.OutOfSteps)
             {
                 incomplete = true;
                 skipped++;
@@ -263,9 +324,15 @@ public static partial class GeneratedTests
             }
 
             tried++;
+            options.InputProgress?.Invoke(tried, depthSkipped);
+            if (largeTextPlans.Length > 0 && textSlots.Any(slot => lengths[slot] > MostOrdinaryLength))
+            {
+                acceptedTextPlans.Add(lengths);
+            }
+
             if (collections.Any(static c => c))
             {
-                metLengths.Add([.. inputs.Select((input, i) => collections[i] ? input.Parts.Count : (int?)null)]);
+                metLengths.Add([.. inputs.Select((input, i) => collections[i] && input.Parts.Count <= MostOrdinaryLength ? input.Parts.Count : (int?)null)]);
             }
 
             if (run.Outcome != CoreRunOutcome.Finished)
@@ -280,15 +347,16 @@ public static partial class GeneratedTests
                     TwinSource = twinSource,
                     TwinBody = simple is null ? null : SavedTest.TwinBody(program, function, simple, smallest, difference),
                     PackageSkipped = packageSkips,
+                    DepthSkipped = depthSkipped,
                 };
             }
         }
 
-        if (tooLarge || lengthUnavailable)
+        if (exceededLimit is not null || lengthUnavailable)
         {
-            string reason = tooLarge ? "a requires length exceeds the generation limit of " + MostExplicitLength.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            string reason = exceededLimit is int cap ? "a requires length exceeds the generation limit of " + cap.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 : "an exact size requested by a requires line could not be generated";
-            return new GeneratedFunctionReport(name, GeneratedOutcome.NotTested, promises, tried, skipped, reason) { TwinSource = twinSource, PackageSkipped = packageSkips };
+            return new GeneratedFunctionReport(name, GeneratedOutcome.NotTested, promises, tried, skipped, reason) { TwinSource = twinSource, PackageSkipped = packageSkips, DepthSkipped = depthSkipped };
         }
 
         if (tried == 0)
@@ -297,12 +365,13 @@ public static partial class GeneratedTests
                 incomplete ? (simple is not null
                     ? "neither version could be compared to completion on a generated input"
                     : "every generated input exceeded the reference interpreter's budget of " + options.StepBudget.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " steps")
+                    : depthSkipped > 0 && skipped == 0 && packageSkips == 0 ? "no generated input completed"
                     : packageSkips > 0 && skipped == 0 ? $"all {packageSkips} generated inputs reached package code, which the checker does not run"
                     : packageSkips > 0 ? $"no generated input could be run: {skipped} did not meet {inputRules} and {packageSkips} reached package code, which the checker does not run"
-                    : $"none of the {skipped} generated inputs met {inputRules}") { TwinSource = twinSource, PackageSkipped = packageSkips };
+                    : $"none of the {skipped} generated inputs met {inputRules}") { TwinSource = twinSource, PackageSkipped = packageSkips, DepthSkipped = depthSkipped };
         }
 
-        return new GeneratedFunctionReport(name, GeneratedOutcome.Tested, promises, tried, skipped, string.Empty) { TwinSource = twinSource, InputRules = inputRules, PackageSkipped = packageSkips };
+        return new GeneratedFunctionReport(name, GeneratedOutcome.Tested, promises, tried, skipped, string.Empty) { TwinSource = twinSource, InputRules = inputRules, PackageSkipped = packageSkips, DepthSkipped = depthSkipped };
     }
 
     private static long[] WrittenNumbers(CoreProgram program, CoreFunction function)
@@ -351,7 +420,9 @@ public static partial class GeneratedTests
         TwinRun run = await TwinReplay.CompareAsync(program, function, simple, values, limits, cancellationToken).ConfigureAwait(false);
         return run.Difference is { } difference
             ? new CoreRunResult(CoreRunOutcome.Stopped, null, (run.Compared ? "assert failed" : run.StopKey) + "\n" + difference, null, run.Steps)
-            : new CoreRunResult(run.Compared ? CoreRunOutcome.Finished : CoreRunOutcome.OutOfSteps, null, null, null, run.Steps);
+            : new CoreRunResult(run.Compared ? CoreRunOutcome.Finished
+                : run.Fast.Outcome == CoreRunOutcome.TooDeep || run.Simple.Outcome == CoreRunOutcome.TooDeep
+                    ? CoreRunOutcome.TooDeep : CoreRunOutcome.OutOfSteps, null, null, null, run.Steps);
     }
 
     private static async Task<(Generated[] Inputs, string Message)> ShrinkAsync(
@@ -380,7 +451,7 @@ public static partial class GeneratedTests
                     Generated[] attempt = [.. current.Select((x, i) => i == p ? candidate : x)];
                     object[] values = [.. attempt.Select(static i => i.Value!)];
                     if (!ValueMaker.ConsistentTypes(function, attempt)
-                        || !await RangeInputs.MeetsAsync(program, function, values, limits, cancellationToken).ConfigureAwait(false)
+                        || !await RangeInputs.MeetsAsync(program, function, values, limits, null, new RangeInputs.CollectionBudget(limits.StepBudget), cancellationToken).ConfigureAwait(false)
                         || !await KeeperInputs.MeetAsync(program, values, limits, cancellationToken).ConfigureAwait(false))
                     {
                         steps += 1;
@@ -437,7 +508,7 @@ public static partial class GeneratedTests
         CoreProgram program, CoreFunction function, string[] promises, int tried, int skipped, Generated[] inputs, string message)
     {
         (IReadOnlyList<string> setup, string call) = SavedTest.CallOf(function, inputs, program);
-        GeneratedInput[] shown = [.. function.Parameters.Select((p, i) => new GeneratedInput(ShownName(function, p), inputs[i].Text))];
+        GeneratedInput[] shown = [.. function.Parameters.Select((p, i) => new GeneratedInput(ShownName(function, p), ShownText(inputs[i].Text)))];
         return new GeneratedFunctionReport(function.Name, GeneratedOutcome.Broken, promises, tried, skipped, string.Empty)
         {
             FailingInput = shown,
@@ -447,6 +518,13 @@ public static partial class GeneratedTests
             GivesValue = function.ReturnType != CoreType.Nothing,
         };
     }
+
+    private const int MostShownInputCharacters = 200;
+
+    private static string ShownText(string text) =>
+        text.Length <= MostShownInputCharacters
+            ? text
+            : string.Concat(text.AsSpan(0, MostShownInputCharacters / 2), "... (cut short)");
 
     private static string ShownName(CoreFunction function, CoreLocal parameter) =>
         string.Equals(parameter.Name, SavedTest.SelfName, StringComparison.Ordinal) ? SavedTest.ReceiverName(function) : parameter.Name;

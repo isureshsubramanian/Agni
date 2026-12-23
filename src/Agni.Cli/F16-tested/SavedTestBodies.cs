@@ -25,18 +25,11 @@ internal static class SavedTestBodies
         return bodies;
     }
 
-    public static async Task ReplaceAsync(string path, string readText, byte[] bytes, CancellationToken cancellationToken)
+    public static async Task ReplaceAsync(string path, byte[] readBytes, byte[] bytes, CancellationToken cancellationToken)
     {
         string target = new FileInfo(path).ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? Path.GetFullPath(path);
         string staged = Path.Combine(Path.GetDirectoryName(target)!, ".agni-save-" + Guid.NewGuid().ToString("N"));
         new FileStream(target, FileMode.Open, FileAccess.Write, FileShare.Read | FileShare.Delete).Dispose();
-        byte[] now = await File.ReadAllBytesAsync(target, cancellationToken).ConfigureAwait(false);
-        int skip = now.Length >= 3 && now[0] == 0xEF && now[1] == 0xBB && now[2] == 0xBF ? 3 : 0;
-        if (!string.Equals(new UTF8Encoding(false).GetString(now, skip, now.Length - skip), readText, StringComparison.Ordinal))
-        {
-            throw new IOException("the file was changed by another program while agni was running, so agni left it as it is; run the command again");
-        }
-
         try
         {
             await using (var stream = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true))
@@ -52,6 +45,12 @@ internal static class SavedTestBodies
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            byte[] now = await File.ReadAllBytesAsync(target, cancellationToken).ConfigureAwait(false);
+            if (!now.AsSpan().SequenceEqual(readBytes))
+            {
+                throw new IOException("the file was changed by another program while agni was running, so agni left it as it is; run the command again");
+            }
+
             if (OperatingSystem.IsWindows())
             {
                 try

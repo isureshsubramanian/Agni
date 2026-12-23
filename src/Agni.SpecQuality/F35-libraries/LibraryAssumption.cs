@@ -12,14 +12,14 @@ public sealed record LibraryAssumption(string Library, string Version, string Fu
                 .Concat(f.UnprovedInterfaceEnsures.Select(p => new LibraryAssumption(f.Package, f.Version, f.Member, p, "Guarded"))))
             .Distinct().OrderBy(static item => item.Reading, StringComparer.Ordinal)];
 
-    public static void Write(Utf8JsonWriter writer, IReadOnlyList<LibraryAssumption> assumptions)
+    public static void Write(Utf8JsonWriter writer, IReadOnlyList<LibraryAssumption> assumptions, string property = "libraryAssumptions")
     {
         if (assumptions.Count == 0)
         {
             return;
         }
 
-        writer.WriteStartArray("libraryAssumptions");
+        writer.WriteStartArray(property);
         foreach (LibraryAssumption item in assumptions)
         {
             writer.WriteStartObject();

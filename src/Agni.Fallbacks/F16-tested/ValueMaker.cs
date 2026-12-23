@@ -192,15 +192,14 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
     public Generated Make(CoreType type, int size, CoreRangeShape? shape) => MakeRange(type, size, 0, shape);
 
-    internal Task<Generated[]> MakeInputsAsync(CoreFunction function, int size, long stepBudget, IReadOnlyList<int?>? lengths, CancellationToken cancellationToken)
+    internal Task<Generated[]> MakeInputsAsync(CoreFunction function, int size, RangeInputs.CollectionBudget? budget, IReadOnlyList<int?>? lengths, CancellationToken cancellationToken)
     {
         StartInputs();
         Generated[] MakeInputs(Func<string, object, bool>? fits) =>
             [.. function.Parameters.Select((p, i) => MakeTop(p.Type, size,
                 p.RangeShape ?? (p.RangeType is { } name ? new CoreRangeShape(name, []) : null), lengths?[i], fits))];
 
-        if (!function.Parameters.Any(p => HasRangeMembers(p.Type, p.RangeShape))
-            && !program.DataTypes.Any(data => data.Cases.Any(c => c.Fields.Any(f => HasRangeMembers(f.Type, f.RangeShape)))))
+        if (budget is null)
         {
             return Task.FromResult(MakeInputs(null));
         }
@@ -209,8 +208,14 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
         {
             for (string? current = name; current is not null;)
             {
+                if (!budget.CanCheck())
+                {
+                    return false;
+                }
+
                 CoreRangeType range = program.RangeTypes.First(r => string.Equals(r.Name, current, StringComparison.Ordinal));
-                CoreRunResult check = call(range.Helper, [value], stepBudget);
+                CoreRunResult check = call(range.Helper, [value], budget.Remaining);
+                budget.Charge(check);
                 if (check.Outcome != CoreRunOutcome.Finished || check.Value is not true)
                 {
                     return false;
@@ -238,9 +243,28 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
     internal static bool IsCollection(CoreType type) => type.Kind is CoreTypeKind.List or CoreTypeKind.Set;
 
-    private static bool HasRangeMembers(CoreType type, CoreRangeShape? shape) =>
-        shape is not null && ((type.Kind is CoreTypeKind.Map or CoreTypeKind.Set && shape.Argument(0)?.Range is not null)
-            || type.Arguments.Where((argument, i) => HasRangeMembers(argument, shape.Argument(i))).Any());
+    internal bool HasRangeMembers(CoreFunction function)
+    {
+        var seen = new HashSet<(CoreType Type, CoreRangeShape? Shape)>();
+        return function.Parameters.Any(p => Visit(p.Type, p.RangeShape));
+
+        bool Visit(CoreType type, CoreRangeShape? shape)
+        {
+            if (type.Kind is CoreTypeKind.Interface or CoreTypeKind.TypeParameter)
+            {
+                return Choices(type, program).Any(candidate => Visit(candidate, shape));
+            }
+
+            if (type.IsComposite)
+            {
+                return (type.Kind is CoreTypeKind.Map or CoreTypeKind.Set && shape?.Argument(0)?.Range is not null)
+                    || type.Arguments.Where((argument, i) => Visit(argument, shape?.Argument(i))).Any();
+            }
+
+            return type.IsData && seen.Add((type, shape)) && program.FindDataType(type.Name) is { } data
+                && data.Cases.Any(c => c.Fields.Where((field, i) => Visit(field.Type, ShapeOf(data, c, i, shape))).Any());
+        }
+    }
 
     internal static CoreRangeShape? ShapeOf(CoreField field) =>
         field.RangeShape ?? (field.RangeType is null ? null : new CoreRangeShape(field.RangeType, []));
@@ -380,7 +404,15 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
     private Generated Text(int size, int depth)
     {
         int length = depth == 0 && _length is int exact ? exact : random.OneIn(5) ? 0 : random.Below(Math.Min(size, 8) + 1);
-        string value = string.Concat(Enumerable.Range(0, length).Select(_ => Letters[random.Below(Letters.Length)]));
+        string value = length <= 4096
+            ? string.Concat(Enumerable.Range(0, length).Select(_ => Letters[random.Below(Letters.Length)]))
+            : string.Create(length, random, static (chars, source) =>
+            {
+                foreach (ref char ch in chars)
+                {
+                    ch = Letters[source.Below(Letters.Length - 1)][0];
+                }
+            });
         return OfText(value);
     }
 

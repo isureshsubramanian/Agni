@@ -219,7 +219,9 @@ internal sealed partial class FileChecker
             Report(
                 DiagnosticCodes.NameAlreadyUsed,
                 symbol.NameSpan,
-                function.IsBuiltIn
+                symbol.Declaration is { Kind: SyntaxKind.Pattern }
+                    ? MatchBindingNamedLikeFunction(symbol.Name, function.IsBuiltIn)
+                    : function.IsBuiltIn
                     ? $"'{symbol.Name}' is the name of a built-in function; choose a different name."
                     : $"'{symbol.Name}' is already the name of a function in this file; choose a different name.",
                 function.IsBuiltIn ? null : [Related(function, "the function is declared here")]);
@@ -230,6 +232,15 @@ internal sealed partial class FileChecker
         {
             _inlineFunctions.Peek().Declared.Add(symbol);
         }
+    }
+
+    private string MatchBindingNamedLikeFunction(string name, bool builtIn)
+    {
+        string where = builtIn ? "a built-in function" : "a function in this file";
+        string shorter = name[..1];
+        bool free = shorter != name && _scope.LookupInsideFunction(shorter) is null && _fileScope.Lookup(shorter) is null;
+        string suggestion = free ? $", such as '{shorter}'" : string.Empty;
+        return $"'{name}' is already the name of {where}, so a match binding cannot use it; a name means only one thing. Give the binding a different name{suggestion}.";
     }
 
     private void CheckStatements(SyntaxNode block)
@@ -250,6 +261,7 @@ internal sealed partial class FileChecker
 
     private void CheckStatement(SyntaxNode statement)
     {
+        _cancellationToken.ThrowIfCancellationRequested();
         ReportLeavingTask(statement);
         switch (statement.Kind)
         {

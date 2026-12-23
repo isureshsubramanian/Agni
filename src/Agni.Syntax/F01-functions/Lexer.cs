@@ -4,12 +4,14 @@ namespace Agni.Syntax;
 
 public static class Lexer
 {
-    public static LexedFile Lex(SourceFile file)
+    public static LexedFile Lex(SourceFile file) => Lex(file, CancellationToken.None);
+
+    internal static LexedFile Lex(SourceFile file, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(file);
-        var scanner = new TokenScanner(file);
+        var scanner = new TokenScanner(file, cancellationToken);
         List<Token> raw = scanner.Scan();
-        List<Token> withStatementEnds = StatementEnds.Insert(file.Text, raw);
+        List<Token> withStatementEnds = StatementEnds.Insert(file.Text, raw, cancellationToken);
         return new LexedFile(file, withStatementEnds, scanner.Diagnostics);
     }
 

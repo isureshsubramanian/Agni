@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Agni.Kernel;
@@ -114,6 +115,24 @@ internal static class LibraryPackTests
             ("an unsupported parameter refuses the package", Unsupported_parameter_refuses_the_package),
             ("a mutating record function refuses the package", Mutating_record_function_refuses_the_package),
             ("public record function names cannot clash in a package", Record_function_name_clash_refuses_the_package),
+            ("an ambiguous DLL entry reports both source locations", async token =>
+            {
+                using CliKit kit = await LibraryAsync("ambiguous-dll-entry", token).ConfigureAwait(false);
+                string record = "record Line {\n    qty: Int\n    "
+                    + Note + " Returns the quantity.\n    pub fn total() -> Int { return qty }\n}\n";
+                await kit.WriteAsync("shop.agni", "use other\npub " + record.Replace("record Line", "record Line_x", StringComparison.Ordinal), token).ConfigureAwait(false);
+                await kit.WriteAsync("other.agni", record.Replace("fn total", "fn x_total", StringComparison.Ordinal), token).ConfigureAwait(false);
+                const string message = "error AGNI3627: The contract of shop 1.2.0 cannot be imported. The public function 'Line_x.total' has no unique DLL entry.";
+                ProcessResult text = await kit.AgniAsync(token, "build", "shop.agni", "--pack").ConfigureAwait(false);
+                Check.Equal(2, text.ExitCode, text.Output + text.Error);
+                Check.Contains("shop.agni:5:5: " + message, text.Error);
+                Check.Contains("other.agni:4:5: " + message, text.Error);
+                ProcessResult msbuild = await kit.AgniAsync(token, "build", "shop.agni", "--pack", "--msbuild").ConfigureAwait(false);
+                Check.Equal(2, msbuild.ExitCode, msbuild.Output + msbuild.Error);
+                Check.Contains("shop.agni(5,5): " + message, msbuild.Error);
+                Check.Contains("other.agni(4,5): " + message, msbuild.Error);
+                Check.True(!File.Exists(Path.Combine(kit.Folder, "bin", "shop.1.2.0.nupkg")), "no package is written");
+            }),
             ("a record promise cannot refer to a private helper", Private_record_promise_refuses_the_package),
             ("a long library name with List in its signatures packs", Long_name_with_lists_packs),
             ("a two-file library gives identical packages in two folders", Two_file_library_is_identical_in_two_folders),
@@ -160,7 +179,7 @@ internal static class LibraryPackTests
         ProcessResult result = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
         Check.Equal(2, result.ExitCode, result.Output + result.Error);
         Check.Contains("AGNI3627", result.Error);
-        Check.Contains("shop.agni:4:1:", result.Error);
+        Check.Contains("shop.agni:4:5: error AGNI3627:", result.Error);
         Check.Contains("Line.reset", result.Error);
         Check.Contains("make it a non-mutating 'pub fn'", result.Error);
         Check.True(!File.Exists(Path.Combine(kit.Folder, "bin", "shop.1.2.0.nupkg")), "no package is written");
@@ -176,8 +195,8 @@ internal static class LibraryPackTests
         ProcessResult result = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
         Check.Equal(2, result.ExitCode, result.Output + result.Error);
         Check.Contains("AGNI3627", result.Error);
-        Check.Contains("Line.x_total", result.Error);
-        Check.Contains("Line_x.total", result.Error);
+        Check.Contains("Line.x_total at other.agni:4", result.Error);
+        Check.Contains("Line_x.total at shop.agni:5", result.Error);
         Check.Contains("same .NET name 'Line_x_total'. Rename one", result.Error);
         Check.True(!File.Exists(Path.Combine(kit.Folder, "bin", "shop.1.2.0.nupkg")), "no package is written");
     }
@@ -191,7 +210,7 @@ internal static class LibraryPackTests
         ProcessResult result = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
         Check.Equal(2, result.ExitCode, result.Output + result.Error);
         Check.Contains("AGNI3627", result.Error);
-        Check.Contains("shop.agni:6:1:", result.Error);
+        Check.Contains("shop.agni:6:9: error AGNI3627:", result.Error);
         Check.Contains("A promise of 'Line.total' uses the private function 'minimum'", result.Error);
         Check.Contains("Make 'minimum' pub, or write the promise without it.", result.Error);
         Check.True(!File.Exists(Path.Combine(kit.Folder, "bin", "shop.1.2.0.nupkg")), "no package is written");
@@ -295,7 +314,7 @@ internal static class LibraryPackTests
         await kit.WriteAsync("kmap.agni", "use a\nuse b\n\n" + Note + " Counts.\npub fn size(n: Int) -> Int {\n    return n\n}\n", cancellationToken).ConfigureAwait(false);
         ProcessResult rebound = await kit.AgniAsync(cancellationToken, "build", "kmap.agni", "--pack").ConfigureAwait(false);
         Check.Equal(2, rebound.ExitCode, rebound.Output + rebound.Error);
-        Check.Contains("AGNI3627: The promise 'requires n >= minimum()' of 'floor' at a.agni:7 names 'minimum', which is not pub", rebound.Error);
+        Check.Contains("a.agni:7:5: error AGNI3627: The promise 'requires n >= minimum()' of 'floor' names 'minimum', which is not pub", rebound.Error);
         Check.Contains("Make 'minimum' pub with a name no other file of the library uses", rebound.Error);
         Check.True(!Directory.Exists(bin) || !Directory.EnumerateFileSystemEntries(bin).Any(), "a promise naming a private function writes nothing into bin/");
 
@@ -326,6 +345,7 @@ internal static class LibraryPackTests
             ProcessResult refused = await kit.AgniAsync(ct, "build", "kmap.agni", "--pack").ConfigureAwait(false);
             Check.Equal(2, refused.ExitCode, refused.Output + refused.Error);
             Check.Contains("AGNI3624", refused.Error);
+            Check.Contains("the contract resource exceeds the 16 MiB limit", refused.Error);
             Check.True(!Directory.Exists(bin) || !Directory.EnumerateFileSystemEntries(bin).Any(), "oversized contract writes nothing into bin/");
         }, cancellationToken).ConfigureAwait(false);
 
@@ -354,8 +374,8 @@ internal static class LibraryPackTests
             Directory.CreateDirectory(Path.Combine(transaction, "incoming"));
             Directory.CreateDirectory(Path.Combine(transaction, "backing-up"));
             Directory.CreateDirectory(Path.Combine(transaction, "installing"));
-            await File.WriteAllTextAsync(Path.Combine(outputs, "kmap.dll"), "", ct).ConfigureAwait(false);
-            await File.WriteAllTextAsync(Path.Combine(outputs, "new-only.dll"), "", ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(outputs, "kmap.dll"), Written("partial"), ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(outputs, "new-only.dll"), Written("partial"), ct).ConfigureAwait(false);
             await File.WriteAllTextAsync(Path.Combine(backup, "kmap.dll"), "previous", ct).ConfigureAwait(false);
             string target = Path.Combine(bin, "kmap.dll");
             await File.WriteAllTextAsync(target, "partial", ct).ConfigureAwait(false);
@@ -376,6 +396,51 @@ internal static class LibraryPackTests
             Check.True(!File.Exists(Path.Combine(bin, "new-only.dll")), "an output with no previous version is removed");
             Check.True(!Directory.Exists(transaction) && !Directory.Exists(staging), "stale publication and staging are removed");
             File.Delete(target);
+        }, cancellationToken).ConfigureAwait(false);
+
+        await TestRows.RunAsync("pack recovery leaves an output file another program wrote after the interruption", async ct =>
+        {
+            string transaction = Path.Combine(bin, ".agni-pack-" + Guid.NewGuid().ToString("N"));
+            string outputs = Directory.CreateDirectory(Path.Combine(transaction, "outputs")).FullName;
+            string backup = Directory.CreateDirectory(Path.Combine(transaction, "backup")).FullName;
+            Directory.CreateDirectory(Path.Combine(transaction, "incoming"));
+            Directory.CreateDirectory(Path.Combine(transaction, "backing-up"));
+            Directory.CreateDirectory(Path.Combine(transaction, "installing"));
+            await File.WriteAllTextAsync(Path.Combine(outputs, "kmap.dll"), Written("written by agni"), ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(backup, "kmap.dll"), "previous", ct).ConfigureAwait(false);
+            string target = Path.Combine(bin, "kmap.dll");
+            await File.WriteAllTextAsync(target, "written by another tool", ct).ConfigureAwait(false);
+            await kit.WriteAsync("kmap.agni", Note + " Counts.\npub fn size(n: Int) -> Int { return n }\n", ct).ConfigureAwait(false);
+            ProcessResult refused = await kit.AgniAsync(ct, "build", "kmap.agni").ConfigureAwait(false);
+            Check.Equal(2, refused.ExitCode, refused.Output + refused.Error);
+            Check.Contains("Another program wrote 'bin/kmap.dll' after the interrupted build, so Agni left it as it is. Move it out of the output folder or delete it, then build again.", refused.Error.Replace('\\', '/'));
+            Check.Equal("written by another tool", await File.ReadAllTextAsync(target, ct).ConfigureAwait(false));
+            Check.Equal("previous", await File.ReadAllTextAsync(Path.Combine(backup, "kmap.dll"), ct).ConfigureAwait(false));
+            File.Delete(target);
+            Directory.Delete(transaction, recursive: true);
+        }, cancellationToken).ConfigureAwait(false);
+
+        await TestRows.RunAsync("a plain build clears leftovers of a killed pack and the next pack succeeds", async ct =>
+        {
+            string staging = Path.Combine(kit.Folder, ".agni", "pack-stage");
+            Directory.CreateDirectory(staging);
+            await File.WriteAllTextAsync(Path.Combine(staging, "kmap.dll"), "stale", ct).ConfigureAwait(false);
+            string transaction = Path.Combine(bin, ".agni-pack-" + Guid.NewGuid().ToString("N"));
+            string outputs = Directory.CreateDirectory(Path.Combine(transaction, "outputs")).FullName;
+            string backup = Directory.CreateDirectory(Path.Combine(transaction, "backup")).FullName;
+            Directory.CreateDirectory(Path.Combine(transaction, "incoming"));
+            Directory.CreateDirectory(Path.Combine(transaction, "backing-up"));
+            await File.WriteAllTextAsync(Path.Combine(outputs, "kmap.dll"), "", ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(backup, "kmap.dll"), "previous", ct).ConfigureAwait(false);
+            string cleanup = Directory.CreateDirectory(Path.Combine(bin, ".agni-pack-cleanup-" + Guid.NewGuid().ToString("N"))).FullName;
+            await File.WriteAllTextAsync(Path.Combine(cleanup, "kmap.pdb"), "half removed", ct).ConfigureAwait(false);
+            await kit.WriteAsync("kmap.agni", Note + " Counts.\npub fn size(n: Int) -> Int { return n }\n", ct).ConfigureAwait(false);
+            ProcessResult plain = await kit.AgniAsync(ct, "build", "kmap.agni").ConfigureAwait(false);
+            Check.Equal(0, plain.ExitCode, plain.Output + plain.Error);
+            Check.True(!Directory.EnumerateDirectories(bin, ".agni-pack-*").Any() && !Directory.Exists(staging), "the plain build removed the pack leftovers");
+            ProcessResult packed = await kit.AgniAsync(ct, "build", "kmap.agni", "--pack").ConfigureAwait(false);
+            Check.Equal(0, packed.ExitCode, packed.Output + packed.Error);
+            Check.Contains("Packed kmap 1.0.0", packed.Output);
         }, cancellationToken).ConfigureAwait(false);
 
         await TestRows.RunAsync("publication failure preserves the previous build", async ct =>
@@ -411,6 +476,12 @@ internal static class LibraryPackTests
 
             Check.True(!Directory.EnumerateDirectories(bin, ".agni-pack-*").Any(), "temporary files were removed");
         }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static string Written(string text)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(text);
+        return bytes.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + Convert.ToHexStringLower(SHA256.HashData(bytes));
     }
 
     private static async Task<CliKit> LibraryAsync(string name, CancellationToken cancellationToken)

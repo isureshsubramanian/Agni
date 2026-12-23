@@ -42,6 +42,34 @@ internal static class LoopProvedTests
                     rowToken);
                 NotSure(report, "largest", "ensures forall v in values: v < result", "the prover found a case it could not rule out");
             }),
+            ("inline addition in a quantified alternative", static rowToken =>
+            {
+                VerificationReport report = LoopKit.Verify("""
+                    fn adjacent(xs: List<Int>, start: Int, next: Int) -> List<Int>
+                        requires start < 9223372036854775807
+                        requires next == start + 1
+                        requires forall p in xs: p == start or p == next
+                        ensures forall p in result: p == start or p == start + 1
+                    {
+                        return xs
+                    }
+                    """, rowToken);
+                IsProved(report, "adjacent", "ensures forall p in result: p == start or p == start + 1");
+                EveryProofPassesTheKernel(report);
+                return Task.CompletedTask;
+            }),
+            ("written list at many returns", static async rowToken =>
+            {
+                await Task.Yield();
+                string items = string.Join(", ", Enumerable.Repeat("\"ok\"", 32));
+                string promise = "ensures forall item in [" + items + "]: item == \"ok\" and result >= 0";
+                string returns = string.Concat(Enumerable.Range(0, 63).Select(static i =>
+                    FormattableString.Invariant($"    if n == {i} {{\n        return {i}\n    }}\n")));
+                VerificationReport report = LoopKit.Verify(
+                    "fn choose(n: Int) -> Int\n    " + promise + "\n{\n" + returns + "    return 63\n}\n", rowToken);
+                IsProved(report, "choose", promise);
+                EveryProofPassesTheKernel(report);
+            }),
         ];
         foreach (var row in scenarios)
         {

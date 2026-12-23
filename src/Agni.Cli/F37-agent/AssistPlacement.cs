@@ -8,7 +8,7 @@ public sealed record AssistPlacement(string? Text, IReadOnlyList<string> Changes
 {
     public bool Placed => Problem is null;
 
-    public static AssistPlacement Apply(string path, string current, string reply, IReadOnlyDictionary<string, string> elsewhere)
+    public static AssistPlacement Apply(string path, string current, string reply, IReadOnlyDictionary<string, string> elsewhere, string? original = null)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(current);
@@ -50,6 +50,9 @@ public sealed record AssistPlacement(string? Text, IReadOnlyList<string> Changes
             return NotPlaced($"the reply gives '{twice}' more than once; give each item once");
         }
 
+        SyntaxTree originalTree = Parser.Parse(new SourceFile(path, original ?? current));
+        var originalTypes = originalTree.Root.ChildNodes().Where(static n => n.Kind == SyntaxKind.TypeDeclaration)
+            .Select(n => NameOf(originalTree, n)).OfType<string>().ToHashSet(StringComparer.Ordinal);
         string text = current;
         var changes = new List<string>();
         foreach (SyntaxNode item in items)
@@ -64,7 +67,7 @@ public sealed record AssistPlacement(string? Text, IReadOnlyList<string> Changes
 
             (string? next, string? problem) = item.Kind == SyntaxKind.FunctionDeclaration
                 ? PlaceFunction(tree, replyTree, item, existing, name, changes)
-                : PlaceDeclaration(path, tree, replyTree, item, existing, name, changes);
+                : PlaceDeclaration(path, tree, replyTree, item, existing, name, changes, originalTypes.Contains(name));
             if (problem is not null)
             {
                 return NotPlaced(problem);
@@ -158,10 +161,10 @@ public sealed record AssistPlacement(string? Text, IReadOnlyList<string> Changes
     }
 
     private static (string? Text, string? Problem) PlaceDeclaration(
-        string path, SyntaxTree tree, SyntaxTree replyTree, SyntaxNode item, SyntaxNode? existing, string name, List<string> changes)
+        string path, SyntaxTree tree, SyntaxTree replyTree, SyntaxNode item, SyntaxNode? existing, string name, List<string> changes, bool typeInOriginal)
     {
         string kind = item.Kind == SyntaxKind.RecordDeclaration ? "record" : "type";
-        if (item.Kind == SyntaxKind.TypeDeclaration && (existing is not null || new RangeTypeSyntax(item).Where is null))
+        if (item.Kind == SyntaxKind.TypeDeclaration && ((existing is not null && typeInOriginal) || new RangeTypeSyntax(item).Where is null))
         {
             return (null, $"agni assist places only new type declarations with a where rule ('{name}')");
         }

@@ -17,6 +17,17 @@ internal static class LibraryProvided
     public static CoreProgram ForProjectVerification(CoreProgram program, ProjectPackages? project) =>
         LibraryBuild.IsLibrary(project) ? ForVerification(program) : program;
 
+    public static CoreProgram ForPackageVerification(CoreProgram program)
+    {
+        program = ForVerification(program);
+        return program.Tests.Count == 0 ? program : program with
+        {
+            Functions = [.. program.Functions.Where(function => function.Span.IsEmpty || !program.Tests.Any(test =>
+                test.Span.Start <= function.Span.Start && function.Span.End <= test.Span.End))],
+            Tests = [],
+        };
+    }
+
     public static LibraryContract WithImplementations(LibraryContract contract, CoreProgram program, VerificationReport report)
     {
         var verdicts = report.Promises.Where(static v => v.Promise.Kind == CorePromiseKind.Ensures)
@@ -92,9 +103,9 @@ internal static class LibraryProvided
 
     private static bool IsImported(string name) => name.StartsWith(PackageContractModule.ModuleMark, StringComparison.Ordinal);
 
-    public static IReadOnlyList<string> UnportablePromises(CheckedProgram program)
+    public static IReadOnlyList<Diagnostic> UnportablePromises(CheckedProgram program)
     {
-        var problems = new List<string>();
+        var problems = new List<Diagnostic>();
         foreach (CheckedFile file in ProgramCommands.InFileOrder(program))
         {
             var exports = file.Functions.Where(static f => f.IsPublic).Select(static f => (Function: f, Name: f.Name))
@@ -144,12 +155,12 @@ internal static class LibraryProvided
                             continue;
                         }
 
-                        int line = file.Tree.File.GetLine(promise.Node.Span.Start);
                         string reason = !publicName
                             ? $"names '{symbol!.Name}', which is not pub. Make '{symbol.Name}' pub with a name no other file of the library uses, or write the promise without it."
                             : $"names '{symbol!.Name}' from another file or package. Write the promise using declarations in its own file.";
-                        problems.Add(string.Create(System.Globalization.CultureInfo.InvariantCulture,
-                            $"The promise '{file.Tree.TextOf(promise.Node).Trim()}' of '{name}' at {ShownPaths.Source(file.Tree.File.Path)}:{line} {reason}"));
+                        problems.Add(new Diagnostic(DiagnosticCodes.LibraryImportInvalid.Code, Severity.Error,
+                            $"The promise '{file.Tree.TextOf(promise.Node).Trim()}' of '{name}' {reason}",
+                            new SourceLocation(file.Tree.File, promise.Node.Span)));
                         break;
                     }
                 }

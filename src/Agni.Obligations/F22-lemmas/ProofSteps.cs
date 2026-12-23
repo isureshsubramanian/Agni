@@ -44,18 +44,19 @@ public static class ProofSteps
     }
 
     internal static (List<ObligationResult> Results, List<ProofStepVerdict> Verdicts) Settle(CoreProgram program, ObligationSet set, IReadOnlyList<ObligationResult> found,
-        Func<Obligation, ObligationResult>? unaided = null)
+        Func<Obligation, ObligationResult>? unaided = null, CancellationToken cancellationToken = default)
     {
-        List<(string Function, CoreProof Step)> owners = Owners(program);
+        List<(string Function, CoreProof Step)> owners = Owners(program, cancellationToken);
         var results = new List<ObligationResult>(found);
         if (owners.Count == 0 && !program.Functions.Any(static f => f.IsLemma))
         {
             return (results, []);
         }
 
-        var judge = new StepJudge(program, set, owners);
+        var judge = new StepJudge(program, set, owners, cancellationToken: cancellationToken);
         for (int i = 0; i < results.Count; i++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!results[i].Proved && results[i].Obligation.ReliesOn.FirstOrDefault(static s => s.Kind == CoreProofKind.Hole) is { } hole)
             {
                 results[i] = results[i] with { Reason = "it relies on " + judge.Describe(hole) + ", so the proof is not finished" };
@@ -69,6 +70,7 @@ public static class ProofSteps
             judge.Reset(results);
             for (int i = 0; i < results.Count; i++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (results[i].Proved && judge.Endless(results[i].Obligation.Function) is { } endless)
                 {
                     results[i] = results[i] with { Proved = false, Reason = "the lemma uses " + endless + ", which may not finish, so facts about it cannot be trusted", Certificate = null };
@@ -78,6 +80,7 @@ public static class ProofSteps
 
             for (int i = 0; i < results.Count; i++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (results[i].Proved && results[i].Obligation.Kind == ObligationKind.Ensures && judge.LemmaBody(results[i].Obligation.Function) is { } weak)
                 {
                     results[i] = results[i] with { Proved = false, Reason = weak, Certificate = null };
@@ -87,6 +90,7 @@ public static class ProofSteps
 
             for (int i = 0; i < results.Count; i++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 ObligationResult result = results[i];
                 if (!result.Proved || result.Obligation.ReliesOn.Count == 0)
                 {
@@ -123,16 +127,18 @@ public static class ProofSteps
         return judge.CheckStepCertificates;
     }
 
-    private static List<(string Function, CoreProof Step)> Owners(CoreProgram program)
+    private static List<(string Function, CoreProof Step)> Owners(CoreProgram program, CancellationToken cancellationToken = default)
     {
         var owners = new List<(string Function, CoreProof Step)>();
         foreach (CoreFunction function in program.Functions)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             owners.AddRange(CoreWalk.Statements(function.Body).OfType<CoreProof>().Select(p => (function.Name, p)));
         }
 
         foreach (CoreFunction test in program.Tests)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             owners.AddRange(CoreWalk.Statements(test.Body).OfType<CoreProof>().Select(p => ("test \"" + test.Name + "\"", p)));
         }
 
@@ -176,16 +182,22 @@ public static class ProofSteps
 
         private readonly Dictionary<string, string?> bodies = new(StringComparer.Ordinal);
 
+        private readonly HashSet<string> lemmasInProgress = new(StringComparer.Ordinal);
+
+        private readonly HashSet<string> assumedLemmas = new(StringComparer.Ordinal);
+
+        private readonly List<Action> settled = [];
+
         private IReadOnlyList<ObligationResult> results = [];
 
         public StepJudge(CoreProgram program, ObligationSet set, List<(string Function, CoreProof Step)> owners,
-            Func<ObligationResult, string?>? check = null)
+            Func<ObligationResult, string?>? check = null, CancellationToken cancellationToken = default)
         {
             this.program = program;
             this.set = set;
             this.owners = owners;
             this.check = check;
-            facts = new ProgramFacts(program);
+            facts = new ProgramFacts(program, cancellationToken);
             foreach ((string function, CoreProof step) in owners)
             {
                 ownerOf[step] = function;
@@ -199,6 +211,9 @@ public static class ProofSteps
             lemmas.Clear();
             trusted.Clear();
             bodies.Clear();
+            lemmasInProgress.Clear();
+            assumedLemmas.Clear();
+            settled.Clear();
         }
 
         public string? Endless(string function) =>
@@ -240,6 +255,7 @@ public static class ProofSteps
             status[step] = "it depends on itself";
             string? why = Compute(step);
             status[step] = why;
+            settled.Add(() => status.Remove(step));
             return why;
         }
 
@@ -290,7 +306,7 @@ public static class ProofSteps
 
             if (step.Kind == CoreProofKind.LemmaCall && step.Lemma is { } lemma && !string.Equals(lemma, owner, StringComparison.Ordinal))
             {
-                if (Lemma(lemma) is { } weak)
+                if (Lemma(lemma, owner) is { } weak)
                 {
                     return "the lemma " + lemma + " is not proved itself: " + weak;
                 }
@@ -349,17 +365,61 @@ public static class ProofSteps
         private static IEnumerable<CoreCall> Calls(CoreProof step) =>
             CoreWalk.Expressions(step.Steps).Concat(Parts(step).SelectMany(CoreWalk.Within)).OfType<CoreCall>();
 
-        private string? Lemma(string name)
+        private string? Lemma(string name, string owner)
         {
             if (lemmas.TryGetValue(name, out string? known))
             {
+                if (lemmasInProgress.Contains(name) && Inductive(name, owner))
+                {
+                    assumedLemmas.Add(name);
+                    return null;
+                }
+
                 return known;
             }
 
+            int mark = settled.Count;
+            lemmasInProgress.Add(name);
             lemmas[name] = "it depends on itself through other lemmas";
             string? why = ComputeLemma(name);
+            lemmasInProgress.Remove(name);
+            if (assumedLemmas.Remove(name) && why is not null)
+            {
+                for (int i = settled.Count - 1; i >= mark; i--)
+                {
+                    settled[i]();
+                }
+
+                settled.RemoveRange(mark, settled.Count - mark);
+            }
+
             lemmas[name] = why;
+            settled.Add(() => lemmas.Remove(name));
             return why;
+        }
+
+        private bool Inductive(string name, string owner)
+        {
+            if (check is null || facts.Find(owner) is not { IsLemma: true } || !facts.InCircle(owner, name))
+            {
+                return false;
+            }
+
+            foreach (string member in facts.Circle(name).Append(name))
+            {
+                if (facts.Find(member) is not { IsLemma: true, Decreases: not null } lemma || Termination.Open(lemma, facts) is not null)
+                {
+                    return false;
+                }
+
+                var shrinks = results.Where(r => Termination.IsTermination(r.Obligation.Kind) && string.Equals(r.Obligation.Function, member, StringComparison.Ordinal)).ToList();
+                if (shrinks.Count == 0 || shrinks.Any(r => Failure(r) is not null))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private string? ComputeLemma(string name)
@@ -381,7 +441,7 @@ public static class ProofSteps
 
             if (LoopVerdicts.Unfinished(program, name, results) is { } unfinished)
             {
-                return unfinished;
+                return unfinished.Reason;
             }
 
             if (LemmaBody(name) is { } body)
@@ -415,6 +475,7 @@ public static class ProofSteps
             bodies[name] = "it depends on itself through the promises it uses";
             string? why = ComputeLemmaBody(name);
             bodies[name] = why;
+            settled.Add(() => bodies.Remove(name));
             return why;
         }
 
@@ -455,6 +516,7 @@ public static class ProofSteps
             trusted[name] = "its promises are proved only by proof code that uses them, which goes round in a circle";
             string? why = ComputeTrusted(name);
             trusted[name] = why;
+            settled.Add(() => trusted.Remove(name));
             return why;
         }
 

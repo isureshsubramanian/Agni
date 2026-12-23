@@ -17,12 +17,12 @@ public static partial class Verifier
         if (results.FirstOrDefault(r => r.Obligation.Kind == ObligationKind.Twin && r.Obligation.Function == function.Name
             && r.Counterexample is not null) is { Counterexample: { } broken })
         {
-            return verdict with { Proved = false, Counterexample = broken, Reason = broken.Inputs.Count == 0 ? "when run without inputs" : "when run with " + broken.Shown };
+            return verdict with { Proved = false, Counterexample = broken, SearchInputCount = null, Reason = broken.Inputs.Count == 0 ? "when run without inputs" : "when run with " + broken.Shown };
         }
 
         if (results.Any(r => r.Obligation.Function == function.Name && r.Obligation.TwinListBound is not null))
         {
-            return verdict with { Proved = false, Reason = "the check follows only bounded lists and loops" };
+            return verdict with { Proved = false, Reason = "the check follows only bounded lists and loops", SearchInputCount = null };
         }
 
         if (!verdict.Proved)
@@ -37,7 +37,7 @@ public static partial class Verifier
                 return verdict;
             }
 
-            verdict = verdict with { Proved = true, Reason = ProvedReason };
+            verdict = verdict with { Proved = true, Reason = ProvedReason, SearchInputCount = null };
         }
 
         foreach (CoreFunction current in TwinSafetyFunctions(program, facts, function, simple))
@@ -46,7 +46,7 @@ public static partial class Verifier
                 : results.Exists(r => r.Obligation.Function == current.Name && IsTwinSafety(r.Obligation) && !r.Proved) ? "runs without stopping" : null;
             if (reason is not null)
             {
-                return verdict with { Proved = false, Reason = "it is not proved that " + current.Name + " " + reason };
+                return verdict with { Proved = false, Reason = "it is not proved that " + current.Name + " " + reason, SearchInputCount = null };
             }
         }
 

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Agni.Cli;
 using Agni.Diagnostics;
 using Agni.Lock;
 using Agni.Semantics;
@@ -44,6 +45,7 @@ internal static class QualityApprovalTests
         [
             ("stale record and fresh replacement", ChangedPromiseAsync),
             ("two reviewers each mark every finding", ImportantFindingsAsync),
+            ("spec saves quality for two reviewers", SavedSpecAsync),
             ("optional mark quiets spec until promise changes", OptionalFindingAsync),
             ("a list of three ids marks each one", ListOfIdsAsync),
             ("all marks every open finding", AllFindingsAsync),
@@ -109,6 +111,115 @@ internal static class QualityApprovalTests
         Check.Equal(("x", "0"), baseline.Quality["keep"].SecondOpinion!.Inputs[0], "recorded disagreement survives approval");
         Check.Equal(SecondOpinionRecord.Differ, baseline.Quality["keep"].SecondOpinion!.Outcome, "recorded outcome survives approval");
         Check.Equal(0, (await kit.AgniAsync(cancellationToken, "check", FileName).ConfigureAwait(false)).ExitCode, "two approvals unlock the file");
+    }
+
+    private static async Task SavedSpecAsync(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await PrepareAsync("spec-quality", important: true, null, cancellationToken).ConfigureAwait(false);
+        string path = await kit.WriteAsync(FileName, new string('/', 2) + " Keeps a nonnegative input.\n" + Source, cancellationToken).ConfigureAwait(false);
+        string original = (await ReadAsync(kit, cancellationToken).ConfigureAwait(false))[..^1] + ",\r\n  \"ownerNote\" : \"é\",\"extra\" : [ 1, 2 ]\r\n";
+        await kit.WriteAsync(BaselineName, original + "}\r\n", cancellationToken).ConfigureAwait(false);
+
+        await SpecWithModelsAsync(path, [], cancellationToken, expected: 2).ConfigureAwait(false);
+        Baseline missing = Baseline.Read(await ReadAsync(kit, cancellationToken).ConfigureAwait(false)).Baseline!;
+        Check.True(missing.Quality["keep"].ChecksRun, "checks are saved without models");
+        Check.True(missing.Quality["keep"].SecondOpinion is null, "no model opinion was saved");
+        ProcessResult blocked = await ApproveAsync(kit, "Asha", cancellationToken).ConfigureAwait(false);
+        Check.Contains("AGNI3440", blocked.Error);
+        Check.Contains("keep needs a usable second opinion for its current promise before approval.", blocked.Error);
+
+        RecordedModelConnection a = Model("recorded-a", "ensures x >= 0");
+        var unavailable = new RecordedModelConnection("unavailable", Array.Empty<string>());
+        await SpecWithModelsAsync(path, [a, unavailable], cancellationToken).ConfigureAwait(false);
+        Baseline failedOpinion = Baseline.Read(await ReadAsync(kit, cancellationToken).ConfigureAwait(false)).Baseline!;
+        Check.True(failedOpinion.Quality["keep"].ChecksRun, "checks survive a model error");
+        Check.True(failedOpinion.Quality["keep"].SecondOpinion is null, "model failure leaves no opinion");
+        await SpecWithModelsAsync(path, [a, Model("recorded-b", "ensures result == x")], cancellationToken).ConfigureAwait(false);
+        string saved = await ReadAsync(kit, cancellationToken).ConfigureAwait(false);
+        Check.True(saved.StartsWith(original + ",\"quality\": ", StringComparison.Ordinal), "original baseline bytes are intact");
+        Check.True(saved.EndsWith("}\r\n", StringComparison.Ordinal), "original line ending is intact");
+        Baseline checkedBaseline = Baseline.Read(saved).Baseline!;
+        QualityRecord record = checkedBaseline.Quality["keep"];
+        Check.Equal(0, checkedBaseline.Approvals.Count, "spec does not approve");
+        Check.Equal(SecondOpinionRecord.Differ, record.SecondOpinion!.Outcome, "recorded model disagreement");
+        string[] ids = [.. record.Findings.Keys];
+        Check.True(ids.Any(id => id.Contains("-" + SecondOpinion.FindingKind + "-", StringComparison.Ordinal)), "model finding was saved");
+
+        ProcessResult asha = await ApproveAsync(kit, "Asha", cancellationToken, "--seen", "all").ConfigureAwait(false);
+        Check.Equal(1, asha.ExitCode, asha.Error);
+        Check.Contains("AGNI3441", asha.Error);
+        Check.Contains("Recorded Asha as having seen", asha.Error);
+        Baseline pending = Baseline.Read(await ReadAsync(kit, cancellationToken).ConfigureAwait(false)).Baseline!;
+        Check.Equal(0, pending.Approvals.Count, "first reviewer is waiting for the second");
+        Check.True(ids.All(id => pending.Quality["keep"].Findings[id].SequenceEqual(["Asha"])), "first reviewer's marks are saved");
+        await SpecWithModelsAsync(path, [], cancellationToken, expected: 2).ConfigureAwait(false);
+        Baseline kept = Baseline.Read(await ReadAsync(kit, cancellationToken).ConfigureAwait(false)).Baseline!;
+        Check.Equal(SecondOpinionRecord.Differ, kept.Quality["keep"].SecondOpinion!.Outcome, "a run without models keeps the saved opinion");
+        Check.True(ids.All(id => kept.Quality["keep"].Findings[id].SequenceEqual(["Asha"])), "a run without models keeps the marks");
+
+        await SpecWithModelsAsync(path, [a, Model("recorded-b", "ensures x >= 0")], cancellationToken, expected: 0).ConfigureAwait(false);
+        Baseline refreshed = Baseline.Read(await ReadAsync(kit, cancellationToken).ConfigureAwait(false)).Baseline!;
+        var open = refreshed.Quality["keep"].Findings;
+        Check.True(open.Count > 0 && open.Count < ids.Length, "the resolved model findings were dropped");
+        Check.True(open.All(finding => ids.Contains(finding.Key, StringComparer.Ordinal) && finding.Value.SequenceEqual(["Asha"])),
+            "the remaining findings keep their recorded reviewer");
+
+        ProcessResult ben = await ApproveAsync(kit, "Ben", cancellationToken, "--seen", "all").ConfigureAwait(false);
+        Check.Equal(0, ben.ExitCode, ben.Error);
+        Baseline approved = Baseline.Read(await ReadAsync(kit, cancellationToken).ConfigureAwait(false)).Baseline!;
+        Check.SameItems(["Ben"], [.. approved.Approvals["keep"]], "Ben's approval was saved");
+        Check.True(approved.Quality["keep"].Findings.Values.All(names => names.SequenceEqual(["Asha", "Ben"])),
+            "both reviewers acknowledged every open finding");
+
+        string baselinePath = Path.Combine(kit.Folder, BaselineName);
+        string before = await ReadAsync(kit, cancellationToken).ConfigureAwait(false);
+        bool refused = false;
+        try
+        {
+            await Baseline.WriteTextAtomicallyAsync(baselinePath, "{}", before + " ", cancellationToken).ConfigureAwait(false);
+        }
+        catch (BaselineChangedException)
+        {
+            refused = true;
+        }
+
+        Check.True(refused, "a baseline changed since it was read is not overwritten");
+        Check.Equal(before, await ReadAsync(kit, cancellationToken).ConfigureAwait(false), "the changed baseline is left as it was");
+
+        JsonObject withoutQuality = JsonNode.Parse(before)!.AsObject();
+        _ = withoutQuality.Remove("quality");
+        before = withoutQuality.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
+        await kit.WriteAsync(BaselineName, before, cancellationToken).ConfigureAwait(false);
+        File.SetAttributes(baselinePath, FileAttributes.ReadOnly);
+        try
+        {
+            string unsaved = await SpecWithModelsAsync(path, [], cancellationToken, expected: 2).ConfigureAwait(false);
+            Check.Contains("The quality results were not saved in " + BaselineName, unsaved);
+        }
+        finally
+        {
+            File.SetAttributes(baselinePath, FileAttributes.Normal);
+        }
+
+        Check.Equal(before, await ReadAsync(kit, cancellationToken).ConfigureAwait(false), "a read-only baseline is left as it was");
+    }
+
+    private static RecordedModelConnection Model(string name, string promise) =>
+        new(name, request => request.Purpose switch
+        {
+            SecondOpinion.Purpose => promise,
+            ReadBack.ReadPurpose => "The input stays nonnegative.",
+            _ => "yes, both keep the input nonnegative",
+        });
+
+    private static async Task<string> SpecWithModelsAsync(string path, IReadOnlyList<IModelConnection> connections, CancellationToken cancellationToken, int expected = 1)
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        using IDisposable models = SpecModels.UseOnly(connections);
+        int code = await AgniCommandLine.RunAsync(["spec", path, "--second-opinion"], output, error, cancellationToken).ConfigureAwait(false);
+        Check.Equal(expected, code, output.ToString() + error.ToString());
+        return error.ToString();
     }
 
     private static async Task<CliKit> ImportantWithFindingsAsync(string label, CancellationToken cancellationToken, params string[] ids)

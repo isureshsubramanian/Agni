@@ -1,6 +1,9 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Agni.Diagnostics;
 using Agni.TestRunner;
+using Agni.Tests.Foundation;
 using Agni.Tests.Functions;
 
 namespace Agni.Tests.Tooling;
@@ -220,6 +223,33 @@ internal static class CliCheckBuildTests
                     File.SetUnixFileMode(Path.Combine(kit.Folder, "half.agni"), UnixFileMode.UserRead | UnixFileMode.UserWrite);
                 }
             }),
+            ("a bin holding Agni.Runtime.dll from another Agni version stops the build with AGNI3681 and stays as it was", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("build-other-runtime");
+                await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
+                string fixture = Path.Combine(kit.Folder, "fixture");
+                ProcessResult made = await ProcessRun.RunAsync(ProcessRun.DotnetPath(),
+                    ["build", Path.Combine(Repo.Root, "tests", "_fixtures", "Package", "Package.csproj"), "-nologo", "-v", "q", "-m:1", "-p:UseSharedCompilation=false",
+                        "-p:AssemblyName=Agni.Runtime", "-p:Version=0.9.9", "-p:ArtifactsPath=" + Path.Combine(Repo.Root, "artifacts", "OtherRuntimeFixture"), "-o", fixture],
+                    Repo.Root, environment: null, cancellationToken).ConfigureAwait(false);
+                Check.Equal(0, made.ExitCode, made.Output + made.Error);
+                string bin = Directory.CreateDirectory(Path.Combine(kit.Folder, "bin")).FullName;
+                string planted = Path.Combine(bin, "Agni.Runtime.dll");
+                File.Copy(Path.Combine(fixture, "Agni.Runtime.dll"), planted);
+                byte[] before = await File.ReadAllBytesAsync(planted, cancellationToken).ConfigureAwait(false);
+                string used = typeof(global::Agni.Runtime.SourceLocation).Assembly
+                    .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+                    .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion.Split('+')[0];
+                ProcessResult result = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
+                Check.Equal(1, result.ExitCode, "exit code: " + result.Output + result.Error);
+                Check.Contains("error: AGNI3681: The output folder '", result.Error);
+                Check.Contains("' already holds Agni.Runtime.dll from Agni 0.9.9, but this build uses Agni " + used + ", so nothing was written. "
+                    + "Programs and libraries built by different Agni versions cannot share one folder. "
+                    + "Delete the old outputs in that folder (with Agni.Sdk, run dotnet clean), then build again.", result.Error);
+                Check.SameItems([planted], Directory.GetFileSystemEntries(bin), "bin/ is left as it was");
+                byte[] after = await File.ReadAllBytesAsync(planted, cancellationToken).ConfigureAwait(false);
+                Check.True(before.SequenceEqual(after), "the other runtime is kept");
+            }),
             ("a failed lock open leaves writable output alone", static async cancellationToken =>
             {
                 using CliKit kit = CliKit.Open("build-lock-unavailable");
@@ -406,6 +436,29 @@ internal static class CliCheckBuildTests
                 Check.Contains("move the entire recovery folder outside the output folder", legacy.Error);
                 Check.Equal("legacy", await File.ReadAllTextAsync(backup, cancellationToken).ConfigureAwait(false));
             }),
+            ("recovery leaves an output file another program wrote after the interruption and replaces only what agni wrote", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("build-foreign-output");
+                await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
+                string staging = Path.Combine("bin", ".agni-new-" + Guid.NewGuid().ToString("N"));
+                string entry = Path.Combine(staging, ".pending", "cli-hello.dll");
+                Directory.CreateDirectory(Path.Combine(kit.Folder, entry));
+                string prior = await kit.WriteAsync(Path.Combine(entry, "previous"), "old", cancellationToken).ConfigureAwait(false);
+                byte[] ours = Encoding.UTF8.GetBytes("written by agni");
+                await kit.WriteAsync(Path.Combine(entry, "written"), ours.Length + " " + Convert.ToHexStringLower(SHA256.HashData(ours)), cancellationToken).ConfigureAwait(false);
+                string placed = await kit.WriteAsync("bin/cli-hello.dll", "written by another tool", cancellationToken).ConfigureAwait(false);
+                ProcessResult refused = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
+                Check.Equal(2, refused.ExitCode, refused.Output + refused.Error);
+                Check.Contains(Path.Combine("bin", "cli-hello.dll"), refused.Error);
+                Check.Contains("Another program wrote this file after the interrupted build, so Agni left it as it is. Move it out of the output folder or delete it, then build again", refused.Error);
+                Check.Equal("written by another tool", await File.ReadAllTextAsync(placed, cancellationToken).ConfigureAwait(false));
+                Check.Equal("old", await File.ReadAllTextAsync(prior, cancellationToken).ConfigureAwait(false));
+
+                await File.WriteAllBytesAsync(placed, ours, cancellationToken).ConfigureAwait(false);
+                ProcessResult recovered = await kit.AgniAsync(cancellationToken, "build", "cli-hello.agni").ConfigureAwait(false);
+                Check.Equal(0, recovered.ExitCode, recovered.Output + recovered.Error);
+                Check.True(!Directory.Exists(Path.Combine(kit.Folder, staging)), "the recovered journal is removed");
+            }),
             ("a writable failing source can be replaced by either save command", static async cancellationToken =>
             {
                 using CliKit kit = CliKit.Open("save-writable-source");
@@ -515,7 +568,6 @@ internal static class CliCheckBuildTests
             ["test"],
             ["contracts"],
             ["build"],
-            ["fmt", "."],
             ["verify", "--bounded", "8"],
         ];
         foreach (string[] line in lines)

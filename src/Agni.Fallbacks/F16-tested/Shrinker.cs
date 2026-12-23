@@ -97,14 +97,59 @@ internal sealed class Shrinker(CoreProgram program)
 
         string[] runes = [.. value.EnumerateRunes().Select(static r => r.ToString())];
         var seen = new HashSet<string>(StringComparer.Ordinal) { value };
-        var found = new List<string> { string.Empty };
+        foreach (string next in TextShrinks(runes))
+        {
+            if (seen.Add(next))
+            {
+                yield return ValueMaker.OfText(next);
+            }
+        }
+    }
+
+    private const int MostDetailedShrinkLength = 4096;
+
+    private static IEnumerable<int> EndCuts(int count)
+    {
+        int last = 0;
+        for (int cut = count / 4; cut >= 1; cut /= 2)
+        {
+            if (cut != last)
+            {
+                last = cut;
+                yield return cut;
+            }
+        }
+
+        if (last != 1)
+        {
+            yield return 1;
+        }
+    }
+
+    private static IEnumerable<string> TextShrinks(string[] runes)
+    {
+        yield return string.Empty;
         if (runes.Length > 1)
         {
-            found.Add(string.Concat(runes.Take(runes.Length / 2)));
-            found.Add(string.Concat(runes.Skip(runes.Length / 2)));
+            yield return string.Concat(runes.Take(runes.Length / 2));
+            yield return string.Concat(runes.Skip(runes.Length / 2));
+        }
+
+        if (runes.Length > MostDetailedShrinkLength)
+        {
+            foreach (int cut in EndCuts(runes.Length))
+            {
+                yield return string.Concat(runes.Take(runes.Length - cut));
+            }
+
+            yield break;
+        }
+
+        if (runes.Length > 1)
+        {
             for (int i = 0; i < runes.Length; i++)
             {
-                found.Add(string.Concat(runes.Where((_, j) => j != i)));
+                yield return string.Concat(runes.Where((_, j) => j != i));
             }
         }
 
@@ -112,15 +157,7 @@ internal sealed class Shrinker(CoreProgram program)
         {
             if (!string.Equals(runes[i], "a", StringComparison.Ordinal))
             {
-                found.Add(string.Concat(runes.Select((r, j) => j == i ? "a" : r)));
-            }
-        }
-
-        foreach (string next in found)
-        {
-            if (seen.Add(next))
-            {
-                yield return ValueMaker.OfText(next);
+                yield return string.Concat(runes.Select((r, j) => j == i ? "a" : r));
             }
         }
     }
@@ -142,6 +179,16 @@ internal sealed class Shrinker(CoreProgram program)
         {
             yield return Make([.. items.Take(items.Count / 2)]);
             yield return Make([.. items.Skip(items.Count / 2)]);
+            if (items.Count > MostDetailedShrinkLength)
+            {
+                foreach (int cut in EndCuts(items.Count))
+                {
+                    yield return Make([.. items.Take(items.Count - cut)]);
+                }
+
+                yield break;
+            }
+
             for (int i = 0; i < items.Count; i++)
             {
                 yield return Make([.. items.Where((_, j) => j != i)]);
@@ -170,7 +217,19 @@ internal sealed class Shrinker(CoreProgram program)
         int pairs = parts.Count / 2;
         if (pairs > 1)
         {
-            yield return ValueMaker.OfMap(type, [.. parts.Take((pairs / 2) * 2)]);
+            int midpoint = (pairs / 2) * 2;
+            yield return ValueMaker.OfMap(type, [.. parts.Take(midpoint)]);
+            if (pairs > MostDetailedShrinkLength)
+            {
+                yield return ValueMaker.OfMap(type, [.. parts.Skip(midpoint)]);
+                foreach (int cut in EndCuts(pairs))
+                {
+                    yield return ValueMaker.OfMap(type, [.. parts.Take(parts.Count - (cut * 2))]);
+                }
+
+                yield break;
+            }
+
             for (int i = 0; i < pairs; i++)
             {
                 yield return ValueMaker.OfMap(type, [.. parts.Where((_, j) => j / 2 != i)]);

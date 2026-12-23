@@ -5,6 +5,7 @@ using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Agni.SpecQuality;
 using Agni.Tests.Tooling;
 using Agni.TestRunner;
@@ -487,10 +488,11 @@ internal static class LibraryCallerTests
             ("record functions work in compiled tests", RecordCaller, true, "test", 0, "a packaged record function"),
             ("record functions link in a build", RecordCaller, true, "build", 0, "bin/main.dll"),
             ("a private record function is not pub", RecordCaller.Replace("line.total()", "line.raw()", StringComparison.Ordinal), true, "check", 1, "'raw' inside 'shop.Line' is not pub"),
-            ("an unknown record function stays unknown", RecordCaller.Replace("line.total()", "line.missing()", StringComparison.Ordinal), true, "check", 1, "has no function named 'missing'"),
+            ("an unknown record function stays unknown", RecordCaller.Replace("line.total()", "line.missing()", StringComparison.Ordinal), true, "check", 1, "The record 'shop.Line' has no function named 'missing'."),
             ("package helper fits stay in the package", "use package \"Shop\"\nfn main() {}\n", false, "verify --all-proved --json", 0, string.Empty),
+            ("re-verify a library with a failing call in a test", Caller, false, "verify --libraries", 0, "Proved    main.answer  ensures result == 4"),
             ("unproved ensures are ignored", Caller, false, "verify", 0, "not sure  main.answer  ensures result == 4"),
-            ("the checker does not run package code", PackageRun, false, "verify", 0, "main() was run, but it calls package code the checker does not run, so it is not reported as broken"),
+            ("the checker does not run package code", PackageRun, false, "verify", 0, "main.main() was run, but it calls package code the checker does not run, so it is not reported as broken"),
             ("generated inputs that reach package code are skipped, others are tried", GeneratedRun, false, "test --generated", 1, "BROKEN      f  (failed on input"),
             ("generated inputs that reach package code are counted apart", GeneratedRun.Replace("return x\n", "return 0\n", StringComparison.Ordinal), false, "test --generated", 0, "more reached package code, which the checker does not run)"),
             ("an unproved package promise gives no limit", UnprovedLimit, false, "verify", 0, "it depends on what shop.keep returns, which has no known lower limit: no Proved promise of the package gives one"),
@@ -514,6 +516,8 @@ internal static class LibraryCallerTests
                 using CliKit kit = CliKit.Open("library-caller");
                 string source = row.Name switch
                 {
+                    "re-verify a library with a failing call in a test" => Library
+                        + "fn valid_call() -> Int { return keep(1) }\ntest \"requires\" { print(\"{keep(-1)}\") }\n",
                     "package helper fits stay in the package" => RangeLibrary
                         + new string('/', 2) + " Returns the supplied count.\npub fn guarded(n: Int) -> Int\n    requires n >= 1 and n <= 10\n    ensures result == keep_qty(n)\n{ return n }\n",
                     "unproved ensures are ignored" or "an unproved package promise gives no limit" => Library.Replace("    return n\n", "    var total = 0\n    while total < n {\n        total = total + 1\n    }\n    return total\n", StringComparison.Ordinal),
@@ -592,6 +596,11 @@ internal static class LibraryCallerTests
                 string[] words = row.Command.Split(' ');
                 ProcessResult result = await kit.AgniAsync(ct, [words[0], "main.agni", .. words[1..]]).ConfigureAwait(false);
                 Check.Equal(row.Exit, result.ExitCode, result.Output + result.Error);
+                if (row.Name == "re-verify a library with a failing call in a test")
+                {
+                    Check.DoesNotContain("AGNI3628", result.Output + result.Error);
+                }
+
                 if (row.Name == "package helper fits stay in the package")
                 {
                     using JsonDocument json = JsonDocument.Parse(result.Output);
@@ -599,7 +608,7 @@ internal static class LibraryCallerTests
                 }
                 else
                 {
-                    Check.Contains(row.Expected, result.Output + result.Error);
+                    Check.Contains(string.Join(' ', row.Expected.Split((char[])[' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries)), string.Join(' ', (result.Output + result.Error).Split((char[])[' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries)));
                 }
 
                 Check.True(!(result.Output + result.Error).Contains("$package$", StringComparison.Ordinal), "no internal package names: " + result.Output + result.Error);
@@ -615,10 +624,23 @@ internal static class LibraryCallerTests
 
                 if (row.Name is "an unproved interface promise is listed" or "a direct record call lists an unproved inherited promise")
                 {
-                    Check.Contains("Library promises taken on trust:\n", result.Output);
-                }
+                    Check.Contains("Guarded library promises checked at run time:\n", result.Output);
+                    Check.Contains("Taken on trust: 0 ", result.Output);
+                    ProcessResult audit = await kit.AgniAsync(ct, "audit", "main.agni").ConfigureAwait(false);
+                    Check.Equal(0, audit.ExitCode, audit.Output + audit.Error);
+                    Check.Contains("Guarded library promises checked at run time:\n  " + row.Expected, audit.Output);
+                    Check.DoesNotContain("Library promises taken on trust:", audit.Output);
+                    Check.Contains("Taken on trust: 0.", audit.Output);
 
-                if (words[0] == "contracts" && row.Source != ThroughInterface)
+                    ProcessResult jsonAudit = await kit.AgniAsync(ct, "audit", "main.agni", "--json").ConfigureAwait(false);
+                    Check.Equal(0, jsonAudit.ExitCode, jsonAudit.Output + jsonAudit.Error);
+                    using JsonDocument view = JsonDocument.Parse(jsonAudit.Output);
+                    JsonElement root = view.RootElement;
+                    Check.True(!root.TryGetProperty("libraryAssumptions", out _), jsonAudit.Output);
+                    Check.Equal(0, root.GetProperty("assumptionCount").GetInt32());
+                    Check.Equal("Guarded", root.GetProperty("guardedLibraryPromises").EnumerateArray().Single().GetProperty("verdict").GetString());
+                }
+                else if (words[0] == "contracts" && row.Source != ThroughInterface)
                 {
                     Check.Contains("Taken on trust: 1 (1 library promise).", result.Output);
                 }
@@ -632,6 +654,7 @@ internal static class LibraryCallerTests
         (string Name, string? Part, string Before, string After)[] rows =
         [
             ("audit and approval", null, "", ""),
+            ("approve a Guarded package promise", null, "", ""),
             ("same count with changed package", null, "", ""),
             ("re-verify changed source", null, "", ""),
             ("re-verify missing external interface coverage", null, "", ""),
@@ -662,8 +685,9 @@ internal static class LibraryCallerTests
                     return;
                 }
 
-                await PrepareAsync(kit, "1.0.0", Library, ct).ConfigureAwait(false);
-                await kit.WriteAsync("main.agni", Caller, ct).ConfigureAwait(false);
+                bool guarded = row.Name == "approve a Guarded package promise";
+                await PrepareAsync(kit, "1.0.0", guarded ? UnsureInterfaceLibrary : Library, ct).ConfigureAwait(false);
+                await kit.WriteAsync("main.agni", guarded ? ThroughInterface : Caller, ct).ConfigureAwait(false);
                 if (row.Name == "re-verify changed source")
                 {
                     await VerifyDependencyAsync(kit, ct).ConfigureAwait(false);
@@ -682,6 +706,27 @@ internal static class LibraryCallerTests
 
                 ProcessResult approved = await kit.AgniAsync(ct, "contracts", "main.agni", "--approve").ConfigureAwait(false);
                 Check.Equal(0, approved.ExitCode, approved.Output + approved.Error);
+                if (guarded)
+                {
+                    string path = Path.Combine(kit.Folder, "main.baseline.json");
+                    string baselineText = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
+                    using JsonDocument baselineJson = JsonDocument.Parse(baselineText);
+                    JsonElement root = baselineJson.RootElement;
+                    JsonElement promise = root.GetProperty("libraryAssumptions").EnumerateArray().Single();
+                    Check.Equal("Guarded", promise.GetProperty("verdict").GetString());
+                    Check.Equal(1, root.GetProperty("assumptionCount").GetInt32());
+                    ProcessResult accepted = await kit.AgniAsync(ct, "check", "main.agni").ConfigureAwait(false);
+                    Check.Equal(0, accepted.ExitCode, accepted.Output + accepted.Error);
+
+                    JsonNode previous = JsonNode.Parse(baselineText)!;
+                    previous["libraryAssumptions"]![0]!["verdict"] = "Proved";
+                    await File.WriteAllTextAsync(path, previous.ToJsonString(), ct).ConfigureAwait(false);
+                    ProcessResult refused = await kit.AgniAsync(ct, "check", "main.agni").ConfigureAwait(false);
+                    Check.Equal(1, refused.ExitCode, refused.Output + refused.Error);
+                    Check.Contains("AGNI3629", refused.Error);
+                    return;
+                }
+
                 if (row.Name == "same count with changed package")
                 {
                     await PrepareAsync(kit, "1.1.0", Library.Replace("result == n", "result >= n", StringComparison.Ordinal), ct).ConfigureAwait(false);

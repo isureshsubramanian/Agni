@@ -5,6 +5,7 @@ namespace Agni.Diagnostics;
 public sealed class SourceFile
 {
     private readonly int[] _lineStarts;
+    private readonly int[] _lowSurrogateOffsets;
 
     public SourceFile(string path, string text)
     {
@@ -12,10 +13,12 @@ public sealed class SourceFile
         ArgumentNullException.ThrowIfNull(text);
         Path = path;
         Text = text;
-        _lineStarts = BuildLineStarts(text);
+        (_lineStarts, _lowSurrogateOffsets) = IndexText(text);
     }
 
     public string Path { get; }
+
+    public string? TypedPath { get; init; }
 
     public string Text { get; }
 
@@ -60,18 +63,9 @@ public sealed class SourceFile
     {
         int line = GetLine(offset);
         int stop = Math.Min(offset, GetLineSpan(line).End);
-        int column = 1;
-        int i = _lineStarts[line - 1];
-        while (i < stop)
-        {
-            i += RuneWidth(i);
-            if (i <= stop)
-            {
-                column++;
-            }
-        }
-
-        return new LinePosition(line, column);
+        int start = _lineStarts[line - 1];
+        int pairs = PairsThrough(stop) - PairsThrough(start);
+        return new LinePosition(line, stop - start - pairs + 1);
     }
 
     public int GetOffset(LinePosition position)
@@ -121,6 +115,12 @@ public sealed class SourceFile
         return columns;
     }
 
+    private int PairsThrough(int offset)
+    {
+        int index = Array.BinarySearch(_lowSurrogateOffsets, offset);
+        return index >= 0 ? index + 1 : ~index;
+    }
+
     private int RuneWidth(int index) =>
         Rune.DecodeFromUtf16(Text.AsSpan(index), out _, out int consumed) == System.Buffers.OperationStatus.Done
             ? consumed
@@ -142,9 +142,10 @@ public sealed class SourceFile
         }
     }
 
-    private static int[] BuildLineStarts(string text)
+    private static (int[] LineStarts, int[] LowSurrogateOffsets) IndexText(string text)
     {
         var starts = new List<int> { 0 };
+        var lowSurrogates = new List<int>();
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
@@ -161,8 +162,12 @@ public sealed class SourceFile
             {
                 starts.Add(i + 1);
             }
+            else if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                lowSurrogates.Add(++i);
+            }
         }
 
-        return [.. starts];
+        return ([.. starts], [.. lowSurrogates]);
     }
 }

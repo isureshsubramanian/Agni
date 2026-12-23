@@ -269,7 +269,7 @@ internal static class ExampleCliTests
         await CopySampleAsync(kit, Weak, cancellationToken).ConfigureAwait(false);
         ProcessResult maybe = await kit.AgniAsync(cancellationToken, "contracts", Weak, "--answer", "total_cents-1=maybe").ConfigureAwait(false);
         Check.Equal(2, maybe.ExitCode, "usage error");
-        Check.Contains("--answer needs answers written as id=yes or id=no, separated by commas, as in --answer total-1=yes,total-2=no, but 'total_cents-1=maybe' was given.", maybe.Error);
+        Check.Contains("--answer needs answers written as id=yes or id=no, separated by commas, as in --answer total-1-a3f9=yes,total-2-b421=no, but 'total_cents-1=maybe' was given.", maybe.Error);
         ProcessResult twice = await kit.AgniAsync(cancellationToken, "contracts", Weak, "--answer", "total_cents-1-0000=yes,total_cents-1-0000=no").ConfigureAwait(false);
         Check.Equal(2, twice.ExitCode, "usage error");
         Check.Contains("--answer answers total_cents-1-0000 twice", twice.Error);
@@ -326,7 +326,8 @@ internal static class ExampleCliTests
         ProcessResult help = await kit.AgniAsync(cancellationToken, "contracts", "--help").ConfigureAwait(false);
         Check.Equal(0, help.ExitCode, "help");
         Check.Contains("--examples", help.Output);
-        Check.Contains("--answer <id=yes|no,...>", help.Output);
+        Check.Contains("--answer <full-id=yes|no,...>", help.Output);
+        Check.Contains("--answer total-1-a3f9=yes,total-2-b421=no", help.Output);
         Check.Contains("A yes is saved as an ordinary test at the end of the file", help.Output);
     }
 }

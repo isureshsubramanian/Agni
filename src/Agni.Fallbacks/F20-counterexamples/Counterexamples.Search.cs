@@ -1,3 +1,4 @@
+using System.Globalization;
 using Agni.Core;
 using Agni.Obligations;
 using Agni.Prover;
@@ -473,7 +474,11 @@ internal sealed partial class Replay
         }
     }
 
-    private static string SearchNote(string function, IEnumerable<string> tried) =>
-        "a search also ran " + function + " with " + string.Join(", ", tried.Select(static tuple => "(" + tuple + ")"))
-        + " and did not confirm a break";
+    private static string SearchNote(string function, IEnumerable<string> tried, int count)
+    {
+        const int shown = 5;
+        string inputs = string.Join(", ", tried.Take(shown).Select(static tuple => "(" + tuple + ")"));
+        string more = count > shown ? " (" + (count - shown).ToString("N0", CultureInfo.InvariantCulture) + " more)" : string.Empty;
+        return "a search also ran " + function + " with " + inputs + more + " and did not confirm a break";
+    }
 }

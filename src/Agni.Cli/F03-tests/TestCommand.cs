@@ -15,7 +15,8 @@ internal static class TestCommand
     public static readonly TimeSpan DefaultTimeLimit = TimeSpan.FromMinutes(10);
 
     public const string Detail =
-        "Runs every test in one .agni file, each in its own compiled run, and reports each one. A word after the file runs only the tests whose name contains it, as in 'agni test math.agni double'. "
+        "Runs every test in one .agni file and in the program's own files it uses through 'use', directly or indirectly, each file once; tests inside packages never run. "
+        + "Each test runs in its own compiled run and is reported; when tests come from more than one file, each file's tests follow a line 'Tests in <file>:'. A word after the file runs only the tests whose name contains it, as in 'agni test math.agni double'. "
         + "Gives 0 when every test passed or the file has no tests, and 1 when a test failed, the file has mistakes, no test name contains the filter, or the time limit of 10 minutes for the whole run ran out. --time-limit changes the limit, as in '--time-limit 30s', '--time-limit 5m' or '--time-limit 1h'; it must be at least 1 second and at most 24 hours."
         + GeneratedTestCommand.Detail;
 
@@ -88,15 +89,25 @@ internal static class TestCommand
                     input.Json, output, error, cancellationToken).ConfigureAwait(false);
             }
 
+            string entry = ShownPaths.Source(source.Path);
+            string FileOf(int index) => index < build.TestFiles.Count ? build.TestFiles[index] : entry;
+            bool labelled = selected.Any(i => FileOf(i) != entry);
             var run = new TestRun(build.Files!.ProgramPath, TimeLimit(input));
             var results = new List<TestOutcome>();
             var watch = Stopwatch.StartNew();
+            string? shownFile = null;
             foreach (int index in selected)
             {
-                TestOutcome result = await run.RunOneAsync(index, build.TestNames[index], cancellationToken).ConfigureAwait(false);
+                TestOutcome result = await run.RunOneAsync(index, build.TestNames[index], FileOf(index), cancellationToken).ConfigureAwait(false);
                 results.Add(result);
                 if (!input.Json)
                 {
+                    if (labelled && result.File != shownFile)
+                    {
+                        shownFile = result.File;
+                        await output.WriteLineAsync($"Tests in {ShownPaths.Slashes(result.File)}:".AsMemory(), cancellationToken).ConfigureAwait(false);
+                    }
+
                     await output.WriteLineAsync(Line(result).AsMemory(), cancellationToken).ConfigureAwait(false);
                 }
 
@@ -278,7 +289,7 @@ internal static class TestCommand
             {
                 w.WriteStartObject();
                 w.WriteString("name", result.Name);
-                w.WriteString("file", ShownPaths.Source(path));
+                w.WriteString("file", result.File);
                 w.WriteString("outcome", result.Kind switch
                 {
                     OutcomeKind.Passed => "passed",
@@ -328,7 +339,7 @@ internal static class TestCommand
         TimedOut,
     }
 
-    private sealed record TestOutcome(string Name, OutcomeKind Kind, TimeSpan Duration, string Output, string Message);
+    private sealed record TestOutcome(string Name, string File, OutcomeKind Kind, TimeSpan Duration, string Output, string Message);
 
     private sealed record RunSummary(IReadOnlyList<TestOutcome> Results, int NotRun, int FilteredOut, TimeSpan Duration, TimeSpan Limit)
     {
@@ -365,7 +376,7 @@ internal static class TestCommand
 
         public TimeSpan Limit => limit;
 
-        public async Task<TestOutcome> RunOneAsync(int index, string name, CancellationToken cancellationToken)
+        public async Task<TestOutcome> RunOneAsync(int index, string name, string file, CancellationToken cancellationToken)
         {
             using var printed = new StringWriter(CultureInfo.InvariantCulture);
             using var stopped = new StringWriter(CultureInfo.InvariantCulture);
@@ -381,21 +392,21 @@ internal static class TestCommand
             int code;
             try
             {
-                code = await ProgramRunner.RunAsync(_dotnet, programPath, [], environment, printed, stopped, timer.Token).ConfigureAwait(false);
+                code = await ProgramRunner.RunAsync(_dotnet, programPath, [], environment, printed, stopped, true, timer.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
                 string message = $"The time limit of {Describe(limit)} for the whole run ran out while this test was running, so it was stopped and no further tests ran.";
-                return new TestOutcome(name, OutcomeKind.TimedOut, watch.Elapsed, Normalize(printed), message);
+                return new TestOutcome(name, file, OutcomeKind.TimedOut, watch.Elapsed, Normalize(printed), message);
             }
 
             string error = Normalize(stopped);
             string output = Normalize(printed);
             return code switch
             {
-                0 => new TestOutcome(name, OutcomeKind.Passed, watch.Elapsed, output, string.Empty),
-                Agni.Runtime.ProgramStop.ExitCode => new TestOutcome(name, OutcomeKind.Failed, watch.Elapsed, output, error),
-                _ => new TestOutcome(name, OutcomeKind.Failed, watch.Elapsed, output,
+                0 => new TestOutcome(name, file, OutcomeKind.Passed, watch.Elapsed, output, string.Empty),
+                Agni.Runtime.ProgramStop.ExitCode => new TestOutcome(name, file, OutcomeKind.Failed, watch.Elapsed, output, error),
+                _ => new TestOutcome(name, file, OutcomeKind.Failed, watch.Elapsed, output,
                     string.Create(CultureInfo.InvariantCulture, $"The test ended unexpectedly with exit code {code}.\n") + error),
             };
         }

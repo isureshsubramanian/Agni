@@ -81,19 +81,30 @@ internal static class LibraryBuild
         ArgumentNullException.ThrowIfNull(input);
         ProjectPackages project = ProjectTarget.Project!;
         string folder = Path.Combine(Path.GetDirectoryName(project.FullPath) ?? ".", "bin");
+        string state = Path.Combine(Path.GetDirectoryName(folder)!, ".agni");
+        string staging = Path.Combine(state, "pack-stage");
+        bool msbuild = input.Options.ContainsKey("--msbuild");
         if (!input.Options.ContainsKey(PackOption))
         {
+            if (ClearLeftoversBeforeBuild(state, folder, staging) is { } leftover)
+            {
+                return await SingleFileCommands.ReportInputProblemsAsync(source.Path, [leftover], msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
             return await VerifyAndBuildAsync(source, checkedProgram, input, project, folder, folder, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        string state = Path.Combine(Path.GetDirectoryName(folder)!, ".agni");
-        string staging = Path.Combine(state, "pack-stage");
+        string operation = $"Packing into '{folder}' could not start";
         try
         {
             Directory.CreateDirectory(state);
             using var guard = new FileStream(Path.Combine(state, "pack.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
-            RecoverPublications(folder);
-            DeleteDirectory(staging);
+            if (ClearPackLeftovers(folder, staging) is { } leftover)
+            {
+                return await SingleFileCommands.ReportInputProblemsAsync(source.Path, [leftover], msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
+            operation = "A file operation failed while verifying or compiling the library for packing";
             try
             {
                 return await VerifyAndBuildAsync(source, checkedProgram, input, project, folder, staging, output, error, cancellationToken).ConfigureAwait(false);
@@ -106,8 +117,62 @@ internal static class LibraryBuild
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return await SingleFileCommands.ReportInputProblemsAsync(source.Path,
-                [$"Packing into '{folder}' could not start or recover a previous publication: {exception.Message}"],
-                input.Options.ContainsKey("--msbuild"), input.Json, output, error, cancellationToken).ConfigureAwait(false);
+                [$"{operation}: {exception.Message}"],
+                msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static bool HasPackLeftovers(string folder, string staging) =>
+        Directory.Exists(staging)
+        || (Directory.Exists(folder) && Directory.EnumerateDirectories(folder, TransactionPrefix + "*").Any());
+
+    private static string? ClearLeftoversBeforeBuild(string state, string folder, string staging)
+    {
+        if (!HasPackLeftovers(folder, staging))
+        {
+            return null;
+        }
+
+        FileStream guard;
+        try
+        {
+            Directory.CreateDirectory(state);
+            guard = new FileStream(Path.Combine(state, "pack.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        using (guard)
+        {
+            return ClearPackLeftovers(folder, staging);
+        }
+    }
+
+    private static string? ClearPackLeftovers(string folder, string staging)
+    {
+        string current = staging;
+        try
+        {
+            if (Directory.Exists(folder))
+            {
+                foreach (string transaction in Directory.GetDirectories(folder, TransactionPrefix + "*").Order(StringComparer.Ordinal))
+                {
+                    current = transaction;
+                    RecoverLeftover(transaction);
+                }
+            }
+
+            current = staging;
+            DeleteDirectory(staging);
+            return null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            string shown = ShownPaths.Relative(current);
+            return $"Agni could not clean up '{shown}', left by an interrupted agni build --pack: {exception.Message} "
+                + $"Close programs that use files in '{ShownPaths.Relative(folder)}', make '{shown}' writable or move it out of the project folder, then run the build again.";
         }
     }
 
@@ -127,17 +192,7 @@ internal static class LibraryBuild
         LibraryPackageFile[] certificates = [];
         if (!checkedProgram.HasErrors)
         {
-            CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForVerification(CoreLowering.Lower(checkedProgram)), cancellationToken).ConfigureAwait(false);
-            if (program.Tests.Count > 0)
-            {
-                program = program with
-                {
-                    Functions = [.. program.Functions.Where(function => function.Span.IsEmpty || !program.Tests.Any(test =>
-                        test.Span.Start <= function.Span.Start && function.Span.End <= test.Span.End))],
-                    Tests = [],
-                };
-            }
-
+            CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForPackageVerification(CoreLowering.Lower(checkedProgram)), cancellationToken).ConfigureAwait(false);
             VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: true, cancellationToken).ConfigureAwait(false);
             Diagnostic[] broken = BrokenVerdicts(program, report);
             if (broken.Length > 0)
@@ -151,21 +206,20 @@ internal static class LibraryBuild
             LibraryContract published = LibraryProvided.WithImplementations(LibraryContracts.Build(name, files), program, report);
             if (input.Options.ContainsKey(PackOption) && RecordPackProblem(checkedProgram, published) is { } record)
             {
-                return await SingleFileCommands.ReportInputProblemsAsync(source.Path, [record], msbuild, json, output, error, cancellationToken)
+                return await RefusePackAsync(source.Path, [record], json, msbuild, output, error, cancellationToken)
                     .ConfigureAwait(false);
             }
 
             if (input.Options.ContainsKey(PackOption)
                 && LibraryProvided.UnportablePromises(checkedProgram) is { Count: > 0 } hidden)
             {
-                return await SingleFileCommands.ReportInputProblemsAsync(source.Path,
-                    [.. hidden.Select(static problem => DiagnosticCodes.LibraryImportInvalid.Code + ": " + problem)], msbuild, json, output, error, cancellationToken)
+                return await RefusePackAsync(source.Path, hidden, json, msbuild, output, error, cancellationToken)
                     .ConfigureAwait(false);
             }
 
             if (input.Options.ContainsKey(PackOption) && AmbiguousRange(checkedProgram, published) is { } ambiguous)
             {
-                return await SingleFileCommands.ReportInputProblemsAsync(source.Path, [ambiguous], msbuild, json, output, error, cancellationToken)
+                return await RefusePackAsync(source.Path, [ambiguous], json, msbuild, output, error, cancellationToken)
                     .ConfigureAwait(false);
             }
 
@@ -201,7 +255,7 @@ internal static class LibraryBuild
             Directory.CreateDirectory(outputs);
             foreach (var file in files)
             {
-                using var marker = File.Create(Path.Combine(outputs, file.Name));
+                File.WriteAllText(Path.Combine(outputs, file.Name), PackFingerprint(file.Source));
             }
 
             Directory.CreateDirectory(Path.Combine(transaction, "backing-up"));
@@ -237,24 +291,16 @@ internal static class LibraryBuild
         }
     }
 
-    private static void RecoverPublications(string folder)
+    private static void RecoverLeftover(string transaction)
     {
-        if (!Directory.Exists(folder))
+        string name = Path.GetFileName(transaction);
+        if (name.StartsWith(CleanupPrefix, StringComparison.Ordinal) && Guid.TryParseExact(name[CleanupPrefix.Length..], "N", out _))
         {
-            return;
+            DeleteDirectory(transaction);
         }
-
-        foreach (string transaction in Directory.GetDirectories(folder, TransactionPrefix + "*").Order(StringComparer.Ordinal))
+        else if (Guid.TryParseExact(name[TransactionPrefix.Length..], "N", out _))
         {
-            string name = Path.GetFileName(transaction);
-            if (name.StartsWith(CleanupPrefix, StringComparison.Ordinal) && Guid.TryParseExact(name[CleanupPrefix.Length..], "N", out _))
-            {
-                DeleteDirectory(transaction);
-            }
-            else if (Guid.TryParseExact(name[TransactionPrefix.Length..], "N", out _))
-            {
-                RecoverPublication(transaction);
-            }
+            RecoverPublication(transaction);
         }
     }
 
@@ -278,6 +324,7 @@ internal static class LibraryBuild
                 string target = Path.Combine(folder, name);
                 if (!File.Exists(pending) && File.Exists(target))
                 {
+                    RefuseForeign(target, string.Equals(File.ReadAllText(file), PackFingerprint(target), StringComparison.Ordinal));
                     File.Move(target, pending);
                 }
             }
@@ -290,11 +337,33 @@ internal static class LibraryBuild
             bool legacy = !Directory.Exists(Path.Combine(transaction, "backing-up"));
             foreach (string file in Directory.EnumerateFiles(backup))
             {
-                File.Move(file, Path.Combine(folder, Path.GetFileName(file)), overwrite: legacy);
+                string target = Path.Combine(folder, Path.GetFileName(file));
+                string pending = Path.Combine(incoming, Path.GetFileName(file));
+                if (File.Exists(target) || Directory.Exists(target))
+                {
+                    RefuseForeign(target, legacy && File.Exists(target) && File.Exists(pending)
+                        && File.ReadAllBytes(target).AsSpan().SequenceEqual(File.ReadAllBytes(pending)));
+                }
+
+                File.Move(file, target, overwrite: legacy);
             }
         }
 
         FinishPublication(transaction);
+    }
+
+    private static void RefuseForeign(string target, bool writtenByAgni)
+    {
+        if (!writtenByAgni)
+        {
+            throw new IOException($"Another program wrote '{ShownPaths.Relative(target)}' after the interrupted build, so Agni left it as it is. Move it out of the output folder or delete it, then build again.");
+        }
+    }
+
+    private static string PackFingerprint(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return stream.Length.ToString(CultureInfo.InvariantCulture) + " " + Convert.ToHexStringLower(SHA256.HashData(stream));
     }
 
     private static void FinishPublication(string transaction)
@@ -331,8 +400,14 @@ internal static class LibraryBuild
     {
         bool pack = !string.Equals(staging, folder, StringComparison.Ordinal);
         var library = new LibraryOutput(name, [new EmbeddedResource(LibraryAssemblies.ContractResourceName, [.. contract])]);
-        CompileResult result = await AgniCompiler.CompileLibraryAsync(
-            checkedProgram, staging, ProjectTarget.Current, SingleFileCommands.CompileRoot(), ProjectTarget.Namespace, library, cancellationToken).ConfigureAwait(false);
+        var options = new CompileOptions
+        {
+            NamespaceName = ProjectTarget.Namespace,
+            Library = library,
+            RuntimeFolder = pack ? folder : null,
+        };
+        CompileResult result = await AgniCompiler.CompileAsync(
+            checkedProgram, staging, ProjectTarget.Current, options, SingleFileCommands.CompileRoot(), allowLibrary: true, cancellationToken).ConfigureAwait(false);
         if (!result.Succeeded)
         {
             if (msbuild)
@@ -351,7 +426,13 @@ internal static class LibraryBuild
             try
             {
                 string stagedPackage = await WritePackageAsync(project, name, checkedProgram, built.ProgramPath, staging, certificates, cancellationToken).ConfigureAwait(false);
-                IReadOnlyList<string> problems = await CheckPackImportAsync(project, stagedPackage, built.ProgramPath, cancellationToken).ConfigureAwait(false);
+                (IReadOnlyList<string> problems, IReadOnlyList<Diagnostic> diagnostics) =
+                    await CheckPackImportAsync(project, checkedProgram, stagedPackage, built.ProgramPath, cancellationToken).ConfigureAwait(false);
+                if (diagnostics.Count > 0)
+                {
+                    return await RefusePackAsync(source.Path, diagnostics, json, msbuild, output, error, cancellationToken).ConfigureAwait(false);
+                }
+
                 if (problems.Count > 0)
                 {
                     return await SingleFileCommands.ReportInputProblemsAsync(source.Path, problems, msbuild, json, output, error, cancellationToken)
@@ -412,18 +493,24 @@ internal static class LibraryBuild
         return ExitCodes.Success;
     }
 
-    private static string? AmbiguousRange(CheckedProgram program, LibraryContract contract)
+    private static Diagnostic? AmbiguousRange(CheckedProgram program, LibraryContract contract)
     {
         var names = new HashSet<string>(contract.Types.Where(static t => t.Kind == "range").Select(static t => t.Name), StringComparer.Ordinal);
-        RangeTypeSymbol? hidden = ProgramCommands.InFileOrder(program).SelectMany(static f => f.RangeTypes)
-            .FirstOrDefault(r => !r.IsPublic && names.Contains(r.Name));
-        return hidden is null ? null
-            : $"{DiagnosticCodes.LibraryImportInvalid.Code}: The contract of {contract.Library} cannot be imported. The public range type '{hidden.Name}' shares its name with a private range declaration in another file.";
+        foreach (CheckedFile file in ProgramCommands.InFileOrder(program))
+        {
+            if (file.RangeTypes.FirstOrDefault(r => !r.IsPublic && names.Contains(r.Name)) is { Declaration: { } declaration } hidden)
+            {
+                return At(file, declaration.Span,
+                    $"The contract of {contract.Library} cannot be imported. The public range type '{hidden.Name}' shares its name with a private range declaration in another file.");
+            }
+        }
+
+        return null;
     }
 
-    private static string? RecordPackProblem(CheckedProgram program, LibraryContract contract)
+    private static Diagnostic? RecordPackProblem(CheckedProgram program, LibraryContract contract)
     {
-        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        var names = new Dictionary<string, (MemberFunction Member, CheckedFile File)>(StringComparer.Ordinal);
         var functions = contract.Functions.ToLookup(static function => function.Name, StringComparer.Ordinal);
         var types = new HashSet<string>(contract.Types.Select(static type => type.Name).Concat(contract.Interfaces.Select(static iface => iface.Name)), StringComparer.Ordinal);
         foreach (CheckedFile file in ProgramCommands.InFileOrder(program))
@@ -434,12 +521,13 @@ internal static class LibraryBuild
             {
                 string name = member.QualifiedName;
                 string clrName = CodeGenerator.PublicRecordFunctionName(name);
-                if (names.TryGetValue(clrName, out string? other) && other != name)
+                if (names.TryGetValue(clrName, out var other) && other.Member.QualifiedName != name)
                 {
-                    return At(file, member.Declaration.Span, LibraryImports.RecordNameClash(other, name, clrName));
+                    return At(file, member.Declaration.Span, LibraryImports.RecordNameClash(Describe(other.Member.QualifiedName, other.File, other.Member.Declaration.Span),
+                        Describe(name, file, member.Declaration.Span), clrName));
                 }
 
-                names.TryAdd(clrName, name);
+                names.TryAdd(clrName, (member, file));
                 foreach (LibraryFunction function in functions[name])
                 {
                     try
@@ -482,43 +570,75 @@ internal static class LibraryBuild
         return null;
     }
 
-    private static string At(CheckedFile file, TextSpan span, string message)
+    private static Diagnostic At(CheckedFile file, TextSpan span, string message) =>
+        new(DiagnosticCodes.LibraryImportInvalid.Code, Severity.Error, message, new SourceLocation(file.Tree.File, span));
+
+    private static string Describe(string name, CheckedFile file, TextSpan span) =>
+        string.Create(CultureInfo.InvariantCulture,
+            $"{name} at {ShownPaths.Source(file.Tree.File.Path)}:{file.Tree.File.GetLine(span.Start)}");
+
+    private static List<(string Name, SourceLocation Location)> FindEntryDeclarations(CheckedProgram program, string member, string clrName)
     {
-        var location = new SourceLocation(file.Tree.File, span);
-        return PackageLock.Problem(DiagnosticCodes.LibraryImportInvalid, ShownPaths.Relative(location.File.Path), location.Start.Line, message);
+        var matches = new List<(string, SourceLocation)>();
+        foreach (CheckedFile file in ProgramCommands.InFileOrder(program))
+        {
+            matches.AddRange(file.Functions.Where(f => f.IsPublic && (f.Name == clrName || f.Name == member) && f.Declaration is not null)
+                .Select(f => (f.Name, new SourceLocation(file.Tree.File, f.Declaration!.Span))));
+            matches.AddRange(file.DataTypes.Where(static t => !t.IsKeeper && !t.IsChoice).SelectMany(static t => t.Members)
+                .Where(m => m.Function.IsPublic && (m.QualifiedName == member || CodeGenerator.PublicRecordFunctionName(m.QualifiedName) == clrName))
+                .Select(m => (m.QualifiedName, new SourceLocation(file.Tree.File, m.Declaration.Span))));
+        }
+
+        return matches;
     }
 
-    private static async Task<IReadOnlyList<string>> CheckPackImportAsync(
-        ProjectPackages project, string archive, string dll, CancellationToken cancellationToken)
+    private static async Task<(IReadOnlyList<string> Problems, IReadOnlyList<Diagnostic> Diagnostics)> CheckPackImportAsync(
+        ProjectPackages project, CheckedProgram program, string archive, string dll, CancellationToken cancellationToken)
     {
         LibraryPackageRead read = await DeepWork.RunAsync(() => LibraryPackages.Read(archive), cancellationToken).ConfigureAwait(false);
         if (!read.IsValid)
         {
-            return read.Problems;
+            return (read.Problems, []);
         }
 
         LibraryPackage package = read.Package!;
         PackageContractModule[] dependencies = [.. project.Contracts.Select(static c => c.Module)];
         var direct = package.Dependencies.Select(static d => d.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         PackageContractModule contract;
+        List<(string Name, SourceLocation Location)> entries = [];
         try
         {
             contract = LibraryImports.Module(package.Id, package.Version, dll, package.Contract,
-                dependencies.Where(m => direct.Contains(m.Package)).ToDictionary(static m => m.Alias, StringComparer.Ordinal));
+                dependencies.Where(m => direct.Contains(m.Package)).ToDictionary(static m => m.Alias, StringComparer.Ordinal),
+                (member, clrName) =>
+                {
+                    entries = FindEntryDeclarations(program, member, clrName);
+                    if (entries.Count < 2)
+                    {
+                        return null;
+                    }
+
+                    IEnumerable<string> matches = entries.Select(static entry => string.Create(CultureInfo.InvariantCulture,
+                        $"{entry.Name} at {ShownPaths.Source(entry.Location.File.Path)}:{entry.Location.Start.Line}:{entry.Location.Start.Column}"));
+                    return $"The public function '{member}' has no unique DLL entry. These functions share the entry name: {string.Join(", ", matches)}. Rename one of the functions, then pack again.";
+                });
         }
         catch (InvalidDataException exception)
         {
-            return [$"{DiagnosticCodes.LibraryImportInvalid.Code}: The contract of {package.Id} {package.Version} cannot be imported. {exception.Message}"];
+            string message = $"The contract of {package.Id} {package.Version} cannot be imported. {exception.Message}";
+            return entries.Count > 1
+                ? ([], [.. entries.Select(entry => new Diagnostic(DiagnosticCodes.LibraryImportInvalid.Code, Severity.Error, message, entry.Location))])
+                : ([$"{DiagnosticCodes.LibraryImportInvalid.Code}: {message}"], []);
         }
 
         CheckedProgram imported = await ProgramLoader.LoadAsync("package_check.agni", string.Empty, cancellationToken, contracts: [.. dependencies, contract]).ConfigureAwait(false);
         CheckedFile file = imported.Files[PackageContractModule.ModuleName(contract.Alias)];
         if (file.HasErrors)
         {
-            return [LibraryImports.CheckProblem(contract, file)];
+            return ([LibraryImports.CheckProblem(contract, file)], []);
         }
 
-        return await AgniCompiler.CheckLibraryLinksAsync(imported, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken, dll).ConfigureAwait(false);
+        return (await AgniCompiler.CheckLibraryLinksAsync(imported, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken, dll).ConfigureAwait(false), []);
     }
 
     internal static Diagnostic[] BrokenVerdicts(CoreProgram program, VerificationReport report)
@@ -569,24 +689,32 @@ internal static class LibraryBuild
         return [.. found];
     }
 
-    private static async Task<int> RefuseBrokenAsync(
-        string path, Diagnostic[] broken, bool json, bool msbuild, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    private static Task<int> RefusePackAsync(
+        string path, IReadOnlyList<Diagnostic> diagnostics, bool json, bool msbuild, TextWriter output, TextWriter error, CancellationToken cancellationToken) =>
+        RefuseAsync(path, diagnostics, ExitCodes.Usage, json, msbuild, output, error, cancellationToken);
+
+    private static Task<int> RefuseBrokenAsync(
+        string path, Diagnostic[] broken, bool json, bool msbuild, TextWriter output, TextWriter error, CancellationToken cancellationToken) =>
+        RefuseAsync(path, broken, ExitCodes.Failures, json, msbuild, output, error, cancellationToken);
+
+    private static async Task<int> RefuseAsync(
+        string path, IReadOnlyList<Diagnostic> diagnostics, int exitCode, bool json, bool msbuild, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         if (msbuild)
         {
-            await SingleFileCommands.WriteBuildDiagnosticsAsync(error, path, broken, [], cancellationToken).ConfigureAwait(false);
+            await SingleFileCommands.WriteBuildDiagnosticsAsync(error, path, diagnostics, [], cancellationToken).ConfigureAwait(false);
         }
         else if (json)
         {
-            await SingleFileCommands.WriteJsonAsync(output, "build", path, "errors", ExitCodes.Failures, broken, [], _ => { }, cancellationToken).ConfigureAwait(false);
+            await SingleFileCommands.WriteJsonAsync(output, "build", path, exitCode == ExitCodes.Usage ? "usage-error" : "errors", exitCode, diagnostics, [], _ => { }, cancellationToken).ConfigureAwait(false);
         }
         else
         {
-            await SingleFileCommands.WriteDiagnosticsAsync(error, broken, [], cancellationToken).ConfigureAwait(false);
-            await error.WriteLineAsync(SingleFileCommands.Summary(path, broken, []).AsMemory(), cancellationToken).ConfigureAwait(false);
+            await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
+            await error.WriteLineAsync(SingleFileCommands.Summary(path, diagnostics, []).AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
-        return ExitCodes.Failures;
+        return exitCode;
     }
 
     private static async Task<string> WritePackageAsync(

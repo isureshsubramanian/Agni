@@ -1,5 +1,6 @@
 using Agni.Core;
 using Agni.Diagnostics;
+using RuntimeLocation = Agni.Runtime.SourceLocation;
 
 namespace Agni.Emit;
 
@@ -73,11 +74,23 @@ public static class CodeGenerator
 
         var writer = new ProgramWriter(catalog, profile, assemblyName ?? programName, new Version(1, 0, 0, 0)) { RootNamespace = namespaceName ?? string.Empty };
         var classes = new Dictionary<string, ClassWriter>(StringComparer.Ordinal);
+        var shownPaths = new Dictionary<string, string>(StringComparer.Ordinal);
+        string ShownPath(SourceFile source)
+        {
+            if (!shownPaths.TryGetValue(source.Path, out string? shown))
+            {
+                shown = CoreProgram.ShownPath(source);
+                shownPaths.Add(source.Path, shown);
+            }
+
+            return shown;
+        }
+
         IReadOnlyDictionary<string, SourceFile> sources = program.Modules?.Sources
             ?? new Dictionary<string, SourceFile>(StringComparer.Ordinal) { [programName] = program.Source };
         foreach ((string module, SourceFile source) in sources)
         {
-            SourceDocument document = writer.AddDocument(DocumentPaths.Root + CoreProgram.ShownPath(source), source.Text);
+            SourceDocument document = writer.AddDocument(DocumentPaths.Root + ShownPath(source), source.Text);
             classes.Add(module, writer.DefineStaticClass(writer.RootNamespace, module, document));
         }
 
@@ -100,7 +113,7 @@ public static class CodeGenerator
             return Outcome.Failed<ProgramWriter>(string.Join(" ", wrappers.Problems));
         }
 
-        var context = new CodeGenContext(program, type.Document!, library.Value, methods) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog, Runtime = runtime, Entries = entries };
+        var context = new CodeGenContext(program, type.Document!, library.Value, methods, ShownPath) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog, Runtime = runtime, Entries = entries };
         InterfaceWriter.Define(writer, context);
         CodeGenBody.WriteFunctions(context, entries, imports.Value);
 
@@ -116,7 +129,7 @@ public static class CodeGenerator
         else if (main.ReturnType.Kind == CoreTypeKind.IntType)
         {
             MethodWriter entry = type.DefineMethod("Main", ClrType.ExitCode, []);
-            Agni.Runtime.SourceLocation at = program.Locate(main.NameSpan);
+            RuntimeLocation at = context.Locate(main.NameSpan);
             entry.Call(library.Value.UseUtf8);
             entry.Call(methods[main.Name]);
             if (main.IsAsync)
@@ -198,7 +211,8 @@ internal sealed record CodeGenContext(
     CoreProgram Program,
     SourceDocument Document,
     CodeGenLibrary Library,
-    IReadOnlyDictionary<string, MethodWriter> Methods)
+    IReadOnlyDictionary<string, MethodWriter> Methods,
+    Func<SourceFile, string> RuntimePath)
 {
     public IReadOnlyDictionary<string, MethodWriter> ForeignWrappers { get; init; } = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
 
@@ -215,6 +229,15 @@ internal sealed record CodeGenContext(
     private IReadOnlySet<CoreType>? leaving;
 
     private IReadOnlySet<string>? callsItself;
+
+    public RuntimeLocation Locate(TextSpan span)
+    {
+        CoreModuleSource? module = Program.ModuleAt(span);
+        SourceFile source = module?.File ?? Program.Source;
+        int offset = Math.Clamp(span.Start - (module?.Offset ?? 0), 0, source.Text.Length);
+        LinePosition position = source.GetPosition(offset);
+        return new RuntimeLocation(RuntimePath(source), position.Line, position.Column);
+    }
 
     public MethodWriter FunctionValueTarget(CoreFunctionValue made) =>
         Entries.TryGetValue(made.Function, out MethodWriter? entry) && LeavingFunctions.Leaves(leaving ??= LeavingFunctions.From(Program), made.Type)

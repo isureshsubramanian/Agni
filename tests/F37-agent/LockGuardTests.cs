@@ -22,6 +22,16 @@ internal static class LockGuardTests
                 ("stronger requires", Stronger_requires),
                 ("new binding", New_binding),
                 ("lowered verdict", Lowered_verdict),
+                ("lowered verdict the baseline already allows", static async rowToken =>
+                {
+                    await Task.Yield();
+                    var file = new SourceFile("f17.agni", Halving);
+                    LockGuardResult allowed = LockGuard.Check(Sheet(Halving, Verdict.Proved), Sheet(Halving, Verdict.Tested), file, Approved(BaselineJson(Sheet(Halving, Verdict.Tested))));
+                    Check.True(!allowed.Reasons.Any(static d => d.Code == DiagnosticCodes.VerdictLowered.Code), "the approved baseline already holds the lower verdict");
+                    string changes = string.Join("\n", allowed.Changes);
+                    Check.Contains("lower verdict allowed for half", changes);
+                    Check.DoesNotContain("refused", changes);
+                }),
                 ("raised assumption count", Raised_assumption_count),
                 ("type rule change", Type_rule_change),
                 ("harmless change passes", Harmless_change_passes),
@@ -77,7 +87,7 @@ internal static class LockGuardTests
         var file = new SourceFile("f17.agni", Halving);
         LockGuardResult sheets = LockGuard.Check(Sheet(Halving, Verdict.Proved), Sheet(Halving, Verdict.Tested), file, null);
         Check.SameItems(["AGNI3043", "AGNI3043"], sheets.Reasons.Select(static d => d.Code), "the text before the change stands in when there is no baseline");
-        Check.Contains("lower verdict accepted for half", string.Join("\n", sheets.Changes));
+        Check.Contains("lower verdict refused for half", string.Join("\n", sheets.Changes));
         Check.True(!LockGuard.Check(Sheet(Halving, Verdict.Tested), Sheet(Halving, Verdict.Proved), file, null).Refused, "a higher verdict passes");
     }
 

@@ -18,7 +18,7 @@ internal static class ExampleCommand
 
     public const string Detail =
         " With --examples it shows up to 3 example cases for every function with an ensures line, each with an id, its inputs and the result the code gives, "
-        + "and asks whether the result is correct. A person answers with --answer, as in '--answer total-1=yes,total-2=no'. A yes is saved as an ordinary test "
+        + "and asks whether the result is correct. A person answers with --answer, as in '--answer total-1-a3f9=yes,total-2-b421=no'. A yes is saved as an ordinary test "
         + "at the end of the file, so 'agni test' repeats it. A no is flagged with the case shown: the promise allows the result, but the person says it is wrong. "
         + "Saved examples that no longer hold are reported. It gives 1 when an answer is flagged or a saved example fails.";
 
@@ -64,12 +64,13 @@ internal static class ExampleCommand
 
         string baselinePath = Baseline.PathFor(source.Path);
         JsonNode? baselineNode = null;
+        string? baselineText = null;
         if (ApprovalLock.BaselineMayExist(baselinePath))
         {
             string stored;
             try
             {
-                stored = await File.ReadAllTextAsync(baselinePath, cancellationToken).ConfigureAwait(false);
+                stored = baselineText = await File.ReadAllTextAsync(baselinePath, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -101,14 +102,14 @@ internal static class ExampleCommand
             if (changed.Length > 0)
             {
                 string message = (changed.Length == 1 ? $"The example case changed since it was shown: {changed[0]} is no longer offered" : $"The example cases changed since they were shown: {string.Join(", ", changed)} are no longer offered")
-                    + $", so no answer was used. Run --examples again ('agni contracts {ShownPaths.Slashes(source.Path)} --examples') and answer with the new ids.";
+                    + $", so no answer was used. Run --examples again ({CommandHint.Quoted("contracts", source.Path, " --examples")}) and answer with the new ids.";
                 Diagnostic diagnostic = MakeDiagnostic(source, DiagnosticCodes.ExampleChanged.Code, message);
                 return await ReportContractDiagnosticsAsync(source, [.. diagnostics, diagnostic],
                     extraMessage: message, writeSummary: false, input.Json, output, error, cancellationToken).ConfigureAwait(false);
             }
 
             string offered = known.Count == 0 ? "This file offers no examples." : "The examples offered are " + string.Join(", ", known.Keys) + ".";
-            string problem = $"--answer names {Ids(unknown)} that this file does not offer. {offered} Run 'agni contracts {ShownPaths.Slashes(source.Path)} --examples' to see them.";
+            string problem = $"--answer names {Ids(unknown)} that this file does not offer. {offered} {CommandHint.Run("contracts", source.Path, " --examples")} to see them.";
             return await AgniCommandLine.ReportUsageAsync([problem], input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
@@ -123,7 +124,7 @@ internal static class ExampleCommand
         }
 
         IReadOnlyList<FailingExample> failing = await FailingAsync(program, cancellationToken).ConfigureAwait(false);
-        (Dictionary<string, CaseReport>? reports, Diagnostic? writeError) = await AnswerAsync(source, program, functions, answers, baselinePath, baselineNode, cancellationToken).ConfigureAwait(false);
+        (Dictionary<string, CaseReport>? reports, Diagnostic? writeError) = await AnswerAsync(source, program, functions, answers, baselinePath, baselineNode, baselineText, cancellationToken).ConfigureAwait(false);
         if (writeError is not null)
         {
             return await ReportContractDiagnosticsAsync(source, [.. diagnostics, writeError],
@@ -146,7 +147,10 @@ internal static class ExampleCommand
     }
 
     private static Diagnostic MakeDiagnostic(SingleFileCommands.SourceInput source, string code, string message) =>
-        new(code, Severity.Error, message, new SourceLocation(new SourceFile(source.Path, source.Text), new TextSpan(0, 0)));
+        new(code, Severity.Error, message, new SourceLocation(new SourceFile(source.Path, source.Text), new TextSpan(0, 0)))
+        {
+            HasPosition = false,
+        };
 
     private static async Task<int> ReportContractDiagnosticsAsync(
         SingleFileCommands.SourceInput source,
@@ -201,7 +205,7 @@ internal static class ExampleCommand
             string word = equals < 0 ? string.Empty : item[(equals + 1)..].Trim();
             if (id.Length == 0 || word is not ("yes" or "no"))
             {
-                problems.Add($"--answer needs answers written as id=yes or id=no, separated by commas, as in --answer total-1=yes,total-2=no, but '{item}' was given.");
+                problems.Add($"--answer needs answers written as id=yes or id=no, separated by commas, as in --answer total-1-a3f9=yes,total-2-b421=no, but '{item}' was given.");
                 continue;
             }
 
@@ -348,6 +352,7 @@ internal static class ExampleCommand
         Dictionary<string, bool> answers,
         string baselinePath,
         JsonNode? baseline,
+        string? baselineText,
         CancellationToken cancellationToken)
     {
         var reports = new Dictionary<string, CaseReport>(StringComparer.Ordinal);
@@ -417,7 +422,7 @@ internal static class ExampleCommand
             baseline["rejectedExamples"] = rejected.DeepClone();
             try
             {
-                await Baseline.WriteTextAtomicallyAsync(baselinePath, baseline.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n", cancellationToken).ConfigureAwait(false);
+                await Baseline.WriteTextAtomicallyAsync(baselinePath, baseline.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n", baselineText, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -441,13 +446,13 @@ internal static class ExampleCommand
         {
             byte[] nowBytes = await File.ReadAllBytesAsync(source.Path, cancellationToken).ConfigureAwait(false);
             byte[]? targetBytes;
-            string basedOn;
+            byte[] basedOn;
             if (nowBytes.AsSpan().SequenceEqual(source.Bytes))
             {
                 byte[] mark = source.HasByteOrderMark ? [0xEF, 0xBB, 0xBF] : [];
                 string written = SavedTestBodies.Written(source.Text, original, appendedText);
                 targetBytes = [.. mark, .. Utf8NoMark.GetBytes(written)];
-                basedOn = source.Text;
+                basedOn = source.Bytes;
             }
             else
             {
@@ -458,7 +463,7 @@ internal static class ExampleCommand
                 }
 
                 targetBytes = mergedBytes;
-                basedOn = mergedFrom ?? string.Empty;
+                basedOn = mergedFrom is null ? [] : nowBytes;
             }
 
             if (targetBytes is not null)
@@ -516,7 +521,7 @@ internal static class ExampleCommand
                 || current.TestBody != example.TestBody)
             {
                 return (null, null, MakeDiagnostic(originalSource, DiagnosticCodes.ExampleChanged.Code,
-                    $"The example case changed while saving answers: {example.Id} is no longer offered, so no answer was used. Run --examples again ('agni contracts {ShownPaths.Slashes(originalSource.Path)} --examples') and answer with the new ids."));
+                    $"The example case changed while saving answers: {example.Id} is no longer offered, so no answer was used. Run --examples again ({CommandHint.Quoted("contracts", originalSource.Path, " --examples")}) and answer with the new ids."));
             }
         }
 

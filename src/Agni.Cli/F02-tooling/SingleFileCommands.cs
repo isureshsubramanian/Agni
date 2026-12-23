@@ -20,6 +20,8 @@ internal static class SingleFileCommands
 
     public const string CheckOption = "--check";
 
+    public static StringComparison ExtensionComparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
     public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt" or "test" or "contracts" or "spec" or "audit" or "verify" or "edit" or "explain" or "doc" or "assist";
 
     public static string? Detail(string name) => name switch
@@ -66,13 +68,13 @@ internal static class SingleFileCommands
             problems.Add($"'agni {command}' takes one .agni file and nothing after it, but {extra} came after '{ShownPaths.Slashes(path)}'.{reason}");
         }
 
-        if (!path.EndsWith(".agni", StringComparison.Ordinal))
-        {
-            problems.Add($"'{ShownPaths.Slashes(path)}' is not an Agni file: Agni files end in .agni.");
-        }
-        else if (Directory.Exists(path))
+        if (Directory.Exists(path))
         {
             problems.Add($"'{ShownPaths.Slashes(path)}' is a folder, not a file. 'agni {command}' takes one .agni file.");
+        }
+        else if (!path.EndsWith(".agni", ExtensionComparison))
+        {
+            problems.Add($"'{ShownPaths.Slashes(path)}' is not an Agni file: Agni files end in .agni.");
         }
         else if (requireFile && !File.Exists(path))
         {
@@ -104,8 +106,7 @@ internal static class SingleFileCommands
             return await AssistCommand.RunAsync(input, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        if (!IsBuilt(command.Name) || fileOperands.Count == 0
-            || (Directory.Exists(fileOperands[0]) && !fileOperands[0].EndsWith(".agni", StringComparison.Ordinal)))
+        if (!IsBuilt(command.Name) || fileOperands.Count == 0)
         {
             return null;
         }
@@ -372,7 +373,7 @@ internal static class SingleFileCommands
         string? reportPath = input.Options.GetValueOrDefault(CommandCatalog.Report.Name);
         Diagnostic[] diagnostics = [.. checkedProgram.AllDiagnostics];
         CoreProgram? program = checkedProgram.HasErrors ? null
-            : await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
+            : await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.LowerProgram(checkedProgram, cancellationToken), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
         IReadOnlyList<string> problems = program is null
             ? []
             : await DeepWork.RunAsync(() => CodeGenerator.CheckProgram(program, allowLibrary: true), cancellationToken).ConfigureAwait(false);
@@ -429,7 +430,7 @@ internal static class SingleFileCommands
             await output.WriteLineAsync(("Promises: " + proofs.Value.Counts + " agni verify gives the reasons.").AsMemory(), cancellationToken).ConfigureAwait(false);
             if (proofs.Value.Broken)
             {
-                await output.WriteLineAsync($"Run 'agni verify {ShownPaths.Slashes(source.Path)}' to see the inputs that break them.".AsMemory(), cancellationToken).ConfigureAwait(false);
+                await output.WriteLineAsync($"{CommandHint.Run("verify", source.Path)} to see the inputs that break them.".AsMemory(), cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -628,7 +629,7 @@ internal static class SingleFileCommands
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                return await AgniCommandLine.ReportUsageAsync(["The formatted file could not be written."], json, output, error, cancellationToken).ConfigureAwait(false);
+                throw FileWriteException.From(source.Path, exception);
             }
         }
 
@@ -665,7 +666,7 @@ internal static class SingleFileCommands
             ? $"{ShownPaths.Slashes(source.Path)} could not be checked. {result.Reason}"
             : inLayout
                 ? $"{ShownPaths.Slashes(source.Path)} is already in the standard layout."
-                : $"{ShownPaths.Slashes(source.Path)} is not in the standard layout. Run 'agni fmt {ShownPaths.Slashes(source.Path)}' to rewrite it.";
+                : $"{ShownPaths.Slashes(source.Path)} is not in the standard layout. {CommandHint.Run("fmt", source.Path)} to rewrite it.";
         await (inLayout ? output : error).WriteLineAsync(message.AsMemory(), cancellationToken).ConfigureAwait(false);
         if (difference is not null)
         {
@@ -720,8 +721,10 @@ internal static class SingleFileCommands
     {
         ArgumentNullException.ThrowIfNull(diagnostic);
         LinePosition start = diagnostic.Location.Start;
-        return string.Create(CultureInfo.InvariantCulture,
-            $"{diagnostic.Code}: {ShownPaths.Slashes(diagnostic.Location.File.Path)}:{start.Line}:{start.Column}: {diagnostic.Message}");
+        string where = diagnostic.HasPosition
+            ? string.Create(CultureInfo.InvariantCulture, $":{start.Line}:{start.Column}")
+            : string.Empty;
+        return $"{diagnostic.Code}: {ShownPaths.Slashes(diagnostic.Location.File.Path)}{where}: {diagnostic.Message}";
     }
 
     internal static string CompileRoot()
@@ -796,8 +799,10 @@ internal static class SingleFileCommands
         foreach (Diagnostic diagnostic in diagnostics)
         {
             LinePosition start = diagnostic.Location.Start;
-            string line = string.Create(CultureInfo.InvariantCulture,
-                $"{ShownPaths.Diagnostic(diagnostic.Location.File.Path)}({start.Line},{start.Column}): {DiagnosticText.SeverityWord(diagnostic.Severity)} {diagnostic.Code}: {diagnostic.Message}");
+            string where = diagnostic.HasPosition
+                ? string.Create(CultureInfo.InvariantCulture, $"({start.Line},{start.Column})")
+                : string.Empty;
+            string line = $"{ShownPaths.Diagnostic(diagnostic.Location.File.Path)}{where}: {DiagnosticText.SeverityWord(diagnostic.Severity)} {diagnostic.Code}: {diagnostic.Message}";
             await writer.WriteLineAsync(line.ReplaceLineEndings(" ").AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 

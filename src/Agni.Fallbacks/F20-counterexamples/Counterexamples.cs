@@ -100,7 +100,7 @@ public static class Counterexamples
         }
 
         changed |= await replay.BreakFromMainAsync(results, only, cancellationToken).ConfigureAwait(false);
-        return changed ? Verifier.Rebuild(program, report, results) : report;
+        return changed ? Verifier.RebuildReport(program, report, results, cancellationToken) : report;
     }
 }
 
@@ -217,8 +217,13 @@ internal sealed partial class Replay
                     return Broke(result, found);
                 }
 
-                return near.Tried.Count + far.Tried.Count > 0
-                    ? result with { Reason = result.Reason + "; " + problem + "; " + SearchNote(program.ShownName(result.Obligation.Function), near.Tried.Concat(far.Tried)) }
+                int count = near.Tried.Count + far.Tried.Count;
+                return count > 0
+                    ? result with
+                    {
+                        Reason = result.Reason + "; " + problem + "; " + SearchNote(program.ShownName(result.Obligation.Function), near.Tried.Concat(far.Tried), count),
+                        SearchInputCount = count,
+                    }
                     : result with { Reason = result.Reason + "; " + problem };
             }
 
@@ -254,19 +259,21 @@ internal sealed partial class Replay
             }
         }
 
+        int? searchInputCount = null;
         if (broken is null && searched.Count > 0 && program.FindFunction(result.Obligation.Function) is { } searchedFunction)
         {
-            note += "; " + SearchNote(program.ShownName(searchedFunction.Name), searched);
+            note += "; " + SearchNote(program.ShownName(searchedFunction.Name), searched, searched.Count);
+            searchInputCount = searched.Count;
         }
 
         if (broken is null && plain.Used && plain.Built)
         {
-            pending.Add(new PendingFill(position, result, candidate, note, plain.Ran));
+            pending.Add(new PendingFill(position, result, candidate, note, plain.Ran, searchInputCount));
         }
 
         return broken is not null
             ? Broke(result, broken)
-            : result.ReliesOnUnproved ? result : result with { Reason = result.Reason + "; " + note };
+            : result.ReliesOnUnproved ? result : result with { Reason = result.Reason + "; " + note, SearchInputCount = searchInputCount };
     }
 
     private async Task<bool> SpecialCandidateAsync(Obligation obligation, Candidate candidate, CancellationToken cancellationToken)

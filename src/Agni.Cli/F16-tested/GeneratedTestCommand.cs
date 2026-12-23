@@ -19,7 +19,7 @@ internal static class GeneratedTestCommand
     public const string SeedOption = "--seed";
 
     public const string Detail =
-        " With --generated it runs no written tests: for every function with an ensures line or a range fit check in its body or requires lines it makes up to 100 inputs and checks the requires lines, from a fixed seed (1, or --seed <n>), calls the function on the reference interpreter, and reports each function as TESTED, BROKEN or NOT TESTED. "
+        " With --generated it runs no written tests: for every function with an ensures line or a range fit check in its body or requires lines it tries for 100 inputs that meet the requires lines, within the time limit, from a fixed seed (1, or --seed <n>), calls the function on the reference interpreter, and reports each function as TESTED, BROKEN or NOT TESTED. "
         + "The first failing input of a broken function, made as small as possible, is shown and saved as an ordinary test at the end of the file, so 'agni test' repeats it. Twin comparisons are saved when you include --save. It gives 1 when a function is broken.";
 
     private const string Indent = "      ";
@@ -62,18 +62,41 @@ internal static class GeneratedTestCommand
         }
 
         string current = string.Empty;
+        bool mainCalled = false;
+        int inputsTried = 0;
+        int depthSkipped = 0;
+        int earlierDepthSkipped = 0;
         GeneratedReport report;
         try
         {
-            report = await GeneratedTests.RunAsync(program, new GeneratedTestOptions { Seed = SeedOf(input) }, name => current = name, timer.Token).ConfigureAwait(false);
+            var options = new GeneratedTestOptions
+            {
+                Seed = SeedOf(input),
+                MainCalled = () => mainCalled = true,
+                RetryRejectedRequirements = true,
+                InputProgress = (tried, tooDeep) => (inputsTried, depthSkipped) = (tried, tooDeep),
+            };
+            report = await GeneratedTests.RunAsync(program, options, name =>
+            {
+                current = name;
+                inputsTried = 0;
+                earlierDepthSkipped += depthSkipped;
+                depthSkipped = 0;
+            }, timer.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            string message = $"The time limit of {TestCommand.Describe(limit)} for the whole run ran out while inputs were being generated for {current}, so it was stopped and no further functions were tested.";
-            return await ReportTimedOutAsync(source.Path, diagnostics, current, message, limit, SeedOf(input), input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            string message = $"The time limit of {TestCommand.Describe(limit)} for the whole run ran out while inputs were being generated for {current}. "
+                + $"{Inputs(inputsTried)} ran for {current}, and no further functions were tested.";
+            if (earlierDepthSkipped + depthSkipped > 0)
+            {
+                message += "\n" + DepthMessage;
+            }
+
+            return await ReportTimedOutAsync(source.Path, diagnostics, current, message, inputsTried, limit, SeedOf(input), mainCalled, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        var saved = new Dictionary<string, Saving>(StringComparer.Ordinal);
+        var saved = new Dictionary<GeneratedFunctionReport, Saving>();
         bool saveTwins = input.Options.ContainsKey(SaveOption);
         foreach (var group in report.Functions.Where(f => f.Outcome == GeneratedOutcome.Broken && (f.TwinSource is null || saveTwins))
             .GroupBy(f => f.TwinSource ?? source.Path, StringComparer.Ordinal))
@@ -87,28 +110,37 @@ internal static class GeneratedTestCommand
         {
             if (twin.TwinSource is { } twinFile)
             {
-                saved[twin.Name] = new Saving(SaveKind.NotSaved, string.Empty, TwinNotAsked(twinFile, source.Path));
+                saved[twin] = new Saving(SaveKind.NotSaved, string.Empty, TwinNotAsked(ShownPaths.FromEntry(source.Path, twinFile), source.Path));
             }
         }
         watch.Stop();
         int code = report.Broken == 0 ? ExitCodes.Success : ExitCodes.Failures;
         if (input.Json)
         {
-            await WriteJsonAsync(source.Path, diagnostics, report, saved, code, watch.Elapsed, limit, output, cancellationToken).ConfigureAwait(false);
+            await WriteJsonAsync(source.Path, diagnostics, report, saved, mainCalled, code, watch.Elapsed, limit, output, cancellationToken).ConfigureAwait(false);
         }
         else
         {
-            foreach (GeneratedFunctionReport function in report.Functions)
+            foreach (var group in Shown(report))
             {
-                string line = Line(function, saved.GetValueOrDefault(function.Name), function.TwinSource ?? source.Path);
-                await output.WriteLineAsync(line.AsMemory(), cancellationToken).ConfigureAwait(false);
+                bool first = true;
+                foreach (GeneratedFunctionReport function in group)
+                {
+                    string path = ShownPaths.FromEntry(source.Path, function.TwinSource ?? source.Path);
+                    string line = Line(function, saved.GetValueOrDefault(function), path, first ? function.Name : "twin comparison");
+                    await output.WriteLineAsync((first ? line : Indent + line.Replace("\n", "\n" + Indent, StringComparison.Ordinal)).AsMemory(), cancellationToken).ConfigureAwait(false);
+                    first = false;
+                }
             }
 
+            await output.WriteLineAsync(MainLine(mainCalled).AsMemory(), cancellationToken).ConfigureAwait(false);
             await output.WriteLineAsync(Summary(report, watch.Elapsed).AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
         return code;
     }
+
+    private static string MainLine(bool called) => called ? "main was called." : "main was not called.";
 
     private static ulong SeedOf(CommandLineInput input) =>
         input.Options.TryGetValue(SeedOption, out string? text) && text is not null
@@ -125,8 +157,10 @@ internal static class GeneratedTestCommand
 
     private sealed record Saving(SaveKind Kind, string TestName, string Reason);
 
+    private const int MostSavedTestCharacters = 20_000;
+
     private static async Task SaveAsync(SingleFileCommands.SourceInput source, CoreProgram program,
-        IEnumerable<GeneratedFunctionReport> failures, Dictionary<string, Saving> saved, CancellationToken timeLimit, CancellationToken cancellationToken)
+        IEnumerable<GeneratedFunctionReport> failures, Dictionary<GeneratedFunctionReport, Saving> saved, CancellationToken timeLimit, CancellationToken cancellationToken)
     {
         var taken = new HashSet<string>(program.Tests.Where(t => program.SourceAt(t.Span).Path == source.Path)
             .Select(t => program.ShownName(t.Name)), StringComparer.Ordinal);
@@ -138,13 +172,20 @@ internal static class GeneratedTestCommand
             string body = SavedTest.Body(function);
             if (existing.Contains(SavedTestBodies.Block(body)))
             {
-                saved[function.Name] = new Saving(SaveKind.AlreadySaved, string.Empty, string.Empty);
+                saved[function] = new Saving(SaveKind.AlreadySaved, string.Empty, string.Empty);
                 continue;
             }
 
             if (Unrepeatable(function) is { } limit)
             {
-                saved[function.Name] = new Saving(SaveKind.NotSaved, string.Empty, limit);
+                saved[function] = new Saving(SaveKind.NotSaved, string.Empty, limit);
+                continue;
+            }
+
+            if (body.Length > MostSavedTestCharacters)
+            {
+                saved[function] = new Saving(SaveKind.NotSaved, string.Empty,
+                    $"the failing input is too long to save as a test (the test would be {body.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)} characters, more than {MostSavedTestCharacters.ToString(System.Globalization.CultureInfo.InvariantCulture)})");
                 continue;
             }
 
@@ -167,14 +208,14 @@ internal static class GeneratedTestCommand
 
             if (problem is not null)
             {
-                saved[function.Name] = new Saving(SaveKind.NotSaved, string.Empty, problem);
+                saved[function] = new Saving(SaveKind.NotSaved, string.Empty, problem);
                 continue;
             }
 
             text = candidate;
             taken.Add(name);
             existing.Add(SavedTestBodies.Block(body));
-            saved[function.Name] = new Saving(SaveKind.Saved, name, string.Empty);
+            saved[function] = new Saving(SaveKind.Saved, name, string.Empty);
         }
 
         if (!string.Equals(text, original, StringComparison.Ordinal))
@@ -184,14 +225,17 @@ internal static class GeneratedTestCommand
             byte[] bytes = [.. mark, .. Utf8NoMark.GetBytes(written)];
             try
             {
-                await SavedTestBodies.ReplaceAsync(source.Path, source.Text, bytes, cancellationToken).ConfigureAwait(false);
+                await SavedTestBodies.ReplaceAsync(source.Path, source.Bytes, bytes, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
             {
                 string reason = FileProblem.NotWritten(source.Path, exception);
-                foreach (string name in saved.Where(entry => entry.Value.Kind == SaveKind.Saved && failures.Any(f => f.Name == entry.Key)).Select(entry => entry.Key).ToList())
+                foreach (GeneratedFunctionReport failure in failures)
                 {
-                    saved[name] = new Saving(SaveKind.NotSaved, string.Empty, reason);
+                    if (saved[failure].Kind == SaveKind.Saved)
+                    {
+                        saved[failure] = new Saving(SaveKind.NotSaved, string.Empty, reason);
+                    }
                 }
             }
         }
@@ -220,14 +264,12 @@ internal static class GeneratedTestCommand
     {
         CoreRunOutcome.OutOfSteps =>
             string.Create(CultureInfo.InvariantCulture, $"it failed only because the reference interpreter's budget of {GeneratedTestOptions.DefaultStepBudget:N0} steps ran out. A compiled 'agni test' run has no step budget, so a saved test would not repeat the failure. Look for a loop that runs too long or never ends"),
-        CoreRunOutcome.TooDeep =>
-            string.Create(CultureInfo.InvariantCulture, $"it failed only because the reference interpreter stops calls nested more than {CoreRunLimits.Default.MaxCallDepth:N0} deep. A compiled 'agni test' run goes on until the stack runs out and then stops with 'out of stack: calls nested too deep', which may be much deeper or not happen at all, so a saved test would not repeat the failure. Look for recursion that goes very deep or never ends"),
         _ => null,
     };
 
     internal static string TwinNotAsked(string twinFile, string path) =>
-        "it was found by checking " + ShownPaths.Slashes(twinFile) + " against the file it refines, and such failures are saved only when you ask: run 'agni test "
-        + ShownPaths.Slashes(path) + " --generated --save' to save it as a test";
+        "it was found by checking " + ShownPaths.Slashes(twinFile) + " against the file it refines, and such failures are saved only when you ask: "
+        + "run" + CommandHint.Run("test", path, " --generated --save")[3..] + " to save it as a test";
 
     internal static string ConfirmationWriteProblem(FileWriteException exception) =>
         "the failing input was not confirmed in a compiled run, and no test was saved, because compiled confirmation could not write its files. "
@@ -285,13 +327,13 @@ internal static class GeneratedTestCommand
         }
     }
 
-    private static string Line(GeneratedFunctionReport function, Saving? saving, string path)
+    private static string Line(GeneratedFunctionReport function, Saving? saving, string path, string name)
     {
         var text = new StringBuilder();
         switch (function.Outcome)
         {
             case GeneratedOutcome.Tested:
-                text.Append(CultureInfo.InvariantCulture, $"TESTED      {function.Name}  ({Inputs(function.InputsTried)}");
+                text.Append(CultureInfo.InvariantCulture, $"TESTED      {name}  ({Inputs(function.InputsTried)}");
                 if (function.InputsSkipped > 0)
                 {
                     text.Append(CultureInfo.InvariantCulture, $"; {function.InputsSkipped} more did not meet {function.InputRules}");
@@ -310,7 +352,7 @@ internal static class GeneratedTestCommand
 
                 break;
             case GeneratedOutcome.Broken:
-                text.Append(CultureInfo.InvariantCulture, $"BROKEN      {function.Name}  (failed on input {function.InputsTried})");
+                text.Append(CultureInfo.InvariantCulture, $"BROKEN      {name}  (failed on input {function.InputsTried})");
                 string input = string.Join(", ", function.FailingInput.Select(static i => i.Name + " = " + i.Text));
                 text.Append('\n').Append(Indent).Append("input: ").Append(input.Length == 0 ? "none (it takes no parameters)" : input);
                 foreach (string line in function.Message.Split('\n'))
@@ -327,19 +369,36 @@ internal static class GeneratedTestCommand
                 });
                 break;
             default:
-                text.Append(CultureInfo.InvariantCulture, $"NOT TESTED  {function.Name}: {function.Reason}");
+                text.Append(CultureInfo.InvariantCulture, $"NOT TESTED  {name}: {function.Reason}");
                 break;
+        }
+
+        if (function.DepthSkipped > 0)
+        {
+            text.Append('\n').Append(Indent).Append(DepthMessage);
         }
 
         return text.ToString();
     }
+
+    private static string DepthMessage =>
+        string.Create(CultureInfo.InvariantCulture, $"Some inputs were too deep for the test runner (limit: {CoreRunLimits.Default.MaxCallDepth:N0} nested calls).");
 
     private static string Inputs(int count) => count == 1 ? "1 input" : count.ToString(CultureInfo.InvariantCulture) + " inputs";
 
     private static string Summary(GeneratedReport report, TimeSpan duration) =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"Result: {report.Tested} tested, {report.Broken} broken, {report.NotTested} not tested, {report.Functions.Count} total in {duration.TotalSeconds:0.0} s (seed {report.Seed}, up to {report.InputsPerFunction} inputs per function)");
+            $"Result: {Count(report, GeneratedOutcome.Tested)} tested, {Count(report, GeneratedOutcome.Broken)} broken, {Count(report, GeneratedOutcome.NotTested)} not tested, {Shown(report).Count()} total in {duration.TotalSeconds:0.0} s (seed {report.Seed}, up to {report.InputsPerFunction} inputs per function)");
+
+    private static IEnumerable<IGrouping<string, GeneratedFunctionReport>> Shown(GeneratedReport report) =>
+        report.Functions.GroupBy(static function => function.Target, StringComparer.Ordinal);
+
+    private static GeneratedOutcome Combined(IEnumerable<GeneratedFunctionReport> group) =>
+        group.Any(static f => f.Outcome == GeneratedOutcome.Broken) ? GeneratedOutcome.Broken : group.First().Outcome;
+
+    private static int Count(GeneratedReport report, GeneratedOutcome outcome) =>
+        Shown(report).Count(group => Combined(group) == outcome);
 
     private static async Task<int> NotAvailableAsync(CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
@@ -369,13 +428,17 @@ internal static class GeneratedTestCommand
         if (json)
         {
             await SingleFileCommands.WriteJsonAsync(output, "test", path, "not-built", ExitCodes.Failures, diagnostics, [],
-                static w => w.WriteBoolean("generated", true), cancellationToken).ConfigureAwait(false);
+                static w =>
+                {
+                    w.WriteBoolean("generated", true);
+                    w.WriteBoolean("mainCalled", false);
+                }, cancellationToken).ConfigureAwait(false);
         }
         else
         {
             await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
             string summary = SingleFileCommands.Summary(path, diagnostics, []);
-            await error.WriteLineAsync((summary + " No generated tests ran.").AsMemory(), cancellationToken).ConfigureAwait(false);
+            await error.WriteLineAsync((summary + " No generated tests ran.\n" + MainLine(false)).AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
         return ExitCodes.Failures;
@@ -389,6 +452,7 @@ internal static class GeneratedTestCommand
             await SingleFileCommands.WriteJsonAsync(output, "test", path, "no-tests", ExitCodes.Success, diagnostics, [], w =>
             {
                 WriteHeader(w, limit, seed);
+                w.WriteBoolean("mainCalled", false);
                 w.WriteString("message", message);
                 WriteCounts(w, 0, 0, 0, 0, 0);
                 w.WriteStartArray("functions");
@@ -398,13 +462,14 @@ internal static class GeneratedTestCommand
         else
         {
             await output.WriteLineAsync(message.AsMemory(), cancellationToken).ConfigureAwait(false);
+            await output.WriteLineAsync(MainLine(false).AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
         return ExitCodes.Success;
     }
 
     private static async Task<int> ReportTimedOutAsync(
-        string path, Diagnostic[] diagnostics, string current, string message, TimeSpan limit, ulong seed, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        string path, Diagnostic[] diagnostics, string current, string message, int inputsTried, TimeSpan limit, ulong seed, bool mainCalled, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         if (json)
         {
@@ -413,11 +478,13 @@ internal static class GeneratedTestCommand
                 WriteHeader(w, limit, seed);
                 w.WriteString("message", message);
                 w.WriteString("running", current);
+                w.WriteNumber("inputsTried", inputsTried);
+                w.WriteBoolean("mainCalled", mainCalled);
             }, cancellationToken).ConfigureAwait(false);
         }
         else
         {
-            await error.WriteLineAsync(("TIMED OUT   " + current + "\n" + Indent + message).AsMemory(), cancellationToken).ConfigureAwait(false);
+            await error.WriteLineAsync(("TIMED OUT   " + current + "\n" + Indent + message.Replace("\n", "\n" + Indent, StringComparison.Ordinal) + "\n" + MainLine(mainCalled)).AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
         return ExitCodes.Failures;
@@ -444,7 +511,8 @@ internal static class GeneratedTestCommand
         string path,
         Diagnostic[] diagnostics,
         GeneratedReport report,
-        Dictionary<string, Saving> saved,
+        Dictionary<GeneratedFunctionReport, Saving> saved,
+        bool mainCalled,
         int code,
         TimeSpan duration,
         TimeSpan limit,
@@ -455,23 +523,33 @@ internal static class GeneratedTestCommand
         await SingleFileCommands.WriteJsonAsync(output, "test", path, status, code, diagnostics, [], w =>
         {
             WriteHeader(w, limit, report.Seed);
-            WriteCounts(w, report.Tested, report.Broken, report.NotTested, report.Functions.Count, (long)duration.TotalMilliseconds);
+            w.WriteBoolean("mainCalled", mainCalled);
+            WriteCounts(w, Count(report, GeneratedOutcome.Tested), Count(report, GeneratedOutcome.Broken), Count(report, GeneratedOutcome.NotTested), Shown(report).Count(), (long)duration.TotalMilliseconds);
             w.WriteStartArray("functions");
-            foreach (GeneratedFunctionReport function in report.Functions)
+            foreach (var group in Shown(report))
             {
-                WriteFunction(w, path, function, saved.GetValueOrDefault(function.Name));
+                GeneratedFunctionReport first = group.First();
+                w.WriteStartObject();
+                w.WriteString("name", first.Name);
+                WriteFunction(w, path, first, saved.GetValueOrDefault(first), Combined(group));
+                foreach (GeneratedFunctionReport twin in group.Skip(1))
+                {
+                    w.WriteStartObject("twinComparison");
+                    WriteFunction(w, path, twin, saved.GetValueOrDefault(twin), twin.Outcome);
+                    w.WriteEndObject();
+                }
+
+                w.WriteEndObject();
             }
 
             w.WriteEndArray();
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    private static void WriteFunction(Utf8JsonWriter w, string path, GeneratedFunctionReport function, Saving? saving)
+    private static void WriteFunction(Utf8JsonWriter w, string path, GeneratedFunctionReport function, Saving? saving, GeneratedOutcome outcome)
     {
-        w.WriteStartObject();
-        w.WriteString("name", function.Name);
-        w.WriteString("file", ShownPaths.Source(function.TwinSource ?? path));
-        w.WriteString("outcome", function.Outcome switch
+        w.WriteString("file", ShownPaths.FromEntry(path, ShownPaths.Source(function.TwinSource ?? path)));
+        w.WriteString("outcome", outcome switch
         {
             GeneratedOutcome.Tested => "tested",
             GeneratedOutcome.Broken => "broken",
@@ -490,6 +568,12 @@ internal static class GeneratedTestCommand
         {
             w.WriteNumber("inputsReachingPackageCode", function.PackageSkipped);
         }
+        if (function.DepthSkipped > 0)
+        {
+            w.WriteNumber("inputsTooDeep", function.DepthSkipped);
+            w.WriteString("depthMessage", DepthMessage);
+        }
+
         if (function.Outcome == GeneratedOutcome.NotTested)
         {
             w.WriteString("reason", function.Reason);
@@ -524,7 +608,5 @@ internal static class GeneratedTestCommand
                 w.WriteString("reason", saving.Reason);
             }
         }
-
-        w.WriteEndObject();
     }
 }

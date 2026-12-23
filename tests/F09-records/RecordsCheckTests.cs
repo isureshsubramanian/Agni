@@ -220,6 +220,14 @@ internal static class RecordsCheckTests
                 {
                     RejectedWith(source, DiagnosticCodes.NameAlreadyUsed);
                 }),
+            ("pattern binding named like a function",
+                Shapes + "fn room() -> Float {\n    return 2.0\n}\n\nfn f(s: Shape) -> Float {\n    return match s {\n        Circle(room) => room\n        else => 0.0\n    }\n}\n",
+                static source =>
+                {
+                    Diagnostic clash = RejectedWith(source, DiagnosticCodes.NameAlreadyUsed);
+                    Check.Contains("'room' is already the name of a function in this file, so a match binding cannot use it", clash.Message);
+                    Check.Contains("Give the binding a different name, such as 'r'.", clash.Message);
+                }),
         ];
         foreach (var row in rows)
         {

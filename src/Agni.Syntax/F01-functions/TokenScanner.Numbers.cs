@@ -268,7 +268,7 @@ internal sealed partial class TokenScanner
             return false;
         }
 
-        var scanner = new TokenScanner(new SourceFile(_file.Path, number), _fixDepth + 1);
+        var scanner = new TokenScanner(new SourceFile(_file.Path, number), _fixDepth + 1, _cancellationToken);
         List<Token> tokens = scanner.Scan();
         return scanner.Diagnostics.Count == 0
             && tokens.Count(t => t.Kind != TokenKind.EndOfFile) == 1

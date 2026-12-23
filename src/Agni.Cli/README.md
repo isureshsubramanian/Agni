@@ -101,7 +101,12 @@ agni new shop
 cd shop
 ```
 
-This creates `agni.toml` (the project file), `main.agni` and a `.gitignore`.
+This creates `agni.toml`, `main.agni`, `.gitignore`, `.vscode/tasks.json`,
+`.vscode/launch.json`, `.vscode/settings.json`, `.vscode/extensions.json` and
+`.github/workflows/agni.yml`.
+
+For `agni new --lib shop`, `shop.agni` replaces `main.agni`, the scaffold omits
+`.vscode/launch.json` and `tasks.json` has no `agni run` task. The library workflow also runs `agni build shop.agni --pack`.
 
 ### 2. Write a function with promises
 
@@ -191,7 +196,7 @@ agni explain main.agni:7
 | Require everything proved (for CI) | `agni verify main.agni --all-proved` |
 | Run the program | `agni run main.agni` |
 | Run the tests | `agni test main.agni` |
-| Try generated inputs against promises | `agni test main.agni --generated` |
+| Try generated inputs against promises and see whether `main` was called | `agni test main.agni --generated` |
 | Format the code | `agni fmt main.agni` |
 | Understand a result | `agni explain main.agni:12` |
 | List promises in plain words | `agni contracts main.agni` |
@@ -210,7 +215,7 @@ command itself was used wrongly, so they fit straight into scripts and build pip
 | `Broken` | Agni found an input that breaks it, ran it and saw the failure. The input is shown. |
 | `Bounded 8` | With `--bounded 8`: holds while loops run at most 8 times. Not a full proof. |
 | `Tested` | `agni test --generated` tried many inputs and none broke it. Not a proof. |
-| `not sure` | The prover could not decide. The reason says what to add, such as a loop `invariant`. |
+| `not sure` | The prover could not decide. The reason says what to add, such as a loop `invariant`. A search note shows up to five input tuples, with the total in `searchInputCount` in JSON. |
 
 ## Using .NET libraries
 
@@ -241,8 +246,8 @@ foreign "Humanizer.NumberToWordsExtension" {
 }
 ```
 
-Packages are downloaded by the .NET SDK and pinned in `agni.lock` with exact versions and
-content hashes, so every machine builds the same thing. .NET objects such as `HttpClient` and
+Projects with packages need a working .NET SDK. Agni uses it to download packages and pins
+them in `agni.lock` with exact versions and content hashes, so every machine builds the same thing. .NET objects such as `HttpClient` and
 generic types such as `Queue<T>` can be used too. See the network example in
 [`skills/agni/examples/network`](https://github.com/isureshsubramanian/Agni/blob/main/skills/agni/examples/network).
 
@@ -291,6 +296,40 @@ agni assist main.agni "add a function that applies a coupon"
 Agni checks and verifies each reply and sends any problems back, for up to 8 rounds. It writes
 the file only when the code is clean and nothing new is broken.
 
+### Connect Agni over MCP
+
+Run `agni mcp` to expose `check`, `verify`, `test`, `explain`, `audit` and `edit` to an
+MCP client over standard input and output. The server supports the MCP initialization
+handshake through protocol version `2025-11-25`. Put `agni` on the client's PATH and pass
+absolute file paths or paths relative to the server's working directory. Tools return the same
+JSON as the CLI's `--json` option. Edits go through the same approval lock as `agni edit`.
+
+**Claude Code**
+
+```sh
+claude mcp add agni -- agni mcp
+```
+
+**VS Code** (`.vscode/mcp.json`)
+
+```json
+{
+  "servers": {
+    "agni": { "type": "stdio", "command": "agni", "args": ["mcp"] }
+  }
+}
+```
+
+**Cursor** (`.cursor/mcp.json`)
+
+```json
+{
+  "mcpServers": {
+    "agni": { "command": "agni", "args": ["mcp"] }
+  }
+}
+```
+
 ## Things to try next
 
 Small challenges that show what Agni can do. Each takes a few minutes.
@@ -303,9 +342,13 @@ Small challenges that show what Agni can do. Each takes a few minutes.
   list of non-negative numbers, and add the loop `invariant` Agni asks for until it says
   `Proved`.
 - **Let Agni invent the tests.** Run `agni test main.agni --generated` and see it try inputs
-  against your `ensures` lines.
+  against your `ensures` lines. It samples required text lengths up to 1,000,000 characters
+  and skips inputs that exceed 10,000 nested calls. When most sampled inputs fail `requires`,
+  Agni tries for 100 valid runs in at most 2,000 ordinary samples per function.
 - **Read your code as a contract.** Run `agni contracts main.agni` and see every promise in
-  plain words, the way a reviewer would.
+  plain words, the way a reviewer would. A reviewer can use `agni contracts main.agni --approve`
+  to record it, including Proved and Guarded package promises. A refused approval leaves any
+  existing baseline file as it was, apart from the first approver's `--seen` acknowledgements. Restore an unreadable or damaged baseline before retrying.
 - **Call .NET.** Bind `System.Math.Max` with a `foreign` block and use it from Agni.
 - **Hand it to an AI.** Point your coding agent at [`skills/agni/SKILL.md`](https://github.com/isureshsubramanian/Agni/blob/main/skills/agni/SKILL.md)
   and ask it to write a small Agni program with promises. See how many come back `Proved`.
@@ -332,7 +375,8 @@ group at a time:
 dotnet run --project tests/Agni.Tests.csproj -c Release -- --feature F01-functions
 ```
 
-Agni is built and tested on macOS, Linux and Windows. Release steps are in
+Agni is built and tested on macOS, Linux and Windows. The repository uses 64-character (SHA-256)
+commit ids, so the commit each package records is 64 characters long. Release steps are in
 [RELEASING.md](https://github.com/isureshsubramanian/Agni/blob/main/RELEASING.md).
 
 ## License

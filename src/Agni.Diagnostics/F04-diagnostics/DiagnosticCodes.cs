@@ -958,7 +958,7 @@ public static class DiagnosticCodes
 
     public static readonly DiagnosticCodeInfo ImportantNeedsTwoApprovals = new(
         "AGNI3100",
-        "Important function with only one approval",
+        "Important function needs two approvals",
         "Important functions need two different names recorded with --approve --by <name>. Names are a record; the reviewed commit remains the real approval.");
 
     public static readonly DiagnosticCodeInfo OpenReReviewFlags = new(
@@ -1667,9 +1667,8 @@ public static class DiagnosticCodes
 
     public static readonly DiagnosticCodeInfo PackageRestoreFailed = new(
         "AGNI3673",
-        "Package download failed",
-        "The .NET SDK could not download the packages listed in agni.toml. The message repeats what the SDK said; "
-        + "fix that problem (often a package source that cannot be reached) and run the command again.");
+        "Package operation failed",
+        "Projects with packages need a working .NET SDK. Fix the reported SDK, package source or file problem and run the command again.");
 
     public static readonly DiagnosticCodeInfo PackageHashChanged = new(
         "AGNI3674",
@@ -1752,6 +1751,13 @@ public static class DiagnosticCodes
         "agni could not write a file it needs, such as the output in bin/, a saved test or a baseline, because the folder or file "
         + "is read-only or another program is using it. The message names the file. Make it writable, or wait for the other "
         + "program to finish, and run the command again.");
+
+    public static readonly DiagnosticCodeInfo RuntimeVersionMixed = new(
+        "AGNI3681",
+        "Output folder holds another Agni version",
+        "The output folder already holds Agni.Runtime.dll from another Agni version, and programs built by different Agni versions "
+        + "cannot share one folder, so the build wrote nothing. Delete the old outputs in that folder (with Agni.Sdk, run "
+        + "dotnet clean), then build again.");
 
     public static readonly DiagnosticCodeInfo ForeignGenericBinding = new(
         "AGNI3690",
@@ -2038,6 +2044,7 @@ public static class DiagnosticCodes
         PackageLockNotUnderstood,
         PackageVersionConflict,
         FileNotWritten,
+        RuntimeVersionMixed,
         ForeignGenericBinding,
     ];
 

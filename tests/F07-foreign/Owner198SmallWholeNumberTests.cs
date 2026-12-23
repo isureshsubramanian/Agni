@@ -21,6 +21,43 @@ internal static class Owner198SmallWholeNumberTests
                 ("oversized argument", D188_an_argument_too_big_for_dotnet_stops_the_program_the_same_everywhere),
                 ("range endpoints", D188_the_edges_of_the_small_range_are_accepted_and_one_past_is_refused),
                 ("lists handed to a .NET method are copies", Lists_handed_to_a_dotnet_method_cannot_be_changed_by_dotnet),
+                ("shared rows stay shared in the handoff copy", static _ =>
+                {
+                    var inner = new AgniList<long>(2).Add(7).Add(9);
+                    var rows = new AgniList<AgniList<long>>(256);
+                    for (int i = 0; i < 256; i++)
+                    {
+                        rows.Add(inner);
+                    }
+
+                    var copy = (AgniList<AgniList<long>>)Handoff.Copy(rows)!;
+                    Check.True(DeepCompare.Equal(rows, copy), "the copy has equal contents");
+                    Check.True(!ReferenceEquals(inner, copy.ItemAt(0)), "the original row is isolated");
+                    for (int i = 1; i < 256; i++)
+                    {
+                        Check.True(ReferenceEquals(copy.ItemAt(0), copy.ItemAt(i)), "all references share the same copied row");
+                    }
+
+                    return Task.CompletedTask;
+                }),
+                ("callbacks in a map keep their keys in the stop path", static _ =>
+                {
+                    var callbacks = new AgniMap<long, Action>(256);
+                    Action callback = static () => { };
+                    for (long i = 0; i < 256; i++)
+                    {
+                        callbacks.Add(i, callback);
+                    }
+
+                    var groups = new AgniMap<string, AgniMap<long, Action>>(1).Add("tea", callbacks);
+                    (string message, int code) = StopCapture.Stopped(() =>
+                        TextBoundary.RepairGiven(groups, "accept", "groups", StopCapture.Here));
+                    Check.Equal(ProgramStop.ExitCode, code);
+                    Check.Equal("Agni stopped the program: the caller gave groups[\"tea\"][255] of accept: "
+                        + "a function value cannot cross between Agni and .NET; in Agni 1.0 only plain data crosses: "
+                        + "records, choices, lists, maps, sets, text, numbers, Byte, optional values and Result at pricing.agni:12:9\n", message);
+                    return Task.CompletedTask;
+                }),
             ],
             cancellationToken);
 

@@ -6,12 +6,13 @@ namespace Agni.Core;
 
 public static partial class CoreLowering
 {
-    private static IEnumerable<CoreDataType> DeclaredTypes(CheckedFile file, CoreNames names)
+    private static IEnumerable<CoreDataType> DeclaredTypes(CheckedFile file, CoreNames names, CancellationToken cancellationToken = default)
     {
         var known = new HashSet<string>(StringComparer.Ordinal);
         foreach (DataTypeSymbol data in file.DataTypes.Concat(file.TypesInUse().Select(t => t.Data)
             .OfType<DataTypeSymbol>().Where(d => d.Definition != d)))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             CoreType type = names.TypeOf(data.Type);
             if (!known.Add(type.Name))
             {
@@ -43,9 +44,9 @@ public static partial class CoreLowering
         && ReferenceEquals(file.SymbolOf(declared), data);
 
     private static CoreProgram WithData(CheckedFile file, List<CoreFunction> functions, List<CoreFunction> tests,
-        LiftedFunctions lifted, CoreNames names, IReadOnlyDictionary<string, CoreDataType>? allTypes)
+        LiftedFunctions lifted, CoreNames names, IReadOnlyDictionary<string, CoreDataType>? allTypes, CancellationToken cancellationToken)
     {
-        CoreDataType[] types = [.. CoreBuiltInData.InUse([file], names), .. DeclaredTypes(file, names)];
+        CoreDataType[] types = [.. CoreBuiltInData.InUse([file], names, cancellationToken), .. DeclaredTypes(file, names, cancellationToken)];
         var keepers = new HashSet<string>(StringComparer.Ordinal);
         foreach (DataTypeSymbol data in file.DataTypes.Where(d => KeeperRulesKnown(file, d)))
         {
