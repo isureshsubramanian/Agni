@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using System.Globalization;
 using System.Numerics;
 using Agni.Core;
 using Agni.Prover;
@@ -369,7 +371,7 @@ internal sealed partial class Walker
         var added = path.Facts.Skip(savedFacts.Count).ToList();
         path.Facts = savedFacts;
         path.Memo = savedMemo;
-        bool needsItemFacts = added.Any(f => Substitution.Mentions(f, k.Text));
+        bool needsItemFacts = added.Any(f => Substitution.Mentions(f, k.Text)) || UsesNameMadeAfter(inner, MadeNumber(k.Text), []);
         bool follows = body is not null && !needsItemFacts;
         if (follows && added.Count > 0)
         {
@@ -397,6 +399,22 @@ internal sealed partial class Walker
         Formula some = Formula.Both(range, inner);
         return new BoolSym(some.Kind == FormulaKind.False ? Formula.False : Formula.Exists(k.Text, some));
     }
+
+    private static bool UsesNameMadeAfter(Formula formula, int number, ImmutableHashSet<string> bound)
+    {
+        ImmutableHashSet<string> inside = formula.IsQuantifier ? bound.Add(formula.Head) : bound;
+        return (formula.Kind == FormulaKind.Name && MadeNumber(formula.Head) > number)
+            || formula.Terms.Any(t => UsesNameMadeAfter(t, number, inside))
+            || formula.Parts.Any(p => UsesNameMadeAfter(p, number, inside));
+    }
+
+    private static bool UsesNameMadeAfter(Term term, int number, ImmutableHashSet<string> bound) =>
+        term.Kind == TermKind.Name
+            ? MadeNumber(term.Head) > number && !bound.Contains(term.Head)
+            : term.Args.Any(a => UsesNameMadeAfter(a, number, bound));
+
+    private static int MadeNumber(string name) =>
+        int.TryParse(name.AsSpan(name.LastIndexOf('_') + 1), NumberStyles.None, CultureInfo.InvariantCulture, out int number) ? number : 0;
 
     private Sym EachWrittenItem(CoreFunction helper, CoreQuantifierLoop quantifier, IReadOnlyList<Sym> items, Dictionary<int, Sym> scope, PathState path)
     {
