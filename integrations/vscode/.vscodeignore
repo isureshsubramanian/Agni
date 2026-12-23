@@ -1,0 +1,12 @@
+**
+!package.json
+!README.md
+!LICENSE
+!THIRD-PARTY-NOTICES.txt
+!language-configuration.json
+!syntaxes/**
+!dist/extension.js
+!dist/server/**
+dist/server/**/*.pdb
+dist/server/agni
+dist/server/agni-language-server

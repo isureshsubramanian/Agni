@@ -1,0 +1,282 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Agni",
+  "scopeName": "source.agni",
+  "patterns": [
+    {
+      "include": "#code"
+    }
+  ],
+  "repository": {
+    "code": {
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#text"
+        },
+        {
+          "include": "#number"
+        },
+        {
+          "include": "#declaration"
+        },
+        {
+          "include": "#binding"
+        },
+        {
+          "include": "#keyword"
+        },
+        {
+          "include": "#constant"
+        },
+        {
+          "include": "#type"
+        },
+        {
+          "include": "#call"
+        },
+        {
+          "include": "#member"
+        },
+        {
+          "include": "#operator"
+        },
+        {
+          "include": "#punctuation"
+        }
+      ]
+    },
+    "comment": {
+      "name": "comment.line.double-slash.agni",
+      "match": "//.*$"
+    },
+    "text": {
+      "name": "string.quoted.double.agni",
+      "begin": "\"",
+      "end": "\"|(?=$)",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.begin.agni"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.agni"
+        }
+      },
+      "patterns": [
+        {
+          "name": "constant.character.escape.agni",
+          "match": "\\\\(?:[\"\\\\nt{}]|u\\{[0-9A-Fa-f]{1,6}\\})"
+        },
+        {
+          "name": "invalid.illegal.escape.agni",
+          "match": "\\\\."
+        },
+        {
+          "include": "#insert"
+        }
+      ]
+    },
+    "insert": {
+      "name": "meta.embedded.line.agni",
+      "begin": "\\{",
+      "end": "\\}|(?=$)",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.begin.agni"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.embedded.end.agni"
+        }
+      },
+      "contentName": "source.agni",
+      "patterns": [
+        {
+          "include": "#braces"
+        },
+        {
+          "include": "#code"
+        }
+      ]
+    },
+    "braces": {
+      "begin": "\\{",
+      "end": "\\}|(?=$)",
+      "patterns": [
+        {
+          "include": "#braces"
+        },
+        {
+          "include": "#code"
+        }
+      ]
+    },
+    "number": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.agni",
+          "match": "\\b0x[0-9A-Fa-f]+(?:_[0-9A-Fa-f]+)*\\b"
+        },
+        {
+          "name": "constant.numeric.binary.agni",
+          "match": "\\b0b[01]+(?:_[01]+)*\\b"
+        },
+        {
+          "name": "constant.numeric.float.agni",
+          "match": "\\b[0-9]+(?:_[0-9]+)*\\.[0-9]+(?:_[0-9]+)*(?:e-?[0-9]+(?:_[0-9]+)*)?\\b"
+        },
+        {
+          "name": "constant.numeric.integer.agni",
+          "match": "\\b[0-9]+(?:_[0-9]+)*\\b"
+        }
+      ]
+    },
+    "declaration": {
+      "patterns": [
+        {
+          "match": "\\b(fn|lemma)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.function.agni"
+            },
+            "2": {
+              "name": "entity.name.function.agni"
+            }
+          }
+        },
+        {
+          "match": "\\b(record|choice|interface|type|keeper)\\s+([A-Z][A-Za-z0-9]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.agni"
+            },
+            "2": {
+              "name": "entity.name.type.agni"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(use)\\s+(package)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.control.import.agni"
+            },
+            "2": {
+              "name": "keyword.control.import.agni"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(use|refines)\\s+([a-z][a-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.import.agni"
+            },
+            "2": {
+              "name": "entity.name.namespace.agni"
+            }
+          }
+        }
+      ]
+    },
+    "binding": {
+      "match": "\\b(let|var)\\s+([a-z][a-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "storage.type.agni"
+        },
+        "2": {
+          "name": "variable.other.agni"
+        }
+      }
+    },
+    "keyword": {
+      "patterns": [
+        {
+          "name": "keyword.control.agni",
+          "match": "\\b(?:if|else|match|for|in|while|return|break|continue|yield|with|parallel|async|await)\\b"
+        },
+        {
+          "name": "keyword.other.promise.agni",
+          "match": "\\b(?:requires|ensures|invariant|decreases|assert|calc|where|forall|exists)\\b|\\?\\?"
+        },
+        {
+          "name": "storage.modifier.agni",
+          "match": "\\b(?:pub|mut|owned|frozen)\\b"
+        },
+        {
+          "name": "storage.type.agni",
+          "match": "\\b(?:fn|let|var|record|choice|interface|type|test|foreign|keeper|lemma)\\b"
+        },
+        {
+          "name": "keyword.control.import.agni",
+          "match": "\\b(?:use|refines)\\b"
+        },
+        {
+          "name": "keyword.operator.word.agni",
+          "match": "\\b(?:and|or|not)\\b"
+        }
+      ]
+    },
+    "constant": {
+      "patterns": [
+        {
+          "name": "constant.language.agni",
+          "match": "\\b(?:true|false|None)\\b"
+        },
+        {
+          "name": "variable.language.agni",
+          "match": "\\b(?:result|old|value)\\b"
+        }
+      ]
+    },
+    "type": {
+      "patterns": [
+        {
+          "name": "support.type.agni",
+          "match": "\\b(?:Int|Float|Bool|Text|Byte|Nothing|List|Map|Set|Seq|Result|ForeignError)\\b"
+        },
+        {
+          "name": "entity.name.type.agni",
+          "match": "\\b[A-Z][A-Za-z0-9]*\\b"
+        }
+      ]
+    },
+    "call": {
+      "name": "entity.name.function.call.agni",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\()"
+    },
+    "member": {
+      "match": "(?<!\\.)(\\.)([a-z][a-z0-9_]*)",
+      "captures": {
+        "1": {
+          "name": "punctuation.accessor.agni"
+        },
+        "2": {
+          "name": "variable.other.property.agni"
+        }
+      }
+    },
+    "operator": {
+      "name": "keyword.operator.agni",
+      "match": "->|=>|==|!=|<=|>=|<<|>>|\\.\\.|\\+=|-=|\\*=|/=|%=|[-+*/%<>=&|^~?]"
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.separator.agni",
+          "match": "[,:]"
+        },
+        {
+          "name": "punctuation.accessor.agni",
+          "match": "\\."
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,193 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using System.Text;
+using Agni.Diagnostics;
+using Agni.Emit;
+using Agni.Semantics;
+using Agni.Syntax;
+
+namespace Agni.LanguageServer;
+
+internal sealed record OpenDocument(string Uri, string Path, SourceFile File);
+
+internal sealed record Analysis(OpenDocument Document, CheckedProgram? Program, string? Problem)
+{
+    private readonly ConditionalWeakTable<CheckedFile, FileIndex> _indexes = [];
+
+    public bool UsesPackages { get; } = Program is not null && PackageUses.Collect(Program).Count > 0;
+
+    public FileIndex? Entry => Program is null ? null : IndexOf(Program.EntryFile);
+
+    public FileIndex IndexOf(CheckedFile file) => _indexes.GetValue(file, checkedFile => new FileIndex(Program!, checkedFile));
+}
+
+internal sealed class Workspace
+{
+    private const string Extension = ".agni";
+
+    private const int MostNeighbours = 200;
+
+    private readonly ConcurrentDictionary<string, OpenDocument> _open = new(Places.Paths);
+
+    private readonly Dictionary<string, Task<Analysis>> _analyses = new(Places.Paths);
+
+    private readonly System.Threading.Lock _gate = new();
+
+    public IReadOnlyList<OpenDocument> Documents => [.. _open.Values];
+
+    public OpenDocument? Find(string path) => _open.GetValueOrDefault(path);
+
+    public string UriOf(string path) => Find(path)?.Uri ?? Places.UriOf(path);
+
+    public OpenDocument Set(string uri, string path, string text)
+    {
+        var document = new OpenDocument(uri, path, new SourceFile(path, text));
+        _open[path] = document;
+        Forget();
+        return document;
+    }
+
+    public void Close(string path)
+    {
+        _open.TryRemove(path, out _);
+        Forget();
+    }
+
+    public void Forget()
+    {
+        lock (_gate)
+        {
+            _analyses.Clear();
+        }
+    }
+
+    public IEnumerable<OpenDocument> InFolderOf(string path) =>
+        _open.Values.Where(document => Places.Same(Path.GetDirectoryName(document.Path) ?? string.Empty, Path.GetDirectoryName(path) ?? string.Empty));
+
+    public Task<Analysis> AnalyseAsync(OpenDocument document, CancellationToken cancellationToken)
+    {
+        Task<Analysis> running;
+        lock (_gate)
+        {
+            if (!_analyses.TryGetValue(document.Path, out Task<Analysis>? found))
+            {
+                found = Task.Run(() => LoadAsync(document, CancellationToken.None), CancellationToken.None);
+                _analyses.Add(document.Path, found);
+            }
+
+            running = found;
+        }
+
+        return running.WaitAsync(cancellationToken);
+    }
+
+    public async Task<Analysis> LoadAsync(OpenDocument document, CancellationToken cancellationToken)
+    {
+        try
+        {
+            IReadOnlyDictionary<string, string>? sources = await UnsavedSourcesAsync(document, cancellationToken).ConfigureAwait(false);
+            CheckedProgram program = await AgniCompiler.LoadProgramAsync(
+                document.File, TargetProfiles.Default, DotnetFolder(), cancellationToken, sources: sources).ConfigureAwait(false);
+            return new Analysis(document, program, null);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return new Analysis(document, null, exception.Message);
+        }
+    }
+
+    public async Task<IReadOnlyList<Analysis>> UsersOfAsync(string path, CancellationToken cancellationToken)
+    {
+        string module = Path.GetFileNameWithoutExtension(path);
+        var users = new List<Analysis>();
+        foreach (string neighbour in Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*" + Extension).Order(StringComparer.Ordinal).Take(MostNeighbours))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Places.Same(neighbour, path) || await TextOfAsync(neighbour, cancellationToken).ConfigureAwait(false) is not { } text
+                || !text.Contains(module, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            OpenDocument document = Find(neighbour) ?? new OpenDocument(Places.UriOf(neighbour), neighbour, new SourceFile(neighbour, text));
+            Analysis analysis = await AnalyseAsync(document, cancellationToken).ConfigureAwait(false);
+            if (analysis.Program?.Files.ContainsKey(module) == true)
+            {
+                users.Add(analysis);
+            }
+        }
+
+        return users;
+    }
+
+    public static string DotnetFolder()
+    {
+        string? folder = Path.GetDirectoryName(typeof(object).Assembly.Location);
+        for (int i = 0; i < 3 && folder is not null; i++)
+        {
+            folder = Path.GetDirectoryName(folder);
+        }
+
+        return folder ?? Path.GetPathRoot(Environment.CurrentDirectory) ?? ".";
+    }
+
+    private async Task<IReadOnlyDictionary<string, string>?> UnsavedSourcesAsync(OpenDocument document, CancellationToken cancellationToken)
+    {
+        bool unsaved = false;
+        foreach (OpenDocument other in InFolderOf(document.Path))
+        {
+            if (!Places.Same(other.Path, document.Path)
+                && !string.Equals(await DiskTextAsync(other.Path, cancellationToken).ConfigureAwait(false), other.File.Text, StringComparison.Ordinal))
+            {
+                unsaved = true;
+                break;
+            }
+        }
+
+        if (!unsaved)
+        {
+            return null;
+        }
+
+        string folder = Path.GetDirectoryName(document.Path)!;
+        var sources = new Dictionary<string, string>(StringComparer.Ordinal);
+        var waiting = new Queue<SourceFile>([document.File]);
+        while (waiting.TryDequeue(out SourceFile? file))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(file), cancellationToken).ConfigureAwait(false);
+            foreach (SyntaxNode line in tree.Root.ChildNodes().Where(static node => node.Kind is SyntaxKind.UseLine or SyntaxKind.RefinesLine))
+            {
+                if (line.ChildTokens().FirstOrDefault(static token => token is { Kind: TokenKind.Name, IsMissing: false }) is not { } token)
+                {
+                    continue;
+                }
+
+                string name = tree.TextOf(token) + Extension;
+                string path = Path.Combine(folder, name);
+                if (!sources.ContainsKey(name) && await TextOfAsync(path, cancellationToken).ConfigureAwait(false) is { } text)
+                {
+                    sources.Add(name, text);
+                    waiting.Enqueue(new SourceFile(path, text));
+                }
+            }
+        }
+
+        return sources;
+    }
+
+    private async Task<string?> TextOfAsync(string path, CancellationToken cancellationToken) =>
+        Find(path)?.File.Text ?? await DiskTextAsync(path, cancellationToken).ConfigureAwait(false);
+
+    private static async Task<string?> DiskTextAsync(string path, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return File.Exists(path) ? await File.ReadAllTextAsync(path, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false) : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+}

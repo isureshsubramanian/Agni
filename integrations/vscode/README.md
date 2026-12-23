@@ -1,0 +1,47 @@
+# Agni for VS Code
+
+Language support for [Agni](https://github.com/isureshsubramanian/Agni), the AI-first programming
+language for .NET.
+
+- Colours for `.agni` files.
+- Mistakes shown as you type, with one-click fixes where Agni knows a fix.
+- Hover to see a type, a function's promises and the comment above it.
+- Go to Definition, Find All References, name suggestions and the file outline.
+- Format Document, in Agni's one standard layout.
+- The verdict beside every promise: `✓ Proved`, `✗ Broken`, `? not sure` or `no caller yet`. Hover
+  over it for the reason. A broken promise is also listed in the Problems panel with the input that breaks it.
+- Buttons above the code and in the editor title to run a file, run its tests and verify its promises.
+
+## What it needs
+
+- VS Code 1.91 or later.
+- The .NET 11 SDK. If VS Code cannot find `dotnet`, set `agni.dotnetPath` to its full path.
+
+Agni itself is inside the extension, so nothing else has to be installed.
+
+## Good to know
+
+- Mistakes update while you type. Verdicts come from a quick proof when you open or save a file, and
+  disappear while the file has unsaved changes. **Verify Promises** runs the full `agni verify`, which
+  tries harder and can prove more.
+- Opening or saving a file runs `agni check`. It keeps proofs in `.agni/cache`, and in a project with
+  packages it downloads them and writes `agni.lock`.
+- In a file that uses packages, only layout and spelling mistakes of the language show while you type;
+  the rest show on save, and verdicts show after **Verify Promises**.
+- The extension starts only in folders you trust, because it runs your programs.
+- Find All References looks in the files the open file uses and in the other files of its folder.
+- Renaming is not there yet.
+
+## Build it from source
+
+Needs Node.js 20 or later and the .NET 11 SDK.
+
+```sh
+cd integrations/vscode
+npm ci
+npm run package
+code --install-extension dist/agni.vsix
+```
+
+`src/` is the VS Code side, in TypeScript. `server/` is the language server, in C# with no packages; it
+uses the compiler in this repository. The npm packages are used only here and are not part of Agni.

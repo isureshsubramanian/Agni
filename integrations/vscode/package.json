@@ -1,0 +1,151 @@
+{
+  "name": "agni",
+  "displayName": "Agni",
+  "description": "Agni language support: colours, errors as you type, proofs beside promises, and run, test and verify buttons.",
+  "version": "0.1.0",
+  "publisher": "agni",
+  "private": true,
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/isureshsubramanian/Agni.git",
+    "directory": "integrations/vscode"
+  },
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Formatters",
+    "Linters"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Agni runs the compiler and your programs, so it starts only in trusted folders."
+    },
+    "virtualWorkspaces": false
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "languages": [
+      {
+        "id": "agni",
+        "aliases": [
+          "Agni"
+        ],
+        "extensions": [
+          ".agni"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "agni",
+        "scopeName": "source.agni",
+        "path": "./syntaxes/agni.tmLanguage.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[agni]": {
+        "editor.tabSize": 4,
+        "editor.insertSpaces": true,
+        "editor.defaultFormatter": "agni.agni"
+      }
+    },
+    "configuration": {
+      "title": "Agni",
+      "properties": {
+        "agni.dotnetPath": {
+          "type": "string",
+          "default": "dotnet",
+          "scope": "machine",
+          "markdownDescription": "The `dotnet` program to use. Agni needs .NET 11 or later. Set a full path when `dotnet` is not on the PATH."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "agni.run",
+        "category": "Agni",
+        "title": "Run This File",
+        "icon": "$(play)"
+      },
+      {
+        "command": "agni.test",
+        "category": "Agni",
+        "title": "Test This File",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "agni.verify",
+        "category": "Agni",
+        "title": "Verify Promises in This File",
+        "icon": "$(verified)"
+      },
+      {
+        "command": "agni.restart",
+        "category": "Agni",
+        "title": "Restart Language Server"
+      }
+    ],
+    "menus": {
+      "editor/title/run": [
+        {
+          "command": "agni.run",
+          "when": "resourceLangId == agni && isWorkspaceTrusted",
+          "group": "navigation@1"
+        },
+        {
+          "command": "agni.test",
+          "when": "resourceLangId == agni && isWorkspaceTrusted",
+          "group": "navigation@2"
+        },
+        {
+          "command": "agni.verify",
+          "when": "resourceLangId == agni && isWorkspaceTrusted",
+          "group": "navigation@3"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "agni.run",
+          "when": "editorLangId == agni"
+        },
+        {
+          "command": "agni.test",
+          "when": "editorLangId == agni"
+        },
+        {
+          "command": "agni.verify",
+          "when": "editorLangId == agni"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "bundle": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --minify --outfile=dist/extension.js",
+    "server": "dotnet publish server -c Release -o dist/server",
+    "build": "npm run typecheck && npm run lint && npm run notices && npm run bundle && npm run server",
+    "package": "npm run build && vsce package --no-dependencies --out dist/agni.vsix",
+    "notices": "node notices.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/vscode": "1.91",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.77.0",
+    "vscode-languageclient": "^12.0.0",
+    "zod": "^4.6.7"
+  }
+}
