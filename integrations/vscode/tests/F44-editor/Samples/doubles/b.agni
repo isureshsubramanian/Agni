@@ -1,0 +1,21 @@
+use a
+
+record Box {
+    width: Int
+}
+
+fn go(n: Int) -> Int
+    requires n >= 0 and n <= 50
+    ensures result >= n
+{
+    let box = Box(width: n)
+    return a.double(n: box.width, times: 2)
+}
+
+test "adds" {
+    assert go(1) == 2
+}
+
+test "adds two" {
+    assert go(2) == 4
+}

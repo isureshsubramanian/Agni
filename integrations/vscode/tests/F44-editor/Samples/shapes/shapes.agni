@@ -1,0 +1,23 @@
+// Anything with an area.
+pub interface Shape {
+    // The area, scaled.
+    fn area(scale: Int) -> Int
+        requires scale >= 0 and scale <= 10
+        ensures result >= 0
+}
+
+// A side.
+pub type Side = Int where value >= 0 and value <= 100
+
+// A box.
+pub record Box {
+    width: Side
+    height: Side
+}
+
+// Makes a box.
+pub fn make(width: Side) -> Box
+    ensures result.width == width
+{
+    return Box(width: width, height: 2)
+}

@@ -50,5 +50,11 @@ npm run package
 code --install-extension dist/agni.vsix
 ```
 
+The tests start the language server and talk to it as VS Code does. They need only the .NET 11 SDK:
+
+```sh
+dotnet run --project tests -c Release
+```
+
 `src/` is the VS Code side, in TypeScript. `server/` is the language server, in C# with no packages; it
 uses the compiler in this repository. The npm packages are used only here and are not part of Agni.
