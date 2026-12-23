@@ -124,8 +124,8 @@ This creates `agni.toml`, `main.agni`, `.gitignore`, `.vscode/tasks.json`,
 `.vscode/launch.json`, `.vscode/settings.json`, `.vscode/extensions.json` and
 `.github/workflows/agni.yml`.
 
-For `agni new --lib shop`, `shop.agni` replaces `main.agni` and the scaffold omits
-`.vscode/launch.json`. The library workflow also runs `agni build shop.agni --pack`.
+For `agni new --lib shop`, `shop.agni` replaces `main.agni`, the scaffold omits
+`.vscode/launch.json` and `tasks.json` has no `agni run` task. The library workflow also runs `agni build shop.agni --pack`.
 
 ### 2. Write a function with promises
 

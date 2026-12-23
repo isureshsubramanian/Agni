@@ -2,7 +2,7 @@ namespace Agni.Cli;
 
 internal static class ProjectTemplates
 {
-    public static string Tasks(string source) =>
+    public static string Tasks(string source, bool library) =>
         $$"""
         {
           "version": "2.0.0",
@@ -27,13 +27,7 @@ internal static class ProjectTemplates
               "args": ["build", "{{source}}"],
               "group": { "kind": "build", "isDefault": true }
             },
-            {
-              "label": "agni run",
-              "type": "process",
-              "command": "agni",
-              "args": ["run", "{{source}}"]
-            },
-            {
+        {{(library ? "" : RunTask(source))}}    {
               "label": "agni test",
               "type": "process",
               "command": "agni",
@@ -49,6 +43,14 @@ internal static class ProjectTemplates
           ]
         }
         """ + "\n";
+
+    private static string RunTask(string source) =>
+        "    {\n"
+        + "      \"label\": \"agni run\",\n"
+        + "      \"type\": \"process\",\n"
+        + "      \"command\": \"agni\",\n"
+        + $"      \"args\": [\"run\", \"{source}\"]\n"
+        + "    },\n";
 
     public const string Launch =
         """
