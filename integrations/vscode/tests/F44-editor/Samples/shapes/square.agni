@@ -1,0 +1,10 @@
+use shapes
+
+// A square.
+pub record Square: shapes.Shape {
+    width: shapes.Side
+
+    fn area(scale: Int) -> Int {
+        return scale * width
+    }
+}

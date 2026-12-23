@@ -1,0 +1,7 @@
+// Doubles.
+pub fn double(n: Int, times: Int) -> Int
+    requires n >= 0 and n <= 100 and times == 2
+    ensures result == n * times
+{
+    return n * times
+}

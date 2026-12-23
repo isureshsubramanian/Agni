@@ -1,0 +1,20 @@
+use shapes
+
+// Twice.
+fn twice<T>(item: T) -> List<T> {
+    return [item, item]
+}
+
+// Reads the size. The word width stays here.
+fn size(box: shapes.Box) -> Int
+    ensures result == box.width
+{
+    return box.width
+}
+
+fn main() {
+    let made = shapes.make(width: 3)
+    let width = 9
+    print("width {made.width} and {width} {size(box: made)}")
+    print("{twice(item: 1).length}")
+}

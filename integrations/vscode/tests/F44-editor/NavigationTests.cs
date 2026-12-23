@@ -1,0 +1,80 @@
+using System.Text.Json.Nodes;
+using Agni.TestRunner;
+
+namespace Agni.Extension.Tests;
+
+internal static class NavigationTests
+{
+    [Test]
+    private static async Task Hover_and_definition_find_the_declaration(CancellationToken cancellationToken)
+    {
+        await using EditorSession editor = await EditorSession.StartAsync("shapes", cancellationToken).ConfigureAwait(false);
+        string text = await editor.OpenAsync("main.agni", cancellationToken).ConfigureAwait(false);
+        (string Marker, string Hover, string File, int Line)[] rows =
+        [
+            ("shapes.|make(", "Makes a box.", "shapes.agni", 19),
+            ("made.|width}", "width: Side", "shapes.agni", 14),
+            ("{|size(box", "fn size(", "main.agni", 9),
+            ("{|width}", "width: Int", "main.agni", 17),
+        ];
+        foreach ((string marker, string hover, string file, int line) in rows)
+        {
+            JsonNode? shown = await editor.RequestAsync("textDocument/hover", editor.At("main.agni", text, marker), cancellationToken).ConfigureAwait(false);
+            Check.Contains(hover, (string?)shown?["contents"]?["value"] ?? "nothing at " + marker);
+            JsonNode? place = await editor.RequestAsync("textDocument/definition", editor.At("main.agni", text, marker), cancellationToken).ConfigureAwait(false);
+            Check.Equal(editor.UriOf(file) + " " + line, (string?)place?["uri"] + " " + ((int?)place?["range"]?["start"]?["line"] + 1), marker);
+        }
+    }
+
+    [Test]
+    private static async Task References_are_found_in_other_files(CancellationToken cancellationToken)
+    {
+        await using EditorSession editor = await EditorSession.StartAsync("doubles", cancellationToken).ConfigureAwait(false);
+        string text = await editor.OpenAsync("a.agni", cancellationToken).ConfigureAwait(false);
+        (string Marker, string Places)[] rows = [("|double(", "a.agni:2 b.agni:12"), ("|times: Int", "a.agni:2 a.agni:3 a.agni:4 a.agni:6 b.agni:12")];
+        foreach ((string marker, string places) in rows)
+        {
+            JsonObject parameters = editor.At("a.agni", text, marker);
+            parameters["context"] = new JsonObject { ["includeDeclaration"] = true };
+            JsonNode? found = await editor.RequestAsync("textDocument/references", parameters, cancellationToken).ConfigureAwait(false);
+            Check.Equal(places, string.Join(' ', found!.AsArray().Select(static place => Path.GetFileName(new Uri((string)place!["uri"]!).LocalPath)
+                + ":" + ((int)place["range"]!["start"]!["line"]! + 1)).Order(StringComparer.Ordinal)), marker);
+        }
+    }
+
+    [Test]
+    private static async Task Suggestions_work_in_unfinished_text(CancellationToken cancellationToken)
+    {
+        await using EditorSession editor = await EditorSession.StartAsync(null, cancellationToken).ConfigureAwait(false);
+        const string Before = "record Pair {\n    x: Int\n    y: Int\n}\n\nfn add(a: Int, b: Int) -> Int {\n    return a + b\n}\n\nfn go(p: Pair) {\n    ";
+        const string After = "\n    let done = 1\n}\n";
+        await editor.OpenAsync("main.agni", cancellationToken, Before + "let q = p.x" + After).ConfigureAwait(false);
+        foreach (string line in new[] { "let q = p.|", "let q = add(p.|", "let q = add([p.|", "print(\"{p.|", "print(\"{p.|\")", "let q = add(p.|x, 2)" })
+        {
+            string text = Before + line.Replace("|", string.Empty, StringComparison.Ordinal) + After;
+            await editor.ChangeAsync("main.agni", text, cancellationToken).ConfigureAwait(false);
+            JsonNode? found = await editor.RequestAsync("textDocument/completion", editor.At("main.agni", text, line), cancellationToken).ConfigureAwait(false);
+            Check.SameItems(["x", "y"], found!.AsArray().Select(static item => (string)item!["label"]!), line);
+        }
+    }
+
+    [Test]
+    private static async Task Outline_and_buttons_list_the_file(CancellationToken cancellationToken)
+    {
+        await using EditorSession editor = await EditorSession.StartAsync("doubles", cancellationToken).ConfigureAwait(false);
+        await editor.OpenAsync("b.agni", cancellationToken).ConfigureAwait(false);
+        JsonNode? outline = await editor.RequestAsync("textDocument/documentSymbol", editor.Document("b.agni"), cancellationToken).ConfigureAwait(false);
+        Check.SameItems(["Box", "go", "adds", "adds two"], outline!.AsArray().Select(static item => (string)item!["name"]!));
+        JsonNode? buttons = await editor.RequestAsync("textDocument/codeLens", editor.Document("b.agni"), cancellationToken).ConfigureAwait(false);
+        Check.SameItems(["Verify promises", "Run tests with this name", "Run test"], buttons!.AsArray().Select(static item => (string)item!["command"]!["title"]!));
+    }
+
+    [Test]
+    private static async Task Formatting_gives_the_standard_layout(CancellationToken cancellationToken)
+    {
+        await using EditorSession editor = await EditorSession.StartAsync(null, cancellationToken).ConfigureAwait(false);
+        string text = await editor.OpenAsync("main.agni", cancellationToken, "fn  main( ) {\n  print( \"é 😀\" )\n}\n").ConfigureAwait(false);
+        JsonNode? edits = await editor.RequestAsync("textDocument/formatting", editor.Document("main.agni"), cancellationToken).ConfigureAwait(false);
+        Check.Equal("fn main() {\n    print(\"é 😀\")\n}\n", Edits.Apply(text, edits!));
+    }
+}

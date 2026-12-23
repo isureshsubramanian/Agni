@@ -1,0 +1,14 @@
+// Implements the operation for this module.
+pub fn sum_to(n: Int) -> Int
+    requires 0 <= n and n <= 100
+    ensures 2 * result == n * (n + 1)
+{
+    var sum = 0
+    for i in 0..n
+        invariant 0 <= i and i <= n
+        invariant 2 * sum == i * (i + 1)
+    {
+        sum += i + 1
+    }
+    return sum
+}

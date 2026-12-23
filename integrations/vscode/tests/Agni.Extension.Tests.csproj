@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Agni.Extension.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../server/Agni.LanguageServer.csproj" />
+    <ProjectReference Include="../../../src/Agni.Cli/Agni.Cli.csproj" />
+    <ProjectReference Include="../../../src/Agni.TestRunner/Agni.TestRunner.csproj" />
+    <None Include="F44-editor/Samples/**" Link="Samples/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

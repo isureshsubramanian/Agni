@@ -1,0 +1,3 @@
+# CA1707 (no underscores in names): test names read as sentences, as in Agni's own tests.
+[tests/**.cs]
+dotnet_diagnostic.CA1707.severity = none
