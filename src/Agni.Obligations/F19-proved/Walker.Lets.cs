@@ -71,7 +71,7 @@ internal sealed partial class Walker
         }
 
         var sources = new List<Formula>();
-        if (Interval(term, path, sources) is not var (low, high))
+        if (Interval(term, path, sources) is not var (low, high) || low < Ranges.Smallest || high > Ranges.Largest)
         {
             return value;
         }
