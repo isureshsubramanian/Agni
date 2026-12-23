@@ -43,6 +43,8 @@ internal sealed record WalkMode
 
     public bool CheckHints { get; init; }
 
+    public IReadOnlySet<CoreStatement> NamedLets { get; init; } = new HashSet<CoreStatement>(ReferenceEqualityComparer.Instance);
+
     public BoundedTally Tally { get; init; } = new();
 
     public IReadOnlySet<string> Dropped { get; init; } = new HashSet<string>(StringComparer.Ordinal);
