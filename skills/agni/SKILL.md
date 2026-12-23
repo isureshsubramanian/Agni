@@ -396,8 +396,8 @@ and `agni spec` send. Publish it, set `AGNI_MODEL_A` to the published program an
 ### Projects and packages
 
 Run `agni new shop` (or `agni new --lib shop` for a library), enter `shop`, and use `agni add <name>` for each dependency. Declare the
-package use in the source. Run `agni check main.agni`, then `agni verify main.agni` and
-`agni build main.agni`. A library's file is `<name>.agni` (`shop.agni` for `agni new --lib shop`), and its kind is already
+package use in the source. For a program, run `agni check main.agni`, then `agni verify main.agni` and
+`agni build main.agni`. A library's file is `<name>.agni` (`shop.agni` for `agni new --lib shop`): run the same commands on it, and its kind is already
 set in the project file; run `agni build shop.agni --pack` to create a package. A Broken verdict outside a `test` block makes the build refuse the library (`AGNI3630`, exit 1, nothing written). Verify can report Broken verdicts from test blocks, and those verdicts do not block a build or package.
 With an [.agniproj using Agni.Sdk](LANGUAGE.md#building-with-dotnet-build), run `dotnet build shop.agniproj`.
 See [Project file](LANGUAGE.md#project-file) and [Packages](LANGUAGE.md#packages).
