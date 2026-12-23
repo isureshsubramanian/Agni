@@ -52,6 +52,10 @@ internal sealed class Server(Connection connection) : IDisposable
 
     private readonly Dictionary<string, SourceFile> _elsewhereFiles = new(Places.Paths);
 
+    private readonly Dictionary<string, long> _versions = new(Places.Paths);
+
+    private readonly System.Threading.Lock _verdictGate = new();
+
     private readonly SemaphoreSlim _proofGate = new(MostProofs, MostProofs);
 
     private readonly SemaphoreSlim _publishGate = new(1, 1);
@@ -295,16 +299,15 @@ internal sealed class Server(Connection connection) : IDisposable
 
     private async Task<object?> VerifyAsync(OpenDocument document, CancellationToken cancellationToken)
     {
+        long version = VersionOf(document.Path);
         FullResult result = await Verdicts.FullAsync(document, cancellationToken).ConfigureAwait(false);
-        if (ReferenceEquals(_workspace.Find(document.Path), document))
+        if (!TryStore(document, version, result.Verdicts, result.Findings))
         {
-            Cancel(_proving, document.Path);
-            _verdicts[document.Path] = result.Verdicts;
-            _saved[document.Path] = result.Findings;
-            await PublishAsync(document, cancellationToken).ConfigureAwait(false);
-            await RefreshHintsAsync(cancellationToken).ConfigureAwait(false);
+            return new { summary = "A file changed while this was being verified. Verify it again.", ok = false, allProved = false, errors = 0, broken = 0 };
         }
 
+        await PublishAsync(document, cancellationToken).ConfigureAwait(false);
+        await RefreshHintsAsync(cancellationToken).ConfigureAwait(false);
         return new
         {
             summary = result.Summary,
@@ -365,6 +368,7 @@ internal sealed class Server(Connection connection) : IDisposable
                 IReadOnlyList<OpenDocument> affected = Affected(path);
                 foreach (OpenDocument document in affected.OrderBy(document => Places.Same(document.Path, path) ? 0 : 1))
                 {
+                    Renew(document.Path);
                     Prove(document, TypingPause);
                 }
 
@@ -379,6 +383,48 @@ internal sealed class Server(Connection connection) : IDisposable
     private IReadOnlyList<OpenDocument> Affected(string path) => [.. _workspace.InFolderOf(path)
         .Where(document => Places.Same(document.Path, path) || !_uses.TryGetValue(document.Path, out IReadOnlySet<string>? uses) || uses.Contains(path))];
 
+    private long VersionOf(string path)
+    {
+        lock (_verdictGate)
+        {
+            return _versions.GetValueOrDefault(path);
+        }
+    }
+
+    private bool TryStore(OpenDocument document, long version, IReadOnlyList<Verdict> verdicts, IReadOnlyList<Finding> findings)
+    {
+        lock (_verdictGate)
+        {
+            if (_versions.GetValueOrDefault(document.Path) != version || !ReferenceEquals(_workspace.Find(document.Path), document))
+            {
+                return false;
+            }
+
+            _versions[document.Path] = version + 1;
+            _verdicts[document.Path] = verdicts;
+            _saved[document.Path] = findings;
+            return true;
+        }
+    }
+
+    private bool Discard(string path)
+    {
+        lock (_verdictGate)
+        {
+            _versions[path] = _versions.GetValueOrDefault(path) + 1;
+            _saved.TryRemove(path, out _);
+            return _verdicts.TryRemove(path, out _);
+        }
+    }
+
+    private void Renew(string path)
+    {
+        lock (_verdictGate)
+        {
+            _versions[path] = _versions.GetValueOrDefault(path) + 1;
+        }
+    }
+
     private void Outdated(string path)
     {
         IReadOnlyList<OpenDocument> affected = Affected(path);
@@ -386,8 +432,7 @@ internal sealed class Server(Connection connection) : IDisposable
         foreach (OpenDocument document in affected)
         {
             Cancel(_proving, document.Path);
-            bool removed = _verdicts.TryRemove(document.Path, out _);
-            _saved.TryRemove(document.Path, out _);
+            bool removed = Discard(document.Path);
             others |= removed && !Places.Same(document.Path, path);
             Prove(document, ProofPause);
         }
@@ -406,6 +451,7 @@ internal sealed class Server(Connection connection) : IDisposable
             string folder = Path.GetDirectoryName(path) + Path.DirectorySeparatorChar;
             foreach (OpenDocument document in _workspace.Documents.Where(document => document.Path.StartsWith(folder, StringComparison.OrdinalIgnoreCase)))
             {
+                Renew(document.Path);
                 Prove(document, ProofPause);
             }
         }
@@ -420,8 +466,7 @@ internal sealed class Server(Connection connection) : IDisposable
     {
         Cancel(_proving, path);
         Cancel(_publishing, path);
-        _verdicts.TryRemove(path, out _);
-        _saved.TryRemove(path, out _);
+        Discard(path);
         _shown.TryRemove(path, out _);
         _workspace.Close(path);
         _uses.TryRemove(path, out _);
@@ -448,6 +493,7 @@ internal sealed class Server(Connection connection) : IDisposable
         IReadOnlyList<OpenDocument> affected = Affected(path);
         foreach (OpenDocument document in affected.Where(document => !_verdicts.ContainsKey(document.Path)))
         {
+            Renew(document.Path);
             Prove(document, TypingPause);
         }
 
@@ -469,6 +515,7 @@ internal sealed class Server(Connection connection) : IDisposable
     private void Prove(OpenDocument document, TimeSpan pause) => InBackground(async stop =>
     {
         await Task.Delay(pause, stop).ConfigureAwait(false);
+        long version = VersionOf(document.Path);
         if (!await Workspace.IsSavedAsync(document, stop).ConfigureAwait(false))
         {
             return;
@@ -497,8 +544,11 @@ internal sealed class Server(Connection connection) : IDisposable
         }
 
         stop.ThrowIfCancellationRequested();
-        _saved[document.Path] = findings;
-        _verdicts[document.Path] = verdicts;
+        if (!TryStore(document, version, verdicts, findings))
+        {
+            return;
+        }
+
         await PublishAsync(document, stop).ConfigureAwait(false);
         await RefreshHintsAsync(stop).ConfigureAwait(false);
     }, Restart(_proving, document.Path));

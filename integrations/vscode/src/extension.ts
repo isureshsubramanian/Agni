@@ -1,6 +1,7 @@
+import { spawn, type ChildProcess } from "node:child_process";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { LanguageClient, State, type ServerOptions } from "vscode-languageclient/node";
+import { CloseAction, ErrorAction, LanguageClient, State, type LanguageClientOptions, type ServerOptions } from "vscode-languageclient/node";
 import { z } from "zod";
 
 const verifyResult = z.object({
@@ -15,19 +16,25 @@ type VerifyResult = z.infer<typeof verifyResult>;
 
 const uriText = z.string().min(1);
 
+const startLimit = 30_000;
+
+const exitLimit = 1_000;
+
+const crashWindow = 180_000;
+
+const mostCrashes = 4;
+
 const testName = z.string().min(1);
 
 let sourceFiles: vscode.FileSystemWatcher | undefined;
 
 let projectFiles: vscode.FileSystemWatcher | undefined;
 
-let client: LanguageClient | undefined;
-
-let lifecycle: Promise<void> = Promise.resolve();
+let session: Session | undefined;
 
 let output: vscode.LogOutputChannel | undefined;
 
-export async function activate(context: vscode.ExtensionContext): Promise<void> {
+export function activate(context: vscode.ExtensionContext): void {
   output = vscode.window.createOutputChannel("Agni", { log: true });
   context.subscriptions.push(
     output,
@@ -53,44 +60,163 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   sourceFiles = vscode.workspace.createFileSystemWatcher(anywhere("?*.agni"));
   projectFiles = vscode.workspace.createFileSystemWatcher(anywhere("agni.toml"));
   context.subscriptions.push(sourceFiles, projectFiles);
-  await restart(context);
+  void restart(context);
 }
 
 export async function deactivate(): Promise<void> {
-  await inTurn(stop);
+  const last = session;
+  session = undefined;
+  await last?.stop();
 }
 
-function restart(context: vscode.ExtensionContext): Promise<void> {
-  return inTurn(async () => {
-    await stop();
-    await start(context);
-  });
-}
-
-function inTurn(work: () => Promise<void>): Promise<void> {
-  lifecycle = lifecycle.then(work).catch((error: unknown) => {
-    output?.error(messageOf(error));
-  });
-  return lifecycle;
-}
-
-async function start(context: vscode.ExtensionContext): Promise<void> {
-  const server: ServerOptions = {
-    command: dotnetPath(),
-    args: [serverFile(context, "agni-language-server.dll")],
-    options: { env: { ...process.env, DOTNET_NOLOGO: "1" } },
-  };
-  const next = new LanguageClient("agni", "Agni", server, {
-    documentSelector: [{ scheme: "file", language: "agni" }],
-    synchronize: { fileEvents: [sourceFiles, projectFiles].filter((watcher) => watcher !== undefined) },
-    ...(output === undefined ? {} : { outputChannel: output }),
-  });
-  try {
-    await next.start();
-    client = next;
-  } catch (error) {
-    output?.error(messageOf(error));
+async function restart(context: vscode.ExtensionContext): Promise<void> {
+  const previous = session;
+  const next = new Session(serverFile(context, "agni-language-server.dll"));
+  session = next;
+  await previous?.stop();
+  if (session === next && !(await next.start())) {
     void showStartFailure();
+  }
+}
+
+class QuietClient extends LanguageClient {
+  constructor(
+    private readonly mayNotify: () => boolean,
+    ...settings: [id: string, name: string, server: ServerOptions, client: LanguageClientOptions]
+  ) {
+    super(...settings);
+  }
+
+  override error(message: string, data?: unknown, showNotification: boolean | "force" = true): void {
+    super.error(message, data, this.mayNotify() ? showNotification : false);
+  }
+}
+
+class Session {
+  readonly client: LanguageClient;
+
+  private readonly children = new Set<ChildProcess>();
+
+  private readonly crashes: number[] = [];
+
+  private readonly ended: Promise<"ended">;
+
+  private end: () => void = () => undefined;
+
+  private started = false;
+
+  private stopped = false;
+
+  constructor(private readonly server: string) {
+    this.ended = new Promise((resolve) => {
+      this.end = () => {
+        resolve("ended");
+      };
+    });
+    this.client = new QuietClient(() => this.started && !this.stopped, "agni", "Agni", () => this.launch(), {
+      documentSelector: [{ scheme: "file", language: "agni" }],
+      synchronize: { fileEvents: [sourceFiles, projectFiles].filter((watcher) => watcher !== undefined) },
+      initializationFailedHandler: () => false,
+      errorHandler: {
+        error: () => ({ action: ErrorAction.Continue, handled: true }),
+        closed: () => this.closed(),
+      },
+      ...(output === undefined ? {} : { outputChannel: output }),
+    });
+  }
+
+  async start(): Promise<boolean> {
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<"late">((resolve) => {
+      timer = setTimeout(() => {
+        resolve("late");
+      }, startLimit);
+    });
+    try {
+      const outcome = await Promise.race([this.client.start().then(() => "started" as const), this.ended, late]);
+      if (outcome === "started") {
+        this.started = true;
+        return true;
+      }
+
+      if (outcome === "ended") {
+        return this.stopped;
+      }
+
+      output?.error(`'${dotnetPath()}' did not answer.`);
+    } catch (error) {
+      if (this.stopped) {
+        return true;
+      }
+
+      output?.error(messageOf(error));
+    } finally {
+      clearTimeout(timer);
+    }
+
+    await this.stop();
+    return false;
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true;
+    this.end();
+    if (this.client.state === State.Running) {
+      try {
+        await this.client.stop();
+        await this.exited();
+      } catch (error) {
+        output?.error(messageOf(error));
+      }
+    }
+
+    for (const child of this.children) {
+      child.kill("SIGKILL");
+    }
+  }
+
+  private async exited(): Promise<void> {
+    const until = Date.now() + exitLimit;
+    while (this.children.size > 0 && Date.now() < until) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+
+  private launch(): Promise<ChildProcess> {
+    if (this.stopped) {
+      return Promise.reject(new Error("The language server was stopped."));
+    }
+
+    const child = spawn(dotnetPath(), [this.server], { env: { ...process.env, DOTNET_NOLOGO: "1" }, stdio: "pipe" });
+    this.children.add(child);
+    child.once("exit", () => {
+      this.children.delete(child);
+    });
+    return new Promise((resolve, reject) => {
+      child.once("spawn", () => {
+        resolve(child);
+      });
+      child.once("error", (error) => {
+        this.children.delete(child);
+        reject(error);
+      });
+    });
+  }
+
+  private closed(): { action: CloseAction; handled: boolean } {
+    const now = Date.now();
+    this.crashes.push(now);
+    const recent = this.crashes.filter((time) => now - time < crashWindow).length;
+    if (!this.stopped && this.started && recent <= mostCrashes) {
+      return { action: CloseAction.Restart, handled: true };
+    }
+
+    if (!this.stopped && this.started) {
+      void vscode.window.showErrorMessage("The Agni language server keeps stopping. Use the command Agni: Restart Language Server.");
+    }
+
+    this.end();
+    return { action: CloseAction.DoNotRestart, handled: true };
   }
 }
 
@@ -102,18 +228,6 @@ async function showStartFailure(): Promise<void> {
   );
   if (choice === settings) {
     await vscode.commands.executeCommand("workbench.action.openSettings", "agni.dotnetPath");
-  }
-}
-
-async function stop(): Promise<void> {
-  const running = client;
-  client = undefined;
-  if (running?.state === State.Running) {
-    try {
-      await running.stop();
-    } catch (error) {
-      output?.error(messageOf(error));
-    }
   }
 }
 
@@ -156,7 +270,7 @@ async function verify(target: unknown): Promise<void> {
     return;
   }
 
-  const running = client;
+  const running = session?.client;
   if (running?.state !== State.Running) {
     void vscode.window.showErrorMessage("The Agni language server is not running. Use the command Agni: Restart Language Server.");
     return;

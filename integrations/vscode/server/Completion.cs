@@ -69,7 +69,7 @@ internal static class Completion
             end++;
         }
 
-        foreach (string closing in new[] { string.Empty, MissingClosers(index, dot) }.Distinct())
+        foreach (string closing in MissingClosers(text.AsSpan(0, dot)).Distinct())
         {
             var without = new OpenDocument(document.Uri, document.Path, new SourceFile(document.Path, text[..dot] + closing + text[end..]));
             Analysis before = await workspace.LoadAsync(without, cancellationToken).ConfigureAwait(false);
@@ -82,29 +82,54 @@ internal static class Completion
         return [];
     }
 
-    private static string MissingClosers(FileIndex index, int dot)
+    private static List<string> MissingClosers(ReadOnlySpan<char> before)
     {
+        const char block = 'b';
         var open = new Stack<char>();
-        foreach (SyntaxToken token in index.File.Tree.Root.DescendantTokens().Where(static token => !token.IsMissing).TakeWhile(token => token.Span.End <= dot))
+        for (int i = 0; i < before.Length; i++)
         {
-            switch (token.Kind)
+            char c = before[i];
+            bool inText = open.TryPeek(out char top) && top == '"';
+            if (c == '\n')
             {
-                case TokenKind.OpenParen:
-                    open.Push(')');
-                    break;
-                case TokenKind.OpenBracket:
-                    open.Push(']');
-                    break;
-                case TokenKind.OpenBrace:
-                    open.Clear();
-                    break;
-                case TokenKind.CloseParen or TokenKind.CloseBracket when open.Count > 0:
+                while (open.Contains('"'))
+                {
                     open.Pop();
-                    break;
+                }
+            }
+            else if (inText)
+            {
+                switch (c)
+                {
+                    case '\\':
+                        i++;
+                        break;
+                    case '"':
+                        open.Pop();
+                        break;
+                    case '{':
+                        open.Push('}');
+                        break;
+                }
+            }
+            else if (c == '/' && i + 1 < before.Length && before[i + 1] == '/')
+            {
+                int end = before[i..].IndexOf('\n');
+                i = end < 0 ? before.Length : i + end - 1;
+            }
+            else if (c is '"' or '(' or '[' or '{')
+            {
+                open.Push(c switch { '(' => ')', '[' => ']', '{' => block, _ => c });
+            }
+            else if (c is ')' or ']' or '}' && open.Count > 0)
+            {
+                open.Pop();
             }
         }
 
-        return string.Concat(open);
+        string all = string.Concat(open.TakeWhile(static closer => closer != block));
+        int hole = all.IndexOf('}', StringComparison.Ordinal);
+        return hole < 0 ? [string.Empty, all] : [string.Empty, all, all[..(hole + 1)]];
     }
 
     private static List<CompletionItem> AfterDot(FileIndex index, Analysis analysis, int dot)
