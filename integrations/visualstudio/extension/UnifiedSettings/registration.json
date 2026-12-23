@@ -1,0 +1,16 @@
+{
+  "$schema": "https://aka.ms/unified-settings-experience/registration/schema",
+  "categories": {
+    "agni": {
+      "title": "Agni"
+    }
+  },
+  "properties": {
+    "agni.dotnetPath": {
+      "type": "string",
+      "title": "The dotnet program",
+      "description": "Agni needs .NET 11 or later. Leave this empty to use the installed one, or give the full path of dotnet.exe. Then choose Tools > Agni > Restart Language Server.",
+      "default": ""
+    }
+  }
+}

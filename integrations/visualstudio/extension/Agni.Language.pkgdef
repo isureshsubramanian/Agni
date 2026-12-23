@@ -1,0 +1,5 @@
+[$RootKey$\TextMate\Repositories]
+"Agni"="$PackageFolder$\Grammars"
+
+[$RootKey$\TextMate\LanguageConfiguration\GrammarMapping]
+"source.agni"="$PackageFolder$\Grammars\language-configuration.json"
