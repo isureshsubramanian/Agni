@@ -159,13 +159,17 @@ internal static class Verdicts
             {
                 position = Places.At(index.Source, node.Span.End),
                 label = mark + shown.Word,
-                tooltip = shown.Word == Verdict.Proved ? "Proved: this always holds." : shown.Reason,
+                tooltip = shown.Word == Verdict.Proved ? ProvedText(node) : shown.Reason,
                 paddingLeft = true,
             });
         }
 
         return hints;
     }
+
+    private static string ProvedText(SyntaxNode node) => node.Kind != SyntaxKind.Promise ? "Proved: this always holds."
+        : node.FirstToken.Kind == TokenKind.RequiresKeyword ? "Proved: every call in this program follows this rule."
+        : "Proved: true for every possible input.";
 
     private static SyntaxNode? PromiseAt(FileIndex index, int offset) => index.Nodes.FirstOrDefault(node => node.Span.Start == offset
         && node.Kind is SyntaxKind.Promise or SyntaxKind.LoopPromise or SyntaxKind.AssertStatement or SyntaxKind.KeeperInvariant);
