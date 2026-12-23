@@ -9,3 +9,4 @@
 !dist/server/*.dll
 !dist/server/*.json
 !dist/server/skills/**
+!images/icon.png

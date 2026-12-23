@@ -3,13 +3,22 @@
   "displayName": "Agni",
   "description": "Agni language support: colours, errors as you type, proofs beside promises, and run, test and verify buttons.",
   "version": "0.1.0",
-  "publisher": "agni",
-  "private": true,
+  "publisher": "SureshSubramanian",
   "license": "Apache-2.0",
+  "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#16202E",
+    "theme": "dark"
+  },
+  "pricing": "Free",
   "repository": {
     "type": "git",
     "url": "https://github.com/isureshsubramanian/Agni.git",
     "directory": "integrations/vscode"
+  },
+  "homepage": "https://github.com/isureshsubramanian/Agni",
+  "bugs": {
+    "url": "https://github.com/isureshsubramanian/Agni/issues"
   },
   "engines": {
     "vscode": "^1.91.0"
@@ -18,6 +27,15 @@
     "Programming Languages",
     "Formatters",
     "Linters"
+  ],
+  "keywords": [
+    "agni",
+    ".net",
+    "dotnet",
+    "proof",
+    "verification",
+    "contracts",
+    "language server"
   ],
   "extensionKind": [
     "workspace"
@@ -155,7 +173,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "bundle": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --minify --outfile=dist/extension.js",
-    "server": "dotnet publish server -c Release -o dist/server",
+    "server": "dotnet publish server -c Release -p:ContinuousIntegrationBuild=true -o dist/server",
     "build": "npm run typecheck && npm run lint && npm run notices && npm run bundle && npm run server",
     "package": "npm run build && vsce package --no-dependencies --out dist/agni.vsix",
     "notices": "node notices.mjs"
