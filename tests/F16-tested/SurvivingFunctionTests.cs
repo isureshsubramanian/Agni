@@ -109,6 +109,45 @@ internal static class SurvivingFunctionTests
                 }),
                 ("async functions", Async_functions_are_run_to_the_end_and_tested),
                 ("proved long loop", A_completely_proved_loop_is_not_broken_by_the_step_budget),
+                ("too slow on some inputs", static async rowToken =>
+                {
+                    GeneratedReport report = await RunAsync("""
+                        fn climb(n: Int) -> Int
+                            requires n >= 0 and n <= 1000
+                            ensures result >= 0
+                        {
+                            var i = 0
+                            while i < n {
+                                i = i + 1
+                            }
+                            return i
+                        }
+                        """, rowToken, Options with { StepBudget = 2_000 }).ConfigureAwait(false);
+                    GeneratedFunctionReport climb = Only(report, "climb");
+                    Check.Equal(GeneratedOutcome.TooSlow, climb.Outcome, "a used-up budget is too slow, not broken");
+                    Check.True(climb.SlowInputs > 0 && climb.SlowInputs < climb.InputsTried, "some inputs passed and some were too slow: " + climb.SlowInputs + " of " + climb.InputsTried);
+                    Check.Contains("used up its budget of 2,000 steps on this input, so it was not checked", climb.Message);
+                    Check.True(!report.Fails, "a too slow function with passing inputs does not fail the run");
+                }),
+                ("broken wins over too slow", static async rowToken =>
+                {
+                    GeneratedReport report = await RunAsync("""
+                        fn fall(n: Int) -> Int
+                            requires n >= 0 and n <= 1000
+                            ensures result < 990
+                        {
+                            var i = 0
+                            while i < 1000 - n {
+                                i = i + 1
+                            }
+                            return n
+                        }
+                        """, rowToken, Options with { StepBudget = 2_000 }).ConfigureAwait(false);
+                    GeneratedFunctionReport fall = Only(report, "fall");
+                    Check.Equal(GeneratedOutcome.Broken, fall.Outcome, "a real failure wins over too slow inputs");
+                    Check.Contains("ensures result < 990", fall.Message);
+                    Check.True(report.Fails, "a broken function fails the run");
+                }),
             ], cancellationToken);
 
     private static async Task Correct_functions_survive_with_a_fixed_seed(CancellationToken cancellationToken)
@@ -191,7 +230,8 @@ internal static class SurvivingFunctionTests
         const string source = "fn spin(x: Int) -> Int\n    ensures result == x\n{\n    var i = 0\n    while i >= 0 {\n        i = 0\n    }\n    return x\n}\n";
         GeneratedReport report = await RunAsync(source, cancellationToken, Options with { StepBudget = 10_000 }).ConfigureAwait(false);
         GeneratedFunctionReport spin = Only(report, "spin");
-        Check.Equal(GeneratedOutcome.Broken, spin.Outcome, "outcome");
-        Check.Contains("budget of 10000 steps", spin.Message);
+        Check.Equal(GeneratedOutcome.TooSlow, spin.Outcome, "outcome");
+        Check.Contains("budget of 10,000 steps", spin.Message);
+        Check.True(spin.NothingChecked && report.Fails, "every input was too slow, so the run fails");
     }
 }

@@ -19,8 +19,8 @@ internal static class GeneratedTestCommand
     public const string SeedOption = "--seed";
 
     public const string Detail =
-        " With --generated it runs no written tests: for every function with an ensures line or a range fit check in its body or requires lines it tries for 100 inputs that meet the requires lines, within the time limit, from a fixed seed (1, or --seed <n>), calls the function on the reference interpreter, and reports each function as TESTED, BROKEN or NOT TESTED. "
-        + "The first failing input of a broken function, made as small as possible, is shown and saved as an ordinary test at the end of the file, so 'agni test' repeats it. Twin comparisons are saved when you include --save. It gives 1 when a function is broken.";
+        " With --generated it runs no written tests: for every function with an ensures line or a range fit check in its body or requires lines it tries for 100 inputs that meet the requires lines, within the time limit, from a fixed seed (1, or --seed <n>), calls the function on the reference interpreter, and reports each function as TESTED, BROKEN, TOO SLOW or NOT TESTED. "
+        + "The first failing input of a broken function, made as small as possible, is shown and saved as an ordinary test at the end of the file, so 'agni test' repeats it. Twin comparisons are saved when you include --save. TOO SLOW means an input used up the reference interpreter's step budget; it is not saved. It gives 1 when a function is broken or when every input of a function was too slow.";
 
     private const string Indent = "      ";
 
@@ -114,7 +114,7 @@ internal static class GeneratedTestCommand
             }
         }
         watch.Stop();
-        int code = report.Broken == 0 ? ExitCodes.Success : ExitCodes.Failures;
+        int code = report.Fails ? ExitCodes.Failures : ExitCodes.Success;
         if (input.Json)
         {
             await WriteJsonAsync(source.Path, diagnostics, report, saved, mainCalled, code, watch.Elapsed, limit, output, cancellationToken).ConfigureAwait(false);
@@ -173,12 +173,6 @@ internal static class GeneratedTestCommand
             if (existing.Contains(SavedTestBodies.Block(body)))
             {
                 saved[function] = new Saving(SaveKind.AlreadySaved, string.Empty, string.Empty);
-                continue;
-            }
-
-            if (Unrepeatable(function) is { } limit)
-            {
-                saved[function] = new Saving(SaveKind.NotSaved, string.Empty, limit);
                 continue;
             }
 
@@ -259,13 +253,6 @@ internal static class GeneratedTestCommand
 
         return crlf > 0 && crlf == lf;
     }
-
-    private static string? Unrepeatable(GeneratedFunctionReport function) => function.StoppedBy switch
-    {
-        CoreRunOutcome.OutOfSteps =>
-            string.Create(CultureInfo.InvariantCulture, $"it failed only because the reference interpreter's budget of {GeneratedTestOptions.DefaultStepBudget:N0} steps ran out. A compiled 'agni test' run has no step budget, so a saved test would not repeat the failure. Look for a loop that runs too long or never ends"),
-        _ => null,
-    };
 
     internal static string TwinNotAsked(string twinFile, string path) =>
         "it was found by checking " + ShownPaths.Slashes(twinFile) + " against the file it refines, and such failures are saved only when you ask: "
@@ -368,6 +355,13 @@ internal static class GeneratedTestCommand
                     _ => "not saved",
                 });
                 break;
+            case GeneratedOutcome.TooSlow:
+                text.Append(CultureInfo.InvariantCulture, $"TOO SLOW    {name}  (input {function.SlowInput})");
+                string slowInput = string.Join(", ", function.FailingInput.Select(static i => i.Name + " = " + i.Text));
+                text.Append('\n').Append(Indent).Append("input: ").Append(slowInput.Length == 0 ? "none (it takes no parameters)" : slowInput);
+                text.Append('\n').Append(Indent).Append(function.Message);
+                text.Append('\n').Append(Indent).Append(SlowCount(function));
+                break;
             default:
                 text.Append(CultureInfo.InvariantCulture, $"NOT TESTED  {name}: {function.Reason}");
                 break;
@@ -384,12 +378,20 @@ internal static class GeneratedTestCommand
     private static string DepthMessage =>
         string.Create(CultureInfo.InvariantCulture, $"Some inputs were too deep for the test runner (limit: {CoreRunLimits.Default.MaxCallDepth:N0} nested calls).");
 
+    private static string SlowCount(GeneratedFunctionReport function) =>
+        function.NothingChecked
+            ? (function.SlowInputs == 1 ? "The only input tried was too slow, so nothing was checked." : $"All {Inputs(function.SlowInputs)} tried were too slow, so nothing was checked.")
+            : $"{function.SlowInputs.ToString(CultureInfo.InvariantCulture)} of {Inputs(function.InputsTried)} tried {(function.SlowInputs == 1 ? "was" : "were")} too slow; the other {(function.InputsTried - function.SlowInputs).ToString(CultureInfo.InvariantCulture)} kept every promise.";
+
     private static string Inputs(int count) => count == 1 ? "1 input" : count.ToString(CultureInfo.InvariantCulture) + " inputs";
 
     private static string Summary(GeneratedReport report, TimeSpan duration) =>
         string.Create(
             CultureInfo.InvariantCulture,
-            $"Result: {Count(report, GeneratedOutcome.Tested)} tested, {Count(report, GeneratedOutcome.Broken)} broken, {Count(report, GeneratedOutcome.NotTested)} not tested, {Shown(report).Count()} total in {duration.TotalSeconds:0.0} s (seed {report.Seed}, up to {report.InputsPerFunction} inputs per function)");
+            $"Result: {Count(report, GeneratedOutcome.Tested)} tested, {Count(report, GeneratedOutcome.Broken)} broken, {TooSlowCount(report)}{Count(report, GeneratedOutcome.NotTested)} not tested, {Shown(report).Count()} total in {duration.TotalSeconds:0.0} s (seed {report.Seed}, up to {report.InputsPerFunction} inputs per function)");
+
+    private static string TooSlowCount(GeneratedReport report) =>
+        Count(report, GeneratedOutcome.TooSlow) is int slow and > 0 ? slow.ToString(CultureInfo.InvariantCulture) + " too slow, " : string.Empty;
 
     private static IEnumerable<IGrouping<string, GeneratedFunctionReport>> Shown(GeneratedReport report) =>
         report.Functions.GroupBy(static function => function.Target, StringComparer.Ordinal);
@@ -454,7 +456,7 @@ internal static class GeneratedTestCommand
                 WriteHeader(w, limit, seed);
                 w.WriteBoolean("mainCalled", false);
                 w.WriteString("message", message);
-                WriteCounts(w, 0, 0, 0, 0, 0);
+                WriteCounts(w, 0, 0, 0, 0, 0, 0);
                 w.WriteStartArray("functions");
                 w.WriteEndArray();
             }, cancellationToken).ConfigureAwait(false);
@@ -498,10 +500,11 @@ internal static class GeneratedTestCommand
         w.WriteNumber("timeLimitSeconds", (long)limit.TotalSeconds);
     }
 
-    private static void WriteCounts(Utf8JsonWriter w, int tested, int broken, int notTested, int total, long durationMs)
+    private static void WriteCounts(Utf8JsonWriter w, int tested, int broken, int tooSlow, int notTested, int total, long durationMs)
     {
         w.WriteNumber("tested", tested);
         w.WriteNumber("broken", broken);
+        w.WriteNumber("tooSlow", tooSlow);
         w.WriteNumber("notTested", notTested);
         w.WriteNumber("total", total);
         w.WriteNumber("durationMs", durationMs);
@@ -519,12 +522,12 @@ internal static class GeneratedTestCommand
         TextWriter output,
         CancellationToken cancellationToken)
     {
-        string status = report.Broken == 0 ? "passed" : "failed";
+        string status = report.Fails ? "failed" : "passed";
         await SingleFileCommands.WriteJsonAsync(output, "test", path, status, code, diagnostics, [], w =>
         {
             WriteHeader(w, limit, report.Seed);
             w.WriteBoolean("mainCalled", mainCalled);
-            WriteCounts(w, Count(report, GeneratedOutcome.Tested), Count(report, GeneratedOutcome.Broken), Count(report, GeneratedOutcome.NotTested), Shown(report).Count(), (long)duration.TotalMilliseconds);
+            WriteCounts(w, Count(report, GeneratedOutcome.Tested), Count(report, GeneratedOutcome.Broken), Count(report, GeneratedOutcome.TooSlow), Count(report, GeneratedOutcome.NotTested), Shown(report).Count(), (long)duration.TotalMilliseconds);
             w.WriteStartArray("functions");
             foreach (var group in Shown(report))
             {
@@ -553,6 +556,7 @@ internal static class GeneratedTestCommand
         {
             GeneratedOutcome.Tested => "tested",
             GeneratedOutcome.Broken => "broken",
+            GeneratedOutcome.TooSlow => "too-slow",
             _ => "not-tested",
         });
         w.WriteStartArray("promises");
@@ -577,6 +581,23 @@ internal static class GeneratedTestCommand
         if (function.Outcome == GeneratedOutcome.NotTested)
         {
             w.WriteString("reason", function.Reason);
+        }
+
+        if (function.Outcome == GeneratedOutcome.TooSlow)
+        {
+            w.WriteNumber("slowInput", function.SlowInput);
+            w.WriteNumber("inputsTooSlow", function.SlowInputs);
+            w.WriteStartArray("slowInputValues");
+            foreach (GeneratedInput input in function.FailingInput)
+            {
+                w.WriteStartObject();
+                w.WriteString("name", input.Name);
+                w.WriteString("value", input.Text);
+                w.WriteEndObject();
+            }
+
+            w.WriteEndArray();
+            w.WriteString("message", function.Message);
         }
 
         if (function.Outcome == GeneratedOutcome.Broken)

@@ -350,7 +350,8 @@ Small challenges that show what Agni can do. Each takes a few minutes.
 - **Let Agni invent the tests.** Run `agni test main.agni --generated` and see it try inputs
   against your `ensures` lines. It samples required text lengths up to 1,000,000 characters
   and skips inputs that exceed 10,000 nested calls. When most sampled inputs fail `requires`,
-  Agni tries for 100 valid runs in at most 2,000 ordinary samples per function.
+  Agni tries for 100 valid runs in at most 2,000 ordinary samples per function. An input that
+  uses up the reference interpreter's step budget is shown as `TOO SLOW`, not as a failure.
 - **Read your code as a contract.** Run `agni contracts main.agni` and see every promise in
   plain words, the way a reviewer would.
 - **Call .NET.** Bind `System.Math.Max` with a `foreign` block and use it from Agni.

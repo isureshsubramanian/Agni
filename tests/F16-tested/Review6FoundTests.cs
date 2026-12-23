@@ -157,12 +157,13 @@ internal static class Review6FoundTests
             "fn slow(n: Int) -> Int\n    requires n >= 0 and n <= 100\n    ensures result >= 0\n{\n    var total = 0\n    for i in 0..300000 {\n        total = total + 1\n    }\n    return total\n}\n",
             cancellationToken).ConfigureAwait(false);
         ProcessResult generated = await kit.AgniAsync(cancellationToken, "test", "slow.agni", "--generated").ConfigureAwait(false);
-        Check.Equal(1, generated.ExitCode, "the used-up budget counts as broken (D-238)");
+        Check.Equal(1, generated.ExitCode, "every input used up the budget, so the run fails");
         Check.True(
             !generated.Output.Contains("'agni test' repeats it", StringComparison.Ordinal),
             "the output must not promise that 'agni test' repeats a failure that a compiled run does not have: " + generated.Output);
-        Check.Contains("not saved: it failed only because the reference interpreter", generated.Output);
-        Check.Contains("budget of 1,000,000 steps ran out", generated.Output);
+        Check.Contains("TOO SLOW    slow  (input 1)", generated.Output);
+        Check.Contains("used up its budget of 1,000,000 steps on this input, so it was not checked", generated.Output);
+        Check.Contains("All 100 inputs tried were too slow, so nothing was checked.", generated.Output);
         string after = await File.ReadAllTextAsync(Path.Combine(kit.Folder, "slow.agni"), cancellationToken).ConfigureAwait(false);
         Check.True(!after.Contains("generated failing input", StringComparison.Ordinal), "a test that passes under 'agni test' was saved: " + after);
         ProcessResult again = await kit.AgniAsync(cancellationToken, "test", "slow.agni").ConfigureAwait(false);
