@@ -136,6 +136,22 @@ internal sealed class Workspace
         return users;
     }
 
+    public async Task<IReadOnlyList<OpenDocument>> MentioningAsync(string folder, string name, CancellationToken cancellationToken)
+    {
+        var found = new List<OpenDocument>();
+        IEnumerable<string> open = _open.Keys.Where(path => Places.Same(Path.GetDirectoryName(path) ?? string.Empty, folder));
+        foreach (string path in Directory.EnumerateFiles(folder, "*" + Extension).Union(open, Places.Paths).Order(StringComparer.Ordinal))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (await TextOfAsync(path, cancellationToken).ConfigureAwait(false) is { } text && text.Contains(name, StringComparison.Ordinal))
+            {
+                found.Add(Find(path) ?? new OpenDocument(Places.UriOf(path), path, new SourceFile(path, text)));
+            }
+        }
+
+        return found;
+    }
+
     public static async Task<bool> IsSavedAsync(OpenDocument document, CancellationToken cancellationToken) =>
         string.Equals(await DiskTextAsync(document.Path, cancellationToken).ConfigureAwait(false), document.File.Text, StringComparison.Ordinal);
 

@@ -6,7 +6,7 @@ language for .NET.
 - Colours for `.agni` files.
 - Mistakes shown as you type, with one-click fixes where Agni knows a fix.
 - Hover to see a type, a function's promises and the comment above it.
-- Go to Definition, Find All References, name suggestions and the file outline.
+- Go to Definition, Find All References, Rename, name suggestions and the file outline.
 - Format Document, in Agni's one standard layout.
 - The verdict beside every promise: `✓ Proved`, `✗ Broken`, `? not sure` or `no caller yet`. Hover
   over it for the reason. A broken promise is also listed in the Problems panel with the input that breaks it.
@@ -34,7 +34,9 @@ Agni itself is inside the extension, so nothing else has to be installed.
   says **Run tests with this name**.
 - **F5** runs the open file. It does not stop at breakpoints; debugging is not there yet. A folder that has its
   own `.vscode/launch.json`, such as one made by `agni new`, keeps using that.
-- Renaming is not there yet.
+- **Rename** (F2) changes a name everywhere it is used in the file and in the other files of its folder, but not in
+  comments or plain text. It refuses, and says why, if the new name would cause a mistake or change what the
+  program means. If other files are left unsaved, use **File: Save All**.
 
 ## Build it from source
 

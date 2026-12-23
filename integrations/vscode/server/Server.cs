@@ -229,6 +229,7 @@ internal sealed class Server(Connection connection) : IDisposable
             hoverProvider = true,
             definitionProvider = true,
             referencesProvider = true,
+            renameProvider = new { prepareProvider = true },
             documentSymbolProvider = true,
             documentFormattingProvider = true,
             inlayHintProvider = true,
@@ -242,7 +243,8 @@ internal sealed class Server(Connection connection) : IDisposable
     private async Task<object?> HandleAsync(string method, JsonElement parameters, CancellationToken cancellationToken)
     {
         if (method is not ("textDocument/hover" or "textDocument/definition" or "textDocument/references" or "textDocument/documentSymbol"
-            or "textDocument/formatting" or "textDocument/inlayHint" or "textDocument/codeAction" or "textDocument/codeLens" or "textDocument/completion" or "agni/verify"))
+            or "textDocument/formatting" or "textDocument/inlayHint" or "textDocument/codeAction" or "textDocument/codeLens" or "textDocument/completion"
+            or "textDocument/prepareRename" or "textDocument/rename" or "agni/verify"))
         {
             throw new NotSupportedException($"The method '{method}' is not supported.");
         }
@@ -285,6 +287,9 @@ internal sealed class Server(Connection connection) : IDisposable
             "textDocument/references" => await Features.ReferencesAsync(_workspace, analysis, OffsetOf(document, parameters),
                 parameters.TryGetProperty("context", out JsonElement context) && context.TryGetProperty("includeDeclaration", out JsonElement include) && include.ValueKind == JsonValueKind.True,
                 cancellationToken).ConfigureAwait(false),
+            "textDocument/prepareRename" => Rename.Start(analysis, OffsetOf(document, parameters)),
+            "textDocument/rename" => await Rename.ApplyAsync(_workspace, analysis, OffsetOf(document, parameters),
+                JsonText.Of(parameters, "newName") ?? throw new BadRequestException("The request has no new name."), cancellationToken).ConfigureAwait(false),
             "textDocument/documentSymbol" => Features.Outline(index),
             "textDocument/codeLens" => Features.Lenses(analysis, index, document.Uri),
             _ => Verdicts.Hints(_verdicts.GetValueOrDefault(document.Path) ?? [], index, SpanOf(document, parameters)),
