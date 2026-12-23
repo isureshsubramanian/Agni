@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>agni-language-server</AssemblyName>
+    <RootNamespace>Agni.LanguageServer</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Agni.Cli/Agni.Cli.csproj" />
+    <ProjectReference Include="../../../src/Agni.Cache/Agni.Cache.csproj" />
+    <ProjectReference Include="../../../src/Agni.Core/Agni.Core.csproj" />
+    <ProjectReference Include="../../../src/Agni.Diagnostics/Agni.Diagnostics.csproj" />
+    <ProjectReference Include="../../../src/Agni.Emit/Agni.Emit.csproj" />
+    <ProjectReference Include="../../../src/Agni.Fallbacks/Agni.Fallbacks.csproj" />
+    <ProjectReference Include="../../../src/Agni.Obligations/Agni.Obligations.csproj" />
+    <ProjectReference Include="../../../src/Agni.Semantics/Agni.Semantics.csproj" />
+    <ProjectReference Include="../../../src/Agni.Syntax/Agni.Syntax.csproj" />
+  </ItemGroup>
+</Project>
