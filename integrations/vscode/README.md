@@ -32,6 +32,8 @@ Agni itself is inside the extension, so nothing else has to be installed.
 - Find All References looks in the files the open file uses and in the other files of its folder.
 - **Run test** runs the tests whose name contains that test's name. When there are several, the button
   says **Run tests with this name**.
+- **F5** runs the open file. It does not stop at breakpoints; debugging is not there yet. A folder that has its
+  own `.vscode/launch.json`, such as one made by `agni new`, keeps using that.
 - Renaming is not there yet.
 
 ## Build it from source

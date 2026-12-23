@@ -30,7 +30,9 @@
     "virtualWorkspaces": false
   },
   "main": "./dist/extension.js",
-  "activationEvents": [],
+  "activationEvents": [
+    "onDebugResolve:agni"
+  ],
   "contributes": {
     "languages": [
       {
@@ -126,7 +128,28 @@
           "when": "editorLangId == agni"
         }
       ]
-    }
+    },
+    "debuggers": [
+      {
+        "type": "agni",
+        "label": "Agni: Run This File",
+        "languages": [
+          "agni"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {}
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "agni",
+            "request": "launch",
+            "name": "Run This Agni File"
+          }
+        ]
+      }
+    ]
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

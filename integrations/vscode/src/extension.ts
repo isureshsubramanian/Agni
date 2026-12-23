@@ -38,6 +38,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     }),
     vscode.commands.registerCommand("agni.verify", (target: unknown) => verify(target)),
     vscode.commands.registerCommand("agni.restart", () => restart(context)),
+    vscode.debug.registerDebugConfigurationProvider("agni", {
+      resolveDebugConfiguration: async () => {
+        await runInTerminal(context, "run", undefined);
+        return undefined;
+      },
+    }),
     vscode.workspace.onDidChangeConfiguration(async (change) => {
       if (change.affectsConfiguration("agni.dotnetPath")) {
         await restart(context);
