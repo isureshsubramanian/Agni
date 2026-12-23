@@ -302,7 +302,7 @@ internal sealed partial class Walker
         {
             case CoreSet set:
             {
-                Sym value = Eval(set.Value, null, path, promise: false);
+                Sym value = NameLet(set, Eval(set.Value, null, path, promise: false), path);
                 path.Locals = path.Locals.SetItem(set.Local.Index, value);
                 return next;
             }
@@ -602,7 +602,7 @@ internal sealed partial class Walker
 
         string? limit = LimitOf([value], path, division: true);
         Formula range = Ranges.Int(value);
-        Found.Add(new Obligation(function.Name, ObligationKind.Overflow, null, primitive, primitive.Span, range, path.Facts, limit)
+        Found.Add(new Obligation(function.Name, ObligationKind.Overflow, null, primitive, primitive.Span, range, OverflowFacts(value, path), limit)
         {
             Beyond = Beyond.Overflows(value, path.Facts),
         });
