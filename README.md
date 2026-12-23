@@ -106,6 +106,12 @@ has buttons to run a file, run its tests and verify its promises, name suggestio
 definition, rename and formatting. Agni is included in the extension, so you only need the .NET 11
 SDK. The source is in [`integrations/vscode/`](integrations/vscode/README.md).
 
+## Use it in Visual Studio
+
+Install [Agni for Visual Studio](https://marketplace.visualstudio.com/items?itemName=SureshSubramanian.AgniVisualStudio)
+from the Marketplace, or search for "Agni" in **Extensions > Manage Extensions**. It is tested in
+Visual Studio 2026; it also installs in 2022 (17.14 or later), which has not been tested yet.
+
 ## Your first project
 
 ### 1. Create a project
