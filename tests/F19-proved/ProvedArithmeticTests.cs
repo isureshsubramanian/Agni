@@ -74,6 +74,20 @@ internal static class ProvedArithmeticTests
                     [
                         new("chain", "ensures result == x + 499")
                     ], OverflowFunction: "chain", Replay: true),
+                new("exact formula over a 60-step chain of two inputs",
+                    "fn mix(x: Int, y: Int) -> Int requires x >= 0 and x <= 1000 and y >= -50 and y <= 50 ensures result == 31 * x - 30 * y {\n    let v1 = x + x\n"
+                        + string.Concat(Enumerable.Range(2, 59).Select(static i => $"    let v{i} = v{i - 1} {(i % 2 == 0 ? "- y" : "+ x")}\n"))
+                        + "    return v60\n}\n",
+                    [
+                        new("mix", "ensures result == 31 * x - 30 * y")
+                    ], OverflowFunction: "mix", Replay: true),
+                new("wrong formula over a 60-step chain of two inputs",
+                    "fn mix(x: Int, y: Int) -> Int requires x >= 0 and x <= 1000 and y >= -50 and y <= 50 ensures result == 31 * x - 29 * y {\n    let v1 = x + x\n"
+                        + string.Concat(Enumerable.Range(2, 59).Select(static i => $"    let v{i} = v{i - 1} {(i % 2 == 0 ? "- y" : "+ x")}\n"))
+                        + "    return v60\n}\n",
+                    [
+                        new("mix", "ensures result == 31 * x - 29 * y", string.Empty)
+                    ], OverflowFunction: "mix"),
             ],
             cancellationToken);
     }

@@ -220,6 +220,7 @@ internal sealed partial class Walker
 
             Run(path, new Continuation(new SequenceFrame(function.Body, 0), new Continuation(new BodyDoneFrame(), null)));
             SettleMarkers();
+            PruneLetChains();
             return true;
         }
         catch (Exception stopped) when (stopped is TooManyPaths or UnsupportedCoreForm)
@@ -566,6 +567,12 @@ internal sealed partial class Walker
         }
 
         Formula goal = Formula.AllOf(goals);
+        string? limit = site.Check is null ? Limits.InvariantArithmetic : Limits.PromiseArithmetic;
+        if (value is not null && goals.Count == 1 && Interval(value, path, []) is var (low, high) && low >= Ranges.Smallest && high <= Ranges.Largest)
+        {
+            limit = null;
+        }
+
         bool quantifiedAddition = binders.Count > 0 && primitive.Operation == CoreOperation.AddInt;
         var obligation = new Obligation(
             function.Name,
@@ -575,7 +582,7 @@ internal sealed partial class Walker
             site.Span,
             goal,
             quantifiedAddition ? path.Facts.AddRange(binders) : path.Facts,
-            site.Check is null ? Limits.InvariantArithmetic : Limits.PromiseArithmetic)
+            limit)
         {
             Check = site.Check,
         };
@@ -606,6 +613,7 @@ internal sealed partial class Walker
         {
             Beyond = Beyond.Overflows(value, path.Facts),
         });
+        ChainFact(range, value);
         path.Assume(range);
     }
 

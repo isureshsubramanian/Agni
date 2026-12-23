@@ -11,6 +11,8 @@ public enum GeneratedOutcome
     Broken,
 
     NotTested,
+
+    TooSlow,
 }
 
 public sealed record GeneratedInput(string Name, string Text);
@@ -73,6 +75,12 @@ public sealed record GeneratedFunctionReport(
     public string? TwinSource { get; init; }
 
     public string Target { get; init; } = Name;
+
+    public int SlowInputs { get; init; }
+
+    public int SlowInput { get; init; }
+
+    public bool NothingChecked => Outcome == GeneratedOutcome.TooSlow && SlowInputs >= InputsTried;
 }
 
 public sealed record GeneratedReport(ulong Seed, int InputsPerFunction, IReadOnlyList<GeneratedFunctionReport> Functions)
@@ -82,6 +90,10 @@ public sealed record GeneratedReport(ulong Seed, int InputsPerFunction, IReadOnl
     public int Broken => Functions.Count(static f => f.Outcome == GeneratedOutcome.Broken);
 
     public int NotTested => Functions.Count(static f => f.Outcome == GeneratedOutcome.NotTested);
+
+    public int TooSlow => Functions.Count(static f => f.Outcome == GeneratedOutcome.TooSlow);
+
+    public bool Fails => Broken > 0 || Functions.Any(static f => f.NothingChecked);
 }
 
 public static partial class GeneratedTests
@@ -214,6 +226,8 @@ public static partial class GeneratedTests
         var acceptedTextPlans = new List<int?[]>();
         int nextLength = 0;
         bool lengthUnavailable = false;
+        int slowInputs = 0;
+        GeneratedFunctionReport? slow = null;
         while (nextLength < explicitLengths.Count || (tried < options.Inputs && (attempts < most
             || (attempts < retryLimit && options.RetryRejectedRequirements && exceededLimit is null && !lengthUnavailable
                 && function.Parameters.Count > 0 && rejectedRequirements > attempts / 2))))
@@ -335,6 +349,24 @@ public static partial class GeneratedTests
                 metLengths.Add([.. inputs.Select((input, i) => collections[i] && input.Parts.Count <= MostOrdinaryLength ? input.Parts.Count : (int?)null)]);
             }
 
+            if (run.Outcome == CoreRunOutcome.OutOfSteps)
+            {
+                slowInputs++;
+                if (slow is null)
+                {
+                    (Generated[] slowest, _) = await ShrinkAsync(
+                        program, function, simple, requires, inputs, run, limits, cancellationToken).ConfigureAwait(false);
+                    slow = Broken(program, function with { Name = name }, promises, tried, skipped, slowest, SlowMessage(options.StepBudget)) with
+                    {
+                        Outcome = GeneratedOutcome.TooSlow,
+                        StoppedBy = run.Outcome,
+                        SlowInput = tried,
+                    };
+                }
+
+                continue;
+            }
+
             if (run.Outcome != CoreRunOutcome.Finished)
             {
                 (Generated[] smallest, string message) = await ShrinkAsync(
@@ -350,6 +382,19 @@ public static partial class GeneratedTests
                     DepthSkipped = depthSkipped,
                 };
             }
+        }
+
+        if (slow is not null)
+        {
+            return slow with
+            {
+                InputsTried = tried,
+                InputsSkipped = skipped,
+                SlowInputs = slowInputs,
+                InputRules = inputRules,
+                PackageSkipped = packageSkips,
+                DepthSkipped = depthSkipped,
+            };
         }
 
         if (exceededLimit is not null || lengthUnavailable)
@@ -518,6 +563,10 @@ public static partial class GeneratedTests
             GivesValue = function.ReturnType != CoreType.Nothing,
         };
     }
+
+    public static string SlowMessage(long budget) =>
+        "The reference interpreter used up its budget of " + budget.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)
+        + " steps on this input, so it was not checked. A compiled 'agni test' run has no step budget. Look for a loop that runs too long or never ends.";
 
     private const int MostShownInputCharacters = 200;
 

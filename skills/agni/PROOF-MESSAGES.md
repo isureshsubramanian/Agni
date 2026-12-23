@@ -18,7 +18,7 @@ Mistakes with an `AGNI` code are in [ERRORS.md](ERRORS.md).
 | `it depends on ...`, `the promise holds whenever ...`, `it relies on ...` | [Why a line is not sure](#why-a-line-is-not-sure) |
 | a `reasonCode` in `verify --json` | [Solver reason codes](#solver-reason-codes), [Decimal and text reason codes](#decimal-and-text-reason-codes) |
 | `the candidate inputs ...`, `main() was run ...`, `the prover's case ...`, `Agni could not try that case ...` | [Runs that did not confirm a break](#runs-that-did-not-confirm-a-break) |
-| `TESTED`, `BROKEN`, `NOT TESTED`, `Result:` | [agni test --generated](#agni-test---generated) |
+| `TESTED`, `BROKEN`, `TOO SLOW`, `NOT TESTED`, `Result:` | [agni test --generated](#agni-test---generated) |
 | `AGNI3626`, `AGNI3628`, `AGNI3630`, `AGNI3640` | [Libraries and the proof cache](#libraries-and-the-proof-cache) |
 | `AGNI3040` to `AGNI3043`, `correct?`, `(from Shape)` | [Contract sheet and approval lock](#contract-sheet-and-approval-lock) |
 
@@ -272,7 +272,7 @@ value read from a map can still give the decimals-or-text reason.
 | `it depends on a keeper declared in another file, whose invariant lines the prover does not see` | accept it |
 | `a value is built from too many operations for the prover to follow` | split the work into helpers with promises |
 | `the function has too many paths through it to check one by one` | split the function |
-| `the whole-number search grew beyond 4000 facts` | a long chain of steps ties the value exactly to several inputs: move each stretch of about 20 steps into a helper function whose `ensures` states what it computes (an `assert` in between does not help) |
+| `the whole-number search grew beyond 4000 facts` | the prover had too many whole-number facts to combine, usually from a long function with many branches, calls or `var` changes (plain `let` chains of `+`, `-` and `*` by a written number do not cause it): move each stretch into a helper function whose `ensures` states what it computes |
 | `it depends on a construct the prover does not model yet` | accept it |
 | `the prover could not reach this range fit check, so it is still checked as the program runs` | accept it |
 | `the prover could not check the conversion inside this promise, so it is still checked as the program runs` | accept it |
@@ -346,9 +346,13 @@ BROKEN      half  (failed on input 3)
             input: n = -1
             Agni stopped the program: ...
             saved as the test "half generated failing input" at the end of math.agni; 'agni test' repeats it
+TOO SLOW    split  (input 25)
+            input: amount = 0, parts = 750
+            The reference interpreter used up its budget of 1,000,000 steps on this input, so it was not checked. A compiled 'agni test' run has no step budget. Look for a loop that runs too long or never ends.
+            1 of 100 inputs tried was too slow; the other 99 kept every promise.
 NOT TESTED  apply: the type fn(Int) -> Int is not generated yet
 main was not called.
-Result: 1 tested, 1 broken, 1 not tested, 3 total in 0.4 s (seed 1, up to 100 inputs per function)
+Result: 1 tested, 1 broken, 1 too slow, 1 not tested, 4 total in 0.4 s (seed 1, up to 100 inputs per function)
 ```
 
 - The report says `main was called.` or `main was not called.` JSON uses `"mainCalled"`.
@@ -362,14 +366,20 @@ Result: 1 tested, 1 broken, 1 not tested, 3 total in 0.4 s (seed 1, up to 100 in
   the stop. The last line is `saved as the test "..." at the end of ...; 'agni test' repeats it`,
   `already saved as a test in ...`, or `not saved: ...` with why: `it was found by checking ... against
   the file it refines, and such failures are saved only when you ask: run '... --generated --save'
-  to save it as a test` (a path with spaces or other special characters is put in double quotes, as in `run 'agni test "my file.agni" --generated --save'`); `it failed only because the
-  reference interpreter's budget of 1,000,000 steps ran out. A compiled 'agni test' run has no
-  step budget, so a saved test would not repeat the failure. Look for a loop that runs too long or
-  never ends`; `the time limit for the whole run ran out while the test Agni wrote for it
+  to save it as a test` (a path with spaces or other special characters is put in double quotes, as in `run 'agni test "my file.agni" --generated --save'`); `the time limit for the whole run ran out while the test Agni wrote for it
   was being run again, so it was not saved`; or `the test Agni wrote for it does not compile
   (...)`, `... was not found after compiling` or `... did not fail the same way when compiled and
   run as 'agni test' runs it (...)`, each ending `so it was not saved; this is a bug in agni,
   please report it`.
+- `TOO SLOW` means an input used up the reference interpreter's budget of 1,000,000 steps. Nothing
+  was proved wrong, and nothing is saved, because a compiled `agni test` run has no step budget.
+  The first such input is shown (shrunk), then `n of m inputs tried was/were too slow; the other k
+  kept every promise.` or `All m inputs tried were too slow, so nothing was checked.` (`The only
+  input tried was too slow, so nothing was checked.` for one). A real failure on another input
+  makes the function `BROKEN`. `Result:` adds `n too slow, ` only when n is not 0. Exit code 1
+  when a function is broken or when every input of a function was too slow; a function with at
+  least one passing input does not fail the run. JSON: `"outcome": "too-slow"`, a `"tooSlow"`
+  count, and `slowInput`, `inputsTooSlow`, `slowInputValues` and `message` in the function.
 - `... has no function with an ensures line or a range fit check, so no generated tests ran.`
 - `Some inputs were too deep for the test runner (limit: 10,000 nested calls).` These inputs
   do not count as failures. JSON includes `inputsTooDeep` and `depthMessage` in the function report.
@@ -393,7 +403,7 @@ Result: 1 tested, 1 broken, 1 not tested, 3 total in 0.4 s (seed 1, up to 100 in
 | `none of the 100 generated inputs met its requires lines or type rules` | loosen or simplify the `requires`, or write a test |
 | `all 100 generated inputs reached package code, which the checker does not run` | write a `test` block |
 | `no generated input could be run: N did not meet ... and N reached package code, which the checker does not run` | as the two lines above |
-| `every generated input exceeded the reference interpreter's budget of 1,000,000 steps` | look for a loop that never ends; bound the inputs |
+| `every generated input exceeded the reference interpreter's budget of 1,000,000 steps` | only for a completely proved function, so nothing is wrong; bound the inputs to test it |
 | `neither version could be compared to completion on a generated input` | twins: bound the inputs |
 | `the comparison needs answers and mut outputs that support equality. Sequence collection is limited to the outer return` | twins: give back comparable values |
 
