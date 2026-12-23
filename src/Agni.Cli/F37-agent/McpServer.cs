@@ -123,7 +123,8 @@ public static class McpServer
                         continue;
                     }
 
-                    if (method.GetString() == "tools/call" && McpTools.Arguments(parameters) is { } args)
+                    string problem = "";
+                    if (method.GetString() == "tools/call" && McpTools.Arguments(parameters, out problem) is { } args)
                     {
                         JsonElement requestId = id.Clone();
                         var request = CancellationTokenSource.CreateLinkedTokenSource(session.Token);
@@ -135,7 +136,8 @@ public static class McpServer
                     {
                         "initialize" when Property(parameters, "protocolVersion").ValueKind == JsonValueKind.String =>
                             Reply(id, Initialize(Property(parameters, "protocolVersion").GetString())),
-                        "initialize" or "tools/call" => Failure(id, -32602, "Invalid params"),
+                        "initialize" => Failure(id, -32602, "Invalid params: 'protocolVersion' is required and must be a string"),
+                        "tools/call" => Failure(id, -32602, "Invalid params: " + problem),
                         "tools/list" => Reply(id, McpTools.List()),
                         "ping" => Reply(id, new { }),
                         _ => Failure(id, -32601, "Method not found"),

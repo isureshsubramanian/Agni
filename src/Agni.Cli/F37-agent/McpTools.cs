@@ -55,12 +55,24 @@ internal static class McpTools
         }),
     };
 
-    public static string[]? Arguments(JsonElement parameters)
+    public static string[]? Arguments(JsonElement parameters, out string problem)
     {
-        if (McpServer.Property(parameters, "name") is not { ValueKind: JsonValueKind.String } name
-            || Tools.FirstOrDefault(tool => tool.Name == name.GetString()) is not { } tool
-            || McpServer.Property(parameters, "arguments") is not { ValueKind: JsonValueKind.Object } arguments)
+        string toolNames = string.Join(", ", Tools.Select(static tool => tool.Name));
+        if (McpServer.Property(parameters, "name") is not { ValueKind: JsonValueKind.String } name)
         {
+            problem = $"'name' is required and must be a string; the tools are {toolNames}";
+            return null;
+        }
+
+        if (Tools.FirstOrDefault(tool => tool.Name == name.GetString()) is not { } tool)
+        {
+            problem = $"unknown tool '{name.GetString()}'; the tools are {toolNames}";
+            return null;
+        }
+
+        if (McpServer.Property(parameters, "arguments") is not { ValueKind: JsonValueKind.Object } arguments)
+        {
+            problem = $"'arguments' is required and must be an object for the tool '{tool.Name}'";
             return null;
         }
 
@@ -68,20 +80,36 @@ internal static class McpTools
         foreach (JsonProperty argument in arguments.EnumerateObject())
         {
             Field? field = tool.Fields.FirstOrDefault(field => field.Name == argument.Name);
-            if (field is null || !seen.Add(field.Name) || !Matches(field.Type, argument.Value))
+            if (field is null)
             {
+                problem = $"the tool '{tool.Name}' has no argument '{argument.Name}'; its arguments are "
+                    + string.Join(", ", tool.Fields.Select(static field => field.Name));
+                return null;
+            }
+
+            if (!seen.Add(field.Name))
+            {
+                problem = $"'{field.Name}' is given more than once";
+                return null;
+            }
+
+            if (!Matches(field.Type, argument.Value))
+            {
+                problem = $"'{field.Name}' must be {Article(field.Type)}";
                 return null;
             }
         }
 
-        if (tool.Fields.Any(field => field.Required && !seen.Contains(field.Name)))
+        if (tool.Fields.FirstOrDefault(field => field.Required && !seen.Contains(field.Name)) is { } missing)
         {
+            problem = $"'{missing.Name}' is required";
             return null;
         }
 
         string file = arguments.GetProperty("file").GetString()!;
         if (string.IsNullOrWhiteSpace(file) || file.StartsWith('-'))
         {
+            problem = "'file' must be a file path that is not empty and does not start with '-'";
             return null;
         }
 
@@ -91,6 +119,7 @@ internal static class McpTools
         {
             if (edit.GetString() is not { Length: > 0 } editName || editName.StartsWith('-'))
             {
+                problem = "'edit' must be an instruction name that is not empty and does not start with '-'";
                 return null;
             }
 
@@ -111,6 +140,7 @@ internal static class McpTools
                 string operand = value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();
                 if (operand.StartsWith("--", StringComparison.Ordinal))
                 {
+                    problem = $"'{field.Name}' must not start with '--'";
                     return null;
                 }
 
@@ -118,8 +148,18 @@ internal static class McpTools
             }
         }
 
+        problem = "";
         return [.. args];
     }
+
+    private static string Article(string type) => type switch
+    {
+        "integer" => "a whole number",
+        "integer or string" => "a whole number or a string",
+        "object" => "an object",
+        "boolean" => "true or false",
+        _ => "a " + type,
+    };
 
     private static bool Matches(string type, JsonElement value) => type switch
     {

@@ -272,6 +272,7 @@ value read from a map can still give the decimals-or-text reason.
 | `it depends on a keeper declared in another file, whose invariant lines the prover does not see` | accept it |
 | `a value is built from too many operations for the prover to follow` | split the work into helpers with promises |
 | `the function has too many paths through it to check one by one` | split the function |
+| `the whole-number search grew beyond 4000 facts` | a long chain of steps ties the value exactly to several inputs: move each stretch of about 20 steps into a helper function whose `ensures` states what it computes (an `assert` in between does not help) |
 | `it depends on a construct the prover does not model yet` | accept it |
 | `the prover could not reach this range fit check, so it is still checked as the program runs` | accept it |
 | `the prover could not check the conversion inside this promise, so it is still checked as the program runs` | accept it |

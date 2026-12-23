@@ -20,7 +20,7 @@ internal static class NewCommand
         + ".vscode/settings.json, .vscode/extensions.json and .github/workflows/agni.yml. "
         + "A folder that already exists and is not empty is left as it is. "
         + "With --lib, as in 'agni new --lib shop', it makes a library instead: agni.toml also says kind = \"library\" and has authors and description lines, "
-        + "<name>.agni replaces main.agni and holds one pub fn with one test, and .vscode/launch.json is omitted. "
+        + "<name>.agni replaces main.agni and holds one pub fn with one test, .vscode/launch.json is omitted and .vscode/tasks.json has no agni run task. "
         + "The library workflow also runs agni build --pack.";
 
     private static readonly UTF8Encoding Utf8NoMark = new(false, true);
@@ -75,7 +75,7 @@ internal static class NewCommand
             (ProjectFileReader.FileName, library ? LibraryProjectFileText(name) : ProjectFileText(name)),
             (source, library ? LibraryText()[1..] : MainText(name)),
             (".gitignore", IgnoreText),
-            (".vscode/tasks.json", ProjectTemplates.Tasks(source)),
+            (".vscode/tasks.json", ProjectTemplates.Tasks(source, library)),
             (".vscode/settings.json", ProjectTemplates.Settings),
             (".vscode/extensions.json", ProjectTemplates.Extensions),
             (".github/workflows/agni.yml", ProjectTemplates.Workflow(source, library, AgniCommandLine.Version)),

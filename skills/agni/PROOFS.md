@@ -503,6 +503,11 @@ arithmetic check is still checked every time the program runs.
 - **Very large functions and expressions are slow to verify.** In Agni 1.0 a single function of
   hundreds of statements, or a single expression with tens of thousands of operators, can make
   `agni verify` slow and use a lot of memory. Split such code into smaller functions.
+  A chain of hundreds of whole-number `let` lines proves quickly when the promise gives a range
+  (`ensures result >= -7500 and result <= 158500`), even with several inputs; a promise that ties
+  the result exactly to two or more inputs (`ensures result == 151 * x - 150 * y`) may stay `not sure`
+  after a few dozen steps, and `assert` lines between them do not help: move each stretch of about
+  20 steps into a helper function whose `ensures` states what it computes, and call the helpers.
 - **`a * b` of two unknown values fits only when both sides have known limits.** The limits
   come from range types, `requires`, loop facts and `invariant` lines. With `type Quantity = Int
   where value >= 0 and value <= 1000000` and `type Price = Int where value >= 0 and value <=
