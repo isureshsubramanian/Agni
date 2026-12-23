@@ -11,4 +11,20 @@
            Condition="'@(PackageDownload)' != ''"
            Text="Agni allows no NuGet packages (D-04). Remove the package download: @(PackageDownload)" />
   </Target>
+  <!--
+    The README shipped in a package names the version being packed: every Agni.Sdk/<version> in it becomes Agni.Sdk/$(Version), so nuget.org never shows an older version (D-568).
+  -->
+  <Target Name="AgniStampReadme" BeforeTargets="_GetPackageFiles" Condition="'$(IsPackable)' == 'true' And Exists('$(MSBuildProjectDirectory)/README.md')">
+    <PropertyGroup>
+      <AgniReadmeText>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/README.md'))</AgniReadmeText>
+      <AgniReadmeText>$([System.Text.RegularExpressions.Regex]::Replace('$(AgniReadmeText)', 'Agni\.Sdk/[0-9][0-9A-Za-z.+-]*', 'Agni.Sdk/$(Version)'))</AgniReadmeText>
+      <AgniStampedReadme>$(IntermediateOutputPath)stamped/README.md</AgniStampedReadme>
+    </PropertyGroup>
+    <MakeDir Directories="$(IntermediateOutputPath)stamped" />
+    <WriteLinesToFile File="$(AgniStampedReadme)" Lines="$([MSBuild]::Escape('$(AgniReadmeText)'))" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <None Remove="README.md" />
+      <None Include="$(AgniStampedReadme)" Pack="true" PackagePath="/" />
+    </ItemGroup>
+  </Target>
 </Project>
