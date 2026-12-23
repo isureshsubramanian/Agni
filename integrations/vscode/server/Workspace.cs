@@ -18,6 +18,18 @@ internal sealed record Analysis(OpenDocument Document, CheckedProgram? Program, 
 
     public FileIndex? Entry => Program is null ? null : IndexOf(Program.EntryFile);
 
+    public IReadOnlySet<string> Uses()
+    {
+        var uses = new HashSet<string>(Places.Paths) { Document.Path };
+        string folder = Path.GetDirectoryName(Document.Path)!;
+        foreach (CheckedFile file in Program?.Files.Values ?? [])
+        {
+            uses.UnionWith(IndexOf(file).Imports().Select(name => Path.Combine(folder, name + ".agni")));
+        }
+
+        return uses;
+    }
+
     public FileIndex IndexOf(CheckedFile file) => _indexes.GetValue(file, checkedFile => new FileIndex(Program!, checkedFile));
 }
 
@@ -29,7 +41,7 @@ internal sealed class Workspace
 
     private readonly ConcurrentDictionary<string, OpenDocument> _open = new(Places.Paths);
 
-    private readonly Dictionary<string, Task<Analysis>> _analyses = new(Places.Paths);
+    private readonly Dictionary<string, (OpenDocument Document, Task<Analysis> Work)> _analyses = new(Places.Paths);
 
     private readonly System.Threading.Lock _gate = new();
 
@@ -66,19 +78,23 @@ internal sealed class Workspace
 
     public Task<Analysis> AnalyseAsync(OpenDocument document, CancellationToken cancellationToken)
     {
-        Task<Analysis> running;
+        cancellationToken.ThrowIfCancellationRequested();
         lock (_gate)
         {
-            if (!_analyses.TryGetValue(document.Path, out Task<Analysis>? found))
+            if (_analyses.TryGetValue(document.Path, out (OpenDocument Document, Task<Analysis> Work) found) && ReferenceEquals(found.Document, document))
             {
-                found = Task.Run(() => LoadAsync(document, CancellationToken.None), CancellationToken.None);
-                _analyses.Add(document.Path, found);
+                return found.Work.WaitAsync(cancellationToken);
             }
 
-            running = found;
+            if (ReferenceEquals(Find(document.Path), document))
+            {
+                Task<Analysis> work = Task.Run(() => LoadAsync(document, CancellationToken.None), CancellationToken.None);
+                _analyses[document.Path] = (document, work);
+                return work.WaitAsync(cancellationToken);
+            }
         }
 
-        return running.WaitAsync(cancellationToken);
+        return LoadAsync(document, cancellationToken);
     }
 
     public async Task<Analysis> LoadAsync(OpenDocument document, CancellationToken cancellationToken)
@@ -120,6 +136,9 @@ internal sealed class Workspace
         return users;
     }
 
+    public static async Task<bool> IsSavedAsync(OpenDocument document, CancellationToken cancellationToken) =>
+        string.Equals(await DiskTextAsync(document.Path, cancellationToken).ConfigureAwait(false), document.File.Text, StringComparison.Ordinal);
+
     public static string DotnetFolder()
     {
         string? folder = Path.GetDirectoryName(typeof(object).Assembly.Location);
@@ -137,7 +156,7 @@ internal sealed class Workspace
         foreach (OpenDocument other in InFolderOf(document.Path))
         {
             if (!Places.Same(other.Path, document.Path)
-                && !string.Equals(await DiskTextAsync(other.Path, cancellationToken).ConfigureAwait(false), other.File.Text, StringComparison.Ordinal))
+                && !await IsSavedAsync(other, cancellationToken).ConfigureAwait(false))
             {
                 unsaved = true;
                 break;

@@ -63,9 +63,48 @@ internal static class Completion
         }
 
         int dot = start - 1;
-        var without = new OpenDocument(document.Uri, document.Path, new SourceFile(document.Path, text[..dot] + text[offset..]));
-        Analysis before = await workspace.LoadAsync(without, cancellationToken).ConfigureAwait(false);
-        return before.Entry is { } receivers ? AfterDot(receivers, before, dot) : [];
+        int end = offset;
+        while (end < text.Length && (char.IsAsciiLetterOrDigit(text[end]) || text[end] == '_'))
+        {
+            end++;
+        }
+
+        foreach (string closing in new[] { string.Empty, MissingClosers(index, dot) }.Distinct())
+        {
+            var without = new OpenDocument(document.Uri, document.Path, new SourceFile(document.Path, text[..dot] + closing + text[end..]));
+            Analysis before = await workspace.LoadAsync(without, cancellationToken).ConfigureAwait(false);
+            if (before.Entry is { } receivers && AfterDot(receivers, before, dot) is { Count: > 0 } items)
+            {
+                return items;
+            }
+        }
+
+        return [];
+    }
+
+    private static string MissingClosers(FileIndex index, int dot)
+    {
+        var open = new Stack<char>();
+        foreach (SyntaxToken token in index.File.Tree.Root.DescendantTokens().Where(static token => !token.IsMissing).TakeWhile(token => token.Span.End <= dot))
+        {
+            switch (token.Kind)
+            {
+                case TokenKind.OpenParen:
+                    open.Push(')');
+                    break;
+                case TokenKind.OpenBracket:
+                    open.Push(']');
+                    break;
+                case TokenKind.OpenBrace:
+                    open.Clear();
+                    break;
+                case TokenKind.CloseParen or TokenKind.CloseBracket when open.Count > 0:
+                    open.Pop();
+                    break;
+            }
+        }
+
+        return string.Concat(open);
     }
 
     private static List<CompletionItem> AfterDot(FileIndex index, Analysis analysis, int dot)

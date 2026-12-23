@@ -21,8 +21,8 @@ Agni itself is inside the extension, so nothing else has to be installed.
 
 ## Good to know
 
-- Mistakes update while you type. Verdicts come from a quick proof when you open or save a file, and
-  disappear while the file has unsaved changes. **Verify Promises** runs the full `agni verify`, which
+- Mistakes update while you type. Verdicts come from a quick proof of the saved files, and
+  disappear while the file, or a file it uses, has unsaved changes. **Verify Promises** runs the full `agni verify`, which
   tries harder and can prove more.
 - Opening or saving a file runs `agni check`. It keeps proofs in `.agni/cache`, and in a project with
   packages it downloads them and writes `agni.lock`.
@@ -30,6 +30,8 @@ Agni itself is inside the extension, so nothing else has to be installed.
   the rest show on save, and verdicts show after **Verify Promises**.
 - The extension starts only in folders you trust, because it runs your programs.
 - Find All References looks in the files the open file uses and in the other files of its folder.
+- **Run test** runs the tests whose name contains that test's name. When there are several, the button
+  says **Run tests with this name**.
 - Renaming is not there yet.
 
 ## Build it from source

@@ -56,7 +56,7 @@ internal static class Features
             return [];
         }
 
-        IReadOnlyList<Analysis> users = symbol is LocalSymbol or ParameterSymbol ? [] : await workspace.UsersOfAsync(declared.File.Path, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<Analysis> users = symbol is LocalSymbol ? [] : await workspace.UsersOfAsync(declared.File.Path, cancellationToken).ConfigureAwait(false);
         string name = index.TextOf(token);
         var seen = new HashSet<(string, int)>();
         var places = new List<Place>();
@@ -88,18 +88,20 @@ internal static class Features
 
     public static IReadOnlyList<object> Outline(FileIndex index) => [.. index.File.Tree.Root.ChildNodes().Select(node => Entry(index, node)).OfType<object>()];
 
-    public static IReadOnlyList<object> Lenses(FileIndex index, string uri)
+    public static IReadOnlyList<object> Lenses(Analysis analysis, FileIndex index, string uri)
     {
         var lenses = new List<object>();
         bool verifies = false;
+        string[] titles = [.. analysis.Program!.Files.Values.SelectMany(static file => file.Tests).Select(static test => test.Name)];
         foreach (SyntaxNode node in index.File.Tree.Root.ChildNodes().Where(static node => node.Kind is SyntaxKind.FunctionDeclaration or SyntaxKind.TestDeclaration))
         {
             Range range = Places.Of(index.Source, new TextSpan(node.Span.Start, 0));
             if (node.Kind == SyntaxKind.TestDeclaration)
             {
-                if (TitleOf(index, node) is { Length: > 0 } title)
+                if (TitleOf(index, node) is { Length: > 0 } title && title[0] != '-')
                 {
-                    lenses.Add(Lens(range, "Run test", "agni.test", uri, title));
+                    bool alone = titles.Count(other => other.Contains(title, StringComparison.Ordinal)) <= 1;
+                    lenses.Add(Lens(range, alone ? "Run test" : "Run tests with this name", "agni.test", uri, title));
                 }
 
                 continue;

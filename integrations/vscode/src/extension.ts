@@ -17,7 +17,13 @@ const uriText = z.string().min(1);
 
 const testName = z.string().min(1);
 
+let sourceFiles: vscode.FileSystemWatcher | undefined;
+
+let projectFiles: vscode.FileSystemWatcher | undefined;
+
 let client: LanguageClient | undefined;
+
+let lifecycle: Promise<void> = Promise.resolve();
 
 let output: vscode.LogOutputChannel | undefined;
 
@@ -31,22 +37,35 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       return runInTerminal(context, "test", target, chosen.success ? chosen.data : undefined);
     }),
     vscode.commands.registerCommand("agni.verify", (target: unknown) => verify(target)),
-    vscode.commands.registerCommand("agni.restart", async () => {
-      await stop();
-      await start(context);
-    }),
+    vscode.commands.registerCommand("agni.restart", () => restart(context)),
     vscode.workspace.onDidChangeConfiguration(async (change) => {
       if (change.affectsConfiguration("agni.dotnetPath")) {
-        await stop();
-        await start(context);
+        await restart(context);
       }
     }),
   );
-  await start(context);
+  sourceFiles = vscode.workspace.createFileSystemWatcher(anywhere("?*.agni"));
+  projectFiles = vscode.workspace.createFileSystemWatcher(anywhere("agni.toml"));
+  context.subscriptions.push(sourceFiles, projectFiles);
+  await restart(context);
 }
 
 export async function deactivate(): Promise<void> {
-  await stop();
+  await inTurn(stop);
+}
+
+function restart(context: vscode.ExtensionContext): Promise<void> {
+  return inTurn(async () => {
+    await stop();
+    await start(context);
+  });
+}
+
+function inTurn(work: () => Promise<void>): Promise<void> {
+  lifecycle = lifecycle.then(work).catch((error: unknown) => {
+    output?.error(messageOf(error));
+  });
+  return lifecycle;
 }
 
 async function start(context: vscode.ExtensionContext): Promise<void> {
@@ -57,22 +76,26 @@ async function start(context: vscode.ExtensionContext): Promise<void> {
   };
   const next = new LanguageClient("agni", "Agni", server, {
     documentSelector: [{ scheme: "file", language: "agni" }],
+    synchronize: { fileEvents: [sourceFiles, projectFiles].filter((watcher) => watcher !== undefined) },
     ...(output === undefined ? {} : { outputChannel: output }),
   });
-  client = next;
   try {
     await next.start();
+    client = next;
   } catch (error) {
-    client = undefined;
     output?.error(messageOf(error));
-    const settings = "Open Setting";
-    const choice = await vscode.window.showErrorMessage(
-      `Agni could not start '${dotnetPath()}'. Agni needs .NET 11 or later. Install it, or set agni.dotnetPath to its full path.`,
-      settings,
-    );
-    if (choice === settings) {
-      await vscode.commands.executeCommand("workbench.action.openSettings", "agni.dotnetPath");
-    }
+    void showStartFailure();
+  }
+}
+
+async function showStartFailure(): Promise<void> {
+  const settings = "Open Setting";
+  const choice = await vscode.window.showErrorMessage(
+    `Agni could not start '${dotnetPath()}'. Agni needs .NET 11 or later. Install it, or set agni.dotnetPath to its full path.`,
+    settings,
+  );
+  if (choice === settings) {
+    await vscode.commands.executeCommand("workbench.action.openSettings", "agni.dotnetPath");
   }
 }
 
@@ -80,7 +103,11 @@ async function stop(): Promise<void> {
   const running = client;
   client = undefined;
   if (running?.state === State.Running) {
-    await running.stop();
+    try {
+      await running.stop();
+    } catch (error) {
+      output?.error(messageOf(error));
+    }
   }
 }
 
@@ -216,4 +243,8 @@ function isCancelled(error: unknown): boolean {
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function anywhere(file: string): string {
+  return path.posix.join("**", file);
 }

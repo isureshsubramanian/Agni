@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Text;
 using System.Text.Json;
 using Agni.Cache;
 using Agni.Cli;
@@ -84,13 +82,13 @@ internal static class Verdicts
 
     public static async Task<IReadOnlyList<Finding>> CheckAsync(OpenDocument document, CancellationToken cancellationToken)
     {
-        using JsonDocument? answer = await RunAsync("check", document.Path, cancellationToken).ConfigureAwait(false);
+        using JsonDocument? answer = await AgniCommand.RunAsync("check", document.Path, cancellationToken).ConfigureAwait(false);
         return answer is null ? [] : await FindingsAsync(answer.RootElement, document, cancellationToken).ConfigureAwait(false);
     }
 
     public static async Task<FullResult> FullAsync(OpenDocument document, CancellationToken cancellationToken)
     {
-        using JsonDocument? answer = await RunAsync("verify", document.Path, cancellationToken).ConfigureAwait(false);
+        using JsonDocument? answer = await AgniCommand.RunAsync("verify", document.Path, cancellationToken).ConfigureAwait(false);
         if (answer is null)
         {
             return new FullResult("agni verify gave no answer.", false, false, [], []);
@@ -195,10 +193,9 @@ internal static class Verdicts
             {
                 Severity severity = Text(item, "severity") switch { "error" => Severity.Error, "warning" => Severity.Warning, _ => Severity.Note };
                 SourceFile? source = await SourceAsync(sources, document, Text(item, "file"), cancellationToken).ConfigureAwait(false);
-                TextSpan span = source is not null && item.TryGetProperty("offset", out JsonElement start) && start.TryGetInt32(out int offset)
-                    && item.TryGetProperty("length", out JsonElement size) && size.TryGetInt32(out int length) && offset + length <= source.Text.Length
-                    ? new TextSpan(offset, length) : new TextSpan(0, 0);
-                findings.Add(new Finding((source ?? document.File).Path, span, Text(item, "code"), severity, Text(item, "message"), []));
+                TextSpan span = source is null ? default : SpanIn(item, source) ?? default;
+                IReadOnlyList<SuggestedFix> fixes = await FixesAsync(item, sources, document, cancellationToken).ConfigureAwait(false);
+                findings.Add(new Finding((source ?? document.File).Path, span, Text(item, "code"), severity, Text(item, "message"), fixes));
             }
         }
 
@@ -209,6 +206,41 @@ internal static class Verdicts
 
         return findings;
     }
+
+    private static async Task<IReadOnlyList<SuggestedFix>> FixesAsync(
+        JsonElement diagnostic, Dictionary<string, SourceFile?> sources, OpenDocument document, CancellationToken cancellationToken)
+    {
+        if (!diagnostic.TryGetProperty("fixes", out JsonElement written) || written.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var fixes = new List<SuggestedFix>();
+        foreach (JsonElement fix in written.EnumerateArray())
+        {
+            var edits = new List<TextEdit>();
+            JsonElement[] wanted = fix.TryGetProperty("edits", out JsonElement list) && list.ValueKind == JsonValueKind.Array ? [.. list.EnumerateArray()] : [];
+            foreach (JsonElement edit in wanted)
+            {
+                if (await SourceAsync(sources, document, Text(edit, "file"), cancellationToken).ConfigureAwait(false) is { } source && SpanIn(edit, source) is { } span)
+                {
+                    edits.Add(new TextEdit(new SourceLocation(source, span), Text(edit, "replacement")));
+                }
+            }
+
+            if (edits.Count > 0 && edits.Count == wanted.Length)
+            {
+                fixes.Add(new SuggestedFix(Text(fix, "title"), edits, fix.TryGetProperty("machineSafe", out JsonElement safe) && safe.ValueKind == JsonValueKind.True));
+            }
+        }
+
+        return fixes;
+    }
+
+    private static TextSpan? SpanIn(JsonElement item, SourceFile source) =>
+        item.TryGetProperty("offset", out JsonElement start) && start.TryGetInt32(out int offset) && offset >= 0
+        && item.TryGetProperty("length", out JsonElement size) && size.TryGetInt32(out int length) && length >= 0 && offset <= source.Text.Length - length
+            ? new TextSpan(offset, length) : null;
 
     private static async Task<SourceFile?> SourceAsync(Dictionary<string, SourceFile?> sources, OpenDocument document, string shown, CancellationToken cancellationToken)
     {
@@ -230,41 +262,4 @@ internal static class Verdicts
 
     private static string Text(JsonElement item, string name) =>
         item.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : string.Empty;
-
-    private static async Task<JsonDocument?> RunAsync(string command, string path, CancellationToken cancellationToken)
-    {
-        var start = new ProcessStartInfo(Environment.ProcessPath ?? "dotnet")
-        {
-            WorkingDirectory = Path.GetDirectoryName(path)!,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "agni.dll"));
-        start.ArgumentList.Add(command);
-        start.ArgumentList.Add(Path.GetFileName(path));
-        start.ArgumentList.Add("--json");
-        using Process process = Process.Start(start) ?? throw new IOException("The agni command could not be started.");
-        process.StandardInput.Close();
-        try
-        {
-            Task<string> errors = process.StandardError.ReadToEndAsync(cancellationToken);
-            string output = await process.StandardOutput.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
-            await errors.ConfigureAwait(false);
-            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            return output.TrimStart().StartsWith('{') ? JsonDocument.Parse(output) : null;
-        }
-        catch (OperationCanceledException)
-        {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-            }
-
-            throw;
-        }
-    }
 }

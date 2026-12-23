@@ -38,7 +38,14 @@ internal static class Places
     public static string? PathOf(string uri)
     {
         string plain = uri.Replace("%3A", ":", StringComparison.OrdinalIgnoreCase);
-        return Uri.TryCreate(plain, UriKind.Absolute, out Uri? parsed) && parsed.IsFile ? Path.GetFullPath(parsed.LocalPath) : null;
+        try
+        {
+            return Uri.TryCreate(plain, UriKind.Absolute, out Uri? parsed) && parsed.IsFile ? Path.GetFullPath(parsed.LocalPath) : null;
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or IOException)
+        {
+            return null;
+        }
     }
 
     public static string UriOf(string path) => new Uri(path).AbsoluteUri;

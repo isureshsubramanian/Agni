@@ -22,7 +22,11 @@ internal sealed class Server(Connection connection) : IDisposable
 
     private const int NotReady = -32002;
 
+    private const int MostProofs = 2;
+
     private static readonly TimeSpan TypingPause = TimeSpan.FromMilliseconds(200);
+
+    private static readonly TimeSpan ProofPause = TimeSpan.FromMilliseconds(700);
 
     private static readonly string[] CompletionTriggers = ["."];
 
@@ -42,7 +46,13 @@ internal sealed class Server(Connection connection) : IDisposable
 
     private readonly ConcurrentDictionary<string, IReadOnlyList<Finding>> _shown = new(Places.Paths);
 
-    private readonly Dictionary<string, HashSet<string>> _elsewhere = new(Places.Paths);
+    private readonly ConcurrentDictionary<string, IReadOnlySet<string>> _uses = new(Places.Paths);
+
+    private readonly Dictionary<string, Dictionary<string, IReadOnlyList<Finding>>> _elsewhere = new(Places.Paths);
+
+    private readonly Dictionary<string, SourceFile> _elsewhereFiles = new(Places.Paths);
+
+    private readonly SemaphoreSlim _proofGate = new(MostProofs, MostProofs);
 
     private readonly SemaphoreSlim _publishGate = new(1, 1);
 
@@ -76,14 +86,13 @@ internal sealed class Server(Connection connection) : IDisposable
 
             if (message is null)
             {
-                await _session.CancelAsync().ConfigureAwait(false);
-                return _shutdown ? 0 : 1;
+                return await StopAsync().ConfigureAwait(false);
             }
 
             using (message)
             {
                 JsonElement root = message.RootElement;
-                if (root.ValueKind != JsonValueKind.Object || Text(root, "method") is not { } method)
+                if (root.ValueKind != JsonValueKind.Object || JsonText.Of(root, "method") is not { } method)
                 {
                     continue;
                 }
@@ -91,8 +100,7 @@ internal sealed class Server(Connection connection) : IDisposable
                 JsonElement parameters = root.TryGetProperty("params", out JsonElement given) ? given.Clone() : default;
                 if (method == "exit")
                 {
-                    await _session.CancelAsync().ConfigureAwait(false);
-                    return _shutdown ? 0 : 1;
+                    return await StopAsync().ConfigureAwait(false);
                 }
 
                 if (root.TryGetProperty("id", out JsonElement id))
@@ -101,7 +109,7 @@ internal sealed class Server(Connection connection) : IDisposable
                 }
                 else
                 {
-                    Notified(method, parameters);
+                    await ReceiveAsync(method, parameters).ConfigureAwait(false);
                 }
             }
         }
@@ -110,7 +118,27 @@ internal sealed class Server(Connection connection) : IDisposable
     public void Dispose()
     {
         _session.Dispose();
+        _proofGate.Dispose();
         _publishGate.Dispose();
+    }
+
+    private async Task<int> StopAsync()
+    {
+        await _session.CancelAsync().ConfigureAwait(false);
+        AgniCommand.StopAll();
+        return _shutdown ? 0 : 1;
+    }
+
+    private async Task ReceiveAsync(string method, JsonElement parameters)
+    {
+        try
+        {
+            Notified(method, parameters);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            await Console.Error.WriteLineAsync((method + ": " + exception.GetType().Name + ": " + exception.Message).AsMemory(), CancellationToken.None).ConfigureAwait(false);
+        }
     }
 
     private async Task StartRequestAsync(JsonElement id, string method, JsonElement parameters, CancellationToken cancellationToken)
@@ -252,7 +280,7 @@ internal sealed class Server(Connection connection) : IDisposable
                 parameters.TryGetProperty("context", out JsonElement context) && context.TryGetProperty("includeDeclaration", out JsonElement include) && include.ValueKind == JsonValueKind.True,
                 cancellationToken).ConfigureAwait(false),
             "textDocument/documentSymbol" => Features.Outline(index),
-            "textDocument/codeLens" => Features.Lenses(index, document.Uri),
+            "textDocument/codeLens" => Features.Lenses(analysis, index, document.Uri),
             _ => Verdicts.Hints(_verdicts.GetValueOrDefault(document.Path) ?? [], index, SpanOf(document, parameters)),
         };
     }
@@ -300,6 +328,22 @@ internal sealed class Server(Connection connection) : IDisposable
             return;
         }
 
+        if (method == "workspace/didChangeWatchedFiles")
+        {
+            if (parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("changes", out JsonElement files) && files.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement file in files.EnumerateArray())
+                {
+                    if (JsonText.Of(file, "uri") is { } changed && Places.PathOf(changed) is { } place)
+                    {
+                        ChangedOnDisk(place);
+                    }
+                }
+            }
+
+            return;
+        }
+
         if (!method.StartsWith("textDocument/", StringComparison.Ordinal) || UriOf(parameters) is not { } uri || Places.PathOf(uri) is not { } path)
         {
             return;
@@ -307,34 +351,68 @@ internal sealed class Server(Connection connection) : IDisposable
 
         switch (method)
         {
-            case "textDocument/didOpen" when Text(parameters.GetProperty("textDocument"), "text") is { } text:
-                Prove(_workspace.Set(uri, path, text));
-                RepublishFolder(path);
+            case "textDocument/didOpen" when JsonText.Of(parameters.GetProperty("textDocument"), "text") is { } text:
+                Prove(_workspace.Set(uri, path, text), TypingPause);
+                Republish(Affected(path));
                 break;
             case "textDocument/didChange" when parameters.TryGetProperty("contentChanges", out JsonElement changes) && changes.ValueKind == JsonValueKind.Array
-                && changes.GetArrayLength() > 0 && Text(changes[changes.GetArrayLength() - 1], "text") is { } text:
+                && changes.GetArrayLength() > 0 && JsonText.Of(changes[changes.GetArrayLength() - 1], "text") is { } text:
                 _workspace.Set(uri, path, text);
-                foreach (OpenDocument document in _workspace.InFolderOf(path))
-                {
-                    Cancel(_proving, document.Path);
-                    _verdicts.TryRemove(document.Path, out _);
-                    _saved.TryRemove(document.Path, out _);
-                }
-
-                RepublishFolder(path);
+                Outdated(path);
                 break;
             case "textDocument/didSave":
                 _workspace.Forget();
-                foreach (OpenDocument document in _workspace.InFolderOf(path))
+                IReadOnlyList<OpenDocument> affected = Affected(path);
+                foreach (OpenDocument document in affected.OrderBy(document => Places.Same(document.Path, path) ? 0 : 1))
                 {
-                    Prove(document);
+                    Prove(document, TypingPause);
                 }
 
-                RepublishFolder(path);
+                Republish(affected);
                 break;
             case "textDocument/didClose":
                 Close(uri, path);
                 break;
+        }
+    }
+
+    private IReadOnlyList<OpenDocument> Affected(string path) => [.. _workspace.InFolderOf(path)
+        .Where(document => Places.Same(document.Path, path) || !_uses.TryGetValue(document.Path, out IReadOnlySet<string>? uses) || uses.Contains(path))];
+
+    private void Outdated(string path)
+    {
+        IReadOnlyList<OpenDocument> affected = Affected(path);
+        bool others = false;
+        foreach (OpenDocument document in affected)
+        {
+            Cancel(_proving, document.Path);
+            bool removed = _verdicts.TryRemove(document.Path, out _);
+            _saved.TryRemove(document.Path, out _);
+            others |= removed && !Places.Same(document.Path, path);
+            Prove(document, ProofPause);
+        }
+
+        Republish(affected);
+        if (others)
+        {
+            InBackground(RefreshHintsAsync, CancellationTokenSource.CreateLinkedTokenSource(_session.Token));
+        }
+    }
+
+    private void ChangedOnDisk(string path)
+    {
+        if (string.Equals(Path.GetFileName(path), ProjectFileReader.FileName, StringComparison.OrdinalIgnoreCase))
+        {
+            string folder = Path.GetDirectoryName(path) + Path.DirectorySeparatorChar;
+            foreach (OpenDocument document in _workspace.Documents.Where(document => document.Path.StartsWith(folder, StringComparison.OrdinalIgnoreCase)))
+            {
+                Prove(document, ProofPause);
+            }
+        }
+        else if (Path.GetFileNameWithoutExtension(path).Length > 0 && _workspace.Find(path) is null)
+        {
+            _workspace.Forget();
+            Outdated(path);
         }
     }
 
@@ -346,17 +424,19 @@ internal sealed class Server(Connection connection) : IDisposable
         _saved.TryRemove(path, out _);
         _shown.TryRemove(path, out _);
         _workspace.Close(path);
+        _uses.TryRemove(path, out _);
         InBackground(async token =>
         {
             await _publishGate.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                await SendAsync(uri, [], new SourceFile(path, string.Empty), token).ConfigureAwait(false);
-                if (_elsewhere.Remove(path, out HashSet<string>? others))
+                if (_workspace.Find(path) is null)
                 {
-                    foreach (string other in others.Where(other => _workspace.Find(other) is null))
+                    _elsewhere.Remove(path, out Dictionary<string, IReadOnlyList<Finding>>? before);
+                    await SendElsewhereAsync(path, uri, token).ConfigureAwait(false);
+                    foreach (string other in before?.Keys ?? Enumerable.Empty<string>())
                     {
-                        await SendAsync(Places.UriOf(other), [], new SourceFile(other, string.Empty), token).ConfigureAwait(false);
+                        await SendElsewhereAsync(other, Places.UriOf(other), token).ConfigureAwait(false);
                     }
                 }
             }
@@ -364,51 +444,75 @@ internal sealed class Server(Connection connection) : IDisposable
             {
                 _publishGate.Release();
             }
-        }, _session.Token);
-        RepublishFolder(path);
+        }, CancellationTokenSource.CreateLinkedTokenSource(_session.Token));
+        IReadOnlyList<OpenDocument> affected = Affected(path);
+        foreach (OpenDocument document in affected.Where(document => !_verdicts.ContainsKey(document.Path)))
+        {
+            Prove(document, TypingPause);
+        }
+
+        Republish(affected);
     }
 
-    private void RepublishFolder(string path)
+    private void Republish(IReadOnlyList<OpenDocument> documents)
     {
-        foreach (OpenDocument document in _workspace.InFolderOf(path))
+        foreach (OpenDocument document in documents)
         {
-            CancellationToken token = Restart(_publishing, document.Path);
             InBackground(async stop =>
             {
                 await Task.Delay(TypingPause, stop).ConfigureAwait(false);
                 await PublishAsync(document, stop).ConfigureAwait(false);
-            }, token);
+            }, Restart(_publishing, document.Path));
         }
     }
 
-    private void Prove(OpenDocument document)
+    private void Prove(OpenDocument document, TimeSpan pause) => InBackground(async stop =>
     {
-        CancellationToken token = Restart(_proving, document.Path);
-        InBackground(async stop =>
+        await Task.Delay(pause, stop).ConfigureAwait(false);
+        if (!await Workspace.IsSavedAsync(document, stop).ConfigureAwait(false))
         {
-            await Task.Delay(TypingPause, stop).ConfigureAwait(false);
-            string saved = File.Exists(document.Path) ? await File.ReadAllTextAsync(document.Path, stop).ConfigureAwait(false) : string.Empty;
-            if (saved != document.File.Text)
+            return;
+        }
+
+        Analysis analysis = await _workspace.AnalyseAsync(document, stop).ConfigureAwait(false);
+        foreach (string used in analysis.Uses())
+        {
+            if (_workspace.Find(used) is { } open && !await Workspace.IsSavedAsync(open, stop).ConfigureAwait(false))
             {
                 return;
             }
+        }
 
-            IReadOnlyList<Finding> findings = await Verdicts.CheckAsync(document, stop).ConfigureAwait(false);
-            Analysis analysis = await _workspace.AnalyseAsync(document, stop).ConfigureAwait(false);
-            IReadOnlyList<Verdict> verdicts = await Verdicts.QuickAsync(analysis, stop).ConfigureAwait(false);
-            stop.ThrowIfCancellationRequested();
-            _saved[document.Path] = findings;
-            _verdicts[document.Path] = verdicts;
-            await PublishAsync(document, stop).ConfigureAwait(false);
-            await RefreshHintsAsync(stop).ConfigureAwait(false);
-        }, token);
-    }
+        IReadOnlyList<Finding> findings;
+        IReadOnlyList<Verdict> verdicts;
+        await _proofGate.WaitAsync(stop).ConfigureAwait(false);
+        try
+        {
+            findings = await Verdicts.CheckAsync(document, stop).ConfigureAwait(false);
+            verdicts = await Verdicts.QuickAsync(analysis, stop).ConfigureAwait(false);
+        }
+        finally
+        {
+            _proofGate.Release();
+        }
+
+        stop.ThrowIfCancellationRequested();
+        _saved[document.Path] = findings;
+        _verdicts[document.Path] = verdicts;
+        await PublishAsync(document, stop).ConfigureAwait(false);
+        await RefreshHintsAsync(stop).ConfigureAwait(false);
+    }, Restart(_proving, document.Path));
 
     private Task RefreshHintsAsync(CancellationToken cancellationToken) => connection.RequestAsync("workspace/inlayHint/refresh", cancellationToken);
 
     private async Task PublishAsync(OpenDocument document, CancellationToken cancellationToken)
     {
         Analysis analysis = await _workspace.AnalyseAsync(document, cancellationToken).ConfigureAwait(false);
+        if (ReferenceEquals(_workspace.Find(document.Path), document))
+        {
+            _uses[document.Path] = analysis.Uses();
+        }
+
         var findings = new List<Finding>();
         if (analysis.Problem is { } problem)
         {
@@ -438,23 +542,22 @@ internal sealed class Server(Connection connection) : IDisposable
             Finding[] own = [.. findings.Where(finding => Places.Same(finding.Path, document.Path))];
             _shown[document.Path] = own;
             await SendAsync(document.Uri, own, document.File, cancellationToken).ConfigureAwait(false);
-            HashSet<string> before = _elsewhere.GetValueOrDefault(document.Path) ?? new(Places.Paths);
-            var now = new HashSet<string>(Places.Paths);
-            foreach (IGrouping<string, Finding> group in findings.Where(static finding => Path.IsPathFullyQualified(finding.Path)).GroupBy(static finding => finding.Path, Places.Paths))
+            Dictionary<string, IReadOnlyList<Finding>> before = _elsewhere.GetValueOrDefault(document.Path) ?? [];
+            var now = new Dictionary<string, IReadOnlyList<Finding>>(Places.Paths);
+            foreach (IGrouping<string, Finding> group in findings.Where(finding => !Places.Same(finding.Path, document.Path)).GroupBy(static finding => finding.Path, Places.Paths))
             {
-                if (_workspace.Find(group.Key) is null && analysis.Program?.Files.Values.FirstOrDefault(file => Places.Same(file.Tree.File.Path, group.Key)) is { } file)
+                if (Path.IsPathFullyQualified(group.Key) && analysis.Program?.Files.Values.FirstOrDefault(file => Places.Same(file.Tree.File.Path, group.Key)) is { } file)
                 {
-                    now.Add(group.Key);
-                    await SendAsync(Places.UriOf(group.Key), [.. group], file.Tree.File, cancellationToken).ConfigureAwait(false);
+                    now.Add(group.Key, [.. group]);
+                    _elsewhereFiles[group.Key] = file.Tree.File;
                 }
             }
 
-            foreach (string gone in before.Where(path => !now.Contains(path) && _workspace.Find(path) is null))
-            {
-                await SendAsync(Places.UriOf(gone), [], document.File, cancellationToken).ConfigureAwait(false);
-            }
-
             _elsewhere[document.Path] = now;
+            foreach (string path in before.Keys.Union(now.Keys, Places.Paths).Where(path => _workspace.Find(path) is null))
+            {
+                await SendElsewhereAsync(path, Places.UriOf(path), cancellationToken).ConfigureAwait(false);
+            }
         }
         finally
         {
@@ -462,14 +565,23 @@ internal sealed class Server(Connection connection) : IDisposable
         }
     }
 
+    private Task SendElsewhereAsync(string path, string uri, CancellationToken cancellationToken)
+    {
+        SourceFile file = _elsewhereFiles.GetValueOrDefault(path) ?? new SourceFile(path, string.Empty);
+        Finding[] all = [.. _elsewhere.Values.SelectMany(found => found.GetValueOrDefault(path) ?? [])
+            .Where(finding => finding.Span.End <= file.Text.Length)
+            .DistinctBy(static finding => (finding.Code, finding.Span, finding.Message))];
+        return SendAsync(uri, all, file, cancellationToken);
+    }
+
     private Task SendAsync(string uri, IReadOnlyList<Finding> findings, SourceFile file, CancellationToken cancellationToken) =>
         connection.NotifyAsync("textDocument/publishDiagnostics", new { uri, diagnostics = findings.Select(finding => finding.ToMessage(file)).ToArray() }, cancellationToken);
 
-    private static void InBackground(Func<CancellationToken, Task> work, CancellationToken cancellationToken) => _ = Task.Run(async () =>
+    private static void InBackground(Func<CancellationToken, Task> work, CancellationTokenSource stop) => _ = Task.Run(async () =>
     {
         try
         {
-            await work(cancellationToken).ConfigureAwait(false);
+            await work(stop.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -478,14 +590,18 @@ internal sealed class Server(Connection connection) : IDisposable
         {
             await Console.Error.WriteLineAsync((exception.GetType().Name + ": " + exception.Message).AsMemory(), CancellationToken.None).ConfigureAwait(false);
         }
+        finally
+        {
+            stop.Dispose();
+        }
     }, CancellationToken.None);
 
-    private CancellationToken Restart(ConcurrentDictionary<string, CancellationTokenSource> jobs, string path)
+    private CancellationTokenSource Restart(ConcurrentDictionary<string, CancellationTokenSource> jobs, string path)
     {
         Cancel(jobs, path);
         var next = CancellationTokenSource.CreateLinkedTokenSource(_session.Token);
         jobs[path] = next;
-        return next.Token;
+        return next;
     }
 
     private static void Cancel(ConcurrentDictionary<string, CancellationTokenSource> jobs, string path)
@@ -512,7 +628,7 @@ internal sealed class Server(Connection connection) : IDisposable
             : Places.PathOf(uri) is { } path ? _workspace.Find(path) : null;
 
     private static string? UriOf(JsonElement parameters) =>
-        parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("textDocument", out JsonElement document) ? Text(document, "uri") : null;
+        parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("textDocument", out JsonElement document) ? JsonText.Of(document, "uri") : null;
 
     private static int OffsetOf(OpenDocument document, JsonElement parameters) =>
         parameters.TryGetProperty("position", out JsonElement position) ? Places.Offset(document.File, PositionOf(position))
@@ -534,8 +650,6 @@ internal sealed class Server(Connection connection) : IDisposable
         && position.TryGetProperty("character", out JsonElement character) && character.TryGetInt32(out int column)
             ? new Position(row, column) : throw new BadRequestException("A position needs a line and a character.");
 
-    private static string? Text(JsonElement item, string name) =>
-        item.ValueKind == JsonValueKind.Object && item.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 }
 
 internal sealed class BadRequestException(string message) : Exception(message);
