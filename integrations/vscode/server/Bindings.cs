@@ -11,6 +11,10 @@ internal sealed class Bindings
 
     private readonly Dictionary<SyntaxToken, CheckedFile> _qualified = new(ReferenceEqualityComparer.Instance);
 
+    private readonly HashSet<SyntaxToken> _packageNames = new(ReferenceEqualityComparer.Instance);
+
+    private readonly HashSet<SyntaxToken> _members = new(ReferenceEqualityComparer.Instance);
+
     public Bindings(Analysis analysis)
     {
         Analysis = analysis;
@@ -25,6 +29,7 @@ internal sealed class Bindings
             }
 
             _places[file.Source.Path] = places;
+            HashSet<string> packages = [.. PackageUses.Collect(file.File.Tree).Select(static use => use.Name?.ToLowerInvariant()).OfType<string>()];
             SyntaxToken? dot = null;
             SyntaxToken? before = null;
             foreach (SyntaxToken token in file.File.Tree.Root.DescendantTokens().Where(static token => !token.IsMissing))
@@ -32,6 +37,15 @@ internal sealed class Bindings
                 if (dot is not null && before is not null && file.ModuleOf(before) is { } module && file.Resolve(before) is null)
                 {
                     _qualified[token] = module;
+                }
+
+                if (dot is not null)
+                {
+                    _members.Add(token);
+                    if (before is { Kind: TokenKind.Name } && packages.Contains(file.TextOf(before)) && file.Resolve(before) is null)
+                    {
+                        _packageNames.Add(token);
+                    }
                 }
 
                 (before, dot) = token.Kind == TokenKind.Dot ? (before, token) : (token, null);
@@ -83,6 +97,50 @@ internal sealed class Bindings
         return false;
     }
 
+    public bool IsPackageName(SyntaxToken token) => _packageNames.Contains(token);
+
+    public bool MayBe(FileIndex file, SyntaxToken token, Symbol? symbol)
+    {
+        if (KeyOf(file, token) is not null || file.ModuleOf(token) is not null || _packageNames.Contains(token))
+        {
+            return false;
+        }
+
+        bool isLabel = file.ParentOf(token) is { Kind: SyntaxKind.Argument } argument
+            && argument.ChildTokens().Take(2).ToArray() is [var first, { Kind: TokenKind.Colon }] && ReferenceEquals(first, token);
+        return symbol switch
+        {
+            LocalSymbol => !isLabel && !_members.Contains(token),
+            ParameterSymbol => !_members.Contains(token) && !(isLabel && IsInPackageCall(file, token)),
+            FunctionSymbol => !isLabel,
+            _ => !(isLabel && IsInPackageCall(file, token)),
+        };
+    }
+
+    public IEnumerable<string> Unlinked()
+    {
+        foreach (FileIndex file in Files)
+        {
+            foreach (DataTypeSymbol type in file.File.DataTypes)
+            {
+                if (type.Declaration?.ChildNode(SyntaxKind.ProvidedInterfaces) is not { } list || new ProvidedInterfacesSyntax(list).Types.Count() <= type.Conformances.Count)
+                {
+                    continue;
+                }
+
+                HashSet<string> linked = [.. type.Conformances.SelectMany(static conformance => conformance.Members).Select(static member => member.Implementation.Function.Name)];
+                foreach (Symbol symbol in type.Members.Select(static member => member.Function).Where(function => !linked.Contains(function.Name))
+                    .SelectMany(static function => function.Parameters.Prepend<Symbol>(function)))
+                {
+                    if (KeyOf(file, symbol) is { } key)
+                    {
+                        yield return key;
+                    }
+                }
+            }
+        }
+    }
+
     public IEnumerable<(string First, string Second)> Links()
     {
         foreach (FileIndex file in Files)
@@ -112,6 +170,13 @@ internal sealed class Bindings
                 }
             }
         }
+    }
+
+    private bool IsInPackageCall(FileIndex file, SyntaxToken label)
+    {
+        SyntaxNode? list = file.ParentOf(file.ParentOf(label)!);
+        return list is not null && file.ParentOf(list) is { } call
+            && call.DescendantTokens().LastOrDefault(token => !token.IsMissing && token.Span.End <= list.Span.Start) is { } name && _packageNames.Contains(name);
     }
 
     private IEnumerable<(string First, string Second)> Links(FileIndex file, FunctionSymbol first, FunctionSymbol second)

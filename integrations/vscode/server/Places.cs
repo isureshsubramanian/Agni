@@ -48,7 +48,17 @@ internal static class Places
         }
     }
 
-    public static string UriOf(string path) => new Uri(path).AbsoluteUri;
+    public static string UriOf(string path)
+    {
+        if (!path.Contains('%', StringComparison.Ordinal) || path.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            return new Uri(path).AbsoluteUri;
+        }
+
+        string[] parts = path.Split(Path.DirectorySeparatorChar);
+        string root = parts[0].Length == 0 ? string.Empty : "/" + parts[0];
+        return "file://" + root + "/" + string.Join('/', parts.Skip(1).Select(Uri.EscapeDataString));
+    }
 
     public static bool Same(string first, string second) =>
         string.Equals(first, second, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);

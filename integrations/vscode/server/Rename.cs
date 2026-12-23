@@ -16,6 +16,13 @@ internal static class Rename
 
     public static async Task<object> ApplyAsync(Workspace workspace, Analysis analysis, int offset, string newName, CancellationToken cancellationToken)
     {
+        workspace.Forget();
+        analysis = await workspace.AnalyseAsync(analysis.Document, cancellationToken).ConfigureAwait(false);
+        if (analysis.Program is null)
+        {
+            throw new BadRequestException(analysis.Problem ?? "The file could not be read.");
+        }
+
         (FileIndex index, SyntaxToken token, string key) = Subject(analysis, offset);
         string oldName = index.TextOf(token);
         if (newName == oldName)
@@ -23,13 +30,14 @@ internal static class Rename
             return new { changes = new Dictionary<string, object>() };
         }
 
-        CheckName(newName, token.Kind, index.Resolve(token) is FunctionSymbol);
+        List<Bindings> programs = [new Bindings(analysis)];
+        Symbol? symbol = programs[0].SymbolOf(index, token);
+        CheckName(newName, token.Kind, symbol is FunctionSymbol);
         string folder = Path.GetDirectoryName(analysis.Document.Path)!;
         IReadOnlyList<OpenDocument> open = workspace.Documents;
-        List<Bindings> programs = [new Bindings(analysis)];
-        if (index.Resolve(token) is not LocalSymbol)
+        if (symbol is not LocalSymbol)
         {
-            foreach (OpenDocument document in await workspace.MentioningAsync(folder, oldName, cancellationToken).ConfigureAwait(false))
+            foreach (OpenDocument document in await FilesAsync(workspace, folder, oldName, cancellationToken).ConfigureAwait(false))
             {
                 if (Places.Same(document.Path, analysis.Document.Path))
                 {
@@ -43,6 +51,13 @@ internal static class Rename
         }
 
         HashSet<string> family = Family(programs, key);
+        if (programs.SelectMany(static program => program.Unlinked()).Any(family.Contains))
+        {
+            throw new BadRequestException(programs.Any(static program => program.Analysis.UsesPackages)
+                ? $"'{oldName}' may be required by an interface from a package, so it cannot be renamed here."
+                : $"'{oldName}' may be required by an interface that Agni cannot find. Fix the mistakes in the file first.");
+        }
+
         var edits = new Dictionary<string, (SourceFile File, SortedSet<int> Starts)>(Places.Paths);
         var affected = new List<Bindings>();
         foreach (Bindings program in programs)
@@ -65,7 +80,7 @@ internal static class Rename
 
             if (used)
             {
-                CheckUnknown(program, oldName, token.Kind);
+                CheckUnknown(program, oldName, token.Kind, symbol);
                 affected.Add(program);
             }
         }
@@ -77,11 +92,31 @@ internal static class Rename
             throw new BadRequestException("A file changed during the rename. Try again.");
         }
 
+        foreach ((string path, (SourceFile file, _)) in edits.Where(edit => workspace.Find(edit.Key) is null))
+        {
+            if (!await Workspace.IsSavedAsync(new OpenDocument(workspace.UriOf(path), path, file), cancellationToken).ConfigureAwait(false))
+            {
+                throw new BadRequestException("A file changed during the rename. Try again.");
+            }
+        }
+
         return new
         {
             changes = edits.ToDictionary(edit => workspace.UriOf(edit.Key), edit => edit.Value.Starts
                 .Select(start => new { range = Places.Of(edit.Value.File, new TextSpan(start, oldName.Length)), newText = newName }).ToArray()),
         };
+    }
+
+    private static async Task<IReadOnlyList<OpenDocument>> FilesAsync(Workspace workspace, string folder, string name, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await workspace.MentioningAsync(folder, name, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new BadRequestException("The folder of this file cannot be read, so other uses of the name cannot be found.");
+        }
     }
 
     private static (FileIndex Index, SyntaxToken Token, string Key) Subject(Analysis analysis, int offset)
@@ -108,6 +143,7 @@ internal static class Rename
 
         throw new BadRequestException(index.ModuleOf(token) is not null
             ? $"'{name}' is the name of a file. Rename the file and its 'use' lines instead."
+            : bindings.IsPackageName(token) ? $"'{name}' belongs to a package, so it cannot be renamed here."
             : index.File.HasErrors ? $"Agni cannot tell what '{name}' is. Fix the mistakes in this file first."
             : $"'{name}' is not declared in your files, so it cannot be renamed.");
     }
@@ -149,13 +185,14 @@ internal static class Rename
         return family;
     }
 
-    private static void CheckUnknown(Bindings program, string name, TokenKind kind)
+    private static void CheckUnknown(Bindings program, string name, TokenKind kind, Symbol? symbol)
     {
         foreach (FileIndex file in program.Files.Where(static file => file.File.HasErrors))
         {
-            if (file.Names.FirstOrDefault(token => token.Kind == kind && file.TextOf(token) == name && program.KeyOf(file, token) is null && file.ModuleOf(token) is null) is { } unknown)
+            if (file.Names.FirstOrDefault(token => token.Kind == kind && file.TextOf(token) == name && program.MayBe(file, token, symbol)) is { } unknown)
             {
-                throw new BadRequestException($"Agni cannot tell if '{name}' at {Shown(file.Source, unknown.Span.Start)} is the same name. Fix the mistakes in that file first.");
+                throw new BadRequestException($"Agni cannot tell if '{name}' at {Shown(file.Source, unknown.Span.Start)} is the same name. "
+                    + (program.Analysis.UsesPackages ? "It may belong to a package, and Rename cannot look inside packages." : "Fix the mistakes in that file first."));
             }
         }
     }

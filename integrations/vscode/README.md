@@ -37,6 +37,7 @@ Agni itself is inside the extension, so nothing else has to be installed.
 - **Rename** (F2) changes a name everywhere it is used in the file and in the other files of its folder, but not in
   comments or plain text. It refuses, and says why, if the new name would cause a mistake or change what the
   program means. If other files are left unsaved, use **File: Save All**.
+  Renaming a function that has an approved baseline needs a new approval, and a printed record shows its new names.
 
 ## Build it from source
 
