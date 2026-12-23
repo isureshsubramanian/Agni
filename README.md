@@ -92,6 +92,20 @@ projects. So most code ships on trust.
 
 To update later, run `dotnet tool update -g Agni`.
 
+## Use it in VS Code
+
+Install [Agni for VS Code](https://marketplace.visualstudio.com/items?itemName=SureshSubramanian.agni)
+from the Marketplace, or from the command line:
+
+```sh
+code --install-extension SureshSubramanian.agni
+```
+
+It shows mistakes as you type, with one-click fixes, and the verdict beside every promise. It also
+has buttons to run a file, run its tests and verify its promises, name suggestions, go to
+definition, rename and formatting. Agni is included in the extension, so you only need the .NET 11
+SDK. The source is in [`integrations/vscode/`](integrations/vscode/README.md).
+
 ## Your first project
 
 ### 1. Create a project
