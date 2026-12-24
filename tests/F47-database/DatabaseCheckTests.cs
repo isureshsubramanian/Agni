@@ -1,0 +1,217 @@
+using System.Collections;
+using System.Collections.ObjectModel;
+using System.Data;
+using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Text.Json;
+using Agni.Cli;
+using Agni.Runtime;
+using Agni.Semantics;
+using Agni.TestRunner;
+using Agni.Tests.Tooling;
+
+namespace Agni.Tests.Database;
+
+internal static class DatabaseCheckTests
+{
+    [Test]
+    private static Task Database_project_settings(CancellationToken stop)
+    {
+        (string Settings, DatabaseEngine? Engine, bool Changes, string? Error, string? Hint)[] rows =
+        [
+            ("", null, false, null, null),
+            ("[database]\nkind = \"sqlite\"", DatabaseEngine.Sqlite, false, null, null),
+            ("[database]\nkind = \"postgresql\"\nchanges = true\n[packages]\nExample = \"1.0.0\"", DatabaseEngine.Postgres, true, null, null),
+            ("[packages]\nExample = \"1.0.0\"\n[database]\nchanges = false\nkind = \"sqlserver\"", DatabaseEngine.SqlServer, false, null, null),
+            ("[databse]", null, false, "AGNI3604", "[database]"),
+            ("[database]", null, false, "AGNI3766", "Set kind"),
+            ("[database]\nkind = \"PRIVATE\"", null, false, "AGNI3766", "sqlite"),
+            ("[database]\nkind = \"sqlite\"\nchangs = true", null, false, "AGNI3765", "Use changes"),
+            ("[database]\nkind = \"sqlite\"\nchanges = \"true\"", null, false, "AGNI3767", "changes = true"),
+            ("[database]\nkind = \"sqlite\"\n[database]", null, false, "AGNI3768", "Keep one"),
+            ("[database]\nkind = \"sqlite\"\npassword = \"PRIVATE\"", null, false, "AGNI3769", "DATABASE_URL"),
+            ("kind = \"library\"\n[database]\nkind = \"sqlite\"", null, false, "AGNI3764", "library cannot use a database"),
+            ("url = \"PRIVATE\"", null, false, "AGNI3769", "DATABASE_URL"),
+        ];
+        foreach (var row in rows)
+        {
+            stop.ThrowIfCancellationRequested();
+            ProjectFileReading reading = ProjectFileReader.Read("agni.toml", row.Settings);
+            if (row.Error is null)
+            {
+                Check.True(reading.Succeeded, row.Settings);
+                Check.Equal(row.Engine, reading.Project?.Database?.Engine);
+                Check.Equal(row.Changes, reading.Project?.Database?.Changes ?? false);
+            }
+            else
+            {
+                var diagnostic = reading.Diagnostics.Single();
+                Check.Equal(row.Error, diagnostic.Code);
+                Check.Contains(row.Hint!, diagnostic.Message);
+                Check.True(!diagnostic.Message.Contains("PRIVATE", StringComparison.Ordinal), "Setting values stay out of messages.");
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    [Test]
+    private static async Task Sqlite_describes_changes_without_running_them(CancellationToken stop)
+    {
+        (string Sql, string? Projection)[] rows =
+        [
+            ("insert into item (id) values (1)", null),
+            ("insert into item (id) values (1) returning id", "select id from item"),
+            ("delete from item where id = 1 returning ' returning ' as word", "select ' returning ' as word from item"),
+            ("update main . \"some table\" set id = 1 where id = 2 returning id", "select id from main . \"some table\""),
+        ];
+        foreach (var row in rows)
+        {
+            var factory = new MetadataFactory();
+            await using DbConnection connection = factory.CreateConnection();
+            (DatabaseShape? shape, DatabaseFailure? failure) = await DatabaseStructure.Describe(connection, "sqlite", row.Sql, true, 0, stop).ConfigureAwait(false);
+            Check.Equal<string?>(null, failure?.Message);
+            Check.Equal(row.Projection is null ? 0 : 1, shape!.Columns.Count);
+            Check.Equal("explain " + row.Sql, factory.Statements[0]);
+            if (row.Projection is not null)
+            {
+                Check.Equal(row.Projection, factory.Statements[1]);
+            }
+
+            Check.True(!factory.Statements.Contains(row.Sql), "Never execute the original change.");
+        }
+    }
+
+    [Test]
+    private static async Task Database_check_reports_missing_change_table(CancellationToken stop)
+    {
+        var factory = new MetadataFactory();
+        DatabaseDriver.Use("sqlite", factory);
+        using CliKit kit = CliKit.Open("f47-k");
+        string source = Path.Combine(kit.Folder, "main.agni");
+        string description = Path.Combine(kit.Folder, DatabaseDescription.FileName);
+        await File.WriteAllTextAsync(source, "fn main() {}\n", stop).ConfigureAwait(false);
+        await File.WriteAllTextAsync(Path.Combine(kit.Folder, "agni.toml"), "[database]\nkind = \"sqlite\"\nchanges = true\n", stop).ConfigureAwait(false);
+        await File.WriteAllTextAsync(description, "previous contents", stop).ConfigureAwait(false);
+        using var output = new StringWriter(CultureInfo.InvariantCulture);
+        using var error = new StringWriter(CultureInfo.InvariantCulture);
+        string? previous = Environment.GetEnvironmentVariable("DATABASE_URL");
+        try
+        {
+            Environment.SetEnvironmentVariable("DATABASE_URL", "sqlite:pretend");
+            int code = await AgniCommandLine.RunAsync(["database", "check", source, "--json"], output, error, stop).ConfigureAwait(false);
+            Check.Equal(ExitCodes.Failures, code, output.ToString() + error.ToString());
+            using JsonDocument json = JsonDocument.Parse(output.ToString());
+            Check.Equal("AGNI3743", json.RootElement.GetProperty("diagnostics")[0].GetProperty("code").GetString());
+            Check.Contains("create table agni_changes", json.RootElement.GetProperty("setup")[0].GetString()!);
+            Check.Contains("write-ahead log", json.RootElement.GetProperty("recommendation").GetString()!);
+            Check.Equal("previous contents", await File.ReadAllTextAsync(description, stop).ConfigureAwait(false));
+            Check.Equal(2, factory.Statements.Count);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("DATABASE_URL", previous);
+        }
+    }
+
+    private sealed class MetadataFactory : DbProviderFactory
+    {
+        public List<string> Statements { get; } = [];
+
+        public override DbConnection CreateConnection() => new MetadataConnection(this);
+    }
+
+    private sealed class MetadataConnection(MetadataFactory factory) : DbConnection
+    {
+        [AllowNull]
+        public override string ConnectionString { get; set; } = "";
+        public override string Database => "pretend";
+        public override string DataSource => "pretend";
+        public override string ServerVersion => "1";
+        public override ConnectionState State => ConnectionState.Open;
+        public override void Open() { }
+        public override void Close() { }
+        public override void ChangeDatabase(string databaseName) => throw new NotSupportedException();
+        protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => throw new NotSupportedException();
+        protected override DbCommand CreateDbCommand() => new MetadataCommand(this, factory);
+    }
+
+    private sealed class MetadataCommand(DbConnection connection, MetadataFactory factory) : DbCommand
+    {
+        [AllowNull]
+        public override string CommandText { get; set; } = "";
+        public override int CommandTimeout { get; set; }
+        public override CommandType CommandType { get; set; }
+        public override bool DesignTimeVisible { get; set; }
+        public override UpdateRowSource UpdatedRowSource { get; set; }
+        protected override DbConnection? DbConnection { get; set; } = connection;
+        protected override DbTransaction? DbTransaction { get; set; }
+        protected override DbParameterCollection DbParameterCollection => throw new NotSupportedException();
+        protected override DbParameter CreateDbParameter() => throw new NotSupportedException();
+        public override void Cancel() { }
+        public override void Prepare() => throw new NotSupportedException();
+        public override int ExecuteNonQuery() => throw new NotSupportedException();
+        public override object? ExecuteScalar()
+        {
+            factory.Statements.Add(CommandText);
+            if (CommandText == "pragma journal_mode")
+            {
+                return "delete";
+            }
+
+            Check.True(CommandText.StartsWith("explain ", StringComparison.Ordinal)
+                || CommandText.StartsWith("select 1 from sqlite_schema ", StringComparison.Ordinal), "Only metadata commands may run.");
+            return null;
+        }
+
+        protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
+        {
+            factory.Statements.Add(CommandText);
+            Check.True(CommandText.StartsWith("select ", StringComparison.Ordinal), "Only a select may be described by SQLite.");
+            Check.Equal(CommandBehavior.SchemaOnly, behavior);
+            return new MetadataReader();
+        }
+    }
+    private sealed class MetadataReader : DbDataReader, IDbColumnSchemaGenerator
+    {
+        private sealed class Column : DbColumn
+        {
+            public Column() => ColumnName = "id";
+        }
+
+        public ReadOnlyCollection<DbColumn> GetColumnSchema() => new([new Column()]);
+        public override int Depth => 0;
+        public override int FieldCount => 1;
+        public override bool HasRows => false;
+        public override bool IsClosed => false;
+        public override int RecordsAffected => -1;
+        public override object this[int ordinal] => throw new NotSupportedException();
+        public override object this[string name] => throw new NotSupportedException();
+        public override bool GetBoolean(int ordinal) => throw new NotSupportedException();
+        public override byte GetByte(int ordinal) => throw new NotSupportedException();
+        public override long GetBytes(int ordinal, long dataOffset, byte[]? buffer, int bufferOffset, int length) => throw new NotSupportedException();
+        public override char GetChar(int ordinal) => throw new NotSupportedException();
+        public override long GetChars(int ordinal, long dataOffset, char[]? buffer, int bufferOffset, int length) => throw new NotSupportedException();
+        public override string GetDataTypeName(int ordinal) => throw new NotSupportedException();
+        public override DateTime GetDateTime(int ordinal) => throw new NotSupportedException();
+        public override decimal GetDecimal(int ordinal) => throw new NotSupportedException();
+        public override double GetDouble(int ordinal) => throw new NotSupportedException();
+        public override IEnumerator GetEnumerator() => throw new NotSupportedException();
+        public override Type GetFieldType(int ordinal) => throw new NotSupportedException();
+        public override float GetFloat(int ordinal) => throw new NotSupportedException();
+        public override Guid GetGuid(int ordinal) => throw new NotSupportedException();
+        public override short GetInt16(int ordinal) => throw new NotSupportedException();
+        public override int GetInt32(int ordinal) => throw new NotSupportedException();
+        public override long GetInt64(int ordinal) => throw new NotSupportedException();
+        public override string GetName(int ordinal) => throw new NotSupportedException();
+        public override int GetOrdinal(string name) => throw new NotSupportedException();
+        public override string GetString(int ordinal) => throw new NotSupportedException();
+        public override object GetValue(int ordinal) => throw new NotSupportedException();
+        public override int GetValues(object[] values) => throw new NotSupportedException();
+        public override bool IsDBNull(int ordinal) => throw new NotSupportedException();
+        public override bool NextResult() => false;
+        public override bool Read() => false;
+    }
+
+}

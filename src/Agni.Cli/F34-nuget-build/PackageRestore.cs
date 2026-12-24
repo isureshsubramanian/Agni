@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
 using Agni.Diagnostics;
+using Agni.Emit;
 
 namespace Agni.Cli;
 
@@ -15,7 +16,8 @@ internal sealed record RestoredPackage(
     string Archive,
     IReadOnlyList<string> Dependencies,
     IReadOnlyList<string> References,
-    IReadOnlyList<string> Runtime);
+    IReadOnlyList<string> Runtime,
+    IReadOnlyList<PackageRuntimeAsset> Assets);
 
 internal sealed record RestoreOutcome(IReadOnlyList<RestoredPackage> Packages, IReadOnlyList<string> Problems);
 
@@ -238,7 +240,8 @@ internal static class PackageRestore
                 ? [.. needed.EnumerateObject().Select(static d => d.Name)]
                 : [];
             packages.Add(new RestoredPackage(name, version, hash, nupkg, dependencies,
-                Assets(entry.Value, "compile", packageFolder), Assets(entry.Value, "runtime", packageFolder)));
+                Assets(entry.Value, "compile", packageFolder), Assets(entry.Value, "runtime", packageFolder),
+                RuntimeAssets(entry.Value, packageFolder)));
         }
 
         return problems.Count > 0 ? new RestoreOutcome([], problems) : new RestoreOutcome(packages, []);
@@ -253,6 +256,51 @@ internal static class PackageRestore
                 .Select(item => Path.GetFullPath(Path.Combine(packageFolder, item.Replace('/', Path.DirectorySeparatorChar))))
                 .Order(StringComparer.Ordinal)]
             : [];
+
+    private static PackageRuntimeAsset[] RuntimeAssets(JsonElement entry, string folder)
+    {
+        var assets = new List<PackageRuntimeAsset>();
+        foreach (string group in new[] { "runtime", "native", "resource", "runtimeTargets" })
+        {
+            if (!entry.TryGetProperty(group, out JsonElement items))
+            {
+                continue;
+            }
+
+            foreach (JsonProperty item in items.EnumerateObject())
+            {
+                string fileName = Path.GetFileName(item.Name);
+                if (fileName == Placeholder)
+                {
+                    continue;
+                }
+
+                string? rid = group == "runtimeTargets" ? Text(item.Value, "rid") : null;
+                string? kind = group == "runtimeTargets" ? Text(item.Value, "assetType") : group;
+                string? locale = Text(item.Value, "locale");
+                if (kind is not ("runtime" or "native" or "resource") || (group == "runtimeTargets" && rid is null))
+                {
+                    continue;
+                }
+
+                string source = Path.GetFullPath(Path.Combine(folder, item.Name));
+                string local = rid is not null ? item.Name : locale is not null ? locale + "/" + fileName : fileName;
+                if (!SafeRelativePath(item.Name) || !SafeRelativePath(local))
+                {
+                    throw new FormatException("Restore returned an invalid runtime file path.");
+                }
+
+                assets.Add(new PackageRuntimeAsset(source, item.Name, local, kind, rid, locale));
+            }
+        }
+
+        return [.. assets];
+    }
+
+    private static bool SafeRelativePath(string path) =>
+        !path.Contains('\\', StringComparison.Ordinal)
+        && !path.Contains(':', StringComparison.Ordinal)
+        && path.Split('/').All(static segment => segment is not ("" or "." or ".."));
 
     private static async Task<(int ExitCode, string Output)> RunRestoreAsync(string restoreProject, string folder, bool refresh, CancellationToken cancellationToken)
     {

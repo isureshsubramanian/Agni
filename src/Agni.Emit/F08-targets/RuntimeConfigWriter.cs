@@ -5,7 +5,9 @@ namespace Agni.Emit;
 
 public static class RuntimeConfigWriter
 {
-    public static string Write(TargetProfile profile)
+    public static string Write(TargetProfile profile) => Write(profile, invariantGlobalization: true);
+
+    internal static string Write(TargetProfile profile, bool invariantGlobalization)
     {
         ArgumentNullException.ThrowIfNull(profile);
         using var stream = new MemoryStream();
@@ -19,7 +21,7 @@ public static class RuntimeConfigWriter
             writer.WriteString("version", profile.FrameworkMinimumVersion);
             writer.WriteEndObject();
             writer.WriteStartObject("configProperties");
-            writer.WriteBoolean("System.Globalization.Invariant", true);
+            writer.WriteBoolean("System.Globalization.Invariant", invariantGlobalization);
             writer.WriteEndObject();
             writer.WriteEndObject();
             writer.WriteEndObject();

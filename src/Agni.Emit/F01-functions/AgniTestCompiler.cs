@@ -102,18 +102,37 @@ public static class AgniTestCompiler
             return Refuse(diagnostics, writer.Problems);
         }
 
+        PackageLibrarySet libraries = PackageLibraries.Current;
+        writer.Value.InvariantGlobalization = !PackageRuntime.NeedsCultures(libraries.PortableRuntime);
+        string publicationFolder = OutputLock.ResolveOutputFolder(outputFolder);
+        string lockPath = Path.Combine(publicationFolder, ".agni", "test.lock");
+        using IDisposable exclusive = await OutputLock.TakeAsync(lockPath, null, cancellationToken).ConfigureAwait(false);
+        string staging = OutputFiles.Stage(publicationFolder);
         try
         {
             ProgramFiles written = await OutputFiles.WriteAsync(outputFolder,
-                token => writer.Value.SaveAsync(outputFolder, token), cancellationToken).ConfigureAwait(false);
-            string runtimeCopy = Path.Combine(outputFolder, AgniCompiler.RuntimeLibraryName);
+                token => writer.Value.SaveAsync(staging, token), cancellationToken).ConfigureAwait(false);
+            string runtimeCopy = Path.Combine(staging, AgniCompiler.RuntimeLibraryName);
             await OutputFiles.CopyRuntimeAsync(runtimeLibraryPath, runtimeCopy, cancellationToken).ConfigureAwait(false);
-            await PackageLibraries.CopyRuntimeAsync(outputFolder, cancellationToken).ConfigureAwait(false);
+            await PackageLibraries.CopyRuntimeAsync(publicationFolder, staging, written.ProgramPath, profile, libraries, cancellationToken).ConfigureAwait(false);
+            OutputFiles.Commit(staging, publicationFolder, libraries.PortableRuntime.Count == 0 ? PackageRuntime.ManifestName(written.ProgramPath) : null);
+            written = new ProgramFiles(
+                Path.Combine(outputFolder, Path.GetFileName(written.ProgramPath)),
+                Path.Combine(outputFolder, Path.GetFileName(written.PdbPath)),
+                Path.Combine(outputFolder, Path.GetFileName(written.RuntimeConfigPath)));
             return new TestBuild(diagnostics, [], written, names, Refused: false) { TestFiles = files };
+        }
+        catch (PackageRuntimeConflictException exception)
+        {
+            return Refuse(diagnostics, [exception.Message]);
         }
         catch (RuntimeAssetReadException exception)
         {
             return Refuse(diagnostics, [exception.Message]) with { RuntimeAssetProblem = exception.Message };
+        }
+        finally
+        {
+            OutputFiles.Remove(staging);
         }
     }
 

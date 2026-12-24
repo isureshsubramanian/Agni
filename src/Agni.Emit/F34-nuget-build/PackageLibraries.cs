@@ -8,7 +8,15 @@ public sealed class PackageLibrarySet
 
     public IReadOnlyList<string> Runtime { get; private set; } = [];
 
-    public bool IsEmpty => References.Count == 0 && Runtime.Count == 0;
+    internal IReadOnlyList<PackageRuntimeGroup> PortableRuntime { get; private set; } = [];
+
+    public void UsePortableRuntime(IReadOnlyList<PackageRuntimeGroup> packages)
+    {
+        ArgumentNullException.ThrowIfNull(packages);
+        PortableRuntime = [.. packages];
+    }
+
+    public bool IsEmpty => References.Count == 0 && Runtime.Count == 0 && PortableRuntime.Count == 0;
 
     public void Use(IReadOnlyList<string> references, IReadOnlyList<string> runtime)
     {
@@ -16,6 +24,7 @@ public sealed class PackageLibrarySet
         ArgumentNullException.ThrowIfNull(runtime);
         References = [.. references];
         Runtime = [.. runtime];
+        PortableRuntime = [];
     }
 }
 
@@ -55,23 +64,36 @@ public static class PackageLibraries
     internal static IReadOnlyList<string> CatalogLibraries(string runtimeLibraryPath, PackageLibrarySet libraries) =>
         [runtimeLibraryPath, .. libraries.References];
 
-    internal static Task CopyRuntimeAsync(string outputFolder, CancellationToken cancellationToken) =>
-        CopyRuntimeAsync(outputFolder, Current, cancellationToken);
-
-    internal static Task CopyRuntimeAsync(string outputFolder, PackageLibrarySet libraries, CancellationToken cancellationToken) =>
-        CopyRuntimeAsync(outputFolder, outputFolder, libraries, cancellationToken);
-
-    internal static async Task CopyRuntimeAsync(string outputFolder, string writeFolder, PackageLibrarySet libraries, CancellationToken cancellationToken)
+    internal static async Task CopyRuntimeAsync(string outputFolder, string writeFolder, string programPath,
+        TargetProfile profile, PackageLibrarySet libraries, CancellationToken cancellationToken)
     {
-        foreach (string library in libraries.Runtime)
+        var files = libraries.Runtime.ToDictionary(static path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
+        foreach (PackageRuntimeAsset asset in libraries.PortableRuntime.SelectMany(static package => package.Assets))
         {
-            string target = Path.Combine(outputFolder, Path.GetFileName(library));
-            if (string.Equals(Path.GetFullPath(target), Path.GetFullPath(library), StringComparison.Ordinal))
+            if (!files.TryAdd(asset.LocalPath, asset.Source)
+                && !string.Equals(files[asset.LocalPath], asset.Source, StringComparison.Ordinal))
+            {
+                throw new PackageRuntimeConflictException();
+            }
+        }
+
+        foreach ((string localPath, string source) in files)
+        {
+            string target = Path.Combine(outputFolder, localPath);
+            if (string.Equals(Path.GetFullPath(target), Path.GetFullPath(source), StringComparison.Ordinal))
             {
                 continue;
             }
 
-            await OutputFiles.CopyRuntimeAsync(library, Path.Combine(writeFolder, Path.GetFileName(library)), cancellationToken).ConfigureAwait(false);
+            await OutputFiles.CopyRuntimeAsync(source, Path.Combine(writeFolder, localPath), cancellationToken).ConfigureAwait(false);
+        }
+
+        if (libraries.PortableRuntime.Count > 0)
+        {
+            await PackageRuntime.WriteAsync(writeFolder, programPath, profile, libraries.PortableRuntime, cancellationToken).ConfigureAwait(false);
         }
     }
 }
+
+internal sealed class PackageRuntimeConflictException()
+    : InvalidOperationException("Packages need different runtime files at the same location. Choose compatible package versions.");

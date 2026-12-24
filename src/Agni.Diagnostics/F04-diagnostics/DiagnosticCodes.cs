@@ -1781,12 +1781,67 @@ public static class DiagnosticCodes
         "Invalid generic .NET binding",
         "Match the .NET generic signature and use supported type arguments.");
 
+    public static readonly DiagnosticCodeInfo DatabaseProjectRequired = new(
+        "AGNI3740",
+        "Add a [database] section to agni.toml",
+        "Add a [database] section to agni.toml.");
+
+    public static readonly DiagnosticCodeInfo DatabaseCheckConnection = new(
+        "AGNI3741",
+        "Check DATABASE_URL and make sure the database is available",
+        "Check DATABASE_URL and make sure the database is available.");
+
+    public static readonly DiagnosticCodeInfo DatabaseCommandMismatch = new(
+        "AGNI3742",
+        "Check the command and its types against the database",
+        "Check the command and its types against the database.");
+
+    public static readonly DiagnosticCodeInfo DatabaseChangeRecordRequired = new(
+        "AGNI3743",
+        "Ask the database owner to set up agni_changes",
+        "Ask the database owner to set up agni_changes.");
+
+    public static readonly DiagnosticCodeInfo DatabaseDescriptionNotWritten = new(
+        "AGNI3744",
+        "Check that Agni can write agni.database.json",
+        "Check that Agni can write agni.database.json.");
+
     public static readonly DiagnosticCodeInfo DatabaseCommandNotApproved = new(
         "AGNI3755",
         "Database command not approved",
         "A person approves every database command once, before agni build, run or test uses it. This one is new, or its text or "
         + "use changed since the approval. Ask a person to read the command shown and to run 'agni contracts name.agni --approve'. "
         + "Moving an approved command to another place needs no new approval.");
+
+    public static readonly DiagnosticCodeInfo ProjectDatabaseInLibrary = new(
+        "AGNI3764",
+        "Database settings in a library",
+        "Only a program can use a database. Remove [database] from the library's agni.toml, and put it in the agni.toml of the program that uses the library.");
+
+    public static readonly DiagnosticCodeInfo ProjectDatabaseUnknownKey = new(
+        "AGNI3765",
+        "Use kind or changes under [database]",
+        "Use kind or changes under [database].");
+
+    public static readonly DiagnosticCodeInfo ProjectDatabaseKindInvalid = new(
+        "AGNI3766",
+        "Set kind to \"sqlite\", \"postgresql\" or \"sqlserver\" under [database]",
+        "Set kind to \"sqlite\", \"postgresql\" or \"sqlserver\" under [database].");
+
+    public static readonly DiagnosticCodeInfo ProjectDatabaseChangesInvalid = new(
+        "AGNI3767",
+        "Write changes = true or changes = false",
+        "Write changes = true or changes = false.");
+
+    public static readonly DiagnosticCodeInfo ProjectDatabaseSectionRepeated = new(
+        "AGNI3768",
+        "Keep one [database] section",
+        "Keep one [database] section.");
+
+    public static readonly DiagnosticCodeInfo ProjectDatabaseCredentials = new(
+        "AGNI3769",
+        "Put the connection address in DATABASE_URL",
+        "Put the connection address in DATABASE_URL.");
 
     public static readonly DiagnosticCodeInfo DatabaseForeignBlock = new(
         "AGNI3770",
@@ -2088,7 +2143,18 @@ public static class DiagnosticCodes
         FileNotWritten,
         RuntimeVersionMixed,
         ForeignGenericBinding,
+        DatabaseProjectRequired,
+        DatabaseCheckConnection,
+        DatabaseCommandMismatch,
+        DatabaseChangeRecordRequired,
+        DatabaseDescriptionNotWritten,
         DatabaseCommandNotApproved,
+        ProjectDatabaseInLibrary,
+        ProjectDatabaseUnknownKey,
+        ProjectDatabaseKindInvalid,
+        ProjectDatabaseChangesInvalid,
+        ProjectDatabaseSectionRepeated,
+        ProjectDatabaseCredentials,
         DatabaseForeignBlock,
         DatabasePackageUse,
         DatabaseForeignSignature,

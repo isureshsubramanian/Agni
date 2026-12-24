@@ -36,6 +36,7 @@ public static class CommandCatalog
                 new("--log-entry-file", null, "log the resolved input file during an SDK build; requires --msbuild"),
                 new("--get-target-name", null, "print the assembly name without building; requires --msbuild and --assembly-name"),
             ], "[path]"),
+        new("database", "check commands against the database", "F47", [], "check <file.agni>"),
         new("run", "build and run a program", "F02", [], "<file.agni>"),
         new("test", "run the tests of a project", "F03",
             [

@@ -114,9 +114,9 @@ public static class AssistLoop
         byte[] startBytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
         string original = new SingleFileCommands.SourceInput(path, startBytes).Text;
         (SingleFileCommands.ProjectFound? project, _) = await SingleFileCommands.ProjectForAsync(path, cancellationToken).ConfigureAwait(false);
-        if (project is { File.Kind: ProjectFileReader.LibraryKind })
+        if (project is { File.Kind: ProjectFileReader.LibraryKind } or { DatabaseSettings: not null })
         {
-            ProjectTarget.UseProject(project.File, project.FullPath, project.ShownPath, project.Text);
+            ProjectTarget.UseProject(project.File, project.FullPath, project.ShownPath, project.Text, project.DatabaseSettings);
         }
 
         CheckedProgram start = await ProgramCommands.LoadAsync(path, original, cancellationToken).ConfigureAwait(false);

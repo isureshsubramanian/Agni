@@ -167,18 +167,25 @@ internal static class AddCommand
     {
         int bom = text.StartsWith('\uFEFF') ? 1 : 0;
         var source = new SourceFile(path, text[bom..]);
-        bool hasSection = false;
+        bool inPackages = false;
+        int? packagesEnd = null;
         for (int line = 1; line <= source.LineCount; line++)
         {
             TextSpan span = source.GetLineSpan(line);
             ReadOnlySpan<char> row = source.Text.AsSpan(span.Start, span.Length);
-            if (row.TrimStart().StartsWith("[", StringComparison.Ordinal))
+            ReadOnlySpan<char> trimmed = row.Trim();
+            if (trimmed.StartsWith("[", StringComparison.Ordinal))
             {
-                hasSection = true;
+                inPackages = trimmed[1..^1].Trim().SequenceEqual(ProjectFileReader.PackagesSection);
+            }
+
+            if (inPackages)
+            {
+                packagesEnd = bom + (line < source.LineCount ? source.GetLineSpan(line + 1).Start : source.Text.Length);
             }
 
             int equals = row.IndexOf('=');
-            if (hasSection && existing is not null && equals > 0 && row[..equals].Trim().Equals(existing.Name, StringComparison.OrdinalIgnoreCase))
+            if (inPackages && existing is not null && equals > 0 && row[..equals].Trim().Equals(existing.Name, StringComparison.OrdinalIgnoreCase))
             {
                 int quote = row[(equals + 1)..].IndexOf('"');
                 int start = equals + 2 + quote;
@@ -201,9 +208,15 @@ internal static class AddCommand
         string newline = breakAt < 0 ? "\n" : text.AsSpan(breakAt).StartsWith("\r\n", StringComparison.Ordinal) ? "\r\n" : text[breakAt].ToString();
         bool endsWithBreak = text.EndsWith('\n') || text.EndsWith('\r');
         string separator = text.Length == bom || endsWithBreak ? string.Empty : newline;
-        string header = hasSection ? string.Empty : "[packages]" + newline;
+        string setting = name + " = \"" + version + "\"";
+        if (packagesEnd is int end && end < text.Length)
+        {
+            return text.Insert(end, setting + newline);
+        }
+
+        string header = packagesEnd is null ? "[packages]" + newline : string.Empty;
         string ending = text.Length == bom || endsWithBreak ? newline : string.Empty;
-        return text + separator + header + name + " = \"" + version + "\"" + ending;
+        return text + separator + header + setting + ending;
     }
 
     private static async Task PublishAsync(string workspace, string path, byte[] original, string updated, string lockPath,

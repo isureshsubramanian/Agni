@@ -121,13 +121,14 @@ public static class AgniCompiler
         tree.Root.ChildNodes().Any(node => node.Kind == SyntaxKind.UseLine && !node.ChildNodes().Any());
 
     public static Task<CheckedProgram> LoadProgramAsync(SourceFile entry, TargetProfile profile, string dotnetRoot, CancellationToken cancellationToken,
-        IReadOnlyList<PackageContractModule>? contracts = null, IReadOnlyDictionary<string, string>? sources = null) =>
-        LoadProgramAsync(entry, profile, dotnetRoot, PackageLibraries.Current, cancellationToken, contracts, sources);
+        IReadOnlyList<PackageContractModule>? contracts = null, IReadOnlyDictionary<string, string>? sources = null, DatabaseSettings? databaseSettings = null) =>
+        LoadProgramAsync(entry, profile, dotnetRoot, PackageLibraries.Current, cancellationToken, contracts, sources, databaseSettings);
 
     private static async Task<CheckedProgram> LoadProgramAsync(SourceFile entry, TargetProfile profile, string dotnetRoot,
         PackageLibrarySet libraries, CancellationToken cancellationToken, IReadOnlyList<PackageContractModule>? contracts = null,
-        IReadOnlyDictionary<string, string>? sources = null)
+        IReadOnlyDictionary<string, string>? sources = null, DatabaseSettings? databaseSettings = null)
     {
+        _ = databaseSettings;
         CheckedProgram program = await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, contracts: contracts, sources: sources).ConfigureAwait(false);
         if (!program.Files.Values.Any(file => ForeignCheck.HasBindings(file.Tree)))
         {
@@ -275,6 +276,7 @@ public static class AgniCompiler
             writer.Value.AddResource(resource.Name, resource.Content);
         }
 
+        writer.Value.InvariantGlobalization = !PackageRuntime.NeedsCultures(libraries.PortableRuntime);
         string publicationFolder = OutputLock.ResolveOutputFolder(outputFolder);
         using IDisposable exclusive = await OutputLock.TakeAsync(
             options.LockPath ?? OutputLock.PathBeside(publicationFolder), options.Waiting, cancellationToken).ConfigureAwait(false);
@@ -295,15 +297,15 @@ public static class AgniCompiler
                 await OutputFiles.CopyRuntimeAsync(runtimeLibraryPath, Path.Combine(staging, RuntimeLibraryName), cancellationToken).ConfigureAwait(false);
             }
 
-            await PackageLibraries.CopyRuntimeAsync(publicationFolder, staging, libraries, cancellationToken).ConfigureAwait(false);
-            OutputFiles.Commit(staging, publicationFolder);
+            await PackageLibraries.CopyRuntimeAsync(publicationFolder, staging, staged.ProgramPath, profile, libraries, cancellationToken).ConfigureAwait(false);
+            OutputFiles.Commit(staging, publicationFolder, libraries.PortableRuntime.Count == 0 ? PackageRuntime.ManifestName(staged.ProgramPath) : null);
             var files = new ProgramFiles(
                 Path.Combine(outputFolder, Path.GetFileName(staged.ProgramPath)),
                 Path.Combine(outputFolder, Path.GetFileName(staged.PdbPath)),
                 Path.Combine(outputFolder, Path.GetFileName(staged.RuntimeConfigPath)));
             return new CompileResult(diagnostics, [], files, runtimeCopy);
         }
-        catch (RuntimeAssetReadException exception)
+        catch (Exception exception) when (exception is RuntimeAssetReadException or PackageRuntimeConflictException)
         {
             return Refused(diagnostics, [exception.Message]);
         }
