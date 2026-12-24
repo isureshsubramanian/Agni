@@ -58,7 +58,10 @@ public sealed record SheetPromise(string Kind, string Text, Verdict Verdict, str
     public IReadOnlyList<SheetHelper> Helpers { get; init; } = [];
 }
 
-public sealed record SheetHelper(string Name, string Key);
+public sealed record SheetHelper(string Name, string Key)
+{
+    public bool IsTypeRule { get; init; }
+}
 
 public sealed record SheetFunction(
     string Name,

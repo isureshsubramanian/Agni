@@ -38,6 +38,26 @@ internal static class LockCliTests
                 }),
             ], cancellationToken);
 
+    private static async Task NoticedAsync(
+        string folder, string changedFile, (string Name, string Text)[] files, string before, string after, string expected, CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open(folder);
+        foreach ((string name, string text) in files)
+        {
+            await kit.WriteAsync(name, text, cancellationToken).ConfigureAwait(false);
+        }
+
+        ProcessResult approval = await kit.AgniAsync(cancellationToken, "contracts", "app.agni", "--approve").ConfigureAwait(false);
+        Check.Equal(0, approval.ExitCode, approval.Error);
+        ProcessResult approved = await kit.AgniAsync(cancellationToken, "check", "app.agni").ConfigureAwait(false);
+        Check.Equal(0, approved.ExitCode, approved.Error);
+        string changed = files.Single(file => file.Name == changedFile).Text.Replace(before, after, StringComparison.Ordinal);
+        await kit.WriteAsync(changedFile, changed, cancellationToken).ConfigureAwait(false);
+        ProcessResult weaker = await kit.AgniAsync(cancellationToken, "check", "app.agni").ConfigureAwait(false);
+        Check.Equal(1, weaker.ExitCode, "the change is noticed: " + weaker.Output);
+        Check.Contains(expected, weaker.Error);
+    }
+
     [Test(Smoke = true)]
     private static Task Commands_enforce_the_approval_lock(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
@@ -60,6 +80,27 @@ internal static class LockCliTests
                         Check.Contains("gone.agni", result.Error);
                         Check.Contains("gone.baseline.json", result.Error);
                     }
+                }),
+                ("a broken promise of an interface is noticed", static token => NoticedAsync("f17-interface-verdict", "app.agni",
+                    [("app.agni", "interface Priced {\n    fn price() -> Int\n        ensures result >= 10\n}\n\nrecord Mug: Priced {\n    fn price() -> Int {\n        return 25\n    }\n}\n\nfn main() {\n    let m = Mug\n    print(\"{m.price()}\")\n}\n")],
+                    "return 25", "return 9", "AGNI3043", token)),
+                ("a weaker type rule of another file is noticed through from", static token => NoticedAsync("f17-far-rule", "limits.agni",
+                    [("limits.agni", "pub type Hundreds = Int where value >= 100 and value <= 1000\n"),
+                        ("app.agni", "use limits\n\nfn fits(n: Int) -> Bool {\n    return match limits.Hundreds.from(n) {\n        Ok(_) => true\n        Err(_) => false\n    }\n}\n\nfn pay(n: Int) -> Int\n    requires n >= 100 and n <= 1000\n    ensures fits(result)\n{\n    return n\n}\n\nfn main() {\n    print(\"{pay(150)}\")\n}\n")],
+                    ">= 100", ">= -9", "limits.Hundreds, which changed", token)),
+                ("an older approval without the helpers of a type rule stays valid", static async token =>
+                {
+                    using CliKit kit = CliKit.Open("f17-older-rule");
+                    await kit.WriteAsync("limits.agni", "fn enough(v: Int) -> Bool {\n    return v >= 100\n}\n\npub type Hundreds = Int where enough(value)\n", token).ConfigureAwait(false);
+                    await kit.WriteAsync("app.agni", "use limits\n\nfn fits(n: Int) -> Bool {\n    return match limits.Hundreds.from(n) {\n        Ok(_) => true\n        Err(_) => false\n    }\n}\n\nfn pay(n: Int) -> Int\n    requires n >= 100\n    ensures fits(result)\n{\n    return n\n}\n\nfn main() {\n    print(\"{pay(150)}\")\n}\n", token).ConfigureAwait(false);
+                    JsonNode sheet = JsonNode.Parse(await ApproveAsync(kit, "app", token).ConfigureAwait(false))!;
+                    JsonArray helpers = sheet["functions"]!.AsArray().Single(f => (string?)f!["name"] == "pay")!["promises"]!.AsArray()[1]!["helpers"]!.AsArray();
+                    Check.Equal("fits, limits.Hundreds, limits.enough", string.Join(", ", helpers.Select(static h => (string?)h!["name"])), "the helpers now");
+                    helpers.RemoveAt(2);
+                    helpers.RemoveAt(1);
+                    await kit.WriteAsync("app.baseline.json", sheet.ToJsonString(), token).ConfigureAwait(false);
+                    ProcessResult older = await kit.AgniAsync(token, "check", "app.agni").ConfigureAwait(false);
+                    Check.Equal(0, older.ExitCode, older.Error);
                 }),
                 ("a promise of an interface in another file can be approved", static async token =>
                 {

@@ -200,6 +200,7 @@ internal static class KeeperProvedTests
             [
                 ("fn small(n: Int) -> Bool\n    ensures result and n <= 1000\n{\n    return true\n}\n\n", "small(held)"),
                 ("fn size(n: Int) -> Int\n    ensures result == 1 and n <= 1000\n{\n    return 1\n}\n\n", "held > -5 and size(held) == 1"),
+                ("type Few = Int where value >= 1 and value <= 100\n\nfn few(n: Int) -> Few {\n    return n\n}\n\n", "few(held) >= 1"),
             ])
             {
                 CoreProgram program = CoreKit.Lower(helper + "keeper Bag {\n    var held: Int\n\n    invariant " + rule + "\n}\n\n"

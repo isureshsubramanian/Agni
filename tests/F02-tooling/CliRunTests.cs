@@ -29,8 +29,14 @@ internal static class CliRunTests
 
     private static async Task Program_stops_when_its_output_is_closed(CancellationToken cancellationToken)
     {
+        await StopsWhenClosedAsync("fn main() {\n    while true {\n        print(\"line\")\n    }\n}\n", cancellationToken).ConfigureAwait(false);
+        await StopsWhenClosedAsync("foreign \"System.Threading.Thread\" {\n    fn Sleep(milliseconds_timeout: Int)\n}\n\nfn main() {\n    print(\"line\")\n    Sleep(500)\n    print(\"unread\")\n    assert 1 == 2\n}\n", cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task StopsWhenClosedAsync(string program, CancellationToken cancellationToken)
+    {
         using CliKit kit = CliKit.Open("closed-output");
-        string source = await kit.WriteAsync("main.agni", "fn main() {\n    while true {\n        print(\"line\")\n    }\n}\n", cancellationToken).ConfigureAwait(false);
+        string source = await kit.WriteAsync("main.agni", program, cancellationToken).ConfigureAwait(false);
         var start = new ProcessStartInfo(ProcessRun.DotnetPath())
         {
             UseShellExecute = false,

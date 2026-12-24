@@ -623,7 +623,8 @@ internal sealed partial class Walker
 
         bool neverRuns = (proving || measuring is not null) && !callee.IsLemma;
         Formula fits = neverRuns ? InputsFit(values, path) : Formula.True;
-        Sym result = promise || proving
+        bool noted = promisedInCheck is not null && callee.ReturnRange is not null && callee.Library is null;
+        Sym result = promise || proving || (noted && ignoresPromises)
             ? Fresh(call.Type, callee.Name.Replace('.', '_') + "_result", path, 0)
             : FreshReal(call.Type, callee.ReturnRange, callee.Name.Replace('.', '_') + "_result", path);
         if (!promise && !proving)
@@ -641,7 +642,7 @@ internal sealed partial class Walker
             ? [.. callee.InheritedPromises.Where(p => p.Kind != CorePromiseKind.Ensures || provider.ProvedEnsures.Contains(p.Text, StringComparer.Ordinal))]
             : callee.InheritedPromises;
         bool ignored = false;
-        if (promisedInCheck is not null && callee.Promises.Concat(inherited).Any(static p => p.Kind == CorePromiseKind.Ensures))
+        if (promisedInCheck is not null && (noted || callee.Promises.Concat(inherited).Any(static p => p.Kind == CorePromiseKind.Ensures)))
         {
             promisedInCheck.Add(callee.Name);
             ignored = ignoresPromises;
