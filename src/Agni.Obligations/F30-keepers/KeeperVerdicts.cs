@@ -100,6 +100,9 @@ public static class KeeperVerdicts
             return result with { Proved = false, Reason = reason, Certificate = null };
         }
 
+        bool Fits(CoreFunction function) => Verifier.RangeFitsOf(function).All(check =>
+            results.Any(r => ReferenceEquals(r.Obligation.Check, check)) && results.Where(r => ReferenceEquals(r.Obligation.Check, check)).All(static r => r.Proved));
+
         string? Unproved(string callee)
         {
             if (known.TryGetValue(callee, out string? open))
@@ -116,8 +119,9 @@ public static class KeeperVerdicts
                     continue;
                 }
 
-                if (function.Promises.Concat(function.InheritedPromises).Any(static p => p.Kind == CorePromiseKind.Ensures)
+                if ((function.Promises.Concat(function.InheritedPromises).Any(static p => p.Kind == CorePromiseKind.Ensures)
                     && !(proved[name].Any() && proved[name].All(static p => p)))
+                    || (function.ReturnRange is not null && !Fits(function)))
                 {
                     open = name;
                 }

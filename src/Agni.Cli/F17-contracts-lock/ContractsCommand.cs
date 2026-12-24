@@ -603,10 +603,11 @@ internal static class ContractsCommand
             .ToLookup(promise => (program.FindFunction(promise.Function)?.NameSpan.Start - offset, promise.Promise.Text));
         return sheet with
         {
-            Functions = [.. sheet.Functions.Select(function => function with
+            Functions = [.. sheet.Functions.Select(function =>
             {
-                InheritedPromises = [.. function.ProviderPromises.Select(promise =>
-                    WithVerdict(promise, [.. verdicts[(function.NameSpan.Start, promise.Text)]]))],
+                SheetPromise[] inherited = [.. function.ProviderPromises.Select(promise =>
+                    WithVerdict(promise, [.. verdicts[(function.NameSpan.Start, promise.Text)]]))];
+                return function with { InheritedPromises = inherited, ProviderPromises = inherited };
             })],
         };
     }

@@ -85,6 +85,35 @@ internal static class TypeFacts
         })];
     }
 
+    public static IReadOnlyList<RangeTypeSymbol> RulesIn(FunctionSymbol function)
+    {
+        var found = new List<RangeTypeSymbol>();
+        var pending = new Stack<AgniType?>([function.ReturnType, .. function.Parameters.Select(static p => p.Type)]);
+        while (pending.TryPop(out AgniType? type))
+        {
+            if (type is null || type.IsError)
+            {
+                continue;
+            }
+
+            if (type.Range is { } range)
+            {
+                found.Add(range);
+                continue;
+            }
+
+            pending.Push(type.Element);
+            pending.Push(type.Key);
+            pending.Push(type.Failure);
+            foreach (AgniType parameter in type.Parameters)
+            {
+                pending.Push(parameter);
+            }
+        }
+
+        return found;
+    }
+
     private static string Chain(RangeTypeSymbol range) =>
         range.Base.Name + string.Concat(range.Chain.Select(static c => " where " + c.RuleText));
 

@@ -239,6 +239,11 @@ public static class ApprovalLock
             return diagnostics;
         }
 
+        if (!baseline.ChecksPromiseText)
+        {
+            sheet = WithoutTypeRuleHelpers(sheet);
+        }
+
         IEnumerable<SheetFunction> currentEntries = EntriesForComparison(sheet, baseline);
         if (CompareRefinement(sheet.Refinement, baseline.Refines, file) is { } refinement)
         {
@@ -372,6 +377,30 @@ public static class ApprovalLock
         }
 
         return tests;
+    }
+
+    private static ContractSheet WithoutTypeRuleHelpers(ContractSheet sheet)
+    {
+        return sheet with
+        {
+            Functions = [.. sheet.Functions.Select(Known)],
+            Interfaces = [.. sheet.Interfaces.Select(iface => iface with { Members = [.. iface.Members.Select(Known)] })],
+            TypeFacts = [.. sheet.TypeFacts.Select(KnownFact)],
+            DeclaredTypeRules = [.. sheet.DeclaredTypeRules.Select(KnownFact)],
+            KeeperRules = [.. sheet.KeeperRules.Select(KnownFact)],
+        };
+
+        static SheetFunction Known(SheetFunction function) => function with
+        {
+            Promises = [.. function.Promises.Select(KnownPromise)],
+            ProviderPromises = [.. function.ProviderPromises.Select(KnownPromise)],
+        };
+
+        static SheetPromise KnownPromise(SheetPromise promise) =>
+            promise with { Helpers = [.. promise.Helpers.Where(static h => !h.IsTypeRule)] };
+
+        static SheetTypeFact KnownFact(SheetTypeFact fact) =>
+            fact with { Helpers = [.. fact.Helpers.Where(static h => !h.IsTypeRule)] };
     }
 
     internal static IEnumerable<SheetFunction> EntriesForComparison(ContractSheet sheet, Baseline? baseline) =>

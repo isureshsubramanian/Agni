@@ -136,6 +136,8 @@ internal static class VerifyOptionsTests
                 ("an endless sequence", Forever, "not sure  forever  always finishes at line 1, column 4"),
                 ("a loop with decreases", "fn f(n: Int) -> Int {\n    var i = n\n    while i > 0\n        decreases i\n    {\n        i = i - 1\n    }\n    return i\n}\n" + Main, null),
                 ("a function value that ends", "fn apply(g: fn(Int) -> Int, n: Int) -> Int {\n    return g(n)\n}\n\nfn same(n: Int) -> Int {\n    return n\n}\n\nfn f(n: Int) -> Int {\n    return apply(same, n)\n}\n" + Main, null),
+                ("function values that can never meet", "fn on_text(f: fn(Text) -> Int) -> Int {\n    return f(\"hi\")\n}\n\nfn on_bool(g: fn(Bool) -> Int) -> Int {\n    return g(true)\n}\n\nfn measure(s: Text) -> Int {\n    return on_bool(fn(b: Bool) -> Int { if b { s.length } else { 0 } })\n}\n\nfn main() {\n    print(\"{on_text(measure)}\")\n}\n", null),
+                ("a circle over two kinds of function values", "fn on_text(f: fn(Text) -> Int) -> Int {\n    return f(\"hi\")\n}\n\nfn on_bool(g: fn(Bool) -> Int) -> Int {\n    return g(true)\n}\n\nfn a(s: Text) -> Int {\n    return on_bool(b)\n}\n\nfn b(x: Bool) -> Int {\n    return on_text(a)\n}\n\nfn main() {\n    print(\"{a(\"x\")}\")\n}\n", "not sure  a  always finishes at line 9, column 4"),
                 ("a sequence that ends", Forever.Replace("while true", "for i in 0..3", StringComparison.Ordinal), null),
             ])
         {

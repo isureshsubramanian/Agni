@@ -157,8 +157,6 @@ internal sealed class ProgramFacts
 
     private readonly HashSet<string> unsteady = new(StringComparer.Ordinal);
 
-    private readonly HashSet<string> valueCallers = new(StringComparer.Ordinal);
-
     private HashSet<string>? valueCircles;
 
     private readonly HashSet<string> twinSafety = new(StringComparer.Ordinal);
@@ -420,24 +418,84 @@ internal sealed class ProgramFacts
 
     private HashSet<string> FindValueCircles()
     {
-        var callers = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        (List<(string Caller, CoreType Type)> callers, List<(string Target, CoreType Type)> targets) = FindValueCalls();
+        var next = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var previous = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         foreach (string caller in calls.Keys.Concat(throughInterfaces.Keys).Distinct(StringComparer.Ordinal))
         {
             foreach (string callee in Next(caller))
             {
-                if (!callers.TryGetValue(callee, out List<string>? known))
-                {
-                    known = [];
-                    callers.Add(callee, known);
-                }
-
-                known.Add(caller);
+                Join(caller, callee);
             }
         }
 
-        HashSet<string> reached = Spread(FindValueTargets(), Next);
-        reached.IntersectWith(Spread(valueCallers, name => callers.GetValueOrDefault(name) ?? []));
-        return reached;
+        var jumps = new HashSet<(string Caller, string Target)>();
+        foreach ((string caller, CoreType called) in callers)
+        {
+            CancellationToken.ThrowIfCancellationRequested();
+            foreach ((string target, _) in targets.Where(t => MayBeSame(called, t.Type)))
+            {
+                if (jumps.Add((caller, target)))
+                {
+                    Join(caller, target);
+                }
+            }
+        }
+
+        var found = new HashSet<string>(StringComparer.Ordinal);
+        foreach (IGrouping<string, (string Caller, string Target)> group in jumps.GroupBy(static jump => jump.Target, StringComparer.Ordinal))
+        {
+            HashSet<string> forward = Spread([group.Key], name => next.GetValueOrDefault(name) ?? []);
+            string[] back = [.. group.Select(static jump => jump.Caller).Where(forward.Contains)];
+            if (back.Length > 0)
+            {
+                forward.IntersectWith(Spread(back, name => previous.GetValueOrDefault(name) ?? []));
+                found.UnionWith(forward);
+            }
+        }
+
+        return found;
+
+        void Join(string caller, string callee)
+        {
+            Of(next, caller).Add(callee);
+            Of(previous, callee).Add(caller);
+        }
+
+        static HashSet<string> Of(Dictionary<string, HashSet<string>> edges, string name)
+        {
+            if (!edges.TryGetValue(name, out HashSet<string>? known))
+            {
+                known = new HashSet<string>(StringComparer.Ordinal);
+                edges.Add(name, known);
+            }
+
+            return known;
+        }
+    }
+
+    private static bool MayBeSame(CoreType left, CoreType right)
+    {
+        if (Group(left.Kind) is not { } one || Group(right.Kind) is not { } other)
+        {
+            return true;
+        }
+
+        return one == other
+            && (left.Kind != CoreTypeKind.Function
+                || (left.Arguments.Count == right.Arguments.Count && left.Arguments.Zip(right.Arguments).All(static pair => MayBeSame(pair.First, pair.Second))));
+
+        static int? Group(CoreTypeKind kind) => kind switch
+        {
+            CoreTypeKind.IntType or CoreTypeKind.FloatType or CoreTypeKind.Byte => 1,
+            CoreTypeKind.Bool => 2,
+            CoreTypeKind.Text => 3,
+            CoreTypeKind.List => 4,
+            CoreTypeKind.Map => 5,
+            CoreTypeKind.Set => 6,
+            CoreTypeKind.Function => 7,
+            _ => null,
+        };
     }
 
     private HashSet<string> Spread(IEnumerable<string> starts, Func<string, IEnumerable<string>> next)
@@ -459,25 +517,23 @@ internal sealed class ProgramFacts
         return seen;
     }
 
-    private HashSet<string> FindValueTargets()
+    private (List<(string Caller, CoreType Type)> Callers, List<(string Target, CoreType Type)> Targets) FindValueCalls()
     {
         var tasks = new HashSet<CoreFunctionValue>(ReferenceEqualityComparer.Instance);
-        var found = new HashSet<string>(StringComparer.Ordinal);
+        var callers = new List<(string Caller, CoreType Type)>();
+        var targets = new List<(string Target, CoreType Type)>();
         foreach (CoreFunction function in program.Functions.Concat(program.Tests))
         {
             CancellationToken.ThrowIfCancellationRequested();
             var expressions = CoreWalk.Expressions(function.Body).ToList();
-            if (expressions.Any(static e => e is CorePrimitive { Operation: CoreOperation.CallValue }))
-            {
-                valueCallers.Add(function.Name);
-            }
-
+            callers.AddRange(expressions.OfType<CorePrimitive>().Where(static p => p.Operation == CoreOperation.CallValue)
+                .Select(p => (function.Name, p.Arguments[0].Type)));
             tasks.UnionWith(expressions.OfType<CorePrimitive>().Where(static p => p.Operation == CoreOperation.TaskStart)
                 .SelectMany(static p => p.Arguments).OfType<CoreFunctionValue>());
-            found.UnionWith(expressions.OfType<CoreFunctionValue>().Where(v => !tasks.Contains(v)).Select(static v => v.Function));
+            targets.AddRange(expressions.OfType<CoreFunctionValue>().Where(v => !tasks.Contains(v)).Select(static v => (v.Function, v.Type)));
         }
 
-        return found;
+        return (callers, targets);
     }
 
     public string? ThroughHelper(string function)

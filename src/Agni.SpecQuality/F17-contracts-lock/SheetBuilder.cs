@@ -58,7 +58,7 @@ public static class SheetBuilder
                     break;
                 case SyntaxKind.KeeperDeclaration:
                     var keeper = new KeeperSyntax(item);
-                    KeeperRules(tree, keeper, checkedFile, keeperRules);
+                    KeeperRules(tree, keeper, checkedFile, keeperRules, program);
                     if (keeper.Name is { IsMissing: false } keeperName)
                     {
                         string keeperOwner = tree.TextOf(keeperName);
@@ -96,7 +96,7 @@ public static class SheetBuilder
         };
     }
 
-    private static void KeeperRules(SyntaxTree tree, KeeperSyntax keeper, CheckedFile? checkedFile, List<SheetTypeFact> rules)
+    private static void KeeperRules(SyntaxTree tree, KeeperSyntax keeper, CheckedFile? checkedFile, List<SheetTypeFact> rules, CheckedProgram? program)
     {
         if (keeper.Name is not { IsMissing: false } name)
         {
@@ -115,7 +115,7 @@ public static class SheetBuilder
                 PlainReading.Condition(tree, condition, checkedFile), invariant.Span)
             {
                 Key = checkedFile is null ? null : Meaning.Key(tree, checkedFile, [condition], owner),
-                Helpers = checkedFile is null ? [] : Meaning.Helpers(tree, checkedFile, [condition]),
+                Helpers = checkedFile is null ? [] : Meaning.Helpers(tree, checkedFile, [condition], program),
             });
         }
     }

@@ -37,15 +37,16 @@ internal static class ProgramRunner
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(environment);
+        bool direct = ProgramOutput.IsStandard(output);
         var start = new ProcessStartInfo(dotnet)
         {
-            RedirectStandardOutput = true,
+            RedirectStandardOutput = !direct,
             RedirectStandardError = true,
             RedirectStandardInput = closeInput,
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = Environment.CurrentDirectory,
-            StandardOutputEncoding = new UTF8Encoding(false),
+            StandardOutputEncoding = direct ? null : new UTF8Encoding(false),
             StandardErrorEncoding = new UTF8Encoding(false),
         };
         start.ArgumentList.Add(programPath);
@@ -84,7 +85,7 @@ internal static class ProgramRunner
             : PosixSignalRegistration.Create(PosixSignal.SIGHUP, _ => Stop(process));
         try
         {
-            Task pumpOutput = PumpAsync(process.StandardOutput, output, CancellationToken.None);
+            Task pumpOutput = direct ? Task.CompletedTask : PumpAsync(process.StandardOutput, output, CancellationToken.None);
             Task pumpError = PumpAsync(process.StandardError, error, CancellationToken.None);
             try
             {
@@ -134,12 +135,6 @@ internal static class ProgramRunner
             await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
             if (count == 0)
             {
-                return;
-            }
-
-            if (ProgramOutput.IsClosed(writer))
-            {
-                reader.Dispose();
                 return;
             }
 

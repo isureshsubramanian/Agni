@@ -30,6 +30,8 @@ public static class ProgramOutput
         }
     }
 
+    public static bool IsStandard(TextWriter writer) => standard is not null && ReferenceEquals(writer, standardWriter);
+
     public static bool IsClosed(TextWriter writer) => standard is { IsClosed: true } && ReferenceEquals(writer, standardWriter);
 
     private static TextWriter Open(int standardHandle, Func<Stream> openStream)
