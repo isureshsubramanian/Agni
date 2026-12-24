@@ -280,6 +280,8 @@ public static class Limits
 
     public const string MayNotFinishValue = "the promise holds whenever the function finishes, but that it always finishes is not proved: it calls a function value, which may not finish";
 
+    public const string MayComeBack = "it calls a function value that may come back to it, and such a call is not checked to get smaller; call the function by its name and give it a decreases line";
+
     public const string SelfInlined = "a promise there refers to itself through the functions it calls, which the prover does not follow";
 
     public const string DivisorMayBeZero = "that the divisor is never 0 is not proved, so the division keeps its run-time check";

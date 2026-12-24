@@ -159,7 +159,7 @@ internal sealed class ProgramFacts
 
     private readonly HashSet<string> valueCallers = new(StringComparer.Ordinal);
 
-    private HashSet<string>? valueTargets;
+    private HashSet<string>? valueCircles;
 
     private readonly HashSet<string> twinSafety = new(StringComparer.Ordinal);
 
@@ -414,9 +414,49 @@ internal sealed class ProgramFacts
 
     public bool ComesBackThroughValue(string function)
     {
-        valueTargets ??= FindValueTargets();
-        return valueTargets.Any(v => string.Equals(v, function, StringComparison.Ordinal) || Reaches(v, function))
-            && calls.Keys.Any(name => (string.Equals(name, function, StringComparison.Ordinal) || Reaches(function, name)) && valueCallers.Contains(name));
+        valueCircles ??= FindValueCircles();
+        return valueCircles.Contains(function);
+    }
+
+    private HashSet<string> FindValueCircles()
+    {
+        var callers = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (string caller in calls.Keys.Concat(throughInterfaces.Keys).Distinct(StringComparer.Ordinal))
+        {
+            foreach (string callee in Next(caller))
+            {
+                if (!callers.TryGetValue(callee, out List<string>? known))
+                {
+                    known = [];
+                    callers.Add(callee, known);
+                }
+
+                known.Add(caller);
+            }
+        }
+
+        HashSet<string> reached = Spread(FindValueTargets(), Next);
+        reached.IntersectWith(Spread(valueCallers, name => callers.GetValueOrDefault(name) ?? []));
+        return reached;
+    }
+
+    private HashSet<string> Spread(IEnumerable<string> starts, Func<string, IEnumerable<string>> next)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<string>(starts);
+        while (pending.TryPop(out string? name))
+        {
+            CancellationToken.ThrowIfCancellationRequested();
+            if (seen.Add(name))
+            {
+                foreach (string more in next(name))
+                {
+                    pending.Push(more);
+                }
+            }
+        }
+
+        return seen;
     }
 
     private HashSet<string> FindValueTargets()

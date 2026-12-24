@@ -280,7 +280,8 @@ public static class AgniCommandLine
     private const string ExitCodeHelp = """
         Exit codes: 0 success, 1 the command ran and found failures, 2 usage error,
         3 the command is not built yet, 130 stopped with Ctrl+C.
-        'agni run' ends with the program's own exit code; 70 means Agni stopped the program.
+        'agni run' ends with the program's own exit code; 70 means Agni stopped the program,
+        and 141 that nothing reads the program's output any more.
         70 from any other command means agni itself has a bug (internal error).
         """;
 }

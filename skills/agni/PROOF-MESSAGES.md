@@ -74,6 +74,10 @@ no caller yet  f  requires ...
   up to n deep.` follows it.
 - `Not everything is Proved, so --all-proved fails.`: with `--all-proved`, something is not
   `Proved`. Fix the code or tighten a `requires` without weakening the promise.
+- `not sure  f  always finishes at line 1, column 4`: only with `--all-proved`. The function may run
+  forever. Give its `while` loop, or the function if it calls itself, a `decreases` line. When the
+  reason is `it calls a function value that may come back to it, and such a call is not checked to
+  get smaller; call the function by its name and give it a decreases line`, do what it says.
 - `checked 40 of 120 checks...` (with ` (algebra solver)` while the solver works) is progress on a
   terminal; it is cleared before the results.
 - `Compiled confirmation: 1.2 s` follows the report with `--compiled` or `--save`.

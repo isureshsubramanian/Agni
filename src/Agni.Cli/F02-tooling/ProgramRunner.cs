@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using Agni.Runtime;
 
 namespace Agni.Cli;
 
@@ -123,16 +124,26 @@ internal static class ProgramRunner
     private static async Task PumpAsync(StreamReader reader, TextWriter writer, CancellationToken cancellationToken)
     {
         char[] buffer = new char[4096];
+        int held = 0;
         while (true)
         {
-            int count = await reader.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
+            int count = await reader.ReadAsync(buffer.AsMemory(held), cancellationToken).ConfigureAwait(false);
+            int total = held + count;
+            held = count > 0 && char.IsHighSurrogate(buffer[total - 1]) ? 1 : 0;
+            await writer.WriteAsync(buffer.AsMemory(0, total - held), cancellationToken).ConfigureAwait(false);
+            await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
             if (count == 0)
             {
                 return;
             }
 
-            await writer.WriteAsync(buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
-            await writer.FlushAsync(cancellationToken).ConfigureAwait(false);
+            if (ProgramOutput.IsClosed(writer))
+            {
+                reader.Dispose();
+                return;
+            }
+
+            buffer[0] = buffer[total - 1];
         }
     }
 }
