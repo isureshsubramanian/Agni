@@ -356,6 +356,39 @@ claude mcp add agni -- agni mcp
 }
 ```
 
+## How we try to break Agni
+
+`Proved` is only worth something if it is never wrong. So besides our tests, we write programs
+whose only job is to catch Agni making a mistake: false promises it must not prove, broken
+code it must refuse, and random programs whose answers we already know.
+
+It has been wrong. In December 2026 this hunt, and the repairs that followed, turned up ten
+causes of a wrong `Proved` in Agni 1.1.3 and earlier. In one targeted attack, 66 of 324 programs
+got a `Proved` they should not have had. **All ten are fixed in 1.1.4**, so please update if you
+use an older version.
+
+This is what the hunt tried, on a build of 1.1.3 with some later work in it:
+
+| What we attacked | How much | What we found |
+|---|---|---|
+| False promises in ordinary code | 980 programs | no wrong `Proved` |
+| False promises using advanced features | 1,620 promises, 55 programs and hand-written attacks | 6 causes of a wrong `Proved` |
+| Results of running programs | about 4,900 random functions, over 200 hand-written cases | no wrong result, 1 crash |
+| Broken code the compiler must refuse | 18,815 programs | 4 ways a wrong program was accepted, 2 kinds of internal error |
+| Getting round an approval | about 60 ways to weaken a promise | bypasses, and lost or overwritten files |
+
+The other four causes came from the targeted attack above and from the work on the fixes. Before
+each of the main fixes, a script tried to break the same area in related ways. It ran once before
+the fix and once after.
+
+**What this does not show.** Finding no mistake is not a proof that there is none. This hunt did
+not cover calls from C#, promises imported from library packages, programs of several files, or
+Windows and Linux. The fixes themselves were tested on macOS, Linux and Windows.
+
+Found a promise that is `Proved` but not true? Please
+[open an issue](https://github.com/isureshsubramanian/Agni/issues) with the program. We treat
+it as the most serious kind of bug.
+
 ## Things to try next
 
 Small challenges that show what Agni can do. Each takes a few minutes.
