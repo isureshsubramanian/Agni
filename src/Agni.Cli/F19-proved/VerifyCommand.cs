@@ -22,7 +22,7 @@ internal static class VerifyCommand
         + "Broken means the prover's case was turned into concrete inputs and the function really failed when run with them on the reference interpreter; the inputs and the stop are shown. "
         + "A call in a test block that breaks a requires is Broken too, named by the test, once the test block was run and stopped there; --save adds nothing for it, as the test is already in the file. "
         + "An unproved promise is still checked every time the program runs (Guarded), so it never blocks a build. "
-        + "Exits 1 if anything is Broken, otherwise 0; existing error codes still apply. With --all-proved it also exits 1 when anything is not Proved. --compiled confirms Broken inputs in compiled tests; --save implies --compiled and appends confirmed failing tests. Arithmetic checks that were proved are left out when the program is built, except in pub functions, which keep them until C# callers are checked on entry. Range hints (simple facts such as 0 <= i for a loop counter) are suggested to the prover; "
+        + "Exits 1 if anything is Broken, otherwise 0; existing error codes still apply. With --all-proved it also exits 1 when anything is not Proved, or when a function may never finish, and names that function. --compiled confirms Broken inputs in compiled tests; --save implies --compiled and appends confirmed failing tests. Arithmetic checks that were proved are left out when the program is built, except in pub functions, which keep them until C# callers are checked on entry. Range hints (simple facts such as 0 <= i for a loop counter) are suggested to the prover; "
         + "a hint is used only after the kernel has checked that it holds when the loop starts and stays true each time round. "
         + "--bounded n (1 to " + BoundedLimit + ") also follows every loop up to n times and recursive calls up to n deep: a promise or assert true on all those paths is Bounded, with the bound stated, "
         + "and one that fails on one of them is Broken with the real inputs; if every loop is shown to end within n rounds, it is Proved.";
@@ -103,12 +103,9 @@ internal static class VerifyCommand
         string? reportPath = input.Options.GetValueOrDefault(CommandCatalog.Report.Name);
         if (program is null || report is null)
         {
-            if (reportPath is not null
-                && await SingleFileCommands.TryWriteReportAsync(reportPath, diagnostics.Select(diagnostic =>
-                    SarifEntry.FromDiagnostic(diagnostic)),
-                    json, output, error, cancellationToken).ConfigureAwait(false) is int failedErrorReport)
+            if (reportPath is not null)
             {
-                return failedErrorReport;
+                await SingleFileCommands.WriteReportAsync(reportPath, diagnostics.Select(SarifEntry.FromDiagnostic), cancellationToken).ConfigureAwait(false);
             }
 
             if (json)
@@ -150,12 +147,13 @@ internal static class VerifyCommand
             report = BoundedVerifier.Merge(program, report, run);
         }
 
-        bool allProved = AllProved(report);
+        report = WrittenVerdicts.ForReport(program, report);
         bool wantsAllProved = input.Options.ContainsKey(AllProvedOption);
-        if (reportPath is not null
-            && await SingleFileCommands.TryWriteReportAsync(reportPath, ToSarifEntries(program, report, diagnostics), json, output, error, cancellationToken).ConfigureAwait(false) is int failedVerifyReport)
+        IReadOnlyList<EndlessFunction> endless = json || wantsAllProved ? Termination.MayNotFinish(program, report.OnlyFunctions, cancellationToken) : [];
+        bool allProved = report.AllProved && endless.Count == 0;
+        if (reportPath is not null)
         {
-            return failedVerifyReport;
+            await SingleFileCommands.WriteReportAsync(reportPath, ToSarifEntries(program, report, diagnostics), cancellationToken).ConfigureAwait(false);
         }
 
         int code = report.Results.Any(static result => result.Counterexample is not null) || report.Loops.Any(static loop => loop.IsBroken) || (wantsAllProved && !allProved) ? ExitCodes.Failures : ExitCodes.Success;
@@ -164,6 +162,7 @@ internal static class VerifyCommand
             await SingleFileCommands.WriteJsonAsync(output, "verify", source.Path, "verified", code, diagnostics, [], w =>
             {
                 w.WriteBoolean("allProved", allProved);
+                WriteEndless(w, program, endless);
                 WriteJson(w, program, report, bound);
                 ProofOutput.WriteJson(w, program, report, holes);
                 if (compiledDuration is { } duration)
@@ -183,6 +182,17 @@ internal static class VerifyCommand
             VerificationReport local = ProgramCommands.ForFile(program, report, current, includeLibraryRequires: true);
             await output.WriteAsync((Text(current == program.Source ? source.Path : ShownPaths.FromEntry(source.Path, current.Path), program, local, bound) + ProofOutput.Text(local, holes, program)).AsMemory(), cancellationToken).ConfigureAwait(false);
         }
+        if (wantsAllProved)
+        {
+            var lines = new StringBuilder();
+            foreach (EndlessFunction function in endless)
+            {
+                Line(lines, false, null, program.ShownName(function.Function) + "  always finishes at " + Verifier.Where(program, function.Span), function.Reason, null);
+            }
+
+            await output.WriteAsync(lines, cancellationToken).ConfigureAwait(false);
+        }
+
         if (wantsAllProved && !allProved)
         {
             await output.WriteLineAsync(NotAllProvedLine.AsMemory(), cancellationToken).ConfigureAwait(false);
@@ -199,10 +209,20 @@ internal static class VerifyCommand
 
     public const string NotAllProvedLine = "Not everything is Proved, so --all-proved fails.";
 
-    public static bool AllProved(VerificationReport report)
+    internal static void WriteEndless(Utf8JsonWriter writer, CoreProgram program, IReadOnlyList<EndlessFunction> endless)
     {
-        ArgumentNullException.ThrowIfNull(report);
-        return report.AllProved;
+        writer.WriteStartArray("mayNotFinish");
+        foreach (EndlessFunction function in endless)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("function", program.ShownName(function.Function));
+            writer.WriteString("id", StableId(program, function.Function));
+            WritePlace(writer, program, function.Span);
+            writer.WriteString("reason", function.Reason);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
     }
 
     public const string KeeperNotConfirmedNote =
@@ -214,11 +234,11 @@ internal static class VerifyCommand
     public static string NotConfirmedNote(string shown) =>
         "this could not be confirmed in compiled code or saved as a test, because a test cannot call " + shown + " by name; the run on the reference interpreter stopped as shown";
 
-    private sealed class Saving(SingleFileCommands.SourceInput source, string? standaloneModule, HashSet<string> taken)
+    private sealed class Saving(SingleFileCommands.SourceInput source, string? ownerModule, HashSet<string> taken)
     {
         public SingleFileCommands.SourceInput Source { get; } = source;
 
-        public string? StandaloneModule { get; } = standaloneModule;
+        public string? OwnerModule { get; } = ownerModule;
 
         public string Original { get; } = source.Text.ReplaceLineEndings("\n");
 
@@ -249,9 +269,7 @@ internal static class VerifyCommand
             SingleFileCommands.SourceInput input = entry ? source
                 : new SingleFileCommands.SourceInput(owner.Path, await File.ReadAllBytesAsync(owner.Path, token).ConfigureAwait(false));
             var taken = new HashSet<string>(program.Tests.Where(t => program.SourceAt(t.Span) == owner).Select(program.NameInFile), StringComparer.Ordinal);
-            SyntaxTree ownerTree = Parser.Parse(owner);
-            string? standaloneModule = module is not null && !AgniCompiler.UsesModules(ownerTree) && ownerTree.Root.ChildNode(SyntaxKind.RefinesLine) is null ? module.Name : null;
-            var saved = new Saving(input, standaloneModule, taken);
+            var saved = new Saving(input, module?.Name, taken);
             saves.Add(owner.Path, saved);
             return saved;
         }
@@ -416,14 +434,8 @@ internal static class VerifyCommand
         try
         {
             string key = broken.TwinStopKey ?? StopReason.Key(broken.Stop);
-            if (saving.StandaloneModule is { } module)
-            {
-                string prefix = module + ".";
-                key = key.StartsWith(prefix, StringComparison.Ordinal) ? key[prefix.Length..]
-                    : key.Replace(" of " + prefix, " of ", StringComparison.Ordinal);
-            }
-
-            (string? mismatch, string? unavailable) = await GeneratedTestCommand.RepeatsAsync(saving.Source.Path, text, test, key, timer.Token).ConfigureAwait(false);
+            (string? mismatch, string? unavailable) = await GeneratedTestCommand.RepeatsAsync(
+                saving.Source.Path, text, test, key, timer.Token, saving.OwnerModule).ConfigureAwait(false);
             return new Confirmation(mismatch, unavailable);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -560,7 +572,8 @@ internal static class VerifyCommand
         return counterexample.Test is not null ? counterexample.Function
             : counterexample.Inputs.Count == 0
             ? counterexample.CalledText
-            : counterexample.Function + " with " + counterexample.Shown;
+            : (counterexample.Function.StartsWith(LiftedFunctions.Prefix, StringComparison.Ordinal) ? "the function value" : counterexample.Function)
+                + " with " + counterexample.Shown;
     }
 
     private static string Text(string path, CoreProgram program, VerificationReport report, int? bound)
@@ -691,7 +704,7 @@ internal static class VerifyCommand
         writer.WriteString("function", program.ShownName(broken.Function));
         writer.WriteString("id", StableId(program, broken.Function));
         CoreFunction? function = broken.Test is { } test ? program.FindTest(test) : program.FindFunction(broken.Function);
-        writer.WriteString("file", JsonFile(program, function is null ? program.Source.Path : program.SourceAt(function.Span).Path));
+        WriteFile(writer, program, function is null ? program.Source.Path : program.SourceAt(function.Span).Path);
         writer.WriteStartArray("inputs");
         foreach (CounterexampleInput input in broken.Inputs)
         {
@@ -905,10 +918,26 @@ internal static class VerifyCommand
         }
     }
 
+    private static void WriteFile(Utf8JsonWriter writer, CoreProgram program, string path)
+    {
+        string entry = ShownPaths.Slashes(program.Source.Path);
+        bool package = program.Modules?.Positions.Any(module => module.IsPackage && module.File.Path == path) == true;
+        writer.WriteString("file", package ? entry : JsonFile(program, path));
+        if (package)
+        {
+            writer.WriteString("sourceFile", path);
+        }
+
+        if (!string.Equals(path, program.Source.Path, StringComparison.Ordinal))
+        {
+            writer.WriteString("entryFile", entry);
+        }
+    }
+
     internal static void WritePlace(Utf8JsonWriter writer, CoreProgram program, TextSpan span)
     {
         LinePosition position = program.PositionAt(span.Start, span);
-        writer.WriteString("file", JsonFile(program, program.SourceAt(span).Path));
+        WriteFile(writer, program, program.SourceAt(span).Path);
         writer.WriteNumber("line", position.Line);
         writer.WriteNumber("column", position.Column);
     }
@@ -996,7 +1025,7 @@ internal static class VerifyCommand
 
             LinePosition pos = program.PositionAt(step.Span.Start, step.Span);
             string filePath = program.SourceAt(step.Span).Path;
-            string message = $"{step.Function}: {step.Text} ({step.Reason})";
+            string message = $"{program.ShownName(step.Function)}: {step.Text} ({step.Reason})";
             entries.Add(new SarifEntry("AGNI3127", Severity.Warning, message, filePath, pos.Line, pos.Column, "Proof step not proved"));
         }
 

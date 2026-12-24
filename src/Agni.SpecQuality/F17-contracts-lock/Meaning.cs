@@ -10,7 +10,7 @@ internal static class Meaning
 {
     private const int MaxHelpers = 64;
 
-    public static string Key(SyntaxTree tree, CheckedFile file, IEnumerable<SyntaxNode> nodes, string prefix = "", CheckedProgram? program = null)
+    public static string Key(SyntaxTree tree, CheckedFile? file, IEnumerable<SyntaxNode> nodes, string prefix = "", CheckedProgram? program = null)
     {
         var shape = new StringBuilder(prefix).Append('|');
         foreach (SyntaxNode node in nodes)
@@ -28,12 +28,34 @@ internal static class Meaning
         var found = new List<SheetHelper>();
         var seen = new HashSet<SyntaxNode>(ReferenceEqualityComparer.Instance);
         var work = new Queue<SyntaxNode>(roots);
-        while (work.Count > 0 && found.Count < MaxHelpers)
+        var throughRules = new Queue<SyntaxNode>();
+        while (work.Count + throughRules.Count > 0 && found.Count < MaxHelpers)
         {
-            SyntaxNode root = work.Dequeue();
+            bool throughRule = work.Count == 0;
+            Queue<SyntaxNode> next = throughRule ? throughRules : work;
+            SyntaxNode root = next.Dequeue();
             CheckedFile calling = program?.FileOf(root) ?? file;
             foreach (SyntaxNode call in root.DescendantNodesAndSelf().Where(static n => n.Kind == SyntaxKind.CallExpression))
             {
+                IReadOnlyList<RangeTypeSymbol> used = calling.RangeConversions.TryGetValue(call, out RangeTypeSymbol? converted) ? [converted]
+                    : calling.SymbolOf(call) is FunctionSymbol called ? TypeFacts.RulesIn(called) : [];
+                foreach (RangeTypeSymbol range in used)
+                {
+                    if (!seen.Add(range.Rule)
+                        || program?.FileOf(range.Rule) is not { ModuleName: { } module } typeFile || ReferenceEquals(typeFile, file))
+                    {
+                        continue;
+                    }
+
+                    SyntaxNode[] rules = [.. range.Chain.Select(static c => c.Rule)];
+                    found.Add(new SheetHelper(PackageContractModule.WithoutMark(module) + "." + range.Name,
+                        Key(typeFile.Tree, typeFile, rules, range.Name + ":" + range.Base.Name, program)) { IsTypeRule = true });
+                    foreach (SyntaxNode rule in rules)
+                    {
+                        throughRules.Enqueue(rule);
+                    }
+                }
+
                 if (calling.SymbolOf(call) is not FunctionSymbol { IsBuiltIn: false, Foreign: null, ValueOf: null, Declaration: { } declaration } function
                     || declaration.Kind != SyntaxKind.FunctionDeclaration
                     || !seen.Add(declaration))
@@ -48,8 +70,8 @@ internal static class Meaning
                     name = declaring.ModuleName + "." + name;
                 }
 
-                found.Add(new SheetHelper(name, Key(declaring.Tree, declaring, [declaration], program: program)));
-                work.Enqueue(declaration);
+                found.Add(new SheetHelper(name, Key(declaring.Tree, declaring, [declaration], program: program)) { IsTypeRule = throughRule });
+                next.Enqueue(declaration);
             }
         }
 
@@ -72,7 +94,7 @@ internal static class Meaning
         return function.Name;
     }
 
-    private static void Shape(SyntaxTree tree, CheckedFile file, SyntaxNode node, StringBuilder shape, CheckedProgram? program)
+    private static void Shape(SyntaxTree tree, CheckedFile? file, SyntaxNode node, StringBuilder shape, CheckedProgram? program)
     {
         shape.Append('(').Append(node.Kind.ToString());
         foreach (SyntaxElement child in node.Children)
@@ -95,7 +117,7 @@ internal static class Meaning
                 : tree.TextOf(token));
         }
 
-        switch (file.SymbolOf(node))
+        switch (file?.SymbolOf(node))
         {
             case FunctionSymbol { Collection: not CollectionOperation.None } collection when node.Kind == SyntaxKind.CallExpression:
                 shape.Append(" @").Append(collection.Collection.ToString());
@@ -108,7 +130,7 @@ internal static class Meaning
                     shape.Append(declaring.ModuleName).Append('.');
                 }
 
-                shape.Append(NameOf(declaring, called));
+                shape.Append(NameOf(declaring!, called));
                 break;
             case FieldSymbol field:
                 shape.Append(" :").Append(field.Owner.Owner.Name).Append('.').Append(field.Name).Append(':').Append(field.Type.Name);
@@ -120,6 +142,6 @@ internal static class Meaning
         shape.Append(')');
     }
 
-    private static string Hash(string text) =>
+    internal static string Hash(string text) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)), 0, 8);
 }

@@ -551,22 +551,7 @@ internal sealed partial class Refuter
         }
     }
 
-    private bool Contradicts(IEnumerable<(int Step, Formula Fact)> literals, Formula extra)
-    {
-        var scratch = new CertificateWriter(int.MaxValue, Math.Max(writer.Remaining, 1), writer.CancellationToken);
-        try
-        {
-            return new Elimination(scratch, products).Refute(literals.Append((0, extra))) is not null;
-        }
-        catch (OutOfBudget)
-        {
-            return false;
-        }
-        finally
-        {
-            writer.Spend(scratch.Work);
-        }
-    }
+    private bool Contradicts(IEnumerable<(int Step, Formula Fact)> literals, Formula extra) => Contradicts(literals.Append((0, extra)));
 
     private static Formula BitsFact(Term a, Term b, int k)
     {

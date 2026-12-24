@@ -112,6 +112,16 @@ internal sealed partial class Walker
             return;
         }
 
+        if (measuring is not null)
+        {
+            if (!measuring.Contains(callee.Name, StringComparer.Ordinal))
+            {
+                measuring.Add(callee.Name);
+            }
+
+            return;
+        }
+
         var trust = new ProofTrust(function.Name, path.Proving.Count > 0 ? path.Proving[^1] : null, callee.Name);
         if (!Trusts.Any(t => t.Same(trust)))
         {
@@ -174,7 +184,7 @@ internal sealed partial class Walker
         };
     }
 
-    private void Unfold(CoreFunction callee, List<Sym> values, Sym result, bool changes, PathState path)
+    private void Unfold(CoreFunction callee, List<Sym> values, Sym result, bool changes, Formula fits, PathState path)
     {
         if (!Proving(path) || callee.IsLemma || changes || callee.IsAsync || callee.TypeParameters.Count > 0
             || values.Count != callee.Parameters.Count || result is not (IntSym or BoolSym)
@@ -195,7 +205,7 @@ internal sealed partial class Walker
 
             var returned = new List<(Formula Guard, Sym? Value)>();
             int paths = 0;
-            if (!UnfoldRun(ImmutableStack.Create<(IReadOnlyList<CoreStatement>, int)>((callee.Body, 0)), scope, Formula.True, path, returned, ref paths))
+            if (!UnfoldRun(ImmutableStack.Create<(IReadOnlyList<CoreStatement>, int)>((callee.Body, 0)), scope, fits, path, returned, ref paths))
             {
                 return;
             }
@@ -293,11 +303,12 @@ internal sealed partial class Walker
     private static Sym Guarded(Formula guard, PathState path, Func<Sym> evaluate)
     {
         ImmutableList<Formula> before = path.Facts;
+        path.Facts = before.Add(guard);
         Sym value = evaluate();
-        var added = path.Facts.Skip(before.Count).ToList();
+        var added = path.Facts.Skip(before.Count + 1).ToList();
+        path.Facts = before;
         if (added.Count > 0)
         {
-            path.Facts = before;
             path.Assume(Formula.IfThen(guard, Formula.AllOf(added)));
         }
 

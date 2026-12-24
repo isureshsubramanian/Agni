@@ -142,7 +142,9 @@ internal sealed partial class FileChecker
             Report(
                 DiagnosticCodes.CannotChange,
                 call.Span,
-                $"'{name}' is a 'mut fn' and changes the record, so only another 'mut fn' of the record can call it. Make this function a 'mut fn' too.",
+                _inlineFunctions.Count > 0
+                    ? $"'{name}' is a 'mut fn' and changes the record, and an inline function never changes anything outside itself. Call '{name}' outside the inline function, from a 'mut fn' of the record."
+                    : $"'{name}' is a 'mut fn' and changes the record, so only another 'mut fn' of the record can call it. Make this function a 'mut fn' too.",
                 [Related(function, "the 'mut fn' is declared here")]);
             return;
         }
@@ -309,7 +311,8 @@ internal sealed partial class FileChecker
             ? symbol
             : null;
 
-    private bool IsChangeablePlace(SyntaxNode value) => PlaceSymbol(value) is { } symbol && IsChangeable(symbol);
+    private bool IsChangeablePlace(SyntaxNode value) =>
+        GoesThroughKeeper(value) || (PlaceSymbol(value) is { } symbol && IsChangeable(symbol));
 
     private bool IsHandOverable(SyntaxNode value)
     {
@@ -336,7 +339,7 @@ internal sealed partial class FileChecker
             return;
         }
 
-        if (ReportSequenceLoopChange(root, symbol))
+        if (ReportSequenceLoopChange(root, symbol) || GoesThroughKeeper(value))
         {
             return;
         }
@@ -369,6 +372,8 @@ internal sealed partial class FileChecker
         }
     }
 
+    private int _ownershipLaps;
+
     private void CheckOwnershipFlow(SyntaxNode body)
     {
         if (body.Kind != SyntaxKind.Block)
@@ -376,6 +381,8 @@ internal sealed partial class FileChecker
             return;
         }
 
-        new OwnershipFlow(_symbols, _file, (code, span, message, related) => Report(code, span, message, related)).Run(body);
+        var flow = new OwnershipFlow(_symbols, _file, (code, span, message, related) => Report(code, span, message, related));
+        flow.Run(body);
+        _ownershipLaps += flow.Laps;
     }
 }

@@ -53,9 +53,33 @@ internal static class SpecCommand
         (string Name, FunctionSyntax Function)[] functions =
             [.. SpecReport.CollectFunctions(tree).Where(static f => f.Value.Promises.Any()).Select(static f => (f.Key, f.Value))];
 
+        Baseline? baseline = null;
+        ContractSheet? sheet = null;
+        var important = new HashSet<string>(StringComparer.Ordinal);
+        IReadOnlyList<string> baselinePaths = Baseline.PathsFor(tree.File.Path);
+        foreach (string baselinePath in baselinePaths.Where(ApprovalLock.BaselineMayExist))
+        {
+            string name = ApprovalLock.BaselineName(baselinePath, baselinePaths.Count > 1);
+            (Baseline? previous, _, Diagnostic? baselineError) =
+                await ApprovalLock.ReadAsync(tree.File, baselinePath, name, cancellationToken).ConfigureAwait(false);
+            if (baselineError is null && previous is not null && !checkedProgram.HasErrors)
+            {
+                sheet ??= SheetBuilder.Build(tree, checkedFile: checkedProgram.EntryFile, program: checkedProgram);
+                baselineError = ApprovalLock.CheckLegacyText(sheet, previous, tree.File, name);
+            }
+
+            if (baselineError is not null)
+            {
+                return await ReportErrorsAsync(source, input, reportPath, [baselineError], output, error, cancellationToken).ConfigureAwait(false);
+            }
+
+            baseline ??= previous;
+            important.UnionWith(previous?.Important ?? []);
+        }
+
         bool missingModels = secondOpinion && connections.Count < 2;
         if (missingModels && (checkedProgram.HasErrors
-            || !await SpecQualityBaseline.HasImportantAsync(source.Path, functions.Select(static f => f.Name), cancellationToken).ConfigureAwait(false)))
+            || !functions.Any(f => important.Contains(f.Name))))
         {
             return await AgniCommandLine.ReportUsageAsync([SecondOpinionRun.FewerThanTwoConnections], input.Json, output, error, cancellationToken)
                 .ConfigureAwait(false);
@@ -119,16 +143,13 @@ internal static class SpecCommand
 
         await ReportUnsavedAsync(await SpecQualityBaseline.SaveAsync(source.Path, checkedProgram, checks, findings, opinion?.Records ?? [], cancellationToken).ConfigureAwait(false),
             error, cancellationToken).ConfigureAwait(false);
-        IReadOnlySet<string> seen = await SeenFindings.SeenIdsAsync(source.Path, checkedProgram, findings, cancellationToken).ConfigureAwait(false);
+        IReadOnlySet<string> seen = SeenFindings.SeenIds(baseline, checkedProgram, findings);
         bool hasOpenFindings = findings.Any(f => IsOpen(f, seen));
         int exitCode = hasOpenFindings ? ExitCodes.Failures : ExitCodes.Success;
         if (reportPath is not null)
         {
             IReadOnlyList<SarifEntry> entries = SpecReport.ToSarifEntries(tree, diagnostics, findings);
-            if (await SingleFileCommands.TryWriteReportAsync(reportPath, entries, input.Json, output, error, cancellationToken).ConfigureAwait(false) is int failedWrite)
-            {
-                return failedWrite;
-            }
+            await SingleFileCommands.WriteReportAsync(reportPath, entries, cancellationToken).ConfigureAwait(false);
         }
 
         var view = new SpecView(reports, findings, examples, opinion?.Records ?? [], seen);
@@ -180,10 +201,9 @@ internal static class SpecCommand
         TextWriter error,
         CancellationToken cancellationToken)
     {
-        if (reportPath is not null
-            && await SingleFileCommands.TryWriteReportAsync(reportPath, diagnostics.Select(SarifEntry.FromDiagnostic), input.Json, output, error, cancellationToken).ConfigureAwait(false) is int failedWrite)
+        if (reportPath is not null)
         {
-            return failedWrite;
+            await SingleFileCommands.WriteReportAsync(reportPath, diagnostics.Select(SarifEntry.FromDiagnostic), cancellationToken).ConfigureAwait(false);
         }
 
         if (input.Json)

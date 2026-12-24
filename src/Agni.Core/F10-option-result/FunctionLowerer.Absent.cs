@@ -28,7 +28,7 @@ internal sealed partial class FunctionLowerer
             [],
             mark));
         AgniType kept = type.Element!;
-        return kept.Kind == TypeKind.Nothing
+        return Names.TypeOf(kept) == CoreType.Nothing
             ? null
             : new CoreGetField(held, absent ? BuiltInTypes.Some : BuiltInTypes.Ok, 0, Names.TypeOf(kept), expression.Span);
     }
@@ -47,12 +47,15 @@ internal sealed partial class FunctionLowerer
         CoreRead held = Hold(LowerValue(access.Target, into), access.Target.Span, into);
         TextSpan at = access.Name.Span;
         var failure = new CoreGetField(held, BuiltInTypes.Err, 0, Names.TypeOf(type.Failure!), at);
+        CoreExpression message = CollectionTypes.MayPrintInterface(type.Failure!)
+            ? AsInterfaceText(failure, at)
+            : AsText(failure, at);
         into.Add(new CoreIf(
             new CoreIsCase(held, BuiltInTypes.Ok, at),
             [],
-            [new CoreCheck(CoreCheckKind.Failed, AsText(failure, at), string.Empty, at)],
+            [new CoreCheck(CoreCheckKind.Failed, message, string.Empty, at)],
             at));
-        return type.Element!.Kind == TypeKind.Nothing
+        return Names.TypeOf(type.Element!) == CoreType.Nothing
             ? CallAlreadyDone
             : new CoreGetField(held, BuiltInTypes.Ok, 0, TypeOf(call), call.Span);
     }
@@ -71,7 +74,7 @@ internal sealed partial class FunctionLowerer
 
     private bool LowerTryEffect(SyntaxNode inner, List<CoreStatement> into)
     {
-        if (inner.Kind != SyntaxKind.TryExpression || _file.TypeOf(inner).Kind != TypeKind.Nothing)
+        if (inner.Kind != SyntaxKind.TryExpression || TypeOf(inner) != CoreType.Nothing)
         {
             return false;
         }

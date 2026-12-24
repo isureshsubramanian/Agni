@@ -31,6 +31,7 @@ internal static class ExampleCliTests
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
         [
+            ("imported constructors", Approve_imported_constructors),
             ("save and run", A_yes_is_saved_as_a_permanent_test_that_agni_test_runs),
             ("repeat approval", An_approved_example_is_shown_as_approved_and_never_saved_twice),
         ];
@@ -45,6 +46,21 @@ internal static class ExampleCliTests
                 throw new CheckFailedException($"{label}: {failure.Message}", failure);
             }
         }
+    }
+
+    private static async Task Approve_imported_constructors(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f40-imported");
+        await kit.WriteAsync("data.agni", "pub record Box { n: Int }\npub choice Pick { A(box: Box), B }\n",
+            cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("app.agni", "use data\nfn f(x: data.Box) -> data.Pick\n    ensures true\n{ return data.A(box: x) }\n",
+            cancellationToken).ConfigureAwait(false);
+        string id = await FullIdAsync(kit, "app.agni", "f-1", cancellationToken).ConfigureAwait(false);
+        ProcessResult saved = await kit.AgniAsync(cancellationToken, "contracts", "app.agni", "--answer", id + "=yes").ConfigureAwait(false);
+        Check.Contains("SAVED", saved.Output);
+        ProcessResult tested = await kit.AgniAsync(cancellationToken, "test", "app.agni").ConfigureAwait(false);
+        Check.Equal(0, tested.ExitCode, tested.Output + tested.Error);
+        Check.Contains("PASS  f approved example 1", tested.Output);
     }
 
     private static async Task A_yes_is_saved_as_a_permanent_test_that_agni_test_runs(CancellationToken cancellationToken)
@@ -83,13 +99,13 @@ internal static class ExampleCliTests
     }
 
     [Test(Smoke = true)]
-    private static async Task No_answers_flag_cases_and_preserve_saved_tests(CancellationToken cancellationToken)
+    private static async Task No_answers_flag_cases_and_preserve_other_saved_tests(CancellationToken cancellationToken)
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
         [
             ("flag contents", A_no_is_flagged_with_the_case_and_the_promise_shown),
             ("mixed answers", Agreeing_and_disagreeing_answers_together_save_the_yes_and_flag_the_no),
-            ("previous approval", A_no_on_an_approved_example_is_flagged_and_the_saved_test_stays),
+            ("previous approval", A_no_on_an_approved_example_retires_only_its_test),
         ];
         foreach (var (label, checkCase) in rows)
         {
@@ -134,17 +150,30 @@ internal static class ExampleCliTests
         Check.Contains("test \"half approved example 1\"", await ReadAsync(kit, Shop, cancellationToken).ConfigureAwait(false));
     }
 
-    private static async Task A_no_on_an_approved_example_is_flagged_and_the_saved_test_stays(CancellationToken cancellationToken)
+    private static async Task A_no_on_an_approved_example_retires_only_its_test(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("f40-change-mind");
         await CopySampleAsync(kit, Shop, cancellationToken).ConfigureAwait(false);
-        await kit.AgniAsync(cancellationToken, "contracts", Shop, "--answer", ((await FullIdAsync(kit, Shop, "total_cents-3", cancellationToken).ConfigureAwait(false)) + "=yes")).ConfigureAwait(false);
-        string saved = await ReadAsync(kit, Shop, cancellationToken).ConfigureAwait(false);
-        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", Shop, "--answer", ((await FullIdAsync(kit, Shop, "total_cents-3", cancellationToken).ConfigureAwait(false)) + "=no")).ConfigureAwait(false);
+        string otherId = await FullIdAsync(kit, Shop, "half-1", cancellationToken).ConfigureAwait(false);
+        ProcessResult other = await kit.AgniAsync(cancellationToken, "contracts", Shop, "--answer", otherId + "=yes").ConfigureAwait(false);
+        Check.Equal(0, other.ExitCode, other.Error + other.Output);
+        string before = await ReadAsync(kit, Shop, cancellationToken).ConfigureAwait(false);
+
+        string id = await FullIdAsync(kit, Shop, "total_cents-3", cancellationToken).ConfigureAwait(false);
+        ProcessResult approved = await kit.AgniAsync(cancellationToken, "contracts", Shop, "--answer", id + "=yes").ConfigureAwait(false);
+        Check.Equal(0, approved.ExitCode, approved.Error + approved.Output);
+        Check.Contains("test \"total_cents approved example 1\"", await ReadAsync(kit, Shop, cancellationToken).ConfigureAwait(false));
+
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", Shop, "--answer", id + "=no").ConfigureAwait(false);
         Check.Equal(1, result.ExitCode, "flagged");
-        Check.Contains(("  FLAGGED     " + (await FullIdAsync(kit, Shop, "total_cents-3", cancellationToken).ConfigureAwait(false))), result.Output);
+        Check.Contains("  FLAGGED     " + id, result.Output);
         Check.Contains("its promise 'ensures result == quantity * price' allows it", result.Output);
-        Check.Equal(saved, await ReadAsync(kit, Shop, cancellationToken).ConfigureAwait(false), "only a person removes an approved example");
+        Check.Equal(before.TrimEnd(), (await ReadAsync(kit, Shop, cancellationToken).ConfigureAwait(false)).TrimEnd(),
+            "only the reversed example's test is removed");
+        using var baseline = JsonDocument.Parse(await ReadAsync(kit, Path.ChangeExtension(Shop, ".baseline.json"), cancellationToken).ConfigureAwait(false));
+        Check.SameItems(["half approved example 1"], baseline.RootElement.GetProperty("approvedExamples").EnumerateObject().Select(static item => item.Name));
+        Check.Equal(1, baseline.RootElement.GetProperty("rejectedExamples").GetArrayLength());
+        Check.Equal("total_cents", baseline.RootElement.GetProperty("rejectedExamples")[0].GetProperty("function").GetString());
     }
 
     [Test(Smoke = true)]

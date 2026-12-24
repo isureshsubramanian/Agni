@@ -118,5 +118,49 @@ internal static class LoopSoundnessTests
         }
 
         Check.True(wrong.Count == 0, string.Join(Environment.NewLine, wrong));
+        await A_measure_that_never_runs_never_gives_a_wrong_proof(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task A_measure_that_never_runs_never_gives_a_wrong_proof(CancellationToken cancellationToken)
+    {
+        const string Liar = "fn size_of(n: Int) -> Int\n    ensures result >= 0 and n == 5\n{\n    return 1\n}\n\n";
+        const string Shrinks = "fn size_of(n: Int) -> Int\n    ensures result == 5 - n and n == 5\n{\n    return 5 - n\n}\n\n";
+        const string Main = "fn main() {\n    print(\"{f(3)}\")\n}\n";
+        var wrong = new List<string>();
+        foreach ((string label, string source) in (ValueTuple<string, string>[])
+        [
+            ("a function measure", Liar + "fn f(n: Int) -> Int\n    ensures result == 5\n    decreases size_of(n)\n{\n    return n\n}\n\n" + Main),
+            ("a loop measure", Liar + "fn f(n: Int) -> Int\n    ensures result == 5\n{\n    var i = 0\n    while i < 3\n        invariant i >= 0\n        decreases size_of(n)\n    {\n        i += 1\n    }\n    return n\n}\n\n" + Main),
+            ("an unwrap that always stops", "fn size_of(n: Int) -> Int\n    ensures result == n and result < 0\n{\n    let p: Int? = None\n    return p.unwrap()\n}\n\nfn f(n: Int) -> Int\n    ensures result == 5\n{\n    var i = 0\n    while i < n\n        invariant i == 0 or i == n\n        decreases size_of(i)\n    {\n        i = n\n    }\n    return i\n}\n\n" + Main),
+            ("a loop measure that changes", Shrinks + "fn f(n: Int) -> Int\n    ensures result == 5\n{\n    var i = n\n    while i < 4\n        invariant i >= n\n        decreases size_of(i)\n    {\n        i += 1\n    }\n    return i\n}\n\n" + Main),
+        ])
+        {
+            CoreKit.Run run = await CoreKit.RunAsync(source, cancellationToken, path: "f21.agni").ConfigureAwait(false);
+            Check.Contains("f broke its promise ensures result == 5", run.Result.StopMessage ?? label + ": finished");
+            VerificationReport report = LoopKit.Verify(source, cancellationToken);
+            if (report.Promises.Single(static p => p.Function == "f").Proved || report.Loops.Any(static l => !l.Promise.IsInvariant && l.Proved))
+            {
+                wrong.Add(label + ": it is Proved from a promise of size_of that is false and never checked");
+            }
+        }
+
+        const string Unwraps = "fn left(n: Int) -> Int\n    ensures result >= 0 and (result == n or n < 0)\n{\n    if n < 0 {\n        return 0\n    }\n    let p: Int? = Some(n)\n    return p.unwrap()\n}\n\n";
+        const string Total = "fn left(n: Int) -> Int\n    ensures result >= 0 and (result == n or (n < 0 and result == 0))\n{\n    return if n < 0 { 0 } else { n }\n}\n\n";
+        foreach ((string label, string source) in (ValueTuple<string, string>[])
+        [
+            ("a helper whose promise is Proved", Total + "fn f(n: Int) -> Int\n    ensures result == 0\n    decreases left(n)\n{\n    if n <= 0 {\n        return 0\n    }\n    return f(n - 1)\n}\n\n" + Main),
+            ("a helper with a safe unwrap", Unwraps + "fn f(n: Int) -> Int\n    ensures result == 0\n    decreases left(n)\n{\n    if n <= 0 {\n        return 0\n    }\n    return f(n - 1)\n}\n\n" + Main),
+            ("a helper with a safe unwrap in a loop", Unwraps + "fn f(n: Int) -> Int\n    ensures result == 0 or n < 0\n{\n    var i = n\n    while i > 0\n        invariant i >= 0 or n < 0\n        decreases left(i)\n    {\n        i -= 1\n    }\n    return i\n}\n\n" + Main),
+            ("the same helper in the loop and in its measure", Total + "fn f(n: Int) -> Int\n    ensures result == 0 or n < 0\n{\n    var i = n\n    while left(i) > 0\n        invariant i >= 0 or n < 0\n        invariant i <= n\n        decreases left(i)\n    {\n        i -= 1\n    }\n    return i\n}\n\n" + Main),
+        ])
+        {
+            VerificationReport report = LoopKit.Verify(source, cancellationToken);
+            if (!report.Promises.Where(static p => p.Function == "f").All(static p => p.Proved) || !report.Loops.All(static l => l.Proved))
+            {
+                wrong.Add(label + ": it is no longer Proved: " + string.Join("; ", report.Promises.Select(static p => p.Reason).Concat(report.Loops.Select(static l => l.Reason))));
+            }
+        }
+
+        Check.True(wrong.Count == 0, string.Join(Environment.NewLine, wrong));
     }
 }

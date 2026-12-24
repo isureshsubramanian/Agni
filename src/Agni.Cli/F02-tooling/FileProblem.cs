@@ -29,8 +29,15 @@ internal static class FileProblem
             return path;
         }
 
-        string relative = ShownPaths.Relative(Path.GetFullPath(path));
-        return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) ? ShownPaths.Full(path) : relative;
+        try
+        {
+            string relative = ShownPaths.Relative(Path.GetFullPath(path));
+            return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative) ? ShownPaths.Full(path) : relative;
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return ShownPaths.Slashes(path);
+        }
     }
 
     public static string NotWritten(string path, Exception exception) =>
@@ -39,6 +46,11 @@ internal static class FileProblem
     public static string Message(FileWriteException problem)
     {
         string what = problem.Target.Length == 0 ? "a file it needs" : "'" + Shown(problem.Target) + "'";
+        if (problem.InnerException is SourceWriteLock.SourceBusyException)
+        {
+            return "agni could not write " + what + " because " + problem.Message + ".";
+        }
+
         string advice = problem.ReadOnly
             ? "Make that folder and its files writable, or run the command in a folder agni can write to"
             : "If another program is using it, run the command again when that one has finished";
@@ -53,14 +65,8 @@ internal static class FileProblem
         {
             if (asJson)
             {
-                string json = AgniCommandLine.Json(command, w =>
-                {
-                    w.WriteBoolean("ok", false);
-                    w.WriteString("status", "not-written");
-                    w.WriteString("code", code);
-                    w.WriteString("message", message);
-                    w.WriteNumber("exitCode", ExitCodes.Usage);
-                });
+                string json = AgniCommandLine.FailureJson(command, "not-written", message, ExitCodes.Usage,
+                    w => w.WriteString("code", code));
                 await output.WriteAsync((json + "\n").AsMemory(), CancellationToken.None).ConfigureAwait(false);
             }
             else

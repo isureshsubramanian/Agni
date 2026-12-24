@@ -202,7 +202,7 @@ public static class AssistLoop
                 await GuardAsync(checkedProgram, program, report, before, originalTree, entryFull, cancellationToken).ConfigureAwait(false);
             if (reasons.Count > 0)
             {
-                string proposal = await SaveProposalAsync(path, current).ConfigureAwait(false);
+                string proposal = await SaveProposalAsync(path, current, cancellationToken).ConfigureAwait(false);
                 return new AssistResult(AssistStatus.LockRefused, rounds,
                     $"{DiagnosticCodes.AssistStoppedByLock.Code}: the approval lock refused the proposed code, so {ShownPaths.Slashes(path)} was not changed; "
                     + $"the proposal was saved as {ShownPaths.Slashes(proposal)}. {ApproveHint}",
@@ -213,16 +213,21 @@ public static class AssistLoop
             if (!nowBytes.AsSpan().SequenceEqual(startBytes)
                 || (update is not null && !await BaselineMatchesAsync(update, cancellationToken).ConfigureAwait(false)))
             {
-                string proposal = await SaveProposalAsync(path, current).ConfigureAwait(false);
-                return new AssistResult(AssistStatus.FileChanged, rounds,
-                    $"{DiagnosticCodes.AssistFileChanged.Code}: {ShownPaths.Slashes(nowBytes.AsSpan().SequenceEqual(startBytes) ? update!.Path : path)} changed on disk while agni assist ran, so {ShownPaths.Slashes(path)} was not overwritten; the proposal was saved as {ShownPaths.Slashes(proposal)}.",
-                    false, proposal, [], [], current);
+                return await ChangedAsync(path, nowBytes.AsSpan().SequenceEqual(startBytes) ? update!.Path : path, current, rounds, cancellationToken)
+                    .ConfigureAwait(false);
             }
 
             bool changed = !string.Equals(current, original, StringComparison.Ordinal);
             if (changed)
             {
-                await WriteAcceptedAsync(path, current, update, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await WriteAcceptedAsync(path, startBytes, current, update, cancellationToken).ConfigureAwait(false);
+                }
+                catch (SavedTestBodies.SourceChangedException exception)
+                {
+                    return await ChangedAsync(path, exception.Path, current, rounds, cancellationToken).ConfigureAwait(false);
+                }
             }
 
             string done = changed
@@ -414,21 +419,27 @@ public static class AssistLoop
             && string.Equals(await File.ReadAllTextAsync(update.Path, cancellationToken).ConfigureAwait(false), update.Previous, StringComparison.Ordinal);
     }
 
-    private static async Task WriteAcceptedAsync(string path, string text, BaselineUpdate? update, CancellationToken cancellationToken)
+    private static async Task WriteAcceptedAsync(string path, byte[] startBytes, string text, BaselineUpdate? update, CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        using SourceWriteLock held = await SourceWriteLock.TakeAsync(path, cancellationToken).ConfigureAwait(false);
+        byte[] bytes = Utf8NoMark.GetBytes(text);
         if (update is null)
         {
-            await WriteAtomicallyAsync(path, text).ConfigureAwait(false);
+            await SavedTestBodies.ReplaceLockedAsync(held, startBytes, bytes, cancellationToken).ConfigureAwait(false);
             return;
         }
 
-        await WriteAtomicallyAsync(update.Path, update.Next, overwrite: update.Previous is not null).ConfigureAwait(false);
+        if (!await BaselineMatchesAsync(update, cancellationToken).ConfigureAwait(false))
+        {
+            throw new SavedTestBodies.SourceChangedException(update.Path);
+        }
+
+        await WriteAtomicallyAsync(update.Path, update.Next, cancellationToken, overwrite: update.Previous is not null).ConfigureAwait(false);
         try
         {
-            await WriteAtomicallyAsync(path, text).ConfigureAwait(false);
+            await SavedTestBodies.ReplaceLockedAsync(held, startBytes, bytes, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or OperationCanceledException)
         {
             if (string.Equals(await File.ReadAllTextAsync(update.Path, CancellationToken.None).ConfigureAwait(false), update.Next, StringComparison.Ordinal))
             {
@@ -438,7 +449,7 @@ public static class AssistLoop
                 }
                 else
                 {
-                    await WriteAtomicallyAsync(update.Path, update.Previous).ConfigureAwait(false);
+                    await WriteAtomicallyAsync(update.Path, update.Previous, CancellationToken.None).ConfigureAwait(false);
                 }
             }
 
@@ -462,7 +473,9 @@ public static class AssistLoop
         using var writer = new StringWriter(CultureInfo.InvariantCulture);
         await SingleFileCommands.WriteJsonAsync(writer, "verify", path, "verified", broken ? ExitCodes.Failures : ExitCodes.Success, diagnostics, [], w =>
         {
-            w.WriteBoolean("allProved", VerifyCommand.AllProved(report));
+            IReadOnlyList<EndlessFunction> endless = Termination.MayNotFinish(program, report.OnlyFunctions, cancellationToken);
+            w.WriteBoolean("allProved", report.AllProved && endless.Count == 0);
+            VerifyCommand.WriteEndless(w, program, endless);
             VerifyCommand.WriteJson(w, program, report, null);
             ProofOutput.WriteJson(w, program, report, holes);
         }, cancellationToken).ConfigureAwait(false);
@@ -504,19 +517,28 @@ public static class AssistLoop
         }
     }
 
-    private static async Task<string> SaveProposalAsync(string path, string text)
+    private static async Task<AssistResult> ChangedAsync(
+        string path, string changedPath, string text, IReadOnlyList<AssistRound> rounds, CancellationToken cancellationToken)
+    {
+        string proposal = await SaveProposalAsync(path, text, cancellationToken).ConfigureAwait(false);
+        return new AssistResult(AssistStatus.FileChanged, rounds,
+            $"{DiagnosticCodes.AssistFileChanged.Code}: {ShownPaths.Slashes(changedPath)} changed on disk while agni assist ran, so {ShownPaths.Slashes(path)} was not overwritten; the proposal was saved as {ShownPaths.Slashes(proposal)}.",
+            false, proposal, [], [], text);
+    }
+
+    private static async Task<string> SaveProposalAsync(string path, string text, CancellationToken cancellationToken)
     {
         string proposal = path + ProposalExtension;
-        await WriteAtomicallyAsync(proposal, text).ConfigureAwait(false);
+        await WriteAtomicallyAsync(proposal, text, cancellationToken).ConfigureAwait(false);
         return proposal;
     }
 
-    private static async Task WriteAtomicallyAsync(string path, string text, bool overwrite = true)
+    private static async Task WriteAtomicallyAsync(string path, string text, CancellationToken cancellationToken, bool overwrite = true)
     {
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            await File.WriteAllTextAsync(temporary, text, Utf8NoMark, CancellationToken.None).ConfigureAwait(false);
+            await File.WriteAllTextAsync(temporary, text, Utf8NoMark, cancellationToken).ConfigureAwait(false);
             File.Move(temporary, path, overwrite);
         }
         finally

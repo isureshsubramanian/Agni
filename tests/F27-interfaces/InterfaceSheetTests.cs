@@ -51,8 +51,29 @@ internal static class InterfaceSheetTests
                     "3:9", "AGNI3040", "changed interface promise"),
                 LockRow("added to a file with an older baseline", Intro + End, Intro + Low + End,
                     "3:9", "AGNI3041", "added interface promise", oldFormat: true),
+                ("removed record conformance", RemovedConformanceAsync),
                 LockRow("removed", Approved, Intro + Low + End, "2:8", "AGNI3042", "removed interface promise"),
             ], cancellationToken);
+
+    private static async Task RemovedConformanceAsync(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f27-provider-lock");
+        await kit.WriteAsync(SourceName, Program, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync(BaselineName, await SheetJsonAsync(kit, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+        ProcessResult legacy = await kit.AgniAsync(cancellationToken, "check", SourceName).ConfigureAwait(false);
+        Check.Equal(0, legacy.ExitCode, legacy.Error);
+        ProcessResult approval = await kit.AgniAsync(cancellationToken, "contracts", SourceName, "--approve").ConfigureAwait(false);
+        Check.Equal(0, approval.ExitCode, approval.Error);
+
+        await kit.WriteAsync(SourceName, Program.Replace("Square: Shape", "Square", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+        ProcessResult denied = await kit.AgniAsync(cancellationToken, "check", SourceName).ConfigureAwait(false);
+        Check.Equal(1, denied.ExitCode, denied.Error);
+        Check.Contains("AGNI3042", denied.Error);
+        Check.Contains("of Square.area was removed", denied.Error);
+        ProcessResult reviewed = await kit.AgniAsync(cancellationToken, "contracts", SourceName, "--approve").ConfigureAwait(false);
+        Check.Equal(0, reviewed.ExitCode, reviewed.Error);
+        Check.Contains("removed promise of Square.area", reviewed.Output);
+    }
 
     private static async Task TextAndRunAsync(CancellationToken cancellationToken)
     {
@@ -63,6 +84,7 @@ internal static class InterfaceSheetTests
         Check.Contains(": 2 functions, 1 interface,", sheet.Output);
         Check.Contains("Interfaces:\n   interface Shape\n      fn area() -> Int\n          ensures result >= 0\n            Reading. the result is at least 0", sheet.Output);
         Check.Contains("   keeps the promise of Shape.area\n       ensures result == 4\n", sheet.Output);
+        Check.Contains("\n       ensures result >= 0 (from Shape)\n   Reading. ", sheet.Output);
 
         CoreKit.Run interpreted = await CoreKit.RunAsync(Program, cancellationToken).ConfigureAwait(false);
         CoreKit.Finished(interpreted);
@@ -100,6 +122,8 @@ internal static class InterfaceSheetTests
         JsonElement added = implementation.GetProperty("promises");
         Check.Equal(1, added.GetArrayLength());
         Check.Equal("ensures result == 4", added[0].GetProperty("text").GetString());
+        Check.Equal("ensures result >= 0 (from Shape): Proved, ensures result <= 10 (from Shape): Guarded", string.Join(", ", implementation.GetProperty("inheritedPromises").EnumerateArray()
+            .Select(static p => p.GetProperty("text").GetString() + ": " + p.GetProperty("verdict").GetString())));
     }
 
     private static string Names(JsonElement entries) =>

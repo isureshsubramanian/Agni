@@ -10,17 +10,27 @@ namespace Agni.Cli;
 
 internal static class SpecQualityBaseline
 {
-    public static async Task<bool> HasImportantAsync(string sourcePath, IEnumerable<string> functions, CancellationToken cancellationToken)
-    {
-        var baseline = await ReadAsync(Baseline.PathFor(sourcePath), cancellationToken).ConfigureAwait(false);
-        return baseline is { } existing && functions.Intersect(existing.Baseline.Important, StringComparer.Ordinal).Any();
-    }
-
     public static async Task<string?> SaveAsync(
         string sourcePath, CheckedProgram program, IReadOnlyDictionary<string, bool> checks,
         IReadOnlyList<SpecFinding> findings, IReadOnlyList<SecondOpinionRecord> opinions, CancellationToken cancellationToken)
     {
-        string path = Baseline.PathFor(sourcePath);
+        var warnings = new List<string>();
+        foreach (string path in Baseline.PathsFor(sourcePath).Where(ApprovalLock.BaselineMayExist))
+        {
+            string? warning = await SaveOneAsync(path, program, checks, findings, opinions, cancellationToken).ConfigureAwait(false);
+            if (warning is not null)
+            {
+                warnings.Add(warning);
+            }
+        }
+
+        return warnings.Count == 0 ? null : string.Join("\n", warnings);
+    }
+
+    private static async Task<string?> SaveOneAsync(
+        string path, CheckedProgram program, IReadOnlyDictionary<string, bool> checks,
+        IReadOnlyList<SpecFinding> findings, IReadOnlyList<SecondOpinionRecord> opinions, CancellationToken cancellationToken)
+    {
         if (await ReadAsync(path, cancellationToken).ConfigureAwait(false) is not { } existing
             || !existing.Baseline.Important.Any(checks.ContainsKey))
         {

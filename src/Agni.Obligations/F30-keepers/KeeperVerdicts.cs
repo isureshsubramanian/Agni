@@ -59,6 +59,84 @@ public static class KeeperVerdicts
         return verdicts;
     }
 
+    internal static List<ObligationResult> Settle(
+        CoreProgram program, List<ObligationResult> results, Func<IReadOnlyList<PromiseVerdict>> promises, Func<Obligation, ObligationResult> prove, CancellationToken cancellationToken)
+    {
+        if (!results.Any(static r => r.Proved && r.Obligation.Promised.Count > 0))
+        {
+            return results;
+        }
+
+        var facts = new ProgramFacts(program, cancellationToken);
+        var proved = promises().Where(static p => p.Promise.Kind == CorePromiseKind.Ensures).ToLookup(static p => p.Function, static p => p.Proved, StringComparer.Ordinal);
+        var known = new Dictionary<string, string?>(StringComparer.Ordinal);
+        return [.. results.Select(One)];
+
+        ObligationResult One(ObligationResult result)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var weak = result.Proved
+                ? result.Obligation.Promised.Distinct(StringComparer.Ordinal).Where(c => Unproved(c) is not null).ToList()
+                : [];
+            if (weak.Count == 0)
+            {
+                return result;
+            }
+
+            if (result.Obligation.Unpromised is var (goal, assumptions))
+            {
+                Obligation alone = result.Obligation with { Goal = goal, Assumptions = assumptions, Alone = null, Promised = [], Unpromised = null };
+                ObligationResult retried = prove(alone);
+                if (retried.Proved)
+                {
+                    return retried with { Obligation = alone };
+                }
+            }
+
+            string callee = weak[0];
+            string open = Unproved(callee)!;
+            string reason = "it uses what " + program.ShownName(callee) + " promises, "
+                + (string.Equals(open, callee, StringComparison.Ordinal) ? "which is not proved" : "and that rests on what " + program.ShownName(open) + " promises, which is not proved");
+            return result with { Proved = false, Reason = reason, Certificate = null };
+        }
+
+        bool Fits(CoreFunction function) => Verifier.RangeFitsOf(function).All(check =>
+            results.Any(r => ReferenceEquals(r.Obligation.Check, check)) && results.Where(r => ReferenceEquals(r.Obligation.Check, check)).All(static r => r.Proved));
+
+        string? Unproved(string callee)
+        {
+            if (known.TryGetValue(callee, out string? open))
+            {
+                return open;
+            }
+
+            var seen = new HashSet<string>(StringComparer.Ordinal) { callee };
+            var pending = new Queue<string>([callee]);
+            while (open is null && pending.TryDequeue(out string? name))
+            {
+                if (facts.Find(name) is not { IsLemma: false, Library: null } function)
+                {
+                    continue;
+                }
+
+                if ((function.Promises.Concat(function.InheritedPromises).Any(static p => p.Kind == CorePromiseKind.Ensures)
+                    && !(proved[name].Any() && proved[name].All(static p => p)))
+                    || (function.ReturnRange is not null && !Fits(function)))
+                {
+                    open = name;
+                }
+
+                foreach (string next in facts.Needs(function).Where(seen.Add))
+                {
+                    pending.Enqueue(next);
+                }
+            }
+
+            known[callee] = open;
+            return open;
+        }
+    }
+
     private static KeeperVerdict One(
         CoreProgram program, CoreFunction function, CoreCheck check, FunctionSummary summary, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops)
     {
@@ -162,7 +240,8 @@ public static class KeeperVerdicts
         }
 
         var proved = new HashSet<CoreCheck>(
-            report.Keepers.Where(k => k.Proved && !k.IsBounded && !k.IsBroken && droppable.Contains(k.Function)).Select(static k => k.Check),
+            report.Keepers.Where(k => k.Proved && !k.IsBounded && !k.IsBroken && droppable.Contains(k.Function)
+                && !LeansOnUnproved(program, k.Check, report)).Select(static k => k.Check),
             ReferenceEqualityComparer.Instance);
         if (proved.Count == 0)
         {
@@ -173,6 +252,46 @@ public static class KeeperVerdicts
         {
             Functions = [.. program.Functions.Select(f => ChecksOf(f).Any(proved.Contains) ? f with { Body = Marked(f.Body, proved) } : f)],
         };
+    }
+
+    private static bool LeansOnUnproved(CoreProgram program, CoreCheck check, VerificationReport report)
+    {
+        var expressions = new Stack<CoreExpression>(CoreWalk.Within(check.Condition));
+        var own = new HashSet<CoreExpression>(expressions, ReferenceEqualityComparer.Instance);
+        if (report.Results.Any(r => r.Obligation.Operation is { } operation && own.Contains(operation) && (!r.Proved || r.Counterexample is not null)))
+        {
+            return true;
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        while (expressions.TryPop(out CoreExpression? expression))
+        {
+            if (expression is CoreInterfaceCall)
+            {
+                return true;
+            }
+
+            if (expression is not CoreCall call || !seen.Add(call.Function) || CoreDataNames.IsHelper(call.Function)
+                || program.FindFunction(call.Function) is not { } callee)
+            {
+                continue;
+            }
+
+            if (CoreWalk.IsPromiseHelper(callee.Name))
+            {
+                foreach (CoreExpression inner in CoreWalk.Expressions(callee.Body))
+                {
+                    expressions.Push(inner);
+                }
+            }
+            else if (callee.ReturnRange is not null || callee.ReturnType.IsData || callee.ReturnType.Kind is CoreTypeKind.List or CoreTypeKind.Set or CoreTypeKind.Map
+                || callee.Promises.Concat(callee.InheritedPromises).Any(static p => p.Kind == CorePromiseKind.Ensures))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static List<CoreStatement> Marked(IReadOnlyList<CoreStatement> statements, HashSet<CoreCheck> proved) =>

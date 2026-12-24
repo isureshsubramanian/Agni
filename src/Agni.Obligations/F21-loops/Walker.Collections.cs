@@ -50,7 +50,7 @@ internal sealed partial class Walker
                 Formula.Both(Formula.AtMost(Zero, item), NotTooLong(item)))));
         }
 
-        return new ListSym(list, Zero, length, element);
+        return new ListSym(list, Zero, length, element) { ItemsFit = LimitedToInt(path) ? Formula.True : null };
     }
 
     private static Term? ItemTerm(Sym value) => value switch
@@ -75,9 +75,30 @@ internal sealed partial class Walker
         }
     }
 
+    private bool ShownInProof(CorePrimitive primitive, Formula condition, PathState path, bool promise, string unproved)
+    {
+        if (promise || !Proving(path))
+        {
+            return false;
+        }
+
+        if (condition.Kind != FormulaKind.True)
+        {
+            Found.Add(new Obligation(function.Name, ObligationKind.ProofStep, null, null, primitive.Span, condition, path.Facts, unproved));
+            path.Assume(condition);
+        }
+
+        return true;
+    }
+
     private void ListGuard(CorePrimitive primitive, Formula inside, Term[] indexes, PathState path, bool promise)
     {
-        if (promise || Proving(path) || !primitive.Written || primitive.Span.Length == 0)
+        if (ShownInProof(primitive, inside, path, promise, Limits.PlaceInProof))
+        {
+            return;
+        }
+
+        if (promise || !primitive.Written || primitive.Span.Length == 0)
         {
             Guard(inside, path, promise);
             return;
@@ -139,6 +160,8 @@ internal sealed partial class Walker
                 var written = new ListSym(list, Zero, Len(list), element)
                 {
                     Written = values.Count,
+                    MadeItems = NeverRuns(path) ? [.. values] : null,
+                    ItemsFit = NeverRuns(path) ? null : Formula.True,
                     Items = element.Kind == CoreTypeKind.Text && values.All(static v => v is TextSym) ? [.. values] : null,
                 };
                 if (values.All(static v => v is IntSym or TextSym))
@@ -160,12 +183,14 @@ internal sealed partial class Walker
                 return new ListSym(list.List, Term.Add(list.Start, from.Term), Term.Subtract(to.Term, from.Term), list.Element)
                 {
                     ElementRange = list.ElementRange,
+                    MadeItems = list.MadeItems,
+                    ItemsFit = list.ItemsFit,
                     ViewValid = Formula.Both(list.ViewValid, valid),
                 };
             }
             case CoreOperation.ListPush when values is [ListSym list, Sym pushed]:
             {
-                ListSym made = Copied(list, null, Term.Add(list.Length, Term.Number(BigInteger.One)), path);
+                ListSym made = Copied(list, null, Term.Add(list.Length, Term.Number(BigInteger.One)), pushed, path);
                 if (ItemTerm(pushed) is { } item && list.HasCodes)
                 {
                     path.Assume(Formula.Equal(At(made.List, list.Length), item));
@@ -178,7 +203,7 @@ internal sealed partial class Walker
             case CoreOperation.ListSet when values is [ListSym list, IntSym index, Sym placed]:
             {
                 IndexGuard(primitive, Inside(list, index.Term), [index.Term], path, promise);
-                ListSym made = Copied(list, index.Term, list.Length, path);
+                ListSym made = Copied(list, index.Term, list.Length, placed, path);
                 if (ItemTerm(placed) is { } item && list.HasCodes)
                 {
                     path.Assume(Formula.Equal(At(made.List, index.Term), item));
@@ -235,7 +260,7 @@ internal sealed partial class Walker
             {
                 path.Assume(promise ? Formula.IfThen(inside, Ranges.Within(item, BigInteger.Zero, 255)) : Ranges.Within(item, BigInteger.Zero, 255));
             }
-            else if (binders.Count == 0 && !Proving(path))
+            else if (binders.Count == 0 && (!NeverRuns(path) || list.ItemsFit is { Kind: FormulaKind.True }))
             {
                 path.Assume(promise ? Formula.IfThen(inside, Ranges.Int(item)) : Ranges.Int(item));
             }
@@ -257,7 +282,7 @@ internal sealed partial class Walker
         return FreshReal(list.Element, null, "item", path);
     }
 
-    private ListSym Copied(ListSym list, Term? changed, Term length, PathState path)
+    private ListSym Copied(ListSym list, Term? changed, Term length, Sym added, PathState path)
     {
         Term made = Term.Name(names.Fresh("list"));
         path.Assume(Formula.Equal(Len(made), length));
@@ -273,12 +298,16 @@ internal sealed partial class Walker
             path.Assume(Formula.Forall(k.Text, Formula.Implies(inside, Formula.Equal(At(made, k), At(list.List, Term.Add(list.Start, k))))));
         }
 
-        return new ListSym(made, Zero, Len(made), list.Element);
+        return new ListSym(made, Zero, Len(made), list.Element)
+        {
+            ItemsFit = NeverRuns(path) ? Formula.Both(ItemsFit(list, path), InputFits(added, path)) : Formula.True,
+        };
     }
 
     private SetSym MadeSet(ListSym source, CoreType element, PathState path)
     {
-        ListSym items = FreshList(element, "set", path);
+        ListSym made = FreshList(element, "set", path);
+        var items = new ListSym(made.List, made.Start, made.Length, made.Element) { ItemsFit = source.ItemsFit, MadeItems = source.MadeItems };
         path.Assume(Formula.AtMost(items.Length, source.Length));
         if (source.HasCodes)
         {

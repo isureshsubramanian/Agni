@@ -24,6 +24,7 @@ internal sealed partial class FunctionLowerer
 
         CoreType returnType = Names.TypeOf(function.ReturnType);
         List<CoreStatement> prologue = StartEnsures(function, _owner, member.Owner.TypeParameters);
+        _typeParameters = _ownTypeArguments;
         AddInheritedEnsures(function, parameters, prologue);
         List<CoreStatement> statements = FinishEnsures(prologue, LowerBody(new FunctionSyntax(node).Body, returnType), parameters, returnType);
         List<CoreStatement> entry = function.IsPublic
@@ -60,6 +61,7 @@ internal sealed partial class FunctionLowerer
             TypeParameters = _ownTypeArguments,
             Promises = Describe(_file, function, _owner, Names),
             InheritedPromises = DescribeInherited(function),
+            Decreases = LowerFunctionDecreases(node, function),
             EntryChecks = entry,
             CallbackChecks = callback,
         };
@@ -102,6 +104,14 @@ internal sealed partial class FunctionLowerer
             return LowerKeeperMake(call, made, into);
         }
 
+        CoreType type = Names.TypeOf(made.Owner.Type);
+        if (BuiltInTypes.IsOkWithoutValue(made) == false && made.Owner.Type.Kind == TypeKind.Result
+            && made.Name == BuiltInTypes.Ok && type.Arguments[0] == CoreType.Nothing)
+        {
+            LowerEffect(new CallSyntax(call).Arguments.Single().Value, call.Span, into);
+            return new CoreConstruct(type, made.Name, [], call.Span);
+        }
+
         var parts = new List<Lowered>();
         foreach (ArgumentSyntax argument in new CallSyntax(call).Arguments)
         {
@@ -109,7 +119,7 @@ internal sealed partial class FunctionLowerer
         }
 
         List<CoreExpression> values = Combine(parts, into);
-        return new CoreConstruct(Names.TypeOf(made.Owner.Type), made.Name, values, call.Span);
+        return new CoreConstruct(type, made.Name, values, call.Span);
     }
 
     private MemberFunction? MemberOf(Symbol? symbol) =>
@@ -243,8 +253,12 @@ internal sealed partial class FunctionLowerer
                 for (int i = 0; i < inner.Length && i < made.Fields.Count; i++)
                 {
                     FieldSymbol field = made.Fields[i];
-                    var read = new CoreGetField(value, made.Name, i, Names.TypeOf(field.Type), inner[i].Span);
-                    condition = Both(condition, Test(inner[i], read, bindings), at);
+                    CoreType fieldType = Names.TypeOf(field.Type);
+                    if (fieldType != CoreType.Nothing)
+                    {
+                        var read = new CoreGetField(value, made.Name, i, fieldType, inner[i].Span);
+                        condition = Both(condition, Test(inner[i], read, bindings), at);
+                    }
                 }
 
                 return condition;

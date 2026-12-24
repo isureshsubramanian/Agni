@@ -189,7 +189,7 @@ internal sealed partial class FunctionLowerer
     private CoreFunctionValue LiftTask(SyntaxNode node, bool isBlock, CoreType result)
     {
         List<Symbol> captured = TaskCaptures(node);
-        CoreLocal? receiver = _receiver is not null && node.DescendantNodesAndSelf().Any(n => n.Kind == SyntaxKind.NameExpression && _file.SymbolOf(n) is FieldSymbol)
+        CoreLocal? receiver = _receiver is not null && node.DescendantNodesAndSelf().Any(ReadsReceiver)
             ? _receiver
             : null;
         string name = _lifted.NextName(_owner);
@@ -211,6 +211,10 @@ internal sealed partial class FunctionLowerer
             : null;
         return new CoreFunctionValue(name, captures, CoreType.FunctionOf([], result), node.Span) { TypeArguments = _typeParameters };
     }
+
+    private bool ReadsReceiver(SyntaxNode node) =>
+        (node.Kind == SyntaxKind.NameExpression && _file.SymbolOf(node) is FieldSymbol)
+        || (node.Kind == SyntaxKind.CallExpression && new CallSyntax(node).Callee.Kind == SyntaxKind.NameExpression && MemberOf(_file.SymbolOf(node)) is not null);
 
     private static CoreExpression SharedForTask(CoreExpression value) =>
         MayHoldCollections(value.Type)
@@ -305,6 +309,7 @@ internal sealed partial class FunctionLowerer
         return new CoreFunction(name, CoreFunctionKind.Function, false, parameters, result, [.. _locals], statements, node.Span, node.FirstToken.Span)
         {
             IsAsync = waits,
+            IsParallelTask = true,
             TypeParameters = _typeParameters,
         };
     }

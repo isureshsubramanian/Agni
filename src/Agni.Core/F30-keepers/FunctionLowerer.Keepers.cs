@@ -40,6 +40,7 @@ internal sealed partial class FunctionLowerer
         into.Add(Set(keeper, new CorePrimitive(CoreOperation.KeeperMake, given, type, call.Span), call.Span));
         AddKeeperInvariantChecks(
             made.Owner.Definition,
+            keeper,
             (field, _) => field.Index < given.Count && ReferenceEquals(made.Fields[field.Index], field) ? given[field.Index] : null,
             CoreCheckKind.KeeperMade,
             KeeperWords(made.Owner.Name),
@@ -155,6 +156,7 @@ internal sealed partial class FunctionLowerer
             CoreLocal local = target.Local;
             AddKeeperInvariantChecks(
                 target.Keeper,
+                local,
                 (field, span) => KeeperGet(new CoreRead(local, span), field, span),
                 CoreCheckKind.KeeperVisitEnd,
                 target.Name,
@@ -171,6 +173,7 @@ internal sealed partial class FunctionLowerer
 
     private void AddKeeperInvariantChecks(
         DataTypeSymbol keeper,
+        CoreLocal receiver,
         Func<FieldSymbol, TextSpan, CoreExpression?> fields,
         CoreCheckKind kind,
         string promiser,
@@ -182,25 +185,35 @@ internal sealed partial class FunctionLowerer
             return;
         }
 
-        if (!ReferenceEquals(_file.SymbolOf(declaration), keeper))
+        CheckedFile declaringFile = Names.FileOf(keeper) ?? _file;
+        CheckedFile caller = _file;
+        Func<FieldSymbol, TextSpan, CoreExpression?>? outerFields = _keeperFields;
+        CoreLocal? outerReceiver = _receiver;
+        bool atUse = kind == CoreCheckKind.KeeperVisitEnd || !ReferenceEquals(declaringFile, caller);
+        var checks = atUse ? new List<CoreStatement>() : into;
+        try
         {
-            throw Unexpected(declaration, "is a keeper declared outside this file, whose invariants this file cannot check");
+            _file = declaringFile;
+            _keeperFields = fields;
+            _receiver = receiver;
+            foreach (SyntaxNode invariant in new KeeperSyntax(declaration).Invariants)
+            {
+                SyntaxNode condition = Expression(invariant);
+                string description = "invariant " + Formatter.OneLine(declaringFile.Tree, condition);
+                CoreExpression kept = LowerValue(condition, checks);
+                checks.Add(new CoreCheck(kind, kept, description, at) { Promiser = promiser });
+            }
+        }
+        finally
+        {
+            _file = caller;
+            _keeperFields = outerFields;
+            _receiver = outerReceiver;
         }
 
-        foreach (SyntaxNode invariant in new KeeperSyntax(declaration).Invariants)
+        if (atUse)
         {
-            SyntaxNode condition = Expression(invariant);
-            Func<FieldSymbol, TextSpan, CoreExpression?>? outer = _keeperFields;
-            _keeperFields = fields;
-            try
-            {
-                CoreExpression kept = LowerValue(condition, into);
-                into.Add(new CoreCheck(kind, kept, "invariant " + Formatter.OneLine(_file.Tree, condition), at) { Promiser = promiser });
-            }
-            finally
-            {
-                _keeperFields = outer;
-            }
+            into.AddRange(new ModulePositions(0, at).Statements(checks));
         }
     }
 

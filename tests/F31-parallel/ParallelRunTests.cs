@@ -92,6 +92,11 @@ internal static class ParallelRunTests
                 + "    print(\"{loaded} {scaled} {empty}\")\n}\n",
                 "load 3\nload 1\nload 2\nnote 7\nnote 8\n[103, 101, 102] [9, 5, 7] []\n",
                 null),
+            ("a record's own functions by their bare names",
+                "record W {\n    id: Int\n\n    fn tax(n: Int) -> Int {\n        return n + id\n    }\n\n    async fn all() -> Text {\n        let (a, b) = await parallel { tax(1), tax(tax(2)) }\n"
+                + "        let more = await parallel for x in [3, 4] { tax(x) }\n        return \"{a} {b} {more}\"\n    }\n}\n\nasync fn main() {\n    print(\"{await W(id: 7).all()}\")\n}\n",
+                "8 16 [10, 11]\n",
+                null),
             ("a stop in an item stops the program",
                 "fn half(n: Int) -> Int {\n    return 100 / n\n}\n\nfn note(n: Int) {\n    print(\"note {n}\")\n}\n\n"
                 + "async fn main() {\n    let zero = 0\n    let (a, _) = await parallel { half(zero), note(1) }\n    print(\"never {a}\")\n}\n",

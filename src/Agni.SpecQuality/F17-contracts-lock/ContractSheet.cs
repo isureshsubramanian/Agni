@@ -45,6 +45,8 @@ public sealed record SheetPromise(string Kind, string Text, Verdict Verdict, str
 
     public string? InheritedFrom { get; init; }
 
+    public bool FromInterface { get; init; }
+
     public bool AcceptedLower { get; init; }
 
     public string? Broken { get; init; }
@@ -56,7 +58,10 @@ public sealed record SheetPromise(string Kind, string Text, Verdict Verdict, str
     public IReadOnlyList<SheetHelper> Helpers { get; init; } = [];
 }
 
-public sealed record SheetHelper(string Name, string Key);
+public sealed record SheetHelper(string Name, string Key)
+{
+    public bool IsTypeRule { get; init; }
+}
 
 public sealed record SheetFunction(
     string Name,
@@ -66,7 +71,13 @@ public sealed record SheetFunction(
     string Reading,
     TextSpan NameSpan)
 {
+    public string? ApprovalIntent { get; init; }
+
     public SheetTwin? Twin { get; init; }
+
+    public IReadOnlyList<SheetPromise> ProviderPromises { get; init; } = [];
+
+    public IReadOnlyList<SheetPromise> InheritedPromises { get; init; } = [];
 
     public IReadOnlyList<string> KeepsPromisesOf { get; init; } = [];
 }

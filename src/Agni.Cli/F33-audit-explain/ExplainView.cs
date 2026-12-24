@@ -19,7 +19,10 @@ internal sealed record ExplainGoal(
     Func<IReadOnlyList<string>> Known,
     string Verdict,
     string Reason,
-    Counterexample? Counterexample);
+    Counterexample? Counterexample)
+{
+    public string GoalWithoutPlace { get; init; } = Goal;
+}
 
 internal static class ExplainView
 {
@@ -28,6 +31,7 @@ internal static class ExplainView
         ArgumentNullException.ThrowIfNull(checkedProgram);
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(report);
+        report = WrittenVerdicts.ForReport(program, report);
         var files = new ExplainFiles(checkedProgram, program);
         IReadOnlyList<HoleView> realHoles = ProgramCommands.Holes(checkedProgram, program);
         var goals = new List<ExplainGoal>();
@@ -115,6 +119,7 @@ internal static class ExplainView
         {
             (int line, int column, int endLine) = Place(program, overflow.Operation.Span);
             int? bound = overflow.IsBounded ? overflow.Bound : null;
+            var (description, rule) = ArithmeticGoal(files, overflow);
             goals.Add(new ExplainGoal(
                 program.SourceAt(overflow.Operation.Span),
                 program.ShownName(overflow.Function),
@@ -123,11 +128,11 @@ internal static class ExplainView
                 line,
                 column,
                 endLine,
-                ArithmeticGoal(files, program, overflow),
+                description + " at " + Verifier.Where(program, overflow.Operation.Span) + rule,
                 () => files.KnownBefore(overflow.Operation.Span),
                 VerifyCommand.Word(overflow.Proved, overflow.Counterexample, bound),
                 overflow.Reason,
-                overflow.Counterexample));
+                overflow.Counterexample) { GoalWithoutPlace = description + rule });
         }
 
         foreach (ProofStepVerdict step in report.ProofSteps)
@@ -161,7 +166,15 @@ internal static class ExplainView
                 known,
                 step.Proved ? VerifyCommand.ProvedWord : VerifyCommand.NotSureWord,
                 step.Reason,
-                null));
+                null)
+            {
+                GoalWithoutPlace = step.Kind switch
+                {
+                    ProofStepKind.CalcStep => step.Step.Goals[step.Position - 1].Text,
+                    ProofStepKind.Hole when realHole is null => "hole ??",
+                    _ => goalText,
+                },
+            });
         }
 
         return [.. goals.OrderBy(static g => Path.GetFileName(g.File.Path), StringComparer.Ordinal).ThenBy(static g => g.Line).ThenBy(static g => g.Column)];
@@ -175,13 +188,15 @@ internal static class ExplainView
         return (start.Line, start.Column, end.Line);
     }
 
-    private static string ArithmeticGoal(ExplainFiles files, CoreProgram program, OverflowVerdict overflow)
+    private static (string Description, string Rule) ArithmeticGoal(ExplainFiles files, OverflowVerdict overflow)
     {
         string symbol = overflow.Operation.Operation switch
         {
             CoreOperation.RoundToInt => ".round()",
-            CoreOperation.TextPart => "[..]",
-            CoreOperation.TextAt => "[]",
+            CoreOperation.TextPart => "the text slice",
+            CoreOperation.TextAt => "the text index",
+            CoreOperation.ListGet or CoreOperation.ListSet => "the list index",
+            CoreOperation.ListSlice => "the list slice",
             _ => CoreOperations.Symbol(overflow.Operation.Operation),
         };
         string rule = overflow.Operation.Operation switch
@@ -191,17 +206,16 @@ internal static class ExplainView
             CoreOperation.RoundToInt => " must produce a value that fits in Int",
             CoreOperation.ShiftLeft or CoreOperation.ShiftRight => " has a count from 0 to 63",
             CoreOperation.TextPart or CoreOperation.TextAt => " stays inside the text",
+            CoreOperation.ListGet or CoreOperation.ListSlice or CoreOperation.ListSet => " stays inside the list",
             _ => " cannot overflow",
         };
         (CheckedFile file, TextSpan local) = files.Locate(overflow.Operation.Span);
         SyntaxTree tree = file.Tree;
         SyntaxNode? owner = FindOperatorOwner(tree.Root, local);
-        if (owner is null)
-        {
-            return "'" + symbol + "' at " + Verifier.Where(program, overflow.Operation.Span) + rule;
-        }
-
-        return "'" + symbol + "' in " + Formatter.OneLine(tree, owner) + " at " + Verifier.Where(program, overflow.Operation.Span) + rule;
+        string shown = overflow.Operation.Operation is CoreOperation.ListGet or CoreOperation.ListSlice or CoreOperation.ListSet
+            or CoreOperation.TextAt or CoreOperation.TextPart ? symbol
+            : "'" + symbol + "'";
+        return (owner is null ? shown : shown + " in " + Formatter.OneLine(tree, owner), rule);
     }
 
     private static SyntaxNode? FindOperatorOwner(SyntaxNode root, TextSpan operatorSpan)
@@ -209,7 +223,7 @@ internal static class ExplainView
         SyntaxNode? best = null;
         foreach (SyntaxNode node in root.DescendantNodesAndSelf())
         {
-            if (node.Kind is SyntaxKind.BinaryExpression or SyntaxKind.UnaryExpression or SyntaxKind.AssignmentStatement
+            if (node.Kind is SyntaxKind.BinaryExpression or SyntaxKind.UnaryExpression or SyntaxKind.AssignmentStatement or SyntaxKind.IndexExpression
                 && Contains(node.Span, operatorSpan)
                 && node.ChildTokens().Any(t => t.Span == operatorSpan)
                 || (node.Kind == SyntaxKind.CallExpression

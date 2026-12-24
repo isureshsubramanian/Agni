@@ -27,6 +27,21 @@ internal static class ByteLiteralTests
         (string Label, string Name, string Source, string Output)[] programs =
         [
             ("D195 the program runs compiled with byte values", "byte-literal", Program, Expected),
+            ("with values produce bytes", "byte-with",
+                "keeper Cell { var n: Int }\nfn pick(k: Cell) -> Byte { return with k { (255) } }\n"
+                + "fn main() {\n    let k = Cell(n: 0)\n    let b: Byte = with k { 1 }\n    print(\"{b} {pick(k)}\")\n}\n",
+                "1 255\n"),
+            ("if and match values produce bytes", "byte-branches",
+                "type Small = Byte where value < 10\n"
+                + "fn pick(x: Bool, n: Int) -> Byte {\n"
+                + "    let b: Byte = if x { 1 } else { 2 }\n"
+                + "    let s: Small = if x { 3 } else { 9 }\n"
+                + "    let m: Byte = match n {\n        0 => 10\n        1 => if x { 20 } else { -0 }\n        else => (255)\n    }\n"
+                + "    let mixed = match x {\n        true => 4\n        false => b\n    }\n"
+                + "    return if x { m } else { if n == 0 { s } else { mixed } }\n"
+                + "}\n"
+                + "fn main() {\n    print(\"{pick(true, 1)} {pick(false, 0)} {pick(false, 2)}\")\n}\n",
+                "20 9 2\n"),
         ];
         await FunctionRows.RunAsync(
             programs,
@@ -103,6 +118,29 @@ internal static class ByteLiteralTests
                 static () =>
                 {
                     Accepted(CheckText(Program));
+                }),
+            (
+                "if and match branches accept written byte literals and check each range",
+                static () =>
+                {
+                    Accepted(CheckText(
+                        "type Small = Byte where value < 10\n"
+                        + "fn f(x: Bool, n: Int) -> Byte {\n"
+                        + "    let b: Byte = if x { 1 } else { 2 }\n"
+                        + "    let s: Small = if x { 3 } else { 9 }\n"
+                        + "    let m = match x {\n        true => 4\n        false => b\n    }\n"
+                        + "    return match n {\n        0 => 10\n        1 => if x { 20 } else { -0 }\n        else => m\n    }\n"
+                        + "}\n"));
+                    CheckedFile outOfRange = CheckText(
+                        "fn f(x: Bool) -> Byte {\n"
+                        + "    let a: Byte = if x { -1 } else { 256 }\n"
+                        + "    return match x {\n        true => 1\n        false => 300\n    }\n"
+                        + "}\n");
+                    Check.Equal("AGNI2300,AGNI2300,AGNI2300", Codes(outOfRange), "every out-of-range branch number is reported");
+                    RejectedWith(
+                        "type Small = Byte where value < 10\nfn main() {\n    let x = true\n    let a: Small = if x { 1 } else { 12 }\n    print(\"{a}\")\n}\n",
+                        DiagnosticCodes.WrittenValueBreaksRule);
+                    BodyRejectedWith("let x = true\nlet n = 5\nlet b: Byte = if x { 1 } else { n }\nprint(\"{b}\")", DiagnosticCodes.TypeMismatch);
                 }),
         ];
         FunctionRows.Run(

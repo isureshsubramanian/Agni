@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Agni.Runtime;
 
@@ -30,6 +31,11 @@ public static class InterfaceBoundary
         {
             ProgramStop.Stop(StopKind.RequiresBroken, location, DotNetImplementationDetails(receiver, iface));
             return;
+        }
+
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            ProgramStop.Stop(StopKind.CallsTooDeep, location, "a call through " + iface);
         }
 
         t_agniReceiver = receiver;

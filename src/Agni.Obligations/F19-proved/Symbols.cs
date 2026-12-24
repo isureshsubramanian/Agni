@@ -100,6 +100,10 @@ internal sealed class ListSym : Sym
 
     public IReadOnlyList<Sym>? Items { get; init; }
 
+    public IReadOnlyList<Sym>? MadeItems { get; init; }
+
+    public Formula? ItemsFit { get; init; }
+
     public bool HasNumbers => Element.Kind is CoreTypeKind.IntType or CoreTypeKind.Byte;
 
     public bool HasTexts => Element.Kind == CoreTypeKind.Text;

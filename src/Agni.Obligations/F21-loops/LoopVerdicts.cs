@@ -25,6 +25,12 @@ public static class LoopVerdicts
 {
     public const string NotReached = "no path of the function reaches it, so nothing about it was checked";
 
+    public const string ThroughOthers = "it calls itself through another function, and every function in that circle needs a decreases line, so this line does not show that the function finishes";
+
+    public const string ThroughValue = "a function value that is called on the way may come back to this function, and such a call is not checked to get smaller, so this line does not show that the function finishes; call the function by its name instead";
+
+    public const string ThroughInterface = "it may call itself through an interface, and the prover cannot follow a circle through an interface yet, so this line does not show that the function finishes";
+
     public static string TestCaller(string test) => "test \"" + test + "\"";
 
     internal static Dictionary<string, string> Crowded(ObligationSet set)
@@ -73,6 +79,11 @@ public static class LoopVerdicts
         }
     }
 
+    private static string? OpenCircle(CoreFunction function, ProgramFacts facts) =>
+        facts.InInterfaceCircle(function.Name) ? ThroughInterface : Termination.MissesALine(function, facts)
+            ? facts.ThroughHelper(function.Name) is { } helper ? "this line does not show that the function finishes: " + helper : ThroughOthers
+            : facts.ComesBackThroughValue(function.Name) ? ThroughValue : null;
+
     internal static List<LoopVerdict> Judge(CoreProgram program, ObligationSet set, IReadOnlyList<ObligationResult> results, CancellationToken cancellationToken = default)
     {
         var walked = set.Functions.Select(static f => f.Name)
@@ -80,6 +91,7 @@ public static class LoopVerdicts
             .ToHashSet(StringComparer.Ordinal);
         Dictionary<string, string> crowded = Crowded(set);
         var verdicts = new List<LoopVerdict>();
+        ProgramFacts? facts = null;
         foreach ((string function, CoreLoopPromise promise) in All(program, cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -95,6 +107,14 @@ public static class LoopVerdicts
             }
 
             var mine = results.Where(r => string.Equals(r.Obligation.Helper, promise.Helper, StringComparison.Ordinal)).ToList();
+            if (mine.All(static r => r.Proved)
+                && (facts ??= new ProgramFacts(program, cancellationToken)).Find(function) is { } owner && ReferenceEquals(owner.Decreases, promise)
+                && OpenCircle(owner, facts) is { } open)
+            {
+                verdicts.Add(new LoopVerdict(function, promise, false, LoopFailure.None, open));
+                continue;
+            }
+
             if (mine.Count == 0)
             {
                 verdicts.Add(new LoopVerdict(function, promise, false, LoopFailure.None, NotReached));
@@ -110,7 +130,7 @@ public static class LoopVerdicts
 
             verdicts.Add(failed is null
                 ? new LoopVerdict(function, promise, true, LoopFailure.None, Verifier.ProvedReason)
-                : (failed.ReliesOnUnproved || IsArithmeticOnly(mine, failed.Obligation.Kind)
+                : (failed.ReliesOnUnproved || RestsOnEndlessLemma(failed) || IsArithmeticOnly(mine, failed.Obligation.Kind)
                     ? new LoopVerdict(function, promise, false, LoopFailure.None, failed.Reason)
                     : new LoopVerdict(function, promise, false, FailureOf(failed.Obligation.Kind), Describe(program, promise, failed))) with { SearchInputCount = failed.SearchInputCount });
         }
@@ -145,7 +165,7 @@ public static class LoopVerdicts
 
         CoreLoopPromise? promise = All(program).Select(static p => p.Promise)
             .FirstOrDefault(p => string.Equals(p.Helper, open.Obligation.Helper, StringComparison.Ordinal));
-        string reason = promise is null || open.ReliesOnUnproved ? open.Reason : "'" + promise.Text + "' " + Describe(program, promise, open);
+        string reason = promise is null || open.ReliesOnUnproved || RestsOnEndlessLemma(open) ? open.Reason : "'" + promise.Text + "' " + Describe(program, promise, open);
         return (Limits.Finishing + reason, open.SearchInputCount);
     }
 
@@ -167,6 +187,9 @@ public static class LoopVerdicts
             ? verdict
             : verdict with { Proved = false, Reason = "it relies on '" + weak.Promise.Text + "' in " + program.ShownName(weak.Function) + ", which is not proved", SearchInputCount = null };
     }
+
+    private static bool RestsOnEndlessLemma(ObligationResult result) =>
+        result.Reason?.StartsWith(Limits.LemmaUses, StringComparison.Ordinal) == true;
 
     private static bool IsArithmeticOnly(List<ObligationResult> mine, ObligationKind kind) =>
         mine.Where(r => r.Obligation.Kind == kind && !r.Proved)

@@ -1,11 +1,14 @@
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using Agni.Diagnostics;
 
 namespace Agni.Cli;
 
 public static class AgniCommandLine
 {
+    private static readonly AsyncLocal<string?> RunningCommand = new();
+
     public static string Version
     {
         get
@@ -32,17 +35,12 @@ public static class AgniCommandLine
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
         string? command = null;
+        RunningCommand.Value = args.FirstOrDefault(static arg => !arg.StartsWith('-')) is { } word ? CommandCatalog.Find(word)?.Name : null;
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
             (CommandLineInput? input, IReadOnlyList<string> problems) = CommandLineInput.Parse(args);
-            command = input?.Command?.Name;
-            bool servingMcp = input is { Kind: RequestKind.Command, Command.Name: McpServer.Name, Operands.Count: 0 };
-            if (servingMcp)
-            {
-                args = [McpServer.Name];
-            }
-
+            command = input?.Command?.Name ?? RunningCommand.Value;
             InternalError.ThrowIfTestHookIsSet();
             if (input is null)
             {
@@ -117,13 +115,7 @@ public static class AgniCommandLine
         }
         if (input.Json)
         {
-            string json = Json(command.Name, w =>
-            {
-                w.WriteBoolean("ok", false);
-                w.WriteString("status", "not-available");
-                w.WriteString("message", message);
-                w.WriteNumber("exitCode", ExitCodes.NotBuiltYet);
-            });
+            string json = FailureJson(command.Name, "not-available", message, ExitCodes.NotBuiltYet);
             await output.WriteLineAsync(json.AsMemory(), cancellationToken).ConfigureAwait(false);
         }
         else
@@ -166,9 +158,13 @@ public static class AgniCommandLine
         {
             string json = Json(null, w =>
             {
+                w.WriteString("command", RunningCommand.Value);
                 w.WriteBoolean("ok", false);
                 w.WriteString("status", "usage-error");
                 w.WriteNumber("exitCode", ExitCodes.Usage);
+                w.WriteNumber("formatVersion", DiagnosticJson.FormatVersion);
+                w.WriteStartArray("diagnostics");
+                w.WriteEndArray();
                 w.WriteStartArray("problems");
                 foreach (string problem in problems)
                 {
@@ -189,6 +185,20 @@ public static class AgniCommandLine
 
         return ExitCodes.Usage;
     }
+
+    internal static string FailureJson(string? command, string status, string message, int exitCode, Action<Utf8JsonWriter>? extra = null) =>
+        Json(null, w =>
+        {
+            w.WriteString("command", command);
+            w.WriteBoolean("ok", false);
+            w.WriteString("status", status);
+            w.WriteString("message", message);
+            w.WriteNumber("exitCode", exitCode);
+            w.WriteNumber("formatVersion", DiagnosticJson.FormatVersion);
+            w.WriteStartArray("diagnostics");
+            w.WriteEndArray();
+            extra?.Invoke(w);
+        });
 
     internal static string Json(string? command, Action<Utf8JsonWriter> fields)
     {
@@ -270,7 +280,8 @@ public static class AgniCommandLine
     private const string ExitCodeHelp = """
         Exit codes: 0 success, 1 the command ran and found failures, 2 usage error,
         3 the command is not built yet, 130 stopped with Ctrl+C.
-        'agni run' ends with the program's own exit code; 70 means Agni stopped the program.
+        'agni run' ends with the program's own exit code; 70 means Agni stopped the program,
+        and 141 that nothing reads the program's output any more.
         70 from any other command means agni itself has a bug (internal error).
         """;
 }

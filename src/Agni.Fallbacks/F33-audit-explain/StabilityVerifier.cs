@@ -85,18 +85,29 @@ public static class StabilityVerifier
         var descriptors = new Dictionary<ItemKey, ItemDescriptor>();
         var perRun = new List<(int Seed, Dictionary<ItemKey, (string Verdict, string Reason)> Map)>(runs.Count);
 
+        var variants = program.Functions.Where(static f => f.SpecializedFrom is not null)
+            .ToDictionary(static f => f.Name, static f => f.SpecializedFrom!, StringComparer.Ordinal);
         foreach ((int seed, VerificationReport report) in runs)
         {
             var map = new Dictionary<ItemKey, (string Verdict, string Reason)>();
-            foreach ((ItemKey key, ItemDescriptor descriptor, string verdict, string reason) in Collect(program, report))
+            foreach ((ItemKey key, ItemDescriptor descriptor, string verdict, string reason) in Collect(program, WrittenVerdicts.ForReport(program, report)))
             {
-                if (seen.Add(key))
+                ItemKey written = key;
+                if (variants.TryGetValue(key.Function, out string? original))
                 {
-                    keys.Add(key);
-                    descriptors.Add(key, descriptor);
+                    string identity = key.Identity.StartsWith(key.Function + "$", StringComparison.Ordinal)
+                        ? original + key.Identity[key.Function.Length..]
+                        : key.Identity;
+                    written = key with { Function = original, Identity = identity };
                 }
 
-                map[key] = (verdict, reason);
+                if (seen.Add(written))
+                {
+                    keys.Add(written);
+                    descriptors.Add(written, descriptor with { RawFunction = written.Function });
+                }
+
+                map[written] = (verdict, reason);
             }
 
             perRun.Add((seed, map));
@@ -106,7 +117,7 @@ public static class StabilityVerifier
         foreach (ItemKey key in keys)
         {
             ItemDescriptor descriptor = descriptors[key];
-            LinePosition position = program.Source.GetPosition(Math.Min(descriptor.Span.Start, program.Source.Text.Length));
+            LinePosition position = program.PositionAt(descriptor.Span.Start, descriptor.Span);
             var verdicts = new List<SeedVerdict>(perRun.Count);
             foreach ((int seed, Dictionary<ItemKey, (string Verdict, string Reason)> map) in perRun)
             {

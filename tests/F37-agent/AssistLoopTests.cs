@@ -23,6 +23,22 @@ internal static class AssistLoopTests
         CaseRows.RunAsync(
             [
                 ("a right first reply is placed, checked, verified and written", First_reply_is_written),
+                ("an accepted reply updates the source through a symbolic link", static async rowToken =>
+                {
+                    if (OperatingSystem.IsWindows())
+                    {
+                        return;
+                    }
+
+                    using AssistKit kit = await OpenAsync("linked-source", rowToken).ConfigureAwait(false);
+                    string link = Path.Combine(kit.Folder, "link.agni");
+                    File.CreateSymbolicLink(link, Path.GetFileName(kit.Path));
+                    var model = new RecordedModelConnection("alpha", DoubleFn);
+                    AssistResult result = await AssistLoop.RunAsync(link, TaskText, Skill, model, new AssistOptions(), rowToken).ConfigureAwait(false);
+                    Check.Equal(AssistStatus.Done, result.Status, Describe(result));
+                    Check.Equal(Path.GetFileName(kit.Path), new FileInfo(link).LinkTarget, "link kept");
+                    Check.Contains(DoubleFn, await kit.ReadAsync(rowToken).ConfigureAwait(false));
+                }),
                 ("check errors go back to the model and the fix is written", Check_errors_go_back),
                 ("a Broken promise goes back to the model with the verify answer", Broken_goes_back),
                 ("an overflow in main goes back to the model with the verify answer", static async rowToken =>

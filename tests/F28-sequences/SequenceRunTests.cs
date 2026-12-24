@@ -159,6 +159,38 @@ internal static class SequenceRunTests
             Check.Equal(CoreRunOutcome.TooDeep, run.Result.Outcome, "outcome");
             Check.Equal(string.Empty, run.Output, "no item passed through the depth limit");
         }),
+        ("sequences nested too deep stop with the agni message", async token =>
+        {
+            await CodeGenKit.StopsAsync("deepseq", """
+                fn sq(n: Int) -> Seq<Int> {
+                    if n > 0 {
+                        for x in sq(n - 1) { yield x + 1 }
+                    }
+                    yield 0
+                }
+                fn main() {
+                    for n in [3, 300000] {
+                        for x in sq(n) {
+                            print("{x}")
+                            break
+                        }
+                    }
+                }
+                """, "3\n", "Agni stopped the program: out of stack: calls nested too deep in sq at deepseq.agni:1:4", token).ConfigureAwait(false);
+            await CodeGenKit.StopsAsync("wrapseq", """
+                fn base() -> Seq<Int> { yield 1 }
+                fn wrap<T>(s: Seq<T>) -> Seq<T> {
+                    for x in s { yield x }
+                }
+                fn main() {
+                    var s = base()
+                    for n in [2000, 300000] {
+                        for i in 0..n { s = wrap(s) }
+                        for x in s { print("{x}") }
+                    }
+                }
+                """, "1\n", "Agni stopped the program: out of stack: calls nested too deep in wrap at wrapseq.agni:2:4", token).ConfigureAwait(false);
+        }),
         ("generic producer saves locals and captures the original list", token => BothAsync("""
             fn identity<T>(x: T) -> T { return x }
             fn repeat<T>(xs: List<T>) -> Seq<T> {

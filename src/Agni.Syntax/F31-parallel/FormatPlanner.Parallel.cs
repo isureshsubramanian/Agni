@@ -13,7 +13,7 @@ internal sealed partial class FormatPlanner
         }
 
         bool empty = parts.Count == 2;
-        bool multi = !empty && HasBreakBetweenChildren(parts);
+        bool multi = empty ? HasCommentBetweenChildren(parts) : HasBreakBetweenChildren(parts);
         Role(open, multi ? ItemRole.MultiOpen : ItemRole.PlainOpen);
         Role(close, multi ? ItemRole.MultiClose : ItemRole.PlainClose);
         if (!multi && parts.Count >= 4 && parts[^2] is SyntaxToken { Kind: TokenKind.Comma } comma && IsReal(comma))

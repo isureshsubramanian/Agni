@@ -20,8 +20,24 @@ internal static class RangeWrittenTests
                 ("inferred variables", OwnerDecision290Tests.Inferred_variables_follow_the_rules_that_can_be_decided),
                 ("invalid written number", A_written_number_that_breaks_the_rule_is_refused_before_running),
                 ("base types and nested values", Written_values_are_checked_across_base_types_and_inside_data),
+                ("impossible patterns", Impossible_patterns_can_be_removed),
                 ("lowered runtime checks", Lowering_keeps_a_runtime_check_only_when_a_written_value_cannot_be_decided),
             ], cancellationToken);
+
+    private static Task Impossible_patterns_can_be_removed(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        foreach ((string type, string rule, string pattern) in new[] { ("Text", "value.length == 3", "\"b\""), ("Int", "value > 0", "-1") })
+        {
+            string arm = $"        {pattern} => 1\n";
+            string source = $"type Code = {type} where {rule}\nfn f(x: Code) -> Int {{\n    return match x {{\n{arm}        else => 0\n    }}\n}}\n";
+            Diagnostic error = OnlyError(source, DiagnosticCodes.WrittenValueBreaksRule);
+            Check.Contains("can never match and can be removed", error.Message);
+            NoErrors(source.Replace(arm, string.Empty, StringComparison.Ordinal));
+        }
+
+        return Task.CompletedTask;
+    }
 
     private static async Task A_written_number_that_breaks_the_rule_is_refused_before_running(CancellationToken cancellationToken)
     {
@@ -40,11 +56,28 @@ internal static class RangeWrittenTests
     {
         DiagnosticCase[] cases =
         [
+            new("invalid written text in an if branch",
+                "type Code = Text where value.length == 3\nfn pick(x: Bool) -> Code {\n    return if x { \"abc\" } else { \"z\" }\n}\n",
+                DiagnosticCodes.WrittenValueBreaksRule, Underlined: "\"z\""),
+            new("public range over a private base",
+                "type Base = Int where value > 0\npub type Code = Base where value < 10\n",
+                DiagnosticCodes.PublicSignaturePrivateType, Underlined: "Base", Fix: "pub "),
             new("empty text",
                 "type Name = Text where value != \"\"\n\nfn main() {\n    let n: Name = \"\"\n    print(n)\n}\n", DiagnosticCodes.WrittenValueBreaksRule,
                 Message: "The value \"\" does not fit Name where value != \"\""),
             new("nonempty text",
                 "type Name = Text where value != \"\"\n\nfn main() {\n    let n: Name = \"ana\"\n    print(n)\n}\n"),
+            new("text shorter than length rule",
+                "type N = Text where value.length > 2\n\nfn main() {\n    let a: N = \"b\"\n    print(a)\n}\n", DiagnosticCodes.WrittenValueBreaksRule,
+                Message: "The value \"b\" does not fit N where value.length > 2"),
+            new("emoji counts as one code point in length rule",
+                "type N = Text where value.length > 1\n\nfn main() {\n    let a: N = \"\\u{1F600}\"\n    print(a)\n}\n", DiagnosticCodes.WrittenValueBreaksRule),
+            new("text prefix and contains rule",
+                "type N = Text where value.starts_with(\"a\") and (value.ends_with(\"z\") or value.contains(\"q\"))\n\nfn main() {\n    let a: N = \"abc\"\n    print(a)\n}\n", DiagnosticCodes.WrittenValueBreaksRule),
+            new("text compare_text rule",
+                "type N = Text where compare_text(value, \"m\") >= 0\n\nfn main() {\n    let a: N = \"abc\"\n    print(a)\n}\n", DiagnosticCodes.WrittenValueBreaksRule),
+            new("valid text with length and methods",
+                "type N = Text where value.length > 2 and value.starts_with(\"a\") and value.ends_with(\"z\") and value.contains(\"q\")\n\nfn main() {\n    let a: N = \"a\\u{1F600}qz\"\n    print(a)\n}\n"),
             new("float above limit",
                 "type Ratio = Float where value >= 0.0 and value <= 1.0\n\nfn main() {\n    let r: Ratio = 1.5\n    print(\"{r}\")\n}\n", DiagnosticCodes.WrittenValueBreaksRule,
                 Message: "The value 1.5 does not fit Ratio"),

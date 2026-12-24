@@ -35,6 +35,139 @@ internal static class LimitTests
                     }
                     fn area_of<T: Shape>(shape: T) -> Float { return shape.area() }
                     """),
+                Reject("forwarded printing checks the concrete type", """
+                    keeper Stock { var count: Int }
+                    fn show<T>(xs: List<T>) { print("{xs}") }
+                    fn forward<U>(x: U) { show([x]) }
+                    fn f(stock: Stock) { forward(stock) }
+                    """, DiagnosticCodes.KeeperComparedOrPrinted, "forward"),
+                Reject("generic record member checks the receiver's type arguments", """
+                    keeper Stock { var count: Int }
+                    record Box<T> {
+                        item: T
+                        fn show() -> Text { return "{item}" }
+                    }
+                    fn f(stock: Stock) { print(Box(item: stock).show()) }
+                    """, DiagnosticCodes.KeeperComparedOrPrinted, "show"),
+                Reject("provider checked at interface conversion", """
+                    keeper K {
+                        var n: Int
+                    }
+                    interface Show {
+                        fn show() -> Text
+                    }
+                    record Box<T>: Show {
+                        item: T
+                        fn show() -> Text {
+                            return "{item}"
+                        }
+                    }
+                    fn go(s: Show) -> Text {
+                        return s.show()
+                    }
+                    fn main() {
+                        print(go(Box(item: K(n: 1))))
+                    }
+                    """, DiagnosticCodes.KeeperComparedOrPrinted, "Box(item: K(n: 1))"),
+                Reject("provider checked at an interface limit", """
+                    keeper K {
+                        var n: Int
+                    }
+                    interface Show {
+                        fn show() -> Text
+                    }
+                    record Box<T>: Show {
+                        item: T
+                        fn show() -> Text {
+                            return "{item}"
+                        }
+                    }
+                    fn go<T: Show>(s: T) -> Text {
+                        return s.show()
+                    }
+                    fn main() {
+                        print(go(Box(item: K(n: 1))))
+                    }
+                    """, DiagnosticCodes.KeeperComparedOrPrinted, "go"),
+                Accept("generic conversion can hide an opaque part from printing", """
+                    keeper K {
+                        var n: Int
+                    }
+                    interface Show {
+                        fn id() -> Int
+                    }
+                    record Box<T>: Show {
+                        item: T
+                        fn id() -> Int {
+                            return 1
+                        }
+                    }
+                    fn go<T>(x: T) -> Text {
+                        let s: Show = Box(item: x)
+                        return "{s}"
+                    }
+                    fn main() {
+                        print(go(K(n: 1)))
+                    }
+                    """),
+                Reject("repeated print sites produce one diagnostic", """
+                    keeper K {
+                        var n: Int
+                    }
+                    fn a<T>(x: T) -> Text {
+                        let q = 1
+                        return "{x} {x} {q}"
+                    }
+                    fn b<T, U>(x: T, y: U) -> Text {
+                        return "{a(x)} {a(y)}"
+                    }
+                    fn main() {
+                        print(b(1, K(n: 1)))
+                    }
+                    """, DiagnosticCodes.KeeperComparedOrPrinted, "b"),
+                Reject("recursive forwarding keeps one diagnostic per argument",
+                    "keeper Stock { var count: Int }\n"
+                    + string.Concat(Enumerable.Range(0, 300).Select(i =>
+                        $"fn step_{i}<T>(x: T) {{\n    print(\"{{x}}\")\n    step_{(i + 1) % 300}(x)\n}}\n"))
+                    + "fn f(stock: Stock) { step_0(stock) }", DiagnosticCodes.KeeperComparedOrPrinted, "step_0"),
+                Accept("storage and a safe conversion", """
+                    keeper K {
+                        var n: Int
+                    }
+                    interface Show {
+                        fn show() -> Text
+                    }
+                    record Box<T>: Show {
+                        item: T
+                        fn show() -> Text {
+                            return "{item}"
+                        }
+                    }
+                    fn go(s: Show) -> Text {
+                        return s.show()
+                    }
+                    fn main() {
+                        let _ = Box(item: K(n: 1))
+                        print(go(Box(item: 3)))
+                    }
+                    """),
+                Accept("printing through an interface can show a record holding a keeper", """
+                    interface View {
+                        fn count() -> Int
+                    }
+                    keeper Stock { var size: Int }
+                    record Box: View {
+                        item: Stock
+                        fn count() -> Int { return 1 }
+                    }
+                    fn f(box: View) { print("{box}") }
+                    """),
+                Accept("forwarded generic storage does not require printable values", """
+                    keeper Stock { var count: Int }
+                    fn store<T>(x: T) -> List<T> { return [x] }
+                    fn forward<U>(x: U) -> List<U> { return store(x) }
+                    fn f(stock: Stock) { let _ = forward(stock) }
+                    """),
                 Accept("printing an unrestricted parameter", """fn show<T>(x: T) { print("{x}") }"""),
                 Accept("limit on a generic record", "record Box<T: Ordered> { item: T }\nfn box() -> Box<Int> { return Box(item: 3) }"),
                 Reject("invalid limit", "fn f<T: Int>(x: T) -> Bool { return x == x }", DiagnosticCodes.InvalidTypeLimit, "Int"),
@@ -96,6 +229,17 @@ internal static class LimitTests
                     Check.True(file.TypeArguments.Values.All(types => types.Single() == file.Functions.Single().TypeParameters[0]), "operations use the declared type parameter");
                     return Task.CompletedTask;
                 }),
+                Reject("a keeper does not provide Equal", """
+                    keeper Stock { var count: Int }
+                    fn equal<T: Equal>(a: T) -> Bool { return a == a }
+                    fn f(stock: Stock) -> Bool { return equal(stock) }
+                    """, DiagnosticCodes.TypeArgumentLacksLimit, "stock"),
+                Reject("a record holding a keeper does not provide Equal", """
+                    keeper Stock { var count: Int }
+                    record Box<T> { item: T }
+                    fn equal<T: Equal>(a: T) -> Bool { return a == a }
+                    fn f(box: Box<Stock>) -> Bool { return equal(box) }
+                    """, DiagnosticCodes.TypeArgumentLacksLimit, "box"),
                 Reject("Equal cannot order", "fn f<T: Equal>(a: T, b: T) -> Bool { return a < b }", DiagnosticCodes.TypeParameterNeedsLimit, "<"),
                 Reject("function values do not provide Equal", "fn f<T: Equal>(x: T) -> Bool { return x == x }\nfn g(x: fn(Int) -> Int) -> Bool { return f(x) }", DiagnosticCodes.TypeArgumentLacksLimit, "x"),
                 Reject("sequences do not provide Equal", "fn f<T: Equal>(x: T) -> Bool { return x == x }\nfn g(x: Seq<Int>) -> Bool { return f(x) }", DiagnosticCodes.TypeArgumentLacksLimit, "x"),

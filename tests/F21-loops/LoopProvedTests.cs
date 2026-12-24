@@ -146,6 +146,20 @@ internal static class LoopProvedTests
         LoopProved(report, "down", "decreases n");
         VerificationReport open = LoopKit.Verify(Down.Replace("    decreases n\n", string.Empty, StringComparison.Ordinal), cancellationToken);
         NotSure(open, "down", "ensures result == 0", "it calls itself and has no decreases line");
+        const string Body = "    fn down(n: Int) -> Int\n        requires n >= 0\n        ensures result == 0\n        decreases n\n    {\n        if n == 0 {\n            return 0\n        }\n        return down(n - 1)\n    }\n}\n";
+        const string Field = "record Counter {\n    left: Int\n\n    fn down() -> Int\n        requires left >= 0\n        ensures result == 0\n        decreases left\n    {\n        if left == 0 {\n            return 0\n        }\n        return Counter(left: left - 1).down()\n    }\n}\n";
+        foreach ((string source, string measure) in (ValueTuple<string, string>[])
+        [
+            ("record Counter {\n    step: Int\n\n" + Body, "decreases n"),
+            ("record Counter<T> {\n    item: T\n\n" + Body, "decreases n"),
+            ("keeper Counter {\n    var held: Int\n\n" + Body, "decreases n"),
+            (Field, "decreases left"),
+        ])
+        {
+            VerificationReport inRecord = LoopKit.Verify(source, cancellationToken);
+            IsProved(inRecord, "Counter.down", "ensures result == 0");
+            LoopProved(inRecord, "Counter.down", measure);
+        }
     }
 
     [Test]
@@ -157,6 +171,47 @@ internal static class LoopProvedTests
             + "fn odd(n: Int) -> Bool\n    requires n >= 0\n{\n    if n == 0 {\n        return false\n    }\n    return even(n - 1)\n}\n",
             cancellationToken);
         NotSure(report, "even", "ensures result or not result", "it calls itself through another function");
+        VerificationReport half = LoopKit.Verify(
+            "fn f(n: Int) -> Int\n    requires n >= 0\n    decreases n\n{\n    if n == 0 {\n        return 0\n    }\n    let _ = g(5)\n    return f(n - 1)\n}\n\n"
+            + "fn g(n: Int) -> Int\n    requires n >= 0\n{\n    return f(n)\n}\n",
+            cancellationToken);
+        LoopVerdict line = LoopKit.Loop(half, "f", "decreases n");
+        Check.True(!line.Proved, "f comes back through g with a larger value");
+        Check.Contains("every function in that circle needs a decreases line", line.Reason);
+        const string Head = "fn f(n: Int) -> Int\n    requires n >= 0 and n <= 1000\n";
+        const string Measure = "    decreases n\n{\n    if n == 0 {\n        return 0\n    }\n";
+        const string Again = "    return f(n - 1)\n}\n";
+        foreach ((string label, string source, string function, string through) in (ValueTuple<string, string, string, string>[])
+        [
+            ("own ensures", Head + "    ensures n < 5 or f(n - 5) >= 0 or 1 == 1\n" + Measure + Again, "f", "through its own 'ensures n < 5 or f(n - 5) >= 0 or 1 == 1'"),
+            ("requires of a called function", Head + Measure + "    let a = g(n - 1)\n" + Again + "\nfn g(n: Int) -> Int\n    requires f(n) == f(n)\n{\n    return n\n}\n", "f", "through 'requires f(n) == f(n)' of g"),
+            ("loop invariant", Head + Measure + "    var i = 0\n    while i < 2\n        invariant i <= 2\n        invariant f(n - 1) == f(n - 1)\n        decreases 2 - i\n    {\n        i += 1\n    }\n" + Again, "f", "through its own 'invariant f(n - 1) == f(n - 1)'"),
+            ("inline function", Head + Measure + "    let g = fn(x: Int) -> Int { f(n - 1) }\n    let a = g(1)\n" + Again, "f", "through the inline function on line 8"),
+            ("lemma with a decreases line", Head + Measure + "    fact(n - 1)\n" + Again + "\nlemma fact(n: Int)\n    requires n >= 0 and n <= 1000\n    ensures f(n) == f(n)\n    decreases n\n{\n    if n > 0 {\n        fact(n - 1)\n    }\n}\n", "f", "through 'ensures f(n) == f(n)' of fact"),
+        ])
+        {
+            VerificationReport circle = LoopKit.Verify(source, cancellationToken);
+            LoopVerdict open = LoopKit.Loop(circle, function, "decreases n");
+            Check.True(!open.Proved, label + ": still not proved");
+            Check.Contains(through, open.Reason);
+            Check.DoesNotContain("every function in that circle needs a decreases line", open.Reason);
+            Check.True(circle.Results.All(static r => r.Reason?.Contains('$', StringComparison.Ordinal) != true), label + ": no reason shows an internal name");
+        }
+
+        foreach ((string argument, bool shrinks) in (ValueTuple<string, bool>[])[("n - 1", true), ("n", false), ("5", false), ("match n {\n        0 => 0\n        else => n\n    }", false)])
+        {
+            foreach (string tasks in (string[])["let (a, b) = await parallel { f(" + argument + "), f(0) }", "let a = await parallel for x in [1] { f(" + argument + ") }"])
+            {
+                LoopVerdict parallel = LoopKit.Loop(LoopKit.Verify("async " + Head + Measure + "    " + tasks + "\n    return 0\n}\n", cancellationToken), "f", "decreases n");
+                Check.Equal(shrinks, parallel.Proved, tasks + ": " + parallel.Reason);
+            }
+        }
+
+        foreach ((string body, bool shrinks) in (ValueTuple<string, bool>[])[("let h = f\n    return h(n)", false), ("return apply(f, n)", false), ("return apply(fn(x: Int) -> Int { x }, n)", true)])
+        {
+            LoopVerdict value = LoopKit.Loop(LoopKit.Verify("fn f(n: Int) -> Int\n    decreases n\n{\n    if n <= 0 {\n        return 0\n    }\n    let a = f(n - 1)\n    " + body + "\n}\n\nfn apply(g: fn(Int) -> Int, n: Int) -> Int {\n    return g(n)\n}\n", cancellationToken), "f", "decreases n");
+            Check.Equal(shrinks, value.Proved, body + ": " + value.Reason);
+        }
     }
 
     [Test(Smoke = true)]
@@ -194,8 +249,12 @@ internal static class LoopProvedTests
     {
         await Task.Yield();
         const string Spin = "fn spin(n: Int) -> Int\n    requires n >= 0 and n <= 10\n    ensures result == 0\n    decreases n\n{\n    if n == 0 {\n        return 0\n    }\n    return spin(n)\n}\n";
+        const string InRecord = "record Counter {\n    left: Int\n\n    fn spin(n: Int) -> Int\n        requires n >= 0 and n <= 10\n        ensures result == 0\n        decreases n\n    {\n        if n == 0 {\n            return 0\n        }\n        return spin(n)\n    }\n}\n";
         (string Label, string Source, string Function, string Measure, string Reason, string? Promise, string? PromiseReason)[] cases =
         [
+            ("non-shrinking call in a record", InRecord,
+                "Counter.spin", "decreases n", "at the call on " + Position(InRecord, "spin(n)\n"), "ensures result == 0",
+                "that it always finishes is not proved"),
             ("increasing loop measure", Shrinking.Replace("decreases n - i", "decreases i", StringComparison.Ordinal),
                 "count_up", "decreases i", "one time round the loop may not make it smaller", "ensures result == n",
                 "that it always finishes is not proved: 'decreases i' does not shrink"),

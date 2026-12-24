@@ -75,6 +75,68 @@ internal static class NotReplayedTests
                         """, token).ConfigureAwait(false);
                     IsBroken(report, "Gauge.read", "ensures result > n or n == 12003 (from Meter)", "gauge = Gauge, n = 12002");
                 }),
+                ("function values run unless they reach .NET", static async token =>
+                {
+                    VerificationReport report = await VerifyAsync("""
+                        foreign "System.Math" { fn Abs(number: Int) -> Int }
+                        record Op { run: fn(Int) -> Int }
+                        fn low(x: Int) -> Int { return x & 7 }
+                        fn size(x: Int) -> Int { return Abs(x) }
+                        fn apply(f: fn(Int) -> Int, x: Int) -> Int { return f(x) }
+                        fn maker() -> fn(Int) -> Int { return size }
+
+                        fn passed(n: Int) -> Int
+                            ensures result != 6
+                        { return apply(fn(x: Int) -> Int { x & 7 }, n) }
+
+                        fn field(n: Int) -> Int
+                            ensures result != 6
+                        {
+                            let op = Op(run: low)
+                            let f = op.run
+                            return f(n)
+                        }
+
+                        fn passed_out(n: Int) -> Int
+                            ensures result != 6
+                        { return apply(fn(x: Int) -> Int { Abs(x) }, n) }
+
+                        fn field_out(n: Int) -> Int
+                            ensures result != 6
+                        {
+                            let op = Op(run: size)
+                            let f = op.run
+                            return f(n)
+                        }
+
+                        fn made_out(n: Int) -> Int
+                            ensures result != 6
+                        {
+                            let f = maker()
+                            return f(n)
+                        }
+                        """, token).ConfigureAwait(false);
+                    IsBroken(report, "passed", "ensures result != 6", "n = -2");
+                    IsBroken(report, "field", "ensures result != 6", "n = -2");
+                    NotSure(report, "passed_out", "ensures result != 6", "the candidate inputs were not run, because the function calls .NET");
+                    NotSure(report, "field_out", "ensures result != 6", "the candidate inputs were not run, because the function calls .NET");
+                    NotSure(report, "made_out", "ensures result != 6", "the candidate inputs were not run, because the function calls .NET");
+                }),
+                ("unused foreign function value", static async token =>
+                {
+                    VerificationReport report = await VerifyAsync("""
+                        foreign "System.Math" { fn Abs(number: Int) -> Int }
+                        fn example(n: Int) -> Int
+                            ensures result != 6
+                        {
+                            let unused = fn(x: Int) -> Int { Abs(x) }
+                            let pure = fn(x: Int) -> Int { x & 7 }
+                            let alias = pure
+                            return alias(n)
+                        }
+                        """, token).ConfigureAwait(false);
+                    IsBroken(report, "example", "ensures result != 6", "n = -2");
+                }),
                 ("unconfirmed function", Unconfirmed_function_candidates_stay_not_sure),
                 ("invalid range", A_candidate_that_breaks_a_range_rule_is_not_reported),
                 ("safe product", A_product_that_cannot_overflow_gets_no_candidate),

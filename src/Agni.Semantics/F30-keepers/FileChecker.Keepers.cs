@@ -120,6 +120,52 @@ internal sealed partial class FileChecker
     private bool IsKeeperOutsideVisit(SyntaxNode root, Symbol symbol) =>
         root.Kind == SyntaxKind.NameExpression && symbol.Type.Data is { IsKeeper: true } && !IsVisitedKeeper(symbol);
 
+    private bool GoesThroughKeeper(SyntaxNode place)
+    {
+        SyntaxNode current = TreeReader.Unwrap(place);
+        while (current.Kind == SyntaxKind.FieldAccessExpression && TreeReader.FirstExpression(current) is { } target)
+        {
+            if ((_types.TryGetValue(current, out AgniType? currentType) && currentType.Data is { IsKeeper: true })
+                || (_types.TryGetValue(target, out AgniType? targetType) && targetType.Data is { IsKeeper: true })
+                || (_symbols.TryGetValue(current, out Symbol? field) && field is FieldSymbol { Owner.Owner.IsKeeper: true }))
+            {
+                return true;
+            }
+
+            current = TreeReader.Unwrap(target);
+        }
+
+        return current.Kind == SyntaxKind.NameExpression
+            && _symbols.TryGetValue(current, out Symbol? symbol)
+            && symbol.Type.Data is { IsKeeper: true };
+    }
+
+    private string NormalizedKeeperPath(SyntaxNode node)
+    {
+        SyntaxNode inner = TreeReader.Unwrap(node);
+        if (inner.Kind == SyntaxKind.FieldAccessExpression
+            && TreeReader.FirstExpression(inner) is { } target
+            && inner.ChildTokens().LastOrDefault(t => t.Kind is TokenKind.Name or TokenKind.TypeName) is { IsMissing: false } fieldToken)
+        {
+            return NormalizedKeeperPath(target) + "." + TextOf(fieldToken);
+        }
+
+        if (inner.Kind == SyntaxKind.NameExpression && inner.FirstToken is { IsMissing: false } nameToken)
+        {
+            return TextOf(nameToken);
+        }
+
+        return TextOf(inner).Trim();
+    }
+
+    private bool IsSuppressedByRefusedWith(SyntaxNode inner, Symbol? symbol)
+    {
+        string path = NormalizedKeeperPath(inner);
+        return _visitFrames.Exists(frame =>
+            frame.InlineDepth == _inlineFunctions.Count
+            && ((symbol is not null && frame.RefusedSymbols.Contains(symbol)) || frame.RefusedPaths.Contains(path)));
+    }
+
     private bool ReportKeeperReachedOutsideWith(SyntaxNode target, AgniType targetType, SyntaxToken nameToken)
     {
         if (targetType.Data is not { IsKeeper: true } keeper)
@@ -146,7 +192,7 @@ internal sealed partial class FileChecker
             return true;
         }
 
-        if (visited)
+        if (visited || IsSuppressedByRefusedWith(inner, symbol))
         {
             return false;
         }
@@ -192,11 +238,21 @@ internal sealed partial class FileChecker
         return member.Function.ReturnType;
     }
 
-    private void ReportKeeperMemberCalledFromInline(SyntaxNode call, FunctionSymbol function)
+    private void ReportMemberCalledFromInline(SyntaxNode call, FunctionSymbol function)
     {
-        if (_inlineFunctions.Count == 0 || _body?.Owner is not { IsKeeper: true } owner
+        if (_inlineFunctions.Count == 0 || _body?.Owner is not { } owner
             || !owner.Members.Any(m => ReferenceEquals(m.Function, function)))
         {
+            return;
+        }
+
+        if (!owner.IsKeeper)
+        {
+            if (!function.ChangesOwner)
+            {
+                ReportNotYetSupported(call.Span, $"Calling the record's own function '{function.Name}' inside an inline function is");
+            }
+
             return;
         }
 
@@ -226,6 +282,7 @@ internal sealed partial class FileChecker
 
     private bool ReportKeeperAssignedWhole(SyntaxNode place, AgniType targetType)
     {
+        RecordGenericRule(place, targetType, GenericTypeRule.ReplaceKeeper);
         if (targetType.Data is not { IsKeeper: true } keeper)
         {
             return false;
@@ -249,7 +306,7 @@ internal sealed partial class FileChecker
         Report(
             DiagnosticCodes.KeeperComparedOrPrinted,
             op.Span,
-            $"'{TextOf(op)}' cannot compare {Holding(holder)}: a keeper is a handle to values that can change. Compare its fields inside 'with' instead.");
+            $"'{TextOf(op)}' cannot compare {Holding(holder).TrimEnd(',')}: a keeper is a handle to values that can change. Compare its fields inside 'with' instead.");
         return true;
     }
 
@@ -263,7 +320,7 @@ internal sealed partial class FileChecker
         Report(
             DiagnosticCodes.KeeperComparedOrPrinted,
             at.Span,
-            $"This compares the items with '==', and '==' cannot compare {Holding(item)}: a keeper is a handle to values that can change.");
+            $"This compares the items with '==', and '==' cannot compare {Holding(item).TrimEnd(',')}: a keeper is a handle to values that can change.");
         return true;
     }
 
@@ -277,12 +334,14 @@ internal sealed partial class FileChecker
         Report(
             DiagnosticCodes.KeeperComparedOrPrinted,
             inserted.Span,
-            $"{Capitalised(Holding(type))} cannot be inserted into a text: a keeper is a handle to values that can change. Insert its fields inside 'with' instead.");
+            $"{Capitalised(Holding(type, midSentence: true))} cannot be inserted into a text: a keeper is a handle to values that can change. Insert its fields inside 'with' instead.");
         return true;
     }
 
-    private static string Holding(AgniType type) =>
-        type.Data is { IsKeeper: true } ? $"keepers ({type})" : $"{WithArticle(type)}, which holds a keeper,";
+    private string Holding(AgniType type, bool midSentence = false) =>
+        type.Data is { IsKeeper: true }
+            ? $"keepers ({ShownType(type)})"
+            : $"{WithShownArticle(type)}, which holds a keeper{(midSentence ? "," : string.Empty)}";
 
     private static bool ContainsKeeper(AgniType type) => ContainsKeeper(type, new HashSet<AgniType>(ReferenceEqualityComparer.Instance));
 
@@ -315,8 +374,8 @@ internal sealed partial class FileChecker
 
     private void CheckWithStatement(SyntaxNode node)
     {
-        HashSet<Symbol> targets = CheckWithStart(node);
-        _visitFrames.Add(new VisitFrame(targets, _inlineFunctions.Count, _promise is not null));
+        (HashSet<Symbol> targets, HashSet<Symbol> refusedSymbols, HashSet<string> refusedPaths) = CheckWithStart(node);
+        _visitFrames.Add(new VisitFrame(targets, refusedSymbols, refusedPaths, _inlineFunctions.Count, _promise is not null));
         try
         {
             if (TreeReader.Block(node) is { Kind: SyntaxKind.Block } body)
@@ -358,11 +417,28 @@ internal sealed partial class FileChecker
 
     private (AgniType? Type, SyntaxNode? Value) CheckVisitBlock(SyntaxNode node, AgniType? expected)
     {
-        HashSet<Symbol> targets = CheckWithStart(node);
-        _visitFrames.Add(new VisitFrame(targets, _inlineFunctions.Count, _promise is not null));
+        (HashSet<Symbol> targets, HashSet<Symbol> refusedSymbols, HashSet<string> refusedPaths) = CheckWithStart(node);
+        _visitFrames.Add(new VisitFrame(targets, refusedSymbols, refusedPaths, _inlineFunctions.Count, _promise is not null));
         try
         {
-            return TreeReader.Block(node) is { Kind: SyntaxKind.Block } body ? CheckValueBlock(body, expected) : (AgniType.Error, null);
+            if (TreeReader.Block(node) is not { Kind: SyntaxKind.Block } body)
+            {
+                return (AgniType.Error, null);
+            }
+
+            (AgniType? type, SyntaxNode? value) = CheckValueBlock(body, expected);
+            if (expected?.Plain == AgniType.Byte && type == AgniType.IntType && value is not null && IsWrittenWholeNumber(value))
+            {
+                if (!ExpectType(expected, type, value, $"This 'with' block must give {expected}")
+                    || TypeOfRecorded(value)?.Plain != AgniType.Byte)
+                {
+                    return (AgniType.Error, value);
+                }
+
+                return (expected, value);
+            }
+
+            return (type, value);
         }
         finally
         {
@@ -370,7 +446,7 @@ internal sealed partial class FileChecker
         }
     }
 
-    private HashSet<Symbol> CheckWithStart(SyntaxNode node)
+    private (HashSet<Symbol> Targets, HashSet<Symbol> RefusedSymbols, HashSet<string> RefusedPaths) CheckWithStart(SyntaxNode node)
     {
         SyntaxToken keyword = node.FirstToken;
         if (_promise is not null)
@@ -391,15 +467,22 @@ internal sealed partial class FileChecker
         }
 
         var targets = new HashSet<Symbol>(ReferenceEqualityComparer.Instance);
+        var refusedSymbols = new HashSet<Symbol>(ReferenceEqualityComparer.Instance);
+        var refusedPaths = new HashSet<string>(StringComparer.Ordinal);
         foreach (SyntaxNode target in new WithSyntax(node).Targets)
         {
-            CheckWithTarget(node, target, targets);
+            CheckWithTarget(node, target, targets, refusedSymbols, refusedPaths);
         }
 
-        return targets;
+        return (targets, refusedSymbols, refusedPaths);
     }
 
-    private void CheckWithTarget(SyntaxNode node, SyntaxNode target, HashSet<Symbol> targets)
+    private void CheckWithTarget(
+        SyntaxNode node,
+        SyntaxNode target,
+        HashSet<Symbol> targets,
+        HashSet<Symbol> refusedSymbols,
+        HashSet<string> refusedPaths)
     {
         SyntaxNode inner = TreeReader.Unwrap(target);
         if (TreeReader.IsAlreadyReported(inner) || inner.FirstToken.IsMissing)
@@ -416,6 +499,11 @@ internal sealed partial class FileChecker
         string written = TextOf(target);
         if (inner.Kind != SyntaxKind.NameExpression)
         {
+            if (type.Data is { IsKeeper: true })
+            {
+                refusedPaths.Add(NormalizedKeeperPath(inner));
+            }
+
             string message = type.Data is { IsKeeper: true }
                 ? $"'with' names a keeper by a plain name, not '{written}'. Write 'let {SuggestedName(inner)} = {written}' before the 'with', then 'with {SuggestedName(inner)} {{ … }}'."
                 : $"'with' names keepers by their plain names; '{written}' is {WithArticle(type)}, not a keeper.";
@@ -448,6 +536,7 @@ internal sealed partial class FileChecker
         };
         if (problem is not null)
         {
+            refusedSymbols.Add(symbol);
             Report(DiagnosticCodes.WithTargetNotAllowed, target.Span, problem, symbol.Declaration is null ? null : [Related(symbol.NameSpan, "declared here")]);
             return;
         }
@@ -489,5 +578,10 @@ internal sealed partial class FileChecker
             ? TextOf(last)
             : "keeper";
 
-    private sealed record VisitFrame(HashSet<Symbol> Targets, int InlineDepth, bool InPromise);
+    private sealed record VisitFrame(
+        HashSet<Symbol> Targets,
+        HashSet<Symbol> RefusedSymbols,
+        HashSet<string> RefusedPaths,
+        int InlineDepth,
+        bool InPromise);
 }

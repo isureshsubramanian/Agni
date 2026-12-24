@@ -59,22 +59,39 @@ public sealed partial class Parser
             children.Add(wrongOpen);
         }
 
+        bool recoverMissingOpen = open.IsMissing && wrongOpen is null;
+        bool recoverIndented = recoverMissingOpen && (Kind == TokenKind.NewLine || NextTokenOnNewLine());
+        bool recoverSameLine = recoverMissingOpen && BracesNeedOpen && KindLaterOnLine(kind => kind == TokenKind.CloseBrace);
+        if (recoverMissingOpen && !recoverIndented && !recoverSameLine)
+        {
+            children.Add(SyntaxToken.Missing(TokenKind.CloseBrace, MissingPosition()));
+            LeaveNesting();
+            return new SyntaxNode(SyntaxKind.Block, children);
+        }
+
         bool outerEndsAtElse = _blockEndsAtElse;
         _blockEndsAtElse = endsAtElse;
         OwnStatement(() =>
         {
             _statementBroken = open.IsMissing;
-            ParseStatementsUntilClose(children, open);
+            ParseStatementsUntilClose(children, open, recoverIndented);
         });
         _blockEndsAtElse = outerEndsAtElse;
         LeaveNesting();
         return new SyntaxNode(SyntaxKind.Block, children);
     }
 
-    private void ParseStatementsUntilClose(List<SyntaxElement> children, SyntaxToken open)
+    private void ParseStatementsUntilClose(List<SyntaxElement> children, SyntaxToken open, bool recoverIndented)
     {
         while (true)
         {
+            if (recoverIndented && (Kind == TokenKind.EndOfFile || StartsNewStatementLine())
+                && !(Kind == TokenKind.CloseBrace && BracesNeedOpen && IndentOfLineAt(Current.Span.Start) == _statementIndent))
+            {
+                children.Add(SyntaxToken.Missing(TokenKind.CloseBrace, MissingPosition()));
+                break;
+            }
+
             if (Kind == TokenKind.CloseBrace)
             {
                 children.Add(Take());
@@ -91,7 +108,7 @@ public sealed partial class Parser
 
             if (Kind == TokenKind.ElseKeyword && _blockEndsAtElse)
             {
-                children.Add(MissingBraceBeforeElse(open));
+                children.Add(open.IsMissing ? SyntaxToken.Missing(TokenKind.CloseBrace, MissingPosition()) : MissingBraceBeforeElse(open));
                 break;
             }
 
@@ -173,7 +190,9 @@ public sealed partial class Parser
         int openLine = _file.GetPosition(opening.Span.Start).Line;
         int beforeLine = _file.GetPosition(position).Line;
         var at = new TextSpan(position, 0);
-        var fix = new SuggestedFix("Add '}'", [new TextEdit(new SourceLocation(_file, at), indentText + "}" + newLine)], false);
+        SuggestedFix? fix = BracesNeedClose
+            ? new SuggestedFix("Add '}'", [new TextEdit(new SourceLocation(_file, at), indentText + "}" + newLine)], false)
+            : null;
         Report(
             DiagnosticCodes.MissingClosingBracket,
             at,
@@ -190,7 +209,9 @@ public sealed partial class Parser
         IReadOnlyList<RelatedLocation>? related = open.IsMissing
             ? null
             : [new RelatedLocation(new SourceLocation(_file, open.Span), "'{' opened here")];
-        var fix = new SuggestedFix("Add '}' before 'else'", [new TextEdit(new SourceLocation(_file, new TextSpan(Current.Span.Start, 0)), "} ")], false);
+        SuggestedFix? fix = BracesNeedClose
+            ? new SuggestedFix("Add '}' before 'else'", [new TextEdit(new SourceLocation(_file, new TextSpan(Current.Span.Start, 0)), "} ")], false)
+            : null;
         Report(
             DiagnosticCodes.MissingClosingBracket,
             at,
@@ -491,13 +512,45 @@ public sealed partial class Parser
     {
         var children = new List<SyntaxElement> { Take(), ParseCondition() };
         ParseLoopPromises(children);
-        children.Add(ParseBlock());
+        SyntaxNode block = ParseBlock();
+        children.Add(block);
+        if (block.FirstToken.IsMissing && TakeSameLineRemainder() is { } rest)
+        {
+            children.Add(rest);
+        }
+
         return new SyntaxNode(SyntaxKind.WhileStatement, children);
     }
 
     private SyntaxNode ParseFor()
     {
-        var children = new List<SyntaxElement> { Take() };
+        SyntaxToken forKeyword = Take();
+        var children = new List<SyntaxElement> { forKeyword };
+        if (IsCStyleForHeader(out int headerTokenCount))
+        {
+            Token firstHeaderToken = Current;
+            Token lastHeaderToken = TokenAt(_position + headerTokenCount - 1);
+            var headerSpan = TextSpan.FromBounds(firstHeaderToken.Span.Start, Math.Max(firstHeaderToken.Span.Start, lastHeaderToken.Span.End));
+            _suppressedSemicolonRanges.Add(headerSpan);
+            Report(
+                DiagnosticCodes.UnexpectedToken,
+                headerSpan,
+                "Agni has no C-style 'for' loop; loop over a range with 'for i in 0..n { ... }', or use 'while'.");
+            var skippedHeader = new List<SyntaxElement>(headerTokenCount);
+            for (int i = 0; i < headerTokenCount; i++)
+            {
+                skippedHeader.Add(Take());
+            }
+
+            int missingAt = MissingPosition();
+            children.Add(new SyntaxNode(SyntaxKind.SkippedTokens, skippedHeader));
+            children.Add(SyntaxToken.Missing(TokenKind.Name, missingAt));
+            children.Add(SyntaxToken.Missing(TokenKind.InKeyword, missingAt));
+            children.Add(new SyntaxNode(SyntaxKind.NameExpression, [SyntaxToken.Missing(TokenKind.Name, missingAt)]));
+            children.Add(ParseBlock());
+            return new SyntaxNode(SyntaxKind.ForStatement, children);
+        }
+
         if (Kind == TokenKind.OpenParen)
         {
             children.Add(new SyntaxNode(SyntaxKind.LetNameList, [Take(), ExpectNameOrUnderscore(), Expect(TokenKind.Comma), ExpectNameOrUnderscore(), Expect(TokenKind.CloseParen)]));
@@ -508,11 +561,84 @@ public sealed partial class Parser
         }
 
         children.Add(Expect(TokenKind.InKeyword));
-        children.Add(ParseCondition());
+        children.Add(ParseCondition(allowSemicolonBeforeBlock: true));
         ParseLoopPromises(children);
-        children.Add(ParseBlock());
+        if (IsSemicolon(Current) && PeekKind(1) == TokenKind.OpenBrace)
+        {
+            children.Add(new SyntaxNode(SyntaxKind.SkippedTokens, [Take()]));
+        }
+
+        SyntaxNode body = ParseBlock();
+        children.Add(body);
+        if (body.FirstToken.IsMissing && TakeSameLineRemainder() is { } trailing)
+        {
+            children.Add(trailing);
+        }
+
         return new SyntaxNode(SyntaxKind.ForStatement, children);
     }
+
+    private bool IsCStyleForHeader(out int count)
+    {
+        count = 0;
+        if (Kind == TokenKind.OpenParen
+            && PeekKind(1) is TokenKind.Name or TokenKind.TypeName or TokenKind.Underscore
+            && PeekKind(2) == TokenKind.Comma)
+        {
+            return false;
+        }
+
+        int semicolons = 0;
+        bool hasCStyleBinding = false;
+        bool hasInKeyword = false;
+        int depth = 0;
+        for (int i = _position; ; i++)
+        {
+            Token token = TokenAt(i);
+            if (token.Kind == TokenKind.EndOfFile
+                || (depth == 0 && token.Kind is TokenKind.OpenBrace or TokenKind.NewLine))
+            {
+                count = i - _position;
+                if (hasInKeyword && semicolons == 1 && token.Kind == TokenKind.OpenBrace
+                    && count > 0 && IsSemicolon(TokenAt(i - 1)))
+                {
+                    return false;
+                }
+
+                return count > 0 && (semicolons > 0 || (hasCStyleBinding && !hasInKeyword));
+            }
+
+            if (IsSemicolon(token))
+            {
+                semicolons++;
+            }
+            else if (token.Kind is TokenKind.VarKeyword or TokenKind.LetKeyword)
+            {
+                hasCStyleBinding = true;
+            }
+            else if (token.Kind == TokenKind.InKeyword && depth == 0)
+            {
+                hasInKeyword = true;
+            }
+            else if (IsOpening(token.Kind))
+            {
+                depth++;
+            }
+            else if (IsClosing(token.Kind))
+            {
+                if (depth == 0)
+                {
+                    count = i - _position;
+                    return count > 0 && (semicolons > 0 || (hasCStyleBinding && !hasInKeyword));
+                }
+
+                depth--;
+            }
+        }
+    }
+
+    private bool IsSemicolon(Token token) =>
+        token.Kind == TokenKind.Unknown && token.Span.Length == 1 && _file.Text[token.Span.Start] == ';';
 
     private void ParseLoopPromises(List<SyntaxElement> children)
     {

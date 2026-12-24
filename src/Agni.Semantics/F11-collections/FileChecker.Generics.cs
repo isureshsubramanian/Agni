@@ -103,6 +103,7 @@ internal sealed partial class FileChecker
         if (!isList && !isMap)
         {
             if (argumentList is not null && (AgniType.FromName(name) is not null || _dataTypes.ContainsKey(name)
+                || _rangeTypes.ContainsKey(name) || _interfaces.ContainsKey(name)
                 || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal)))
             {
                 foreach (SyntaxNode argument in arguments)
@@ -186,6 +187,20 @@ internal sealed partial class FileChecker
             Unify(function.ReturnType, expectedResult, bindings, function.TypeParameters);
         }
 
+        var hintBindings = new Dictionary<AgniType, AgniType>(ReferenceEqualityComparer.Instance);
+        if (expectedResult is { IsError: false })
+        {
+            Unify(function.ReturnType, expectedResult, hintBindings, function.TypeParameters);
+        }
+
+        for (int j = 0; j < arguments.Length && j < function.Parameters.Count; j++)
+        {
+            if (PeekHintType(TreeReader.FirstExpression(arguments[j])) is { IsError: false } peeked)
+            {
+                Unify(function.Parameters[j].Type, peeked, hintBindings, function.TypeParameters);
+            }
+        }
+
         var pending = new List<(ParameterSymbol Parameter, SyntaxNode Value, AgniType Type)>();
         for (int i = 0; i < arguments.Length; i++)
         {
@@ -193,7 +208,21 @@ internal sealed partial class FileChecker
             SyntaxNode? value = TreeReader.FirstExpression(argument);
             ParameterSymbol parameter = function.Parameters[i];
             AgniType? expected = Substitute(parameter.Type, bindings, function.TypeParameters, out bool complete);
-            AgniType type = value is null ? AgniType.Error : CheckValue(value, complete ? expected : null);
+            foreach (var (param, bound) in bindings)
+            {
+                hintBindings[param] = bound;
+            }
+
+            AgniType? slotHint = SubstituteHint(parameter.Type, hintBindings, function.TypeParameters);
+            AgniType type = value is null
+                ? AgniType.Error
+                : complete
+                    ? CheckValue(value, expected)
+                    : WithGenericHintContext(
+                        slotHint,
+                        null,
+                        (function.Name, parameter.Name.Length > 0 ? parameter.Name : "item", slotHint),
+                        () => CheckValue(value, null));
             if (value is null)
             {
                 broken = true;
@@ -253,7 +282,7 @@ internal sealed partial class FileChecker
 
         foreach (AgniType parameter in function.TypeParameters)
         {
-            if (!CheckLimitArgument(parameter, bindings[parameter], origins.GetValueOrDefault(parameter, nameToken.Span)))
+            if (!CheckLimitArgument(parameter, bindings[parameter], origins.GetValueOrDefault(parameter, nameToken.Span), function))
             {
                 return AgniType.Error;
             }
@@ -261,6 +290,14 @@ internal sealed partial class FileChecker
 
         AgniType[] inferred = [.. function.TypeParameters.Select(t => bindings[t])];
         AgniType result = Substitute(function.ReturnType, bindings, function.TypeParameters, out _)!;
+        if (result.IsError && inferred.Contains(AgniType.Nothing))
+        {
+            SourceFile declaringFile = _fileScope.Modules?.SourceOf(function, _file) ?? _file;
+            ReportNothingInstantiation(nameToken.Span, function, new SourceLocation(declaringFile,
+                function.Declaration?.ChildNode(SyntaxKind.ReturnType)?.Span ?? function.NameSpan));
+            return AgniType.Error;
+        }
+
         if (function.Foreign is { } foreign && (inferred.Any(t => ForeignGenericBinding.ArgumentType(t) is null)
             || UnsupportedGenericResult(Substitute(foreign.ReturnType, bindings, function.TypeParameters, out _)!)))
         {
@@ -269,6 +306,7 @@ internal sealed partial class FileChecker
         }
 
         _typeArguments[call] = inferred;
+        RecordGenericUse(function, nameToken.Span, function.TypeParameters, inferred);
         return result;
     }
 

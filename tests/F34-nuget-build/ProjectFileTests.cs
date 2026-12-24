@@ -50,6 +50,14 @@ internal static class ProjectFileTests
                     ProcessResult tested = await kit.AgniAsync(cancellationToken, "test", source).ConfigureAwait(false);
                     Check.Equal(0, tested.ExitCode, "agni test " + tested.Error);
                     Check.Contains("Result: 1 passed, 0 failed, 1 total", tested.Output);
+                    string[] unusable = ["test", "use", "calc", "Value", "System", "mscorlib", "Shop", "shop_", "sh__op", "main"];
+                    foreach (string name in unusable)
+                    {
+                        ProcessResult refused = await kit.AgniAsync(cancellationToken, "new", "--lib", name).ConfigureAwait(false);
+                        Check.Equal(2, refused.ExitCode, "agni new --lib " + name);
+                        Check.Contains("AGNI3605: '" + name + "' cannot be the name of a library, because ", refused.Error);
+                        Check.True(!Directory.Exists(Path.Combine(kit.Folder, name)), name + ": no folder is made");
+                    }
                 }),
             ],
             cancellationToken);

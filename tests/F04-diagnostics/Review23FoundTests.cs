@@ -86,6 +86,8 @@ internal static class Review23FoundTests
                 ("missing return before if", A_missing_return_before_if_does_not_report_unused_arm_values),
                 ("reachability after a missing match arm", A_missing_match_arm_does_not_make_following_code_unreachable),
                 ("missing return points to the expression that needs it", A_missing_return_points_to_the_expression_that_needs_it),
+                ("semicolon before a for body", A_semicolon_before_a_for_body_can_be_deleted),
+                ("balanced braces report one error and never offer a brace fix", Balanced_braces_report_one_error_without_brace_fixes),
             ],
             cancellationToken);
 
@@ -459,5 +461,76 @@ internal static class Review23FoundTests
             }
             """ + "\n",
             DiagnosticCodes.UnexpectedToken, expectedLine: 3);
+    }
+
+    private static Task A_semicolon_before_a_for_body_can_be_deleted(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        foreach (string header in new[] { "n in [1]", "n in 0..3", "(k, n) in [1: 2]" })
+        {
+            string source = $"fn main() {{\n    for {header}; {{\n        print(\"{{n}}\")\n    }}\n}}\n";
+            Diagnostic semicolon = RejectedWith(source, DiagnosticCodes.SemicolonNotUsed);
+            Check.Equal("Delete the semicolon", semicolon.Fixes.Single().Title);
+            Accepted(CheckText(source.Replace(";", string.Empty, StringComparison.Ordinal)));
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static async Task Balanced_braces_report_one_error_without_brace_fixes(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        await Task.Yield();
+        (string Label, string Source, int ExpectedErrorCount)[] balancedCases =
+        [
+            ("inline fn with untyped parameter and fat arrow",
+                "fn each(xs: List<Int>, f: fn(Int) -> Int) {}\nfn main() {\n    let xs = [1, 2]\n    each(xs, fn(x) => x + 1)\n}\nfn other() {\n    print(\"a\")\n}\n",
+                1),
+            ("inline fn with typed parameter and fat arrow",
+                "fn each(xs: List<Int>, f: fn(Int) -> Int) {}\nfn main() {\n    let xs = [1, 2]\n    each(xs, fn(x: Int) => x + 1)\n}\n",
+                1),
+            ("inline if-then-else expression",
+                "fn main() {\n    let x = 5\n    let t = if x > 3 then 1 else 2\n    print(\"{t}\")\n}\n",
+                1),
+            ("C-style for loop",
+                "fn main() {\n    for (var i = 0; i < 10; i++) {\n        print(\"{i}\")\n    }\n}\n",
+                1),
+            ("braceless if and while lines",
+                "fn main() {\n    var x = 3\n    if x > 0 print(\"hi\")\n    while x > 0 x -= 1\n}\n",
+                2),
+        ];
+
+        foreach ((string label, string source, int expectedErrorCount) in balancedCases)
+        {
+            CheckedFile file = CheckText(source);
+            Check.Equal(source, file.Tree.Rebuild(), label + ": lossless syntax tree");
+            Diagnostic[] errors = [.. file.AllDiagnostics.Where(d => d.Severity == Severity.Error)];
+            Check.Equal(expectedErrorCount, errors.Length, label + ":\n" + DiagnosticText.Format(errors));
+            Check.True(errors.All(d => d.Code != DiagnosticCodes.MissingClosingBracket.Code), label + ": no AGNI1103");
+            bool hasBraceEdit = errors.Any(d => d.Fixes.Any(f => f.Edits.Any(e =>
+                e.Replacement.Contains('{', StringComparison.Ordinal) || e.Replacement.Contains('}', StringComparison.Ordinal))));
+            Check.True(!hasBraceEdit, label + ": no brace fix when braces balance");
+        }
+
+        (string Source, int Count)[] missingOpenCases =
+        [
+            ("fn main() {\n    if true print(\"x\") }\n    print(\"y\")\n}\n", 1),
+            ("fn main() {\n    let f = fn(a: Int) -> Int a + 1 }\n    print(\"y\")\n}\n", 1),
+            ("fn main()\n    print(\"x\")\n", 1),
+            ("test \"a\"\n    assert true\n", 1),
+            ("fn main() {\n    if true\n        print(\"x\")\n    else if false\n        print(\"y\")\n    else\n        print(\"z\")\n}\n", 2),
+        ];
+        foreach ((string source, int count) in missingOpenCases)
+        {
+            CheckedFile file = CheckText(source);
+            Check.Equal(source, file.Tree.Rebuild(), "lossless syntax tree");
+            Diagnostic[] errors = [.. file.AllDiagnostics.Where(d => d.Severity == Severity.Error)];
+            Check.Equal(count, errors.Length, DiagnosticText.Format(errors));
+            Check.True(errors.All(d => d.Code == DiagnosticCodes.MissingToken.Code), DiagnosticText.Format(errors));
+        }
+
+        CheckedFile unclosed = CheckText("fn main() {\n    if true {\n        if true {\n            print(\"x\")\n        }\n}\n");
+        Diagnostic missingClose = Only(unclosed, DiagnosticCodes.MissingClosingBracket);
+        Check.True(missingClose.Fixes.Any(f => f.Edits.Any(e => e.Replacement.Contains('}', StringComparison.Ordinal))), "real missing brace keeps its Add '}' fix");
     }
 }

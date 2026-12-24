@@ -45,6 +45,17 @@ internal static class TwinTests
     private const string SameMut = "pub fn update(mut n: Int) { n = 2 }";
     private const string DifferentMut = "pub fn update(mut n: Int) { n = 3 }";
 
+    private const string KeepDecimal = "pub fn keep(x: Float) -> Float { return x }";
+    private const string KeepWithoutSign = "pub fn keep(x: Float) -> Float { return x + 0.0 }";
+    private const string PlusZero = "pub fn zero() -> Float { return 0.0 }";
+    private const string MinusZero = "pub fn zero() -> Float { return -0.0 }";
+    private const string ReadingType = "pub record Reading { value_read: Float }\n";
+    private static readonly string KeepReading = ReadingType + Intent + "pub fn keep(x: Float, mut last: Float) -> Result<Reading?, Text> { last = x\n return Ok(Some(Reading(value_read: x))) }";
+    private const string KeepSameReading = "pub fn keep(x: Float, mut last: Float) -> Result<simple.Reading?, Text> { last = x\n return Ok(Some(simple.Reading(value_read: x))) }";
+    private const string KeepOtherReading = "pub fn keep(x: Float, mut last: Float) -> Result<simple.Reading?, Text> { last = x + 0.0\n return Ok(Some(simple.Reading(value_read: x))) }";
+    private const string SimpleZeroLoop = "pub fn zero(x: Int) -> Float\n    ensures result == 0.0\n{\n    for i in 0..1 {}\n    return 0.0\n}";
+    private const string FastMinusZero = "pub fn zero(x: Int) -> Float { return -0.0 }";
+
     [Test(TimeoutSeconds = 180)]
     private static Task Verify_twins(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
@@ -52,6 +63,7 @@ internal static class TwinTests
                 ("R2 bounded binary search", token => VerifyAsync(ContainsSimple, ContainsFast, "Bounded", token, "--bounded", "6")),
                 ("R3 power", token => VerifyAsync(PowerSimple, PowerFast, null, token)),
                 ("R4 nearest counterexample", AbsAsync),
+                ("arithmetic in an old value of the simple file is listed at the function", OldArithmeticAsync),
                 ("a broken inherited promise stays Broken when compiled and is saved", InheritedSaveAsync),
                 ("mut parameter without a result", token => VerifyAsync(SameMut, DifferentMut, "Broken", token)),
                 ("mut parameter as well as a result", token => VerifyAsync(
@@ -62,6 +74,36 @@ internal static class TwinTests
                     "pub fn answer() -> Int { while false {}\n return 0 }",
                     "pub fn answer() -> Int { return 0 }", "not sure", token, "--all-proved")),
                 ("R1 loop and formula", SumAsync),
+                ("a NaN answer matches a NaN answer", token => VerifyAsync(KeepDecimal, KeepDecimal, "Proved", token)),
+                ("two NaN answers made in different ways match", token => VerifyAsync(
+                    "pub fn none(x: Float) -> Float\n    requires x.is_nan()\n{\n    return x\n}", "pub fn none(x: Float) -> Float { return -x }", "Proved", token)),
+                ("0.0 and -0.0 are different answers", token => SignOfZeroAsync(PlusZero, MinusZero, "-0.0 and 0.0 (the sign of zero counts)", token)),
+                ("a lost sign of zero is found from the input", token => SignOfZeroAsync(KeepDecimal, KeepWithoutSign, "0.0 and -0.0 (the sign of zero counts)", token)),
+                ("a decimal inside a record, option and result matches itself", token => VerifyAsync(KeepReading, KeepSameReading, "Proved", token)),
+                ("the sign of zero counts in a mut parameter beside a record result", token => SignOfZeroAsync(
+                    KeepReading, KeepOtherReading, "0.0 and -0.0 (the sign of zero counts)", token)),
+                ("the sign of zero counts inside a list", token => SignOfZeroAsync(
+                    "pub fn zeros() -> List<Float> { return [1.0, 0.0] }", "pub fn zeros() -> List<Float> { return [1.0, -0.0] }", "-0.0 and 0.0 (the sign of zero counts)", token)),
+                ("a decimal list given back unchanged matches itself", token => VerifyAsync(
+                    "pub fn same(xs: List<Float>) -> List<Float> { return xs }", "pub fn same(xs: List<Float>) -> List<Float> { return xs }", "Proved", token)),
+                ("an ordinary equality lemma does not settle the sign of zero", DecimalLemmaAsync),
+                ("a mut record of the simple module is confirmed when compiled", token => SignOfZeroAsync(
+                    ReadingType + Intent + "pub fn reset(mut last: Reading) { last.value_read = 0.0 }",
+                    "pub fn reset(mut last: simple.Reading) { last.value_read = -0.0 }", "-0.0 and 0.0 (the sign of zero counts)", token)),
+                ("a list of options of records of the simple module is confirmed when compiled", token => VerifyAsync(
+                    ReadingType + Intent + "pub fn size(all: List<Reading?>) -> Int { return all.length }",
+                    "pub fn size(all: List<simple.Reading?>) -> Int { return 0 }", "Broken", token, "--compiled")),
+                ("a value written only in the simple function is tried", token => VerifyAsync(
+                    "pub fn keep(x: Float) -> Float { return if x == 7.125 { 7.0 } else { x } }", KeepDecimal, "Broken", token, "--compiled")),
+                ("a value written only in a helper of the simple function is tried", token => VerifyAsync(
+                    "pub fn keep(x: Float) -> Float { return odd(x) }\n\nfn odd(x: Float) -> Float { return if x == 7.125 { 7.0 } else { x } }", KeepDecimal, "Broken", token)),
+                ("a decimal compared with a nested field is tried", token => VerifyAsync(
+                    ReadingType + "pub record Box { reading: Reading }\n" + Intent + "pub fn answer(b: Box) -> Int { return 0 }",
+                    "pub fn answer(b: simple.Box) -> Int { return if b.reading.value_read == -7.125 { 1 } else { 0 } }",
+                    "Broken", token, "--compiled")),
+                ("a value written in both twins is no difference", token => VerifyAsync(
+                    "pub fn keep(x: Float) -> Float { return if x == 7.125 { 7.0 } else { x } }",
+                    "pub fn keep(x: Float) -> Float { return if x == 7.125 { 7.0 } else { x } }", "Proved", token)),
                 ("a bound past every loop of both twins is Proved", token => VerifyAsync(LoopSum, FormulaSum, "Proved", token, "--bounded", "6")),
                 ("a refused comparison certificate blocks promotion", token => CheckPromotionEvidenceAsync(ObligationKind.Twin, missing: false, token)),
                 ("a refused safety certificate in a private callee blocks promotion", token => CheckPromotionEvidenceAsync(ObligationKind.InnerCheck, missing: false, token)),
@@ -173,6 +215,20 @@ internal static class TwinTests
                     "pub fn update(mut n: Int) -> Int { n = 2\n return 0 }",
                     "pub fn update(mut n: Int) -> Int { n = 2\n return 1 }", "broken", token)),
                 ("refines dependency is tested", DependencyAsync),
+                ("NaN inputs given back by both agree", token => GeneratedAsync(KeepDecimal, KeepDecimal, "tested", token)),
+                ("a saved twin test avoids imported module names", async token =>
+                {
+                    using CliKit kit = await OpenAsync(SameMut, DifferentMut, token).ConfigureAwait(false);
+                    await kit.WriteAsync("fast_input_n.agni", "pub type Qty = Int where value >= 0\n", token).ConfigureAwait(false);
+                    string fast = Path.Combine(kit.Folder, "fast.agni");
+                    await kit.WriteAsync("fast.agni", (await File.ReadAllTextAsync(fast, token).ConfigureAwait(false))
+                        .Replace("refines simple", "refines simple\nuse fast_input_n", StringComparison.Ordinal), token).ConfigureAwait(false);
+                    ProcessResult result = await kit.AgniAsync(token, "verify", "fast.agni", "--save").ConfigureAwait(false);
+                    Check.Equal(1, result.ExitCode, result.Output + result.Error);
+                    Check.Contains("verify failing input", await File.ReadAllTextAsync(fast, token).ConfigureAwait(false));
+                }),
+                ("a saved test names the simple module's record", SaveRecordAsync),
+                ("the sign of zero is a difference", token => GeneratedAsync(PlusZero, MinusZero, "broken", token)),
                 ("generated tests refuse a public sequence twin in 1.0", token => RefusedAsync(CountUp, CountOneMore, token, "test")),
                 ("generated tests refuse a public nested sequence twin in 1.0", token => RefusedAsync(NestedSequence, NestedSequence, token, "test")),
                 ("generated tests refuse a public sequence twin with the same items in 1.0", token => RefusedAsync(CountUp, CountSame, token, "test")),
@@ -195,6 +251,21 @@ internal static class TwinTests
         Check.Equal("1", inputs[1].GetProperty("value").GetString());
     }
 
+    private static async Task SignOfZeroAsync(string simple, string fast, string shown, CancellationToken cancellationToken)
+    {
+        JsonElement twin = await VerifyAsync(simple, fast, "Broken", cancellationToken, "--compiled").ConfigureAwait(false);
+        Check.Contains("give different answers: " + shown, twin.GetProperty("counterexample").GetProperty("stop").GetString()!);
+    }
+
+    private static async Task DecimalLemmaAsync(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await OpenAsync(SimpleZeroLoop, FastMinusZero, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("zeros.proof.agni", "use fast\nuse simple\n\nlemma same_zero(x: Int)\n    ensures fast.zero(x) == simple.zero(x)\n{\n    let a = fast.zero(x)\n    let b = simple.zero(x)\n    assert a == b\n}\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "zeros.proof.agni", "--json").ConfigureAwait(false);
+        using JsonDocument json = JsonDocument.Parse(result.Output);
+        Check.Equal("Broken", Twin(json).GetProperty("verdict").GetString(), result.Output + result.Error);
+    }
+
     private static async Task InheritedSaveAsync(CancellationToken cancellationToken)
     {
         using CliKit kit = await OpenAsync(
@@ -207,6 +278,16 @@ internal static class TwinTests
             .Single(p => p.GetProperty("text").GetString() == "ensures result <= limit (from simple)");
         Check.Equal("Broken", inherited.GetProperty("verdict").GetString(), result.Output + result.Error);
         Check.Contains("test \"cap verify failing input\"", await File.ReadAllTextAsync(Path.Combine(kit.Folder, "fast.agni"), cancellationToken).ConfigureAwait(false));
+    }
+
+    private static async Task OldArithmeticAsync(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await OpenAsync(
+            "pub fn bump(mut n: Int, k: Int)\n    requires n >= 0 and n <= 100 and k >= 0 and k <= 10\n    ensures old(100 / k) >= 0\n{\n    n = n + k\n}",
+            "pub fn bump(mut n: Int, k: Int) {\n    n += k\n}", cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", "fast.agni").ConfigureAwait(false);
+        Check.Contains("fast.bump  '/' at fast.agni, line ", result.Output);
+        Check.DoesNotContain("fast.bump  '/' at simple.agni", result.Output);
     }
 
     private static async Task<JsonElement> VerifyAsync(string simple, string fast, string? expected, CancellationToken cancellationToken, params string[] options)
@@ -259,6 +340,18 @@ internal static class TwinTests
         Check.Contains("saved as the test", saved.Output);
         ProcessResult repeated = await kit.AgniAsync(cancellationToken, "test", "fast.agni").ConfigureAwait(false);
         Check.Equal(1, repeated.ExitCode, repeated.Output + repeated.Error);
+        Check.Contains("assert failed", repeated.Output);
+    }
+
+    private static async Task SaveRecordAsync(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await OpenAsync(
+            ReadingType + Intent + "pub fn reset(mut last: Reading) { last.value_read = 0.0 }",
+            "pub fn reset(mut last: simple.Reading) { last.value_read = 1.0 }", cancellationToken).ConfigureAwait(false);
+        ProcessResult saved = await kit.AgniAsync(cancellationToken, "test", "fast.agni", "--generated", "--save").ConfigureAwait(false);
+        Check.Contains("saved as the test", saved.Output);
+        Check.Contains("var fast_input_last = simple.Reading(value_read: ", await File.ReadAllTextAsync(Path.Combine(kit.Folder, "fast.agni"), cancellationToken).ConfigureAwait(false));
+        ProcessResult repeated = await kit.AgniAsync(cancellationToken, "test", "fast.agni").ConfigureAwait(false);
         Check.Contains("assert failed", repeated.Output);
     }
 

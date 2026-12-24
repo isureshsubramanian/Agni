@@ -131,6 +131,7 @@ internal sealed partial class FileChecker
                 continue;
             }
 
+            RecordPrintRules(inserted, type);
             if (!type.IsError && CollectionTypes.CannotPrint(type))
             {
                 ReportNotYetSupported(inserted.Span, $"Inserting {WithArticle(type)} into a text ({CollectionTypes.UndecidedPart(type, printing: true)}) is");
@@ -458,7 +459,7 @@ internal sealed partial class FileChecker
             Report(
                 DiagnosticCodes.TypeMismatch,
                 op.Span,
-                $"'{TextOf(op)}' compares two values of the same type; here the left is {leftType} and the right is {rightType}.");
+                $"'{TextOf(op)}' compares two values of the same type; here the left is {ShownType(leftType)} and the right is {ShownType(rightType)}.");
             return;
         }
 
@@ -470,6 +471,15 @@ internal sealed partial class FileChecker
 
         if (CollectionTypes.CannotCompare(leftType))
         {
+            if (!CollectionTypes.CannotPrint(leftType) && CollectionTypes.ContainsTypeParameter(leftType))
+            {
+                Report(
+                    DiagnosticCodes.NotYetSupported,
+                    op.Span,
+                    $"Comparing two values of type {leftType} with '{TextOf(op)}' is not supported for a value that contains a type parameter in this version of the compiler; this part was not checked.");
+                return;
+            }
+
             ReportNotYetSupported(op.Span, $"Comparing two values of type {leftType} with '{TextOf(op)}' ({CollectionTypes.UndecidedPart(leftType, printing: false)}) is");
         }
     }
@@ -504,7 +514,7 @@ internal sealed partial class FileChecker
         Report(
             DiagnosticCodes.OperatorNotForType,
             op.Span,
-            $"'{TextOf(op)}' compares two numbers of the same type; here the left is {leftType} and the right is {rightType}.");
+            $"'{TextOf(op)}' compares two numbers of the same type; here the left is {ShownType(leftType)} and the right is {ShownType(rightType)}.");
     }
 
     private AgniType CheckBits(SyntaxToken op, AgniType leftType, AgniType rightType)
@@ -626,6 +636,7 @@ internal sealed partial class FileChecker
 
         if (InterfaceWidens(expected, actual))
         {
+            RecordInterfaceConversion(value, actual, expected.Interface!);
             return true;
         }
 
@@ -644,7 +655,7 @@ internal sealed partial class FileChecker
             Report(
                 DiagnosticCodes.IntAndFloatMixed,
                 value.Span,
-                $"{context}, but this is {actual}. Agni never converts between Int and Float by itself; write the conversion out.",
+                $"{context}, but this is {ShownType(actual)}. Agni never converts between Int and Float by itself; write the conversion out.",
                 fixes: [ConversionFix(value, actual == AgniType.IntType ? "to_float" : "round")]);
             return false;
         }
@@ -654,7 +665,7 @@ internal sealed partial class FileChecker
             return false;
         }
 
-        Report(DiagnosticCodes.TypeMismatch, value.Span, $"{context}, but this is {actual}.", fixes: WrapFix(expected, actual, value));
+        Report(DiagnosticCodes.TypeMismatch, value.Span, $"{context}, but this is {ShownType(actual)}.", fixes: WrapFix(expected, actual, value));
         return false;
     }
 
@@ -690,7 +701,7 @@ internal sealed partial class FileChecker
 
         if (callee.Kind == SyntaxKind.FieldAccessExpression)
         {
-            return CheckMethodCall(call, callee, arguments);
+            return CheckMethodCall(call, callee, arguments, expected);
         }
 
         if (callee.Kind != SyntaxKind.NameExpression)
@@ -718,7 +729,7 @@ internal sealed partial class FileChecker
 
         if (token.Kind == TokenKind.TypeName && _scope.Lookup(TextOf(token)) is null && FindMaker(TextOf(token)) is { } maker)
         {
-            return CheckConstruction(call, callee, maker, arguments, argumentList);
+            return CheckConstruction(call, callee, maker, arguments, argumentList, expected);
         }
 
         if (token.Kind != TokenKind.Name && _scope.Lookup(TextOf(token)) is null && _clashedTypeNames.Contains(TextOf(token)))
@@ -801,7 +812,7 @@ internal sealed partial class FileChecker
             CheckOwnMutCall(call, function);
         }
 
-        ReportKeeperMemberCalledFromInline(call, function);
+        ReportMemberCalledFromInline(call, function);
         CheckAwaitedCall(call, function);
 
         if (NamedProperties.IsProperty(function) || function == BuiltIns.Sort)
@@ -815,6 +826,11 @@ internal sealed partial class FileChecker
         }
 
         CheckArguments(call, function, arguments, argumentList);
+        if (_body?.Owner is { TypeParameters.Count: > 0 } owner && owner.Members.Any(member => member.Function == function))
+        {
+            RecordGenericUse(function, token.Span, owner.TypeParameters, owner.TypeParameters);
+        }
+
         return function.ReturnType;
     }
 
@@ -910,7 +926,7 @@ internal sealed partial class FileChecker
                 if (!ReportMutInterfaceArgument(arguments[i], type, parameter, function, value)
                     && !ReportMutRangeArgument(arguments[i], type, parameter, function, value))
                 {
-                    ExpectType(parameter.Type, type, value, $"Parameter '{parameter.Name}' of '{function.Name}' is {parameter.Type}");
+                    ExpectType(parameter.Type, type, value, $"Parameter '{parameter.Name}' of '{function.Name}' is {ShownType(parameter.Type)}");
                     CheckArgumentMarker(arguments[i], value, type, parameter, function);
                 }
             }
@@ -950,9 +966,26 @@ internal sealed partial class FileChecker
                 continue;
             }
 
-            if (function == BuiltIns.Print && (ReportForeignObjectPrinting(value, type) || ReportSequencePrinting(value, type)))
+            if (function == BuiltIns.Print)
             {
-                continue;
+                if (ReportForeignObjectPrinting(value, type) || ReportSequencePrinting(value, type))
+                {
+                    continue;
+                }
+
+                if (CollectionTypes.ContainsInterface(type))
+                {
+                    if (!ReportKeeperPrinted(value, type))
+                    {
+                        RecordPrintRules(value, type);
+                        if (CollectionTypes.CannotPrint(type))
+                        {
+                            ReportNotYetSupported(value.Span, $"Printing {WithArticle(type)} ({CollectionTypes.UndecidedPart(type, printing: true)}) is");
+                        }
+                    }
+
+                    continue;
+                }
             }
 
             ExpectType(parameter.Type, type, value, $"Parameter '{parameter.Name}' of '{function.Name}' is {parameter.Type}");
@@ -1042,7 +1075,7 @@ internal sealed partial class FileChecker
         NoteWrongLabel(parameter, label);
     }
 
-    private AgniType CheckMethodCall(SyntaxNode call, SyntaxNode callee, SyntaxNode[] arguments)
+    private AgniType CheckMethodCall(SyntaxNode call, SyntaxNode callee, SyntaxNode[] arguments, AgniType? expected = null)
     {
         SyntaxNode? receiver = TreeReader.FirstExpression(callee);
         SyntaxToken? nameToken = callee.ChildTokens().LastOrDefault(t => t.Kind is TokenKind.Name or TokenKind.TypeName);
@@ -1053,7 +1086,7 @@ internal sealed partial class FileChecker
 
         if (TryGetModule(receiver, out string moduleName, out CheckedFile? module))
         {
-            return CheckModuleCall(call, callee, arguments, nameToken, moduleName, module);
+            return CheckModuleCall(call, callee, arguments, nameToken, moduleName, module, expected);
         }
 
         if (CheckQualifiedRangeCall(call, receiver, arguments, nameToken) is { } qualifiedRange)
@@ -1121,8 +1154,7 @@ internal sealed partial class FileChecker
                 return CheckCollectionCall(call, receiver, nameToken, arguments, known);
             }
 
-            if (known.Data is { } data && (data.FindMember(name) is not null
-                || _fileScope.Modules?.FileOf(data)?.PackageContract is not null))
+            if (known.IsData)
             {
                 return CheckMemberCall(call, nameToken, arguments, known);
             }
@@ -1133,7 +1165,16 @@ internal sealed partial class FileChecker
                 return AgniType.Error;
             }
 
-            ReportNotYetSupported(callee.Span, $"Calling '.{name}()' on a value is");
+            if ((known.Plain == AgniType.IntType && string.Equals(name, "to_byte", StringComparison.Ordinal))
+                || (TextMethods.IsText(known) && name is "find" or "split" or "trim" or "trim_start" or "trim_end" or "to_upper" or "to_lower" or "replace"))
+            {
+                CheckArgumentsQuietly(arguments);
+                ReportNotYetSupported(callee.Span, $"Calling '.{name}()' on a value is");
+                return AgniType.Error;
+            }
+
+            CheckArgumentsQuietly(arguments);
+            ReportUnknownNonDataMethod(receiver, nameToken, known, name);
             return AgniType.Error;
         }
 
@@ -1175,6 +1216,101 @@ internal sealed partial class FileChecker
         return method.ReturnType;
     }
 
+    private void ReportUnknownNonRecordField(SyntaxToken nameToken, AgniType targetType, string name)
+    {
+        AgniType plain = targetType.Plain;
+        string message;
+        if (BuiltIns.FindMethod(name, plain) is not null
+            || targetType.Interface?.FindMember(name) is not null
+            || (targetType.Kind == TypeKind.TypeParameter && targetType.Limit?.Interface?.FindMember(name) is not null))
+        {
+            message = $"'{name}' is a function of {WithArticle(targetType)}; call it with brackets: '.{name}()'.";
+        }
+        else if (plain == AgniType.IntType)
+        {
+            message = $"{Capitalised(WithArticle(targetType))} has no field named '{name}'. It has '.to_float()'.";
+        }
+        else if (plain == AgniType.FloatType)
+        {
+            message = $"{Capitalised(WithArticle(targetType))} has no field named '{name}'. It has '.round()', '.is_nan()' and '.is_finite()'.";
+        }
+        else if (plain == AgniType.Byte)
+        {
+            message = $"{Capitalised(WithArticle(targetType))} has no field named '{name}'. It has '.to_int()'.";
+        }
+        else if (plain == AgniType.Bool)
+        {
+            message = $"A Bool has no field named '{name}'.";
+        }
+        else if (targetType.Kind == TypeKind.Seq)
+        {
+            message = $"A {targetType} has no field named '{name}'. Loop over it with 'for', or call '.to_list()'.";
+        }
+        else if (targetType.Interface is { } iface)
+        {
+            message = $"The interface '{iface.Name}' has no field named '{name}'; an interface declares only functions.";
+        }
+        else
+        {
+            message = $"{Capitalised(WithArticle(targetType))} has no field named '{name}'.";
+        }
+
+        Report(DiagnosticCodes.UnknownField, nameToken.Span, message);
+    }
+
+    private void ReportUnknownNonDataMethod(SyntaxNode receiver, SyntaxToken nameToken, AgniType known, string name)
+    {
+        AgniType plain = known.Plain;
+        string message;
+        if (name is "toString" or "to_string" or "to_text" or "ToString")
+        {
+            string receiverText = TextOf(receiver);
+            string hole = !receiverText.Contains('\n', StringComparison.Ordinal) && !receiverText.Contains('"', StringComparison.Ordinal)
+                ? $"\"{{{receiverText}}}\""
+                : "\"{x}\"";
+            message = $"{Capitalised(WithArticle(known))} has no function '{name}'. Insert the value into a text instead, as in {hole}.";
+        }
+        else if (TextMethods.IsText(known))
+        {
+            if (name is "len" or "size" or "count")
+            {
+                message = $"A Text has no function '{name}'. Read the number of characters with '{TextOf(receiver)}.length'.";
+            }
+            else if (NameDistance.Closest(name, TextMethods.All.Select(m => m.Name)) is [string closeText])
+            {
+                message = $"A Text has no function '{name}'. Did you mean '.{closeText}(...)'?";
+            }
+            else
+            {
+                message = $"A Text has no function '{name}'. It has {TextMethods.List}.";
+            }
+        }
+        else if (plain == AgniType.IntType)
+        {
+            message = NameDistance.Closest(name, [BuiltIns.ToFloat.Name]) is [string closeInt]
+                ? $"{Capitalised(WithArticle(known))} has no function '{name}'. Did you mean '.{closeInt}()'?"
+                : $"{Capitalised(WithArticle(known))} has no function '{name}'. It has '.to_float()'.";
+        }
+        else if (plain == AgniType.FloatType)
+        {
+            message = NameDistance.Closest(name, [BuiltIns.Round.Name, BuiltIns.IsNaN.Name, BuiltIns.IsFinite.Name]) is [string closeFloat]
+                ? $"{Capitalised(WithArticle(known))} has no function '{name}'. Did you mean '.{closeFloat}()'?"
+                : $"{Capitalised(WithArticle(known))} has no function '{name}'. It has '.round()', '.is_nan()' and '.is_finite()'.";
+        }
+        else if (plain == AgniType.Byte)
+        {
+            message = NameDistance.Closest(name, [BuiltIns.ToInt.Name]) is [string closeByte]
+                ? $"{Capitalised(WithArticle(known))} has no function '{name}'. Did you mean '.{closeByte}()'?"
+                : $"{Capitalised(WithArticle(known))} has no function '{name}'. It has '.to_int()'.";
+        }
+        else
+        {
+            message = $"{Capitalised(WithArticle(known))} has no function named '{name}'.";
+        }
+
+        Report(DiagnosticCodes.UnknownName, nameToken.Span, message);
+    }
+
     private AgniType CheckIfValue(SyntaxNode ifExpression, AgniType? expected)
     {
         foreach (SyntaxNode condition in Conditions(ifExpression))
@@ -1206,6 +1342,11 @@ internal sealed partial class FileChecker
 
         if (ifExpression.ChildNode(SyntaxKind.ElseClause) is null)
         {
+            if (ifExpression.ChildNode(SyntaxKind.Block) is { FirstToken.IsMissing: true })
+            {
+                return AgniType.Error;
+            }
+
             SyntaxToken keyword = ifExpression.FirstToken;
             Report(
                 DiagnosticCodes.IfWithoutElseHasNoValue,
@@ -1234,43 +1375,55 @@ internal sealed partial class FileChecker
         }
 
         string giver = "The first branch";
+        bool adoptedExpected = false;
         if ((ExpectedCoversAll(expected, branches.Select(b => b.Type)) ?? PlainJoin(branches.Select(b => b.Type))) is { } joined)
         {
             result = joined;
         }
 
-        if (result == AgniType.IntType && branches.Any(b => b.Type == AgniType.Byte)
-            && branches.All(b => b.Type != AgniType.IntType || b.Value is null || IsWrittenWholeNumber(b.Value)))
+        if (result == AgniType.IntType
+            && expected is { IsError: false, Plain: var expectedPlain } && expectedPlain == AgniType.Byte
+            && branches.Any(b => b.Type.Plain == AgniType.Byte || (b.Type == AgniType.IntType && b.Value is not null && IsWrittenWholeNumber(b.Value))))
+        {
+            result = expected;
+            adoptedExpected = true;
+        }
+        else if (result == AgniType.IntType && branches.Any(b => b.Type.Plain == AgniType.Byte)
+            && branches.All(b => b.Type.IsError || b.Type.Plain == AgniType.Byte || (b.Type == AgniType.IntType && b.Value is not null && IsWrittenWholeNumber(b.Value))))
         {
             result = AgniType.Byte;
             giver = "A branch";
         }
 
+        bool branchBroken = false;
         foreach ((AgniType type, SyntaxNode? value) in branches)
         {
-            if (type.IsError || type == result || WidensTo(result, type))
+            if (type.IsError || RangeFits(result, type) || WidensTo(result, type))
             {
                 continue;
             }
 
-            if (result == AgniType.Byte && type == AgniType.IntType && value is not null && TryTakeByteLiteral(value))
+            string branchContext = adoptedExpected
+                ? $"{Capitalised(WithShownArticle(result))} is expected here"
+                : $"{giver} of this 'if' gives {ShownType(result)}, so every branch must";
+            if (result.Plain == AgniType.Byte && type == AgniType.IntType && value is not null && IsWrittenWholeNumber(value))
             {
-                if (TypeOfRecorded(value) == AgniType.Byte)
+                if (!ExpectType(result, type, value, branchContext) || TypeOfRecorded(value)?.Plain != AgniType.Byte)
                 {
-                    continue;
+                    branchBroken = true;
                 }
 
-                return AgniType.Error;
+                continue;
             }
 
             SyntaxNode at = value ?? ifExpression;
-            if (!ExpectType(result, type, at, $"{giver} of this 'if' gives {result}, so every branch must"))
+            if (!ExpectType(result, type, at, branchContext))
             {
-                return AgniType.Error;
+                branchBroken = true;
             }
         }
 
-        return result;
+        return branchBroken ? AgniType.Error : result;
     }
 
     private (AgniType? Type, SyntaxNode? Value) CheckValueBlock(SyntaxNode block, AgniType? expected)

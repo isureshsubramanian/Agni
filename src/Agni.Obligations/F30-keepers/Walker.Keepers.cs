@@ -11,6 +11,10 @@ internal sealed partial class Walker
 
     private HashSet<CorePrimitive>? firstVisits;
 
+    private List<string>? promisedInCheck;
+
+    private bool ignoresPromises;
+
     private static bool IsKeeperOperation(CoreOperation operation) => operation is CoreOperation.KeeperMake or CoreOperation.KeeperGet
         or CoreOperation.KeeperSet or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave;
 
@@ -323,11 +327,25 @@ internal sealed partial class Walker
     private void KeeperCheck(CoreCheck check, PathState path)
     {
         int known = path.Limits.Count;
+        PathState before = path.Copy();
+        promisedInCheck = [];
         Formula condition = Truth(check.Condition, null, path, promise: false);
+        IReadOnlyList<string> promised = [.. promisedInCheck];
+        (Formula, IReadOnlyList<Formula>)? unpromised = null;
+        if (promised.Count > 0 && path.Lines.Count == 0 && !CoreWalk.Statements(function.Body).OfType<CoreProof>().Any())
+        {
+            int found = Found.Count;
+            ignoresPromises = true;
+            unpromised = (Truth(check.Condition, null, before, promise: false), before.Facts);
+            ignoresPromises = false;
+            Found.RemoveRange(found, Found.Count - found);
+        }
+
+        promisedInCheck = null;
         if (!Proving(path))
         {
             string? limit = Limits.Sharpen(PathLimit(path, known, Logic.NamesOf(condition)), condition);
-            Found.Add(new Obligation(function.Name, ObligationKind.KeeperInvariant, null, null, check.Span, condition, path.Facts, limit) { Check = check });
+            Found.Add(new Obligation(function.Name, ObligationKind.KeeperInvariant, null, null, check.Span, condition, path.Facts, limit) { Check = check, Promised = promised, Unpromised = unpromised });
         }
 
         path.Assume(condition);

@@ -193,6 +193,33 @@ internal static class KeeperProvedTests
             Check.Equal(70, run.ExitCode, "exit code");
             Check.Equal("Agni stopped the program: a visit to shelf broke its promise invariant on_hand >= 0 at keepers.agni:21:5", run.StopMessage?.TrimEnd('\n'), "stop message");
         }, cancellationToken).ConfigureAwait(false);
+
+        await TestRows.RunAsync("a check proved from a helper's promise that is not proved stays, and still stops", async token =>
+        {
+            foreach ((string helper, string rule) in (ValueTuple<string, string>[])
+            [
+                ("fn small(n: Int) -> Bool\n    ensures result and n <= 1000\n{\n    return true\n}\n\n", "small(held)"),
+                ("fn size(n: Int) -> Int\n    ensures result == 1 and n <= 1000\n{\n    return 1\n}\n\n", "held > -5 and size(held) == 1"),
+                ("type Few = Int where value >= 1 and value <= 100\n\nfn few(n: Int) -> Few {\n    return n\n}\n\n", "few(held) >= 1"),
+            ])
+            {
+                CoreProgram program = CoreKit.Lower(helper + "keeper Bag {\n    var held: Int\n\n    invariant " + rule + "\n}\n\n"
+                    + "fn grow(b: Bag, n: Int) {\n    with b {\n        if n > 0 {\n            b.held = n\n        }\n    }\n}\n\nfn main() {\n    let b = Bag(held: 1)\n    grow(b, 5000)\n}\n", "keepers.agni");
+                VerificationReport report = Verifier.Verify(program, token);
+                KeeperVerdict visit = report.Keepers.Single(static k => k.Function == "grow");
+                Check.True(!visit.Proved, "a visit is not Proved from a promise that is not proved, for invariant " + rule);
+                Check.Contains("it uses what " + rule.Split('(')[0].Split(' ')[^1] + " promises, which is not proved", visit.Reason);
+                CoreProgram marked = KeeperVerdicts.MarkProved(program, report);
+                Check.True(!CoreKit.Printed(marked, "grow").Contains("check proved", StringComparison.Ordinal), "the check stays for invariant " + rule);
+                CoreProgram built = KeeperVerdicts.MarkProved(program, Verifier.VerifyForBuild(program, token));
+                Check.True(!CoreKit.Printed(built, "grow").Contains("check proved", StringComparison.Ordinal), "the build keeps the check for invariant " + rule);
+                await Task.Yield();
+            }
+
+            CoreProgram honest = CoreKit.Lower("fn small(n: Int) -> Bool\n    ensures result == (n <= 1000)\n{\n    return n <= 1000\n}\n\nkeeper Bag {\n    var held: Int\n\n    invariant small(held)\n}\n\n"
+                + "fn grow(b: Bag, n: Int) {\n    with b {\n        if n <= 1000 {\n            b.held = n\n        }\n    }\n}\n\nfn main() {\n    let b = Bag(held: 1)\n    grow(b, 500)\n}\n", "keepers.agni");
+            Check.True(Verifier.Verify(honest, token).Keepers.All(static k => k.Proved), "a visit stays Proved when the helper's promise is Proved");
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     [Test]

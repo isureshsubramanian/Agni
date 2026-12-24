@@ -17,18 +17,21 @@ public static class ValueText
 
     public static string Write(object? value, bool quoteText) => Write(value, quoteText, null);
 
+    internal static string WriteInterface(object? value, bool quoteText, string aliases) =>
+        Write(value, quoteText, null, aliases);
+
     internal static Shape ShapeOf(Type type) => s_shapes.GetValue(type, static made => Shape.Of(made));
 
     [ThreadStatic]
     private static Buffers? t_buffers;
 
-    private static string Write(object? value, bool quoteText, SourceLocation? location)
+    private static string Write(object? value, bool quoteText, SourceLocation? location, string? aliases = null)
     {
         Buffers buffers = t_buffers ?? new Buffers();
         t_buffers = null;
         try
         {
-            return Write(value, quoteText, location, buffers);
+            return Write(value, quoteText, location, buffers, aliases);
         }
         finally
         {
@@ -60,7 +63,7 @@ public static class ValueText
         }
     }
 
-    private static string Write(object? value, bool quoteText, SourceLocation? location, Buffers buffers)
+    private static string Write(object? value, bool quoteText, SourceLocation? location, Buffers buffers, string? aliases)
     {
         StringBuilder text = buffers.Text;
         Stack<Piece> pending = buffers.Pending;
@@ -101,6 +104,12 @@ public static class ValueText
                 case IAgniData or TextBoundary.ICollection:
                     if (!open.Add(piece.Value))
                     {
+                        if (aliases is not null)
+                        {
+                            text.Append(InterfaceText.HiddenName(piece.Value, aliases));
+                            break;
+                        }
+
                         if (location is { } at)
                         {
                             ProgramStop.Stop(StopKind.ValueContainsItself, at, string.Empty);
@@ -127,6 +136,12 @@ public static class ValueText
 
                     break;
                 default:
+                    if (aliases is not null)
+                    {
+                        text.Append(InterfaceText.HiddenName(piece.Value, aliases));
+                        break;
+                    }
+
                     if (location is { } where)
                     {
                         ProgramStop.Stop(StopKind.NotText, where, string.Empty);

@@ -7,6 +7,7 @@ using Agni.Diagnostics;
 using Agni.Emit;
 using Agni.Fallbacks;
 using Agni.Semantics;
+using Agni.Syntax;
 
 namespace Agni.Cli;
 
@@ -135,6 +136,10 @@ internal static class GeneratedTestCommand
 
             await output.WriteLineAsync(MainLine(mainCalled).AsMemory(), cancellationToken).ConfigureAwait(false);
             await output.WriteLineAsync(Summary(report, watch.Elapsed).AsMemory(), cancellationToken).ConfigureAwait(false);
+            if (NothingTested(report))
+            {
+                await output.WriteLineAsync("Nothing was tested. The lines above say why.".AsMemory(), cancellationToken).ConfigureAwait(false);
+            }
         }
 
         return code;
@@ -262,15 +267,52 @@ internal static class GeneratedTestCommand
         "the failing input was not confirmed in a compiled run, and no test was saved, because compiled confirmation could not write its files. "
         + FileProblem.NotWritten(exception.Target, exception);
 
+    internal static string[] MissingTestUses(CheckedProgram program)
+    {
+        SourceFile entry = program.EntryFile.Tree.File;
+        return [.. program.EntryFile.AllDiagnostics
+            .Where(d => d.Code == DiagnosticCodes.UnknownName.Code && d.Location.File == entry
+                && d.Location.Span.End < entry.Text.Length && entry.Text[d.Location.Span.End] == '.')
+            .Select(d => entry.Text[d.Location.Span.Start..d.Location.Span.End])
+            .Where(name => name != program.EntryFile.ModuleName && program.Files.ContainsKey(name))
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(static name => "use " + name)];
+    }
+
+    internal static string MissingTestUsesMessage(IReadOnlyList<string> uses) =>
+        "the test cannot be saved because the file needs " + string.Join(" and ", uses.Select(static use => "'" + use + "'"));
+
     internal static async Task<(string? Mismatch, string? Unavailable)> RepeatsAsync(
-        string path, string text, string name, string expected, CancellationToken cancellationToken)
+        string path, string text, string name, string expected, CancellationToken cancellationToken, string? ownerModule = null)
     {
         string folder = Path.Combine(Path.GetTempPath(), "agni-test", Guid.NewGuid().ToString("N"));
         try
         {
+            CheckedProgram checkedProgram = await ProgramCommands.LoadAsync(path, text, cancellationToken).ConfigureAwait(false);
+            string[] uses = MissingTestUses(checkedProgram);
+            if (uses.Length > 0)
+            {
+                SyntaxNode? firstUse = checkedProgram.EntryFile.Tree.Root.ChildNode(SyntaxKind.UseLine);
+                int insert = firstUse?.Span.Start ?? 0;
+                if (firstUse is null && checkedProgram.EntryFile.Tree.Root.ChildNode(SyntaxKind.RefinesLine) is { } refines)
+                {
+                    int newline = text.IndexOf('\n', refines.Span.End);
+                    insert = newline < 0 ? refines.Span.End : newline + 1;
+                }
+
+                string withUses = text.Insert(insert, string.Join("\n", uses) + "\n");
+                checkedProgram = await ProgramCommands.LoadAsync(path, withUses, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (checkedProgram.Files.Count == 1 && ownerModule is { } module)
+            {
+                string prefix = module + ".";
+                expected = expected.StartsWith(prefix, StringComparison.Ordinal) ? expected[prefix.Length..]
+                    : expected.Replace(" of " + prefix, " of ", StringComparison.Ordinal);
+            }
+
             TestBuild build = await AgniTestCompiler
-                .CompileAsync(text, path, folder, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken)
-                .ConfigureAwait(false);
+                .CompileAsync(checkedProgram, path, folder, ProjectTarget.Current, SingleFileCommands.CompileRoot(),
+                    AgniCompiler.DefaultRuntimeLibraryPath, cancellationToken).ConfigureAwait(false);
             if (build.RuntimeAssetProblem is { } asset)
             {
                 return (null, "the failing test could not be confirmed in a compiled run. " + asset);
@@ -302,7 +344,7 @@ internal static class GeneratedTestCommand
             string again = StopReason.Key(stopped.ToString());
             if (code == Agni.Runtime.ProgramStop.ExitCode && string.Equals(again, expected, StringComparison.Ordinal))
             {
-                return (null, null);
+                return (null, uses.Length == 0 ? null : MissingTestUsesMessage(uses));
             }
 
             string seen = code == 0 && again.Length == 0 ? "it passed" : "it stopped with: " + (again.Length == 0 ? "exit code " + code.ToString(CultureInfo.InvariantCulture) : again);
@@ -390,6 +432,9 @@ internal static class GeneratedTestCommand
             CultureInfo.InvariantCulture,
             $"Result: {Count(report, GeneratedOutcome.Tested)} tested, {Count(report, GeneratedOutcome.Broken)} broken, {TooSlowCount(report)}{Count(report, GeneratedOutcome.NotTested)} not tested, {Shown(report).Count()} total in {duration.TotalSeconds:0.0} s (seed {report.Seed}, up to {report.InputsPerFunction} inputs per function)");
 
+    private static bool NothingTested(GeneratedReport report) =>
+        report.Functions.All(static function => function.Outcome == GeneratedOutcome.NotTested);
+
     private static string TooSlowCount(GeneratedReport report) =>
         Count(report, GeneratedOutcome.TooSlow) is int slow and > 0 ? slow.ToString(CultureInfo.InvariantCulture) + " too slow, " : string.Empty;
 
@@ -407,13 +452,7 @@ internal static class GeneratedTestCommand
         string message = "'agni test --generated' with a name filter is not built yet. Run it on all eligible functions, as in 'agni test math.agni --generated'.";
         if (input.Json)
         {
-            string json = AgniCommandLine.Json("test", w =>
-            {
-                w.WriteBoolean("ok", false);
-                w.WriteString("status", "not-available");
-                w.WriteString("message", message);
-                w.WriteNumber("exitCode", ExitCodes.NotBuiltYet);
-            });
+            string json = AgniCommandLine.FailureJson("test", "not-available", message, ExitCodes.NotBuiltYet);
             await output.WriteLineAsync(json.AsMemory(), cancellationToken).ConfigureAwait(false);
         }
         else
@@ -522,7 +561,7 @@ internal static class GeneratedTestCommand
         TextWriter output,
         CancellationToken cancellationToken)
     {
-        string status = report.Fails ? "failed" : "passed";
+        string status = report.Fails ? "failed" : NothingTested(report) ? "nothing-tested" : "passed";
         await SingleFileCommands.WriteJsonAsync(output, "test", path, status, code, diagnostics, [], w =>
         {
             WriteHeader(w, limit, report.Seed);

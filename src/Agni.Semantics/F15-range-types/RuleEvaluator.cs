@@ -1,3 +1,5 @@
+using System.Text;
+using Agni.Runtime;
 using Agni.Syntax;
 
 namespace Agni.Semantics;
@@ -78,8 +80,12 @@ internal sealed class RuleEvaluator
                 return TreeReader.FirstExpression(node) is { } inner ? Evaluate(inner, environment, depth) : null;
             case SyntaxKind.LiteralExpression:
                 return LiteralOf(node);
+            case SyntaxKind.TextExpression:
+                return EvaluateText(node, environment, depth);
             case SyntaxKind.NameExpression:
                 return _symbols.TryGetValue(node, out Symbol? symbol) && environment.TryGetValue(symbol, out object? found) ? found : null;
+            case SyntaxKind.FieldAccessExpression:
+                return EvaluateField(node, environment, depth);
             case SyntaxKind.UnaryExpression:
                 return EvaluateUnary(node, environment, depth);
             case SyntaxKind.BinaryExpression:
@@ -89,6 +95,59 @@ internal sealed class RuleEvaluator
             default:
                 return null;
         }
+    }
+
+    private long? EvaluateField(SyntaxNode node, Dictionary<Symbol, object> environment, int depth)
+    {
+        if (!_symbols.ContainsKey(node) && _types.TryGetValue(node, out AgniType? type) && type == AgniType.IntType
+            && TreeReader.FirstExpression(node) is { } target && Evaluate(target, environment, depth + 1) is string text)
+        {
+            return AgniText.Length(text);
+        }
+
+        return null;
+    }
+
+    private string? EvaluateText(SyntaxNode node, Dictionary<Symbol, object> environment, int depth)
+    {
+        var builder = new StringBuilder();
+        foreach (SyntaxElement child in node.Children)
+        {
+            if (child is SyntaxToken { Kind: TokenKind.TextStart or TokenKind.TextMiddle or TokenKind.TextEnd, IsMissing: false } piece)
+            {
+                builder.Append(piece.Token.TextValue);
+            }
+            else if (child is SyntaxNode { Kind: SyntaxKind.TextHole } hole)
+            {
+                if (TreeReader.FirstExpression(hole) is not { } inserted)
+                {
+                    return null;
+                }
+
+                string? part = Evaluate(inserted, environment, depth + 1) switch
+                {
+                    string text => text,
+                    long whole when IsByte(inserted) => AgniText.OfByte((byte)whole),
+                    long whole => AgniText.OfInt(whole),
+                    double real => AgniText.OfFloat(real),
+                    bool flag => AgniText.OfBool(flag),
+                    _ => null,
+                };
+                if (part is null)
+                {
+                    return null;
+                }
+
+                builder.Append(part);
+            }
+
+            if (builder.Length > 100_000)
+            {
+                return null;
+            }
+        }
+
+        return builder.ToString();
     }
 
     private static object? LiteralOf(SyntaxNode node)
@@ -227,8 +286,19 @@ internal sealed class RuleEvaluator
 
     private object? EvaluateCall(SyntaxNode node, Dictionary<Symbol, object> environment, int depth)
     {
-        if (!_symbols.TryGetValue(node, out Symbol? called) || called is not FunctionSymbol { IsBuiltIn: false, Foreign: null, IsAsync: false, IsGeneric: false, Declaration: { } declaration } function
-            || declaration.Kind != SyntaxKind.FunctionDeclaration)
+        if (!_symbols.TryGetValue(node, out Symbol? called) || called is not FunctionSymbol function
+            || (_types.TryGetValue(node, out AgniType? callType) && callType.IsError))
+        {
+            return null;
+        }
+
+        if (function.IsBuiltIn)
+        {
+            return EvaluateBuiltInCall(node, function, environment, depth);
+        }
+
+        if (function.Foreign is not null || function.IsAsync || function.IsGeneric
+            || function.Declaration is not { Kind: SyntaxKind.FunctionDeclaration } declaration)
         {
             return null;
         }
@@ -249,7 +319,7 @@ internal sealed class RuleEvaluator
         for (int i = 0; i < arguments.Length; i++)
         {
             ParameterSymbol parameter = function.Parameters[i];
-            if (arguments[i].Label is not null || arguments[i].Marker is not null || parameter.Type.Kind == TypeKind.Range || parameter.Marker != ParameterMarker.None)
+            if (arguments[i].Marker is not null || parameter.Type.Kind == TypeKind.Range || parameter.Marker != ParameterMarker.None)
             {
                 return null;
             }
@@ -270,5 +340,51 @@ internal sealed class RuleEvaluator
         }
 
         return Evaluate(returned, inner, depth + 1);
+    }
+
+    private object? EvaluateBuiltInCall(SyntaxNode node, FunctionSymbol function, Dictionary<Symbol, object> environment, int depth)
+    {
+        ArgumentSyntax[] arguments = [.. new CallSyntax(node).Arguments];
+        if (function == BuiltIns.CompareText)
+        {
+            return arguments.Length == 2
+                && Evaluate(arguments[0].Value, environment, depth + 1) is string first
+                && Evaluate(arguments[1].Value, environment, depth + 1) is string second
+                ? AgniText.Compare(first, second)
+                : null;
+        }
+
+        if (node.ChildNodes().FirstOrDefault() is not { Kind: SyntaxKind.FieldAccessExpression } callee
+            || TreeReader.FirstExpression(callee) is not { } receiver)
+        {
+            return null;
+        }
+
+        object? target = Evaluate(receiver, environment, depth + 1);
+        if (function == TextMethods.Contains || function == TextMethods.StartsWith || function == TextMethods.EndsWith)
+        {
+            if (target is not string text || arguments.Length != 1 || Evaluate(arguments[0].Value, environment, depth + 1) is not string part)
+            {
+                return null;
+            }
+
+            return function == TextMethods.Contains ? AgniText.Contains(text, part)
+                : function == TextMethods.StartsWith ? AgniText.StartsWith(text, part)
+                : AgniText.EndsWith(text, part);
+        }
+
+        if (arguments.Length != 0)
+        {
+            return null;
+        }
+
+        return (function, target) switch
+        {
+            (_, long whole) when function == BuiltIns.ToFloat => (double)whole,
+            (_, long whole) when function == BuiltIns.ToInt => whole,
+            (_, double real) when function == BuiltIns.IsNaN => double.IsNaN(real),
+            (_, double real) when function == BuiltIns.IsFinite => double.IsFinite(real),
+            _ => null,
+        };
     }
 }

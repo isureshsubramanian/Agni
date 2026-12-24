@@ -85,7 +85,7 @@ internal sealed partial class FileChecker
         _pendingLimits.Clear();
     }
 
-    private bool CheckLimitArgument(AgniType parameter, AgniType argument, TextSpan span)
+    private bool CheckLimitArgument(AgniType parameter, AgniType argument, TextSpan span, FunctionSymbol? function = null)
     {
         if (CollectionTypes.ContainsGenericForeignObject(argument))
         {
@@ -120,8 +120,17 @@ internal sealed partial class FileChecker
             return true;
         }
 
+        string requiredBy = $"'{parameter}'";
+        if (limit == TypeParameterLimit.Equal && function is not null && ContainsKeeper(argument))
+        {
+            SourceFile source = _fileScope.Modules?.SourceOf(function, _file) ?? _file;
+            TextSpan declaration = _limitDeclarations.GetValueOrDefault(parameter)?.Span ?? function.NameSpan;
+            int line = source.GetLine(declaration.Start);
+            requiredBy += $" in '{function.Name}' on line {line}";
+        }
+
         Report(DiagnosticCodes.TypeArgumentLacksLimit, span,
-            $"The type '{argument}' does not provide the limit '{limit.Name}' required by '{parameter}'. Pass a value or choose a type that provides '{limit.Name}'.");
+            $"The type '{argument}' does not provide the limit '{limit.Name}' required by {requiredBy}. Pass a value or choose a type that provides '{limit.Name}'.");
         return false;
     }
 

@@ -35,6 +35,11 @@ internal sealed partial class CodeGenBody
         CodeLabel dispatch = _method.DefineLabel();
         _sequenceEnd = _method.DefineLabel();
         _method.MarkHiddenSequencePoint();
+        if (_context.CallsItself(_function.Name))
+        {
+            WriteSequenceDepthCheck();
+        }
+
         _method.Branch(ILOpCode.Br, dispatch);
         Place(start);
         foreach (CoreLocal parameter in _function.Parameters)
@@ -57,6 +62,17 @@ internal sealed partial class CodeGenBody
         _method.Switch([start, .. sequence.Resumes]);
         _method.Branch(ILOpCode.Br, _sequenceEnd);
         sequence.FindLiveLocals();
+    }
+
+    private void WriteSequenceDepthCheck()
+    {
+        Agni.Runtime.SourceLocation location = Locate(_function.NameSpan);
+        _method.LoadText(_context.Program.ShownName(_function.Name));
+        _method.LoadText(location.File);
+        _method.LoadInt32(location.Line);
+        _method.LoadInt32(location.Column);
+        _method.Call(_context.Runtime.Method(ClrType.Runtime("Agni.Runtime", "CallDepth"), "EnterSequence",
+            ClrType.AgniText, ClrType.AgniText, ClrType.ExitCode, ClrType.ExitCode));
     }
 
     private void WriteYield(CoreYield item)

@@ -18,6 +18,11 @@ public sealed partial class DataTypeSymbol
 
     internal AgniType Apply(IReadOnlyList<AgniType> arguments)
     {
+        if (arguments.Any(static t => t.IsError || t == AgniType.Nothing))
+        {
+            return AgniType.Error;
+        }
+
         DataTypeSymbol definition = Definition;
         if (arguments.SequenceEqual(definition.TypeParameters))
         {
@@ -131,6 +136,257 @@ internal static class GenericData
 internal sealed partial class FileChecker
 {
     private readonly HashSet<DataTypeSymbol> _brokenGenericData = new(ReferenceEqualityComparer.Instance);
+    private AgniType? _genericValueHint;
+    private (string? Example, string SlotName)? _unappliedConstructionContext;
+    private (string FunctionName, string ParameterName, AgniType? SlotHint)? _unappliedCallContext;
+
+    private AgniType WithGenericHintContext(
+        AgniType? valueHint,
+        (string? Example, string SlotName)? construction,
+        (string FunctionName, string ParameterName, AgniType? SlotHint)? call,
+        Func<AgniType> check)
+    {
+        AgniType? outerHint = _genericValueHint;
+        var outerConstruction = _unappliedConstructionContext;
+        var outerCall = _unappliedCallContext;
+        _genericValueHint = valueHint;
+        _unappliedConstructionContext = construction;
+        _unappliedCallContext = call;
+        try
+        {
+            return check();
+        }
+        finally
+        {
+            _genericValueHint = outerHint;
+            _unappliedConstructionContext = outerConstruction;
+            _unappliedCallContext = outerCall;
+        }
+    }
+
+    private string MissingContextAdvice(string defaultAdvice, string literalText, AgniType fallbackType)
+    {
+        if (_unappliedConstructionContext is { } construction)
+        {
+            if (construction.Example is { } example)
+            {
+                return $"Write '{example}'.";
+            }
+
+            string name = construction.SlotName;
+            for (int i = 2; _scope.Lookup(name) is not null; i++)
+            {
+                name = construction.SlotName + "_" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            return $"Before the call, write 'let {name}: {fallbackType} = {literalText}', then use '{name}' in place of this '{literalText}'.";
+        }
+
+        if (_unappliedCallContext is { } call)
+        {
+            AgniType slot = call.SlotHint is { IsError: false } hinted ? hinted : fallbackType;
+            return $"Put it in a typed 'let' before calling '{call.FunctionName}', as in 'let {call.ParameterName}: {slot} = {literalText}'.";
+        }
+
+        return defaultAdvice;
+    }
+
+    private AgniType? PeekHintType(SyntaxNode? expression)
+    {
+        if (expression is null)
+        {
+            return null;
+        }
+
+        SyntaxNode node = TreeReader.Unwrap(expression);
+        switch (node.Kind)
+        {
+            case SyntaxKind.LiteralExpression:
+                return LiteralType(node) is { IsError: false } literal ? literal : null;
+            case SyntaxKind.TextExpression:
+                return AgniType.Text;
+            case SyntaxKind.NameExpression when node.ChildNode(SyntaxKind.TypeArgumentList) is null:
+            {
+                SyntaxToken token = node.FirstToken;
+                if (token.IsMissing)
+                {
+                    return null;
+                }
+
+                if (token.Kind == TokenKind.Name && _scope.Lookup(TextOf(token)) is { } symbol and not FunctionSymbol && !symbol.Type.IsError)
+                {
+                    return symbol.Type;
+                }
+
+                if (token.Kind == TokenKind.TypeName && _scope.Lookup(TextOf(token)) is null
+                    && FindMaker(TextOf(token)) is CaseSymbol { Fields.Count: 0, Owner.TypeParameters.Count: 0 } made)
+                {
+                    return made.Owner.Type;
+                }
+
+                return null;
+            }
+            case SyntaxKind.CallExpression:
+            {
+                SyntaxNode? callee = node.ChildNodes().FirstOrDefault();
+                if (callee?.Kind == SyntaxKind.NameExpression && TextOf(callee.FirstToken) == BuiltInTypes.Some)
+                {
+                    SyntaxNode[] args = node.ChildNode(SyntaxKind.ArgumentList)?.ChildNodes().Where(n => n.Kind == SyntaxKind.Argument).ToArray() ?? [];
+                    if (args.Length == 1 && PeekHintType(TreeReader.FirstExpression(args[0])) is { } inner)
+                    {
+                        return BuiltInTypes.OptionOf(inner);
+                    }
+                }
+
+                return null;
+            }
+            case SyntaxKind.ListExpression:
+            {
+                SyntaxNode? first = TreeReader.Expressions(node).FirstOrDefault();
+                return PeekHintType(first) is { } item ? CollectionTypes.ListOf(item) : null;
+            }
+            default:
+                return null;
+        }
+    }
+
+    private AgniType? PeekConstructionExampleType(SyntaxNode? expression)
+    {
+        if (expression is null)
+        {
+            return null;
+        }
+
+        if (PeekHintType(expression) is { } known)
+        {
+            return known;
+        }
+
+        SyntaxNode node = TreeReader.Unwrap(expression);
+        if (node.Kind == SyntaxKind.NameExpression && TextOf(node.FirstToken) == BuiltInTypes.None)
+        {
+            return BuiltInTypes.OptionOf(AgniType.IntType);
+        }
+
+        if (node.Kind == SyntaxKind.ListExpression)
+        {
+            return CollectionTypes.ListOf(PeekConstructionExampleType(TreeReader.Expressions(node).FirstOrDefault()) ?? AgniType.IntType);
+        }
+
+        if (node.Kind == SyntaxKind.MapExpression && !node.ChildNodes().Any(n => n.Kind == SyntaxKind.MapEntry))
+        {
+            return CollectionTypes.MapOf(AgniType.Text, AgniType.IntType);
+        }
+
+        if (node.Kind != SyntaxKind.CallExpression || node.ChildNodes().FirstOrDefault() is not { Kind: SyntaxKind.NameExpression } callee)
+        {
+            return null;
+        }
+
+        SyntaxNode? argument = node.ChildNode(SyntaxKind.ArgumentList)?.ChildNode(SyntaxKind.Argument);
+        AgniType? item = argument is null ? null : PeekConstructionExampleType(TreeReader.FirstExpression(argument));
+        return TextOf(callee.FirstToken) switch
+        {
+            BuiltInTypes.Some when item is not null => BuiltInTypes.OptionOf(item),
+            BuiltInTypes.Ok when argument is null => BuiltInTypes.ResultOf(AgniType.Nothing, AgniType.Text),
+            BuiltInTypes.Ok when item is not null => BuiltInTypes.ResultOf(item, AgniType.Text),
+            BuiltInTypes.Err when item is not null => BuiltInTypes.ResultOf(AgniType.IntType, item),
+            _ => null,
+        };
+    }
+
+    private static AgniType? SubstituteHint(AgniType type, Dictionary<AgniType, AgniType> bindings, IReadOnlyList<AgniType> parameters)
+    {
+        bool complete = true;
+        AgniType replaced = GenericData.Replace(type, parameter =>
+        {
+            if (!parameters.Contains(parameter))
+            {
+                return parameter;
+            }
+
+            if (bindings.TryGetValue(parameter, out AgniType? bound) && !bound.IsError)
+            {
+                return bound;
+            }
+
+            complete = false;
+            return parameter;
+        });
+        return complete ? replaced : null;
+    }
+
+    private string ExampleTypeArgument(AgniType parameter)
+    {
+        if (parameter.Limit?.Interface is { } iface)
+        {
+            if (_typeParameters.FirstOrDefault(tp => tp.Limit?.Interface == iface) is { } matchingParameter)
+            {
+                return matchingParameter.Name;
+            }
+
+            foreach (DataTypeSymbol candidate in _dataTypes.Values)
+            {
+                if (!candidate.IsChoice && candidate.TypeParameters.Count == 0
+                    && (candidate.Conformances.Any(c => c.Interface == iface) || _declaredConformances.Contains((candidate.Definition, iface))))
+                {
+                    return candidate.Name;
+                }
+            }
+
+            if (GenericData.InterfaceExamples([.. _dataTypes.Values]).FirstOrDefault(example =>
+                example.Data is { } d && (d.Definition.Conformances.Any(c => c.Interface == iface) || _declaredConformances.Contains((d.Definition, iface)))) is { } genericExample)
+            {
+                return genericExample.Name;
+            }
+
+            return parameter.Name;
+        }
+
+        return "Int";
+    }
+
+    private (string TypeArguments, string Example) FormatDataExample(
+        SyntaxNode reference,
+        DataTypeSymbol data,
+        string name,
+        Dictionary<AgniType, AgniType>? bindings,
+        AgniType? expectedHint,
+        SyntaxNode? argumentList)
+    {
+        DataTypeSymbol definition = data.Definition;
+        IReadOnlyList<AgniType>? hintArguments = expectedHint?.Data is { } hintData && hintData.Definition == definition
+            ? hintData.Arguments
+            : null;
+        var chosen = new string[definition.TypeParameters.Count];
+        for (int i = 0; i < definition.TypeParameters.Count; i++)
+        {
+            AgniType parameter = definition.TypeParameters[i];
+            if (bindings is not null && bindings.TryGetValue(parameter, out AgniType? bound) && !bound.IsError)
+            {
+                chosen[i] = bound.ToString();
+            }
+            else if (hintArguments is not null && i < hintArguments.Count && !hintArguments[i].IsError
+                && (hintArguments[i].Kind != TypeKind.TypeParameter || _typeParameters.Contains(hintArguments[i])))
+            {
+                chosen[i] = hintArguments[i].ToString();
+            }
+            else
+            {
+                chosen[i] = ExampleTypeArgument(parameter);
+            }
+        }
+
+        string typeArguments = "<" + string.Join(", ", chosen) + ">";
+        string prefix = reference.Kind == SyntaxKind.FieldAccessExpression ? TextOf(reference) : name;
+        string argsSuffix = string.Empty;
+        if (argumentList is not null)
+        {
+            argsSuffix = TextOf(argumentList);
+        }
+
+        return (typeArguments, prefix + typeArguments + argsSuffix);
+    }
 
     private void ReportExpandingData(IReadOnlyList<DataTypeSymbol> definitions)
     {
@@ -207,14 +463,22 @@ internal sealed partial class FileChecker
         }
     }
 
-    private static IEnumerable<AgniType> DataTypeParts(AgniType root)
+    private static IEnumerable<AgniType> DataTypeParts(AgniType root) =>
+        DataTypeParts(root, new HashSet<AgniType>(ReferenceEqualityComparer.Instance));
+
+    private static IEnumerable<AgniType> DataTypeParts(AgniType root, HashSet<AgniType> seen)
     {
+        if (!seen.Add(root))
+        {
+            yield break;
+        }
+
         yield return root;
         IEnumerable<AgniType> children = root.Data?.Arguments ?? root.Parameters;
         children = children.Concat(new[] { root.Key, root.Element, root.Failure }.OfType<AgniType>());
         foreach (AgniType child in children)
         {
-            foreach (AgniType part in DataTypeParts(child))
+            foreach (AgniType part in DataTypeParts(child, seen))
             {
                 yield return part;
             }
@@ -247,12 +511,18 @@ internal sealed partial class FileChecker
         return data.Apply(types);
     }
 
-    private void ReportDataArguments(SyntaxNode reference, DataTypeSymbol data, string name)
+    private void ReportDataArguments(
+        SyntaxNode reference,
+        DataTypeSymbol data,
+        string name,
+        Dictionary<AgniType, AgniType>? bindings = null,
+        AgniType? expectedHint = null,
+        SyntaxNode? argumentList = null)
     {
-        string example = name + "<" + string.Join(", ", data.TypeParameters.Select(_ => "Int")) + ">";
-        TextSpan span = reference.ChildNode(SyntaxKind.TypeArgumentList)?.Span ?? reference.FirstToken.Span;
+        (string replacement, string example) = FormatDataExample(reference, data, name, bindings, expectedHint, argumentList);
+        SyntaxToken targetToken = reference.ChildTokens().LastOrDefault(t => t.Kind == TokenKind.TypeName) ?? reference.FirstToken;
+        TextSpan span = reference.ChildNode(SyntaxKind.TypeArgumentList)?.Span ?? targetToken.Span;
         TextSpan edit = reference.ChildNode(SyntaxKind.TypeArgumentList)?.Span ?? new TextSpan(span.End, 0);
-        string replacement = example[name.Length..];
         Report(DiagnosticCodes.GenericDataArguments, span,
             $"'{name}' needs {data.TypeParameters.Count} type argument{(data.TypeParameters.Count == 1 ? string.Empty : "s")}. Write the types between '<' and '>', as in '{example}'.",
             fixes: [new SuggestedFix($"Write the type arguments, for example '{replacement}'", [new TextEdit(Location(edit), replacement)], isMachineSafe: false)]);
@@ -280,10 +550,34 @@ internal sealed partial class FileChecker
         return ResolveGenericData(made.Owner, callee, list);
     }
 
-    private AgniType CheckGenericConstruction(SyntaxNode call, SyntaxNode callee, CaseSymbol made, SyntaxNode[] arguments)
+    private AgniType CheckGenericConstruction(SyntaxNode call, SyntaxNode callee, CaseSymbol made, SyntaxNode[] arguments, AgniType? expectedHint = null)
     {
         var bindings = new Dictionary<AgniType, AgniType>(ReferenceEqualityComparer.Instance);
         IReadOnlyList<AgniType> parameters = made.Owner.TypeParameters;
+        SyntaxNode? argumentList = call.ChildNode(SyntaxKind.ArgumentList);
+        var hintBindings = new Dictionary<AgniType, AgniType>(ReferenceEqualityComparer.Instance);
+        if (expectedHint is { IsError: false })
+        {
+            Unify(made.Owner.Type, expectedHint, hintBindings, parameters);
+        }
+
+        for (int j = 0; j < arguments.Length && j < made.Fields.Count; j++)
+        {
+            if (PeekHintType(TreeReader.FirstExpression(arguments[j])) is { IsError: false } peeked)
+            {
+                Unify(made.Fields[j].Type, peeked, hintBindings, parameters);
+            }
+        }
+
+        var exampleHints = new Dictionary<AgniType, AgniType>(ReferenceEqualityComparer.Instance);
+        for (int j = 0; j < arguments.Length; j++)
+        {
+            if (PeekConstructionExampleType(TreeReader.FirstExpression(arguments[j])) is { } exampleType)
+            {
+                Unify(made.Fields[j].Type, exampleType, exampleHints, parameters);
+            }
+        }
+
         int before = _diagnostics.Count;
         bool broken = false;
         bool orderReported = false;
@@ -295,8 +589,31 @@ internal sealed partial class FileChecker
             RejectFieldMarker(argument);
             int beforeLabel = _diagnostics.Count;
             orderReported |= CheckFieldLabel(made, field, argument.Label, argument.Value, orderReported);
-            AgniType? wanted = Substitute(field.Type, bindings, parameters, out _);
-            AgniType actual = CheckValue(argument.Value, wanted);
+            AgniType? wanted = Substitute(field.Type, bindings, parameters, out bool fieldComplete);
+            foreach (var (param, bound) in bindings)
+            {
+                hintBindings[param] = bound;
+            }
+
+            AgniType? slotHint = SubstituteHint(field.Type, hintBindings, parameters);
+            (string? Example, string SlotName)? constructionContext = null;
+            if (!fieldComplete)
+            {
+                var exampleBindings = new Dictionary<AgniType, AgniType>(hintBindings, ReferenceEqualityComparer.Instance);
+                foreach ((AgniType parameter, AgniType exampleType) in exampleHints)
+                {
+                    exampleBindings.TryAdd(parameter, exampleType);
+                }
+
+                (string typeArguments, string example) = FormatDataExample(callee, made.Owner, made.Name, exampleBindings, expectedHint, argumentList);
+                constructionContext = (typeArguments.Contains("??", StringComparison.Ordinal) ? null : example, field.Name);
+            }
+
+            AgniType actual = WithGenericHintContext(
+                wanted ?? slotHint,
+                constructionContext,
+                null,
+                () => CheckValue(argument.Value, wanted));
             if (orderReported || _diagnostics.Count != beforeLabel || actual.IsError)
             {
                 broken = true;
@@ -312,6 +629,12 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        if (parameters.Any(parameter => bindings.GetValueOrDefault(parameter) == AgniType.Nothing))
+        {
+            ReportNothingAsValueType(callee, $"A type argument of '{made.Owner.Name}'");
+            return AgniType.Error;
+        }
+
         foreach ((SyntaxNode value, FieldSymbol field, AgniType actual) in given)
         {
             AgniType? wanted = Substitute(field.Type, bindings, parameters, out _);
@@ -323,7 +646,7 @@ internal sealed partial class FileChecker
 
         if (parameters.Any(parameter => !bindings.ContainsKey(parameter)))
         {
-            ReportDataArguments(callee, made.Owner, made.Name);
+            ReportDataArguments(callee, made.Owner, made.Name, bindings, expectedHint, argumentList);
             return AgniType.Error;
         }
 
@@ -335,7 +658,9 @@ internal sealed partial class FileChecker
             }
         }
 
-        AgniType type = made.Owner.Apply([.. parameters.Select(parameter => bindings[parameter])]);
+        AgniType[] inferred = [.. parameters.Select(parameter => bindings[parameter])];
+        RecordProviderLimits(callee.Span, parameters, inferred, call);
+        AgniType type = made.Owner.Apply(inferred);
         _symbols[call] = _symbols[callee] = type.Data!.Cases[made.Index];
         return type;
     }

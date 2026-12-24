@@ -1,1 +1,1 @@
-{"ok":false,"status":"usage-error","exitCode":2,"problems":["AGNI3600: agni.toml:1:1: This line is not a setting. Write a setting as key = \u0022text\u0022, a section as [packages], or a comment starting with #."]}
+{"command":"check","ok":false,"status":"usage-error","exitCode":2,"formatVersion":1,"diagnostics":[],"problems":["AGNI3600: agni.toml:1:1: This line is not a setting. Write a setting as key = \u0022text\u0022, a section as [packages], or a comment starting with #."]}

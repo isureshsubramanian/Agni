@@ -150,6 +150,8 @@ public enum FormulaKind
 
 public sealed class Formula : IEquatable<Formula>
 {
+    private int hash;
+
     private Formula(FormulaKind kind, string head, IReadOnlyList<Formula> parts, IReadOnlyList<Term> terms, string text)
     {
         Kind = kind;
@@ -289,7 +291,15 @@ public sealed class Formula : IEquatable<Formula>
 
     public override bool Equals(object? obj) => Equals(obj as Formula);
 
-    public override int GetHashCode() => StringComparer.Ordinal.GetHashCode(Text);
+    public override int GetHashCode()
+    {
+        if (hash == 0)
+        {
+            hash = StringComparer.Ordinal.GetHashCode(Text);
+        }
+
+        return hash;
+    }
 
     public override string ToString() => Text;
 }

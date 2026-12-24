@@ -1,6 +1,8 @@
 using System.Text;
 using Agni.Diagnostics;
 using Agni.Emit;
+using Agni.Semantics;
+using Agni.Syntax;
 
 namespace Agni.Cli;
 
@@ -47,13 +49,18 @@ internal static class NewCommand
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
         List<string> problems = CheckOperands(input.Operands);
+        bool library = input.Options.ContainsKey(LibraryOption);
+        if (library && problems.Count == 0 && await LibraryNameProblemAsync(input.Operands[0], cancellationToken).ConfigureAwait(false) is { } nameProblem)
+        {
+            problems.Add(nameProblem);
+        }
+
         if (problems.Count > 0)
         {
             return await AgniCommandLine.ReportUsageAsync(problems, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         string name = input.Operands[0];
-        bool library = input.Options.ContainsKey(LibraryOption);
         string source = library ? name + ".agni" : "main.agni";
         string folder = Path.GetFullPath(name);
         if (File.Exists(folder))
@@ -100,13 +107,7 @@ internal static class NewCommand
             string failure = $"The project '{name}' could not be created: {exception.Message}";
             if (input.Json)
             {
-                string failed = AgniCommandLine.Json(Name, w =>
-                {
-                    w.WriteBoolean("ok", false);
-                    w.WriteString("status", "not-created");
-                    w.WriteString("message", failure);
-                    w.WriteNumber("exitCode", ExitCodes.Failures);
-                });
+                string failed = AgniCommandLine.FailureJson(Name, "not-created", failure, ExitCodes.Failures);
                 await output.WriteLineAsync(failed.AsMemory(), cancellationToken).ConfigureAwait(false);
             }
             else
@@ -146,6 +147,41 @@ internal static class NewCommand
         }
 
         return ExitCodes.Success;
+    }
+
+    private static async Task<string?> LibraryNameProblemAsync(string name, CancellationToken cancellationToken)
+    {
+        string word = name.ToLowerInvariant();
+        string start = $"{DiagnosticCodes.ProjectNameInvalid.Code}: '{name}' cannot be the name of a library, because ";
+        string plain = string.Join('_', word.Split('_', StringSplitOptions.RemoveEmptyEntries));
+        string hint = $" Choose another name, as in 'agni new --lib {plain}_tools'.";
+        if (TokenFacts.IsKeyword(TokenFacts.WordKind(word)))
+        {
+            return start + $"'{word}' is a word of the Agni language and other files could not write 'use {word}'." + hint;
+        }
+
+        if (word == "main")
+        {
+            return start + "a program that writes 'use main' could not have its own 'fn main'." + hint;
+        }
+
+        Outcome<ReferenceCatalog> catalog = await ReferenceCatalog
+            .OpenAsync(TargetProfiles.Default, SingleFileCommands.CompileRoot(), [AgniCompiler.DefaultRuntimeLibraryPath], cancellationToken)
+            .ConfigureAwait(false);
+        if (!catalog.Succeeded)
+        {
+            return null;
+        }
+
+        using ReferenceCatalog references = catalog.Value;
+        LibraryIdentity? taken = references.Libraries.FirstOrDefault(library => string.Equals(library.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (taken is not null)
+        {
+            return start + $".NET already has a library named '{taken.Name}'." + hint;
+        }
+
+        return ProgramLoader.IsModuleName(name) ? null
+            : start + $"other files could not write 'use {name}': module names are written lower_case_with_underscores." + hint;
     }
 
     private static List<string> CheckOperands(IReadOnlyList<string> operands)

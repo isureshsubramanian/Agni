@@ -17,6 +17,22 @@ internal static class BrokenCliTests
             [
                 ("text counterexample", Verify_shows_the_broken_promise_with_its_inputs_and_stop),
                 ("JSON counterexample", Verify_json_carries_the_counterexample),
+                ("record comparisons in a body and its helpers", static async token =>
+                {
+                    using CliKit kit = CliKit.Open("record-search");
+                    const string Record = "record Box { a: Float, c: Float }\n";
+                    foreach (var (condition, helpers) in new[]
+                    {
+                        ("b.a == 7.125 and b.c == 3.25", ""),
+                        ("hits(b)", "fn hits(b: Box) -> Bool { return b.a == 7.125 }\n"),
+                    })
+                    {
+                        await kit.WriteAsync("record.agni", Record + helpers + "fn f(b: Box) -> Int\n    ensures result == 0\n{\n    if " + condition + " { return 1 }\n    return 0\n}\n", token).ConfigureAwait(false);
+                        ProcessResult result = await kit.AgniAsync(token, "verify", "record.agni", "--compiled", "--no-cache").ConfigureAwait(false);
+                        Check.Equal(1, result.ExitCode, condition + " " + result.Output + result.Error);
+                        Check.Contains("Broken", result.Output);
+                    }
+                }),
                 ("unconfirmed search preview and count", static async token =>
                 {
                     using CliKit kit = CliKit.Open("f20-search-preview");

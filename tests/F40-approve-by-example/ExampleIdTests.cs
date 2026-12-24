@@ -99,7 +99,8 @@ internal static class ExampleIdTests
                 Check.Equal(0, (await kit.AgniAsync(cancellationToken, "contracts", "probe.agni", "--approve").ConfigureAwait(false)).ExitCode, "approve two ensures");
                 string twoFirst = await FullIdAsync(kit, "probe.agni", "score-1", cancellationToken).ConfigureAwait(false);
                 string twoSecond = await FullIdAsync(kit, "probe.agni", "score-2", cancellationToken).ConfigureAwait(false);
-                Check.Equal(0, (await kit.AgniAsync(cancellationToken, "contracts", "probe.agni", "--answer", twoFirst + "=yes").ConfigureAwait(false)).ExitCode, "save second yes");
+                ProcessResult secondYes = await kit.AgniAsync(cancellationToken, "contracts", "probe.agni", "--answer", twoFirst + "=yes").ConfigureAwait(false);
+                Check.Equal(0, secondYes.ExitCode, "save second yes: " + secondYes.Output + secondYes.Error);
                 Check.Equal(1, (await kit.AgniAsync(cancellationToken, "contracts", "probe.agni", "--answer", twoSecond + "=no").ConfigureAwait(false)).ExitCode, "save second no");
                 string withTwoSaved = await ReadAsync(kit, "probe.agni", cancellationToken).ConfigureAwait(false);
                 string removedOne = withTwoSaved.Replace("    ensures result >= 0\n", string.Empty, StringComparison.Ordinal);
@@ -360,8 +361,20 @@ internal static class ExampleIdTests
         string source = await CopySampleAsync(kit, FileName, cancellationToken).ConfigureAwait(false);
         string id = await FullIdAsync(kit, FileName, "total_cents-1", cancellationToken).ConfigureAwait(false);
         var answer = await kit.AgniAsync(cancellationToken, "contracts", FileName, "--answer", id + "=no").ConfigureAwait(false);
-        Check.Contains("not remembered until the file is approved", answer.Output);
-        Check.True(!File.Exists(Path.Combine(kit.Folder, "examples-weak.baseline.json")), "no baseline created");
+        Check.Contains("FLAGGED", answer.Output);
+        Check.True(File.Exists(Path.Combine(kit.Folder, "examples-weak.baseline.json")), "a no creates a baseline");
+        ProcessResult check = await kit.AgniAsync(cancellationToken, "check", FileName).ConfigureAwait(false);
+        Check.Equal(0, check.ExitCode, check.Error);
+        Check.Contains("answered no", check.Error);
+        ProcessResult audit = await kit.AgniAsync(cancellationToken, "audit", FileName).ConfigureAwait(false);
+        Check.Equal(1, audit.ExitCode, audit.Output);
+        Check.Contains("answered no", audit.Output + audit.Error);
+        await kit.AgniAsync(cancellationToken, "contracts", FileName, "--answer", id + "=yes").ConfigureAwait(false);
+        Check.Equal(0, (await kit.AgniAsync(cancellationToken, "audit", FileName).ConfigureAwait(false)).ExitCode, "yes resolves no");
+        await kit.WriteAsync(FileName, source, cancellationToken).ConfigureAwait(false);
+        ProcessResult deleted = await kit.AgniAsync(cancellationToken, "check", FileName).ConfigureAwait(false);
+        Check.Equal(1, deleted.ExitCode, "deleting the saved test breaks approval");
+        Check.Contains("approved example", deleted.Error);
     }
 
     private static async Task No_remembered(CancellationToken cancellationToken)

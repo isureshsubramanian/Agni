@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json;
+using Agni.Syntax;
 using Agni.Diagnostics;
 using Agni.SpecQuality;
 
@@ -51,6 +53,53 @@ public static class ApprovalLock
         return null;
     }
 
+    public static IReadOnlyList<Diagnostic> OrphanedBaselines(SourceFile file, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        string directory = Path.GetDirectoryName(Path.GetFullPath(file.Path))!;
+        var diagnostics = new List<Diagnostic>();
+        foreach (string path in Directory.EnumerateFiles(directory).Order(StringComparer.Ordinal))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string name = Path.GetFileName(path);
+            if (!name.EndsWith(Baseline.Extension, StringComparison.Ordinal) || name.Length == Baseline.Extension.Length)
+            {
+                continue;
+            }
+
+            string source = name[..^Baseline.Extension.Length] + ".agni";
+            string sourcePath = Path.Combine(directory, source);
+            var info = new FileInfo(sourcePath);
+            if (info.Exists || info.LinkTarget is not null)
+            {
+                continue;
+            }
+
+            if (IsUnrelatedFile(path))
+            {
+                continue;
+            }
+
+            diagnostics.Add(new Diagnostic(DiagnosticCodes.BaselineWithoutSource.Code, Severity.Error,
+                $"Approvals for {source} are in {name}, but {source} is gone. Rename or remove the approvals too.",
+                Start(file)) { HasPosition = false });
+        }
+
+        return diagnostics;
+    }
+
+    private static bool IsUnrelatedFile(string path)
+    {
+        try
+        {
+            return Baseline.IsUnrelated(File.ReadAllText(path, new System.Text.UTF8Encoding(false, true)));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.DecoderFallbackException)
+        {
+            return false;
+        }
+    }
+
     public static bool BaselineMayExist(string path)
     {
         try
@@ -68,54 +117,145 @@ public static class ApprovalLock
         }
     }
 
-    public static async Task<IReadOnlyList<Diagnostic>> CheckAsync(ContractSheet sheet, SourceFile file, CancellationToken cancellationToken)
+    public static async Task<IReadOnlyList<Diagnostic>> CheckAsync(ContractSheet sheet, SourceFile file, CancellationToken cancellationToken, bool includeRejectedExamples = false)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentNullException.ThrowIfNull(file);
-        string path = Baseline.PathFor(file.Path);
+        IReadOnlyList<string> paths = Baseline.PathsFor(file.Path);
+        var diagnostics = new List<Diagnostic>();
+        foreach (string path in paths.Where(BaselineMayExist))
+        {
+            string name = BaselineName(path, paths.Count > 1);
+            (Baseline? baseline, _, Diagnostic? error) = await ReadAsync(file, path, name, cancellationToken).ConfigureAwait(false);
+            if (error is not null)
+            {
+                diagnostics.Add(error);
+            }
+            else if (baseline is not null)
+            {
+                IReadOnlyList<Diagnostic> compared = await DeepWork.RunAsync(() =>
+                    Compare(sheet, baseline, file, name, includeRejectedExamples), cancellationToken).ConfigureAwait(false);
+                diagnostics.AddRange(paths.Count == 1 ? compared : compared.Select(d =>
+                    d.Code == DiagnosticCodes.BaselineUnreadable.Code ? d : new Diagnostic(d.Code, d.Severity,
+                        $"{d.Message} Approval file: {name}.", d.Location, d.Related, d.Fixes) { HasPosition = d.HasPosition }));
+            }
+        }
+
+        return diagnostics;
+    }
+
+    public static string BaselineName(string path, bool linked) =>
+        linked ? ShownPaths.Relative(path) : Path.GetFileName(path);
+
+    public static async Task<(Baseline? Baseline, string? Text, Diagnostic? Error)> ReadAsync(
+        SourceFile file, string path, string name, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(file);
         if (!BaselineMayExist(path))
         {
-            return [];
+            return (null, null, null);
         }
 
         string text;
         try
         {
-            text = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+            text = await File.ReadAllTextAsync(path, new System.Text.UTF8Encoding(false, true), cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.DecoderFallbackException)
         {
-            return [Unreadable(file, path, [exception.Message])];
+            return (null, null, Unreadable(file, name, [exception.Message]));
+        }
+
+        if (Baseline.IsUnrelated(text))
+        {
+            return (null, text, null);
         }
 
         (Baseline? baseline, IReadOnlyList<string> problems) = Baseline.Read(text);
-        return baseline is null ? [Unreadable(file, path, problems)] : Compare(sheet, baseline, file);
+        return baseline is null ? (null, text, Unreadable(file, name, problems)) : (baseline, text, null);
     }
 
-    private static Diagnostic Unreadable(SourceFile file, string path, IReadOnlyList<string> problems) =>
-        new(
-            DiagnosticCodes.BaselineUnreadable.Code,
-            Severity.Error,
-            $"The baseline {Path.GetFileName(path)} cannot be used: {string.Join("; ", problems)}. Nothing is approved until a person restores it.",
-            Start(file)) { HasPosition = false };
-
-    public static IReadOnlyList<Diagnostic> Compare(ContractSheet sheet, Baseline baseline, SourceFile file)
+    public static Diagnostic? CheckLegacyText(ContractSheet sheet, Baseline baseline, SourceFile file, string? baselineName = null)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(file);
-        var diagnostics = new List<Diagnostic>();
+        if (baseline.ChecksPromiseText)
+        {
+            return null;
+        }
+
+        var problems = new List<string>();
+        CompareNames(sheet.Functions, baseline.Functions);
+        CompareNames(sheet.Interfaces.SelectMany(iface => iface.Members), baseline.InterfaceMembers);
+        return problems.Count == 0 ? null : Unreadable(file, baselineName ?? Path.GetFileName(Baseline.PathFor(file.Path)), problems);
+
+        void CompareNames(IEnumerable<SheetFunction> entries, IReadOnlyList<BaselineFunction> approved)
+        {
+            var live = entries.ToDictionary(f => f.Name, StringComparer.Ordinal);
+            foreach (BaselineFunction entry in approved)
+            {
+                if (!live.TryGetValue(entry.Name, out SheetFunction? function))
+                {
+                    continue;
+                }
+
+                foreach (BaselinePromise promise in entry.Promises)
+                {
+                    SheetPromise? current = promise.Key is null ? null : function.Promises.FirstOrDefault(p =>
+                        p.Kind == promise.Kind && p.Key == promise.Key && p.InheritedFrom == promise.InheritedFrom);
+                    if (current is not null && current.Text != promise.Text
+                        && PromiseTextKey.FromLegacyText(current.Text, current.InheritedFrom, requireContextFree: false, canHaveFields: true) is { } now
+                        && PromiseTextKey.FromLegacyText(promise.Text, promise.InheritedFrom, requireContextFree: false, canHaveFields: true) is { } before
+                        && now != before)
+                    {
+                        problems.Add(Baseline.PromiseTextMismatch(entry.Name, promise.Text));
+                    }
+                }
+            }
+        }
+    }
+
+    private static Diagnostic Unreadable(SourceFile file, string name, IReadOnlyList<string> problems) =>
+        new(
+            DiagnosticCodes.BaselineUnreadable.Code,
+            Severity.Error,
+            $"The baseline {name} cannot be used: {string.Join("; ", problems.Select(problem => problem.TrimEnd('.')))}. Nothing is approved until a person restores it.",
+            Start(file)) { HasPosition = false };
+
+    public static IReadOnlyList<Diagnostic> Compare(ContractSheet sheet, Baseline baseline, SourceFile file, string? baselineName = null, bool includeRejectedExamples = false)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        ArgumentNullException.ThrowIfNull(baseline);
+        ArgumentNullException.ThrowIfNull(file);
+        if (CheckLegacyText(sheet, baseline, file, baselineName) is { } invalid)
+        {
+            return [invalid];
+        }
+
+        var diagnostics = CompareExamples(file, baseline, includeRejectedExamples);
+        if (baseline.ExamplesOnly)
+        {
+            return diagnostics;
+        }
+
+        if (!baseline.ChecksPromiseText)
+        {
+            sheet = WithoutTypeRuleHelpers(sheet);
+        }
+
+        IEnumerable<SheetFunction> currentEntries = EntriesForComparison(sheet, baseline);
         if (CompareRefinement(sheet.Refinement, baseline.Refines, file) is { } refinement)
         {
             diagnostics.Add(refinement);
             CompareEntries(
-                sheet.Functions.Select(f => f with { Promises = [.. f.Promises.Where(p => p.InheritedFrom is null)] }),
-                [.. baseline.Functions.Select(f => f with { Promises = [.. f.Promises.Where(p => p.InheritedFrom is null)] })],
+                currentEntries.Select(f => f with { Promises = [.. f.Promises.Where(p => p.InheritedFrom is null || p.FromInterface)] }),
+                [.. baseline.Functions.Select(f => f with { Promises = [.. f.Promises.Where(p => p.InheritedFrom is null || p.FromInterface)] })],
                 file, diagnostics, interfaceMembers: false);
         }
         else
         {
-            CompareEntries(sheet.Functions, baseline.Functions, file, diagnostics, interfaceMembers: false);
+            CompareEntries(currentEntries, baseline.Functions, file, diagnostics, interfaceMembers: false);
         }
         CompareEntries(sheet.Interfaces.SelectMany(iface => iface.Members), baseline.InterfaceMembers, file, diagnostics, interfaceMembers: true);
 
@@ -188,6 +328,94 @@ public static class ApprovalLock
         return [.. diagnostics.OrderBy(d => d.Location.Span.Start)];
     }
 
+    private static List<Diagnostic> CompareExamples(SourceFile file, Baseline baseline, bool includeRejectedExamples)
+    {
+        var diagnostics = new List<Diagnostic>();
+        if (baseline.ApprovedExamples.Count > 0)
+        {
+            SyntaxTree tree = Parser.Parse(file);
+            IReadOnlyDictionary<string, string> tests = ExampleTestContracts(tree);
+
+            foreach ((string name, string body) in baseline.ApprovedExamples)
+            {
+                string? live = tests.GetValueOrDefault(name);
+                bool deleted = live is null;
+                if (deleted || live != body)
+                {
+                    DiagnosticCodeInfo code = deleted ? DiagnosticCodes.PromiseRemovedSinceApproval : DiagnosticCodes.PromiseChangedSinceApproval;
+                    string change = deleted ? "is missing" : "has changed";
+                    diagnostics.Add(new Diagnostic(code.Code, Severity.Error,
+                        $"The test for the approved example '{name}' {change}. Restore the approved test, or ask a person to approve the file again with contracts --approve.",
+                        Start(file)) { HasPosition = false });
+                }
+            }
+        }
+
+        if (includeRejectedExamples && baseline.RejectedExamples is { ValueKind: JsonValueKind.Array } rejected)
+        {
+            foreach (JsonElement example in rejected.EnumerateArray())
+            {
+                diagnostics.Add(new Diagnostic(DiagnosticCodes.ExampleRejected.Code, Severity.Warning,
+                    $"A person answered no to this example: {example.GetProperty("reading").GetString()}. If the example still gives the right result, run contracts --examples and answer yes. If the example has changed or no longer runs, ask a person to approve the file again with contracts --approve.",
+                    Start(file)) { HasPosition = false });
+            }
+        }
+
+        return diagnostics;
+    }
+
+    public static Dictionary<string, string> ExampleTestContracts(SyntaxTree tree)
+    {
+        ArgumentNullException.ThrowIfNull(tree);
+        var tests = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (TestSyntax test in new FileSyntax(tree.Root).Tests)
+        {
+            if ((test.Title as SyntaxNode)?.ChildTokens().FirstOrDefault()?.Token.TextValue is { } title)
+            {
+                tests.TryAdd(title, Formatter.OneLine(tree, test.Body));
+            }
+        }
+
+        return tests;
+    }
+
+    private static ContractSheet WithoutTypeRuleHelpers(ContractSheet sheet)
+    {
+        return sheet with
+        {
+            Functions = [.. sheet.Functions.Select(Known)],
+            Interfaces = [.. sheet.Interfaces.Select(iface => iface with { Members = [.. iface.Members.Select(Known)] })],
+            TypeFacts = [.. sheet.TypeFacts.Select(KnownFact)],
+            DeclaredTypeRules = [.. sheet.DeclaredTypeRules.Select(KnownFact)],
+            KeeperRules = [.. sheet.KeeperRules.Select(KnownFact)],
+        };
+
+        static SheetFunction Known(SheetFunction function) => function with
+        {
+            Promises = [.. function.Promises.Select(KnownPromise)],
+            ProviderPromises = [.. function.ProviderPromises.Select(KnownPromise)],
+        };
+
+        static SheetPromise KnownPromise(SheetPromise promise) =>
+            promise with { Helpers = [.. promise.Helpers.Where(static h => !h.IsTypeRule)] };
+
+        static SheetTypeFact KnownFact(SheetTypeFact fact) =>
+            fact with { Helpers = [.. fact.Helpers.Where(static h => !h.IsTypeRule)] };
+    }
+
+    internal static IEnumerable<SheetFunction> EntriesForComparison(ContractSheet sheet, Baseline? baseline) =>
+        baseline is { ProviderPromises: false } ? sheet.Functions
+            : sheet.Functions.Select(f => f with { Promises = [.. f.Promises, .. f.ProviderPromises] });
+
+    internal static IEnumerable<(List<SheetPromise> Current, List<BaselinePromise> Prior)> ByPromiseKind(
+        IReadOnlyList<SheetPromise> current, IReadOnlyList<BaselinePromise> prior, string kind)
+    {
+        var now = current.Where(p => p.Kind == kind).ToLookup(p => p.FromInterface ? p.InheritedFrom : null);
+        var before = prior.Where(p => p.Kind == kind).ToLookup(p => p.FromInterface ? p.InheritedFrom : null);
+        return now.Select(group => group.Key).Union(before.Select(group => group.Key))
+            .Select(origin => (now[origin].ToList(), before[origin].ToList()));
+    }
+
     private static Diagnostic? CompareRefinement(SheetRefinement? current, string? approved, SourceFile file)
     {
         if (current?.Target == approved)
@@ -229,6 +457,13 @@ public static class ApprovalLock
         foreach (SheetFunction function in entries)
         {
             IReadOnlyList<BaselinePromise> before = approved.Remove(function.Name, out BaselineFunction? found) ? found.Promises : [];
+            if (found?.ApprovedIntent is { } intent && intent != function.ApprovalIntent)
+            {
+                diagnostics.Add(new Diagnostic(DiagnosticCodes.PromiseChangedSinceApproval.Code, Severity.Error,
+                    $"The approved description of {function.Name} changed. It was '{intent}' and is now '{function.ApprovalIntent}'. A person must approve the change.",
+                    new SourceLocation(file, function.NameSpan)));
+            }
+
             if (found is not null && before.Count > 0 && function.Promises.Count > 0
                 && !string.Equals(found.Header, function.Header, StringComparison.Ordinal))
             {
@@ -246,12 +481,16 @@ public static class ApprovalLock
 
             foreach (string kind in (string[])["requires", "ensures"])
             {
-                List<SheetPromise> current = [.. function.Promises.Where(p => p.Kind == kind)];
-                List<BaselinePromise> prior = [.. before.Where(p => p.Kind == kind)];
-                ComparePromises(function, current, prior, file, diagnostics, promiseLabel);
+                foreach (var (current, prior) in ByPromiseKind(function.Promises, before, kind))
+                {
+                    ComparePromises(function, current, prior, file, diagnostics, promiseLabel);
+                }
+
+                List<SheetPromise> currentKind = [.. function.Promises.Where(p => p.Kind == kind)];
+                List<BaselinePromise> priorKind = [.. before.Where(p => p.Kind == kind)];
                 if (!interfaceMembers)
                 {
-                    CompareOrder(function, current, prior, file, diagnostics, kind + " promises");
+                    CompareOrder(function, currentKind, priorKind, file, diagnostics, kind + " promises");
                 }
             }
         }

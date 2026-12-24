@@ -109,8 +109,8 @@ internal sealed partial class FunctionLowerer
         }
 
         string name = _lifted.NextPromiseName(_owner, "decreases");
-        var child = new FunctionLowerer(_file, _lifted) { _owner = _owner, _typeParameters = _typeParameters };
-        _lifted.Functions.Add(child.LowerPromiseBody(name, promise, [.. function.Parameters], null));
+        var child = new FunctionLowerer(_file, _lifted) { _owner = _owner, _typeParameters = _receiver is null ? _typeParameters : _ownTypeArguments };
+        _lifted.Functions.Add(child.LowerPromiseBody(name, promise, [.. function.Parameters], _receiver?.Type));
         return new CoreLoopPromise(false, name, [], LoopPromiseText(promise), promise.Node.Span);
     }
 

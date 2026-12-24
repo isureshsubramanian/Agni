@@ -110,11 +110,11 @@ internal abstract record Frame;
 
 internal sealed record SequenceFrame(IReadOnlyList<CoreStatement> Statements, int Index) : Frame;
 
-internal sealed record LoopTestFrame(CoreLoop Loop, Term? Measure) : Frame;
+internal sealed record LoopTestFrame(CoreLoop Loop, MeasureValue? Measure) : Frame;
 
-internal sealed record BodyEndFrame(CoreLoop Loop, Term? Measure) : Frame;
+internal sealed record BodyEndFrame(CoreLoop Loop, MeasureValue? Measure) : Frame;
 
-internal sealed record BackEdgeFrame(CoreLoop Loop, Term? Measure) : Frame;
+internal sealed record BackEdgeFrame(CoreLoop Loop, MeasureValue? Measure) : Frame;
 
 internal sealed record LoopExitFrame(CoreLoop Loop) : Frame;
 
@@ -138,7 +138,7 @@ internal sealed partial class Walker
 
     private int paths;
 
-    private Term? entryMeasure;
+    private MeasureValue? entryMeasure;
     private PromiseSite? checking;
 
     private int opaque;
@@ -174,6 +174,7 @@ internal sealed partial class Walker
         {
             PathState path = PathState.Empty();
             var arguments = new List<Sym>();
+            realInputs = function.IsLemma && facts.UsesFunctions(function);
             foreach (CoreLocal parameter in function.Parameters)
             {
                 facts.CancellationToken.ThrowIfCancellationRequested();
@@ -182,12 +183,13 @@ internal sealed partial class Walker
                 {
                     Term length = Term.Number(count);
                     path.Assume(Formula.Equal(list.Length, length));
-                    value = new ListSym(list.List, list.Start, length, list.Element) { Written = count, ElementRange = list.ElementRange };
+                    value = new ListSym(list.List, list.Start, length, list.Element) { Written = count, ElementRange = list.ElementRange, ItemsFit = list.ItemsFit };
                 }
                 path.Locals = path.Locals.SetItem(parameter.Index, value);
                 arguments.Add(value);
             }
 
+            realInputs = false;
             PrepareKeeperInputs(arguments, path);
             Inputs = [.. function.Parameters.Select((p, i) => new ParameterInput(p, InputShapes.Of(arguments[i], p.Type)))];
 
@@ -209,7 +211,7 @@ internal sealed partial class Walker
 
             if (function.Decreases is { } shrinking)
             {
-                entryMeasure = InlineTerm(shrinking.Helper, arguments, path);
+                entryMeasure = Measured(probe => InlineTerm(shrinking.Helper, arguments, probe), path);
             }
 
             if (function.IsLemma)
@@ -509,6 +511,11 @@ internal sealed partial class Walker
 
         if (Proving(path) && check.Kind != CoreCheckKind.Ensures)
         {
+            if (check.IsRangeFit)
+            {
+                Found.Add(new Obligation(function.Name, ObligationKind.ProofStep, null, null, check.Span, condition, path.Facts, Limits.RangeInProof + program.ShownName(check.Promiser)));
+            }
+
             return;
         }
 
@@ -626,8 +633,8 @@ internal sealed partial class Walker
 
         return value switch
         {
-            ListSym list => new ListSym(list.List, list.Start, list.Length, list.Element) { Written = list.Written, ElementRange = rule },
-            SetSym set => new SetSym(new ListSym(set.Items.List, set.Items.Start, set.Items.Length, set.Items.Element) { Written = set.Items.Written, ElementRange = rule }),
+            ListSym list => new ListSym(list.List, list.Start, list.Length, list.Element) { Written = list.Written, ElementRange = rule, ItemsFit = list.ItemsFit },
+            SetSym set => new SetSym(new ListSym(set.Items.List, set.Items.Start, set.Items.Length, set.Items.Element) { Written = set.Items.Written, ElementRange = rule, ItemsFit = set.Items.ItemsFit }),
             _ => value,
         };
     }
@@ -639,7 +646,7 @@ internal sealed partial class Walker
             case CoreTypeKind.IntType:
             {
                 Term term = Term.Name(names.Fresh(hint));
-                if (!Proving(path))
+                if (LimitedToInt(path))
                 {
                     path.Assume(Ranges.Int(term));
                 }

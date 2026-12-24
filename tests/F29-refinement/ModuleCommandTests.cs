@@ -66,9 +66,16 @@ internal static class ModuleCommandTests
         await kit.WriteAsync("app.agni", Entry.Replace("values.get_value(7)", "values.get_value(-1)", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "explain", "values.agni:3").ConfigureAwait(false);
         Check.Equal(0, result.ExitCode, result.Output + result.Error);
-        Check.True(result.Output.StartsWith("values.agni:3:5 [values.get_value]\n  Goal: requires n >= 0\n", StringComparison.Ordinal), result.Output);
+        const string ImportedGoal = "values.agni:3:5 [values.get_value]\n  Goal: requires n >= 0\n";
+        Check.True(result.Output.StartsWith(ImportedGoal + "  Verification entry: app.agni\n", StringComparison.Ordinal), result.Output);
+        Check.DoesNotContain("Verdict: no caller yet", result.Output);
         Check.Contains("Verdict: Broken", result.Output);
-        Check.Contains("app.agni", result.Output);
+        Check.Equal(1, result.Output.Split('\n').Count(static line => line.StartsWith("  Goal:", StringComparison.Ordinal)), result.Output);
+
+        ProcessResult standalone = await kit.AgniAsync(cancellationToken, "explain", "values.agni:get_value").ConfigureAwait(false);
+        Check.Equal(0, standalone.ExitCode, standalone.Output + standalone.Error);
+        Check.Contains("Verdict: no caller yet", standalone.Output);
+        Check.DoesNotContain("Verification entry:", standalone.Output);
 
         result = await kit.AgniAsync(cancellationToken, "explain", "app.agni:4", "--json").ConfigureAwait(false);
         Check.Equal(0, result.ExitCode, result.Output + result.Error);

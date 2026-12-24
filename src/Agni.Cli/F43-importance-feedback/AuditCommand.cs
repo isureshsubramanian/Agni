@@ -67,34 +67,24 @@ internal static class AuditCommand
 
         string path = Baseline.PathFor(sourcePath);
         string name = Path.GetFileName(path);
-        Baseline? baseline = null;
-        if (File.Exists(path))
+        string baselineName = ApprovalLock.BaselineName(path, Baseline.PathsFor(sourcePath).Count > 1);
+        (Baseline? baseline, _, Diagnostic? baselineError) = await ApprovalLock.ReadAsync(
+            checkedProgram.EntryFile.Tree.File, path, baselineName, cancellationToken).ConfigureAwait(false);
+        if (baselineError is not null)
         {
-            (baseline, IReadOnlyList<string> problems) = Baseline.Read(await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false));
-            if (baseline is null)
+            if (reportPath is not null)
             {
-                string problem = $"The baseline {name} cannot be used: {string.Join("; ", problems)}. Ask a person to restore it from the last reviewed commit.";
-                if (reportPath is not null)
-                {
-                    SarifEntry brokenEntry = new(DiagnosticCodes.BaselineUnreadable.Code, Severity.Error, problem, sourcePath, 1, 1);
-                    if (await SingleFileCommands.TryWriteReportAsync(reportPath, [brokenEntry], json, output, error, cancellationToken).ConfigureAwait(false) is int failedBroken)
-                    {
-                        return failedBroken;
-                    }
-                }
-
-                return await WriteAsync(sourcePath, path, "errors", ExitCodes.Failures, [], [], [problem], problem, null, json, output, error, cancellationToken, stops: stops)
-                    .ConfigureAwait(false);
+                await SingleFileCommands.WriteReportAsync(reportPath, [SarifEntry.FromDiagnostic(baselineError) with { HasPosition = true }], cancellationToken).ConfigureAwait(false);
             }
-        }
 
-        if (reportPath is not null)
-        {
-            IReadOnlyList<SarifEntry> entries = baseline is null ? [] : await DeepWork.RunAsync(() => ToSarifEntries(source, baseline), cancellationToken).ConfigureAwait(false);
-            if (await SingleFileCommands.TryWriteReportAsync(reportPath, entries, json, output, error, cancellationToken).ConfigureAwait(false) is int failedReport)
+            if (!json)
             {
-                return failedReport;
+                await SingleFileCommands.WriteDiagnosticsAsync(error, [baselineError], [], cancellationToken).ConfigureAwait(false);
+                return ExitCodes.Failures;
             }
+
+            return await WriteAsync(sourcePath, path, "errors", ExitCodes.Failures, [], [baselineError], [], string.Empty, null, json, output, error, cancellationToken, stops: stops)
+                .ConfigureAwait(false);
         }
 
         (string status, int code, IReadOnlyList<ReReviewFlag> flags, string header) = FlagsPart(sourcePath, name, baseline);
@@ -109,16 +99,47 @@ internal static class AuditCommand
 
         (AuditLists? lists, IReadOnlyList<Diagnostic> errors) = await AuditReport
             .CollectAsync(checkedProgram, baseline, cancellationToken).ConfigureAwait(false);
+        if (reportPath is not null)
+        {
+            IReadOnlyList<SarifEntry> entries = baseline is null ? [] : await DeepWork.RunAsync(() => ToSarifEntries(source, baseline), cancellationToken).ConfigureAwait(false);
+            await SingleFileCommands.WriteReportAsync(reportPath, entries.Concat(errors.Select(SarifEntry.FromDiagnostic)), cancellationToken).ConfigureAwait(false);
+        }
+
         if (lists is null)
         {
             return await WriteSourceErrorsAsync(sourcePath, path, flags, header, errors, json, output, error, baseline, stops, wantsStability, cancellationToken).ConfigureAwait(false);
+        }
+
+        Diagnostic[] rejectedExamples = [.. errors.Where(static d => d.Code == DiagnosticCodes.ExampleRejected.Code)];
+        if (rejectedExamples.Length > 0)
+        {
+            status = "waiting";
+            code = ExitCodes.Failures;
+            header = (header.Length == 0 || baseline?.Flags.Count == 0 && baseline.AssistReview.Count == 0 ? string.Empty : header + "\n")
+                + string.Join("\n", rejectedExamples.Select(static d => d.Message));
+        }
+
+        Diagnostic[] approvalErrors = [.. errors.Where(static d => d.Severity == Severity.Error)];
+        if (approvalErrors.Length > 0)
+        {
+            if (status == "clear")
+            {
+                header = string.Empty;
+            }
+
+            status = "errors";
+            code = ExitCodes.Failures;
+            if (!json)
+            {
+                await SingleFileCommands.WriteDiagnosticsAsync(error, approvalErrors, [], cancellationToken).ConfigureAwait(false);
+            }
         }
 
         string text = AuditReport.AppendLists(header, lists);
         if (lists.LibraryChanges.Count > 0)
         {
             code = ExitCodes.Failures;
-            status = status == "waiting" ? status : "library-assumptions-changed";
+            status = status is "waiting" or "errors" ? status : "library-assumptions-changed";
         }
 
         CoreProgram? program = null;
@@ -132,7 +153,7 @@ internal static class AuditCommand
                 if (!stability.IsStable)
                 {
                     code = ExitCodes.Failures;
-                    if (status != "waiting")
+                    if (status is not ("waiting" or "errors"))
                     {
                         status = "fragile";
                     }
@@ -140,7 +161,7 @@ internal static class AuditCommand
             }
         }
 
-        return await WriteAsync(sourcePath, path, status, code, flags, [], [], text, lists, json, output, error, cancellationToken, baseline, stops, program, stability)
+        return await WriteAsync(sourcePath, path, status, code, flags, errors, [], text, lists, json, output, error, cancellationToken, baseline, stops, program, stability)
             .ConfigureAwait(false);
     }
 

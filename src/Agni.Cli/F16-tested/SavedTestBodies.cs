@@ -27,16 +27,43 @@ internal static class SavedTestBodies
 
     public static async Task ReplaceAsync(string path, byte[] readBytes, byte[] bytes, CancellationToken cancellationToken)
     {
-        string target = new FileInfo(path).ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? Path.GetFullPath(path);
+        using SourceWriteLock held = await SourceWriteLock.TakeAsync(path, cancellationToken).ConfigureAwait(false);
+        await ReplaceLockedAsync(held, readBytes, bytes, cancellationToken).ConfigureAwait(false);
+    }
+
+    public static async Task ReplaceLockedAsync(SourceWriteLock held, byte[] readBytes, byte[] bytes, CancellationToken cancellationToken)
+    {
+        held.CheckTarget();
+        if (held.MustWriteInPlace)
+        {
+            await WriteInPlaceAsync(held, readBytes, bytes, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        using (held.OpenForWrite())
+        {
+        }
+
+        string target = held.Target;
         string staged = Path.Combine(Path.GetDirectoryName(target)!, ".agni-save-" + Guid.NewGuid().ToString("N"));
-        new FileStream(target, FileMode.Open, FileAccess.Write, FileShare.Read | FileShare.Delete).Dispose();
+        FileStream stream;
         try
         {
-            await using (var stream = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true))
+            stream = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true);
+        }
+        catch (Exception exception) when (CanWriteInPlace(exception))
+        {
+            await WriteInPlaceAsync(held, readBytes, bytes, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            await using (stream.ConfigureAwait(false))
             {
                 await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
                 await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-                stream.Flush(flushToDisk: true);
+                await Task.Run(() => stream.Flush(flushToDisk: true), cancellationToken).ConfigureAwait(false);
             }
 
             if (!OperatingSystem.IsWindows())
@@ -44,62 +71,77 @@ internal static class SavedTestBodies
                 File.SetUnixFileMode(staged, File.GetUnixFileMode(target));
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
-            byte[] now = await File.ReadAllBytesAsync(target, cancellationToken).ConfigureAwait(false);
-            if (!now.AsSpan().SequenceEqual(readBytes))
+            byte[] now = await held.ReadAsync(cancellationToken).ConfigureAwait(false);
+            CheckBytes(held, readBytes, now, cancellationToken);
+            try
             {
-                throw new IOException("the file was changed by another program while agni was running, so agni left it as it is; run the command again");
-            }
-
-            if (OperatingSystem.IsWindows())
-            {
-                try
+                if (OperatingSystem.IsWindows())
                 {
                     File.Replace(staged, target, destinationBackupFileName: null);
                 }
-                catch (IOException) when (!File.Exists(target) && File.Exists(staged))
+                else if (!SourceWriteLock.TryRenameUnix(staged, target))
                 {
-                    File.Move(staged, target);
+                    await WriteInPlaceAsync(held, readBytes, bytes, cancellationToken).ConfigureAwait(false);
                 }
             }
-            else
+            catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows())
             {
-                File.Move(staged, target, overwrite: true);
+                await WriteInPlaceAsync(held, readBytes, bytes, cancellationToken).ConfigureAwait(false);
             }
         }
         finally
         {
-            PutBack(staged, target);
-        }
-    }
-
-    private static void PutBack(string staged, string target)
-    {
-        try
-        {
-            if (!File.Exists(target) && File.Exists(staged))
-            {
-                File.Move(staged, target);
-            }
-            else
+            try
             {
                 File.Delete(staged);
             }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                _ = exception;
+            }
         }
-        catch (Exception exception) when ((exception is IOException or UnauthorizedAccessException) && !File.Exists(target) && File.Exists(staged))
+    }
+
+    private static bool CanWriteInPlace(Exception exception) =>
+        exception is UnauthorizedAccessException
+        || (!OperatingSystem.IsWindows() && exception is IOException { HResult: 16 or 18 or 30 });
+
+    private static void CheckBytes(SourceWriteLock held, byte[] readBytes, byte[] now, CancellationToken cancellationToken)
+    {
+        held.CheckTarget();
+        if (!now.AsSpan().SequenceEqual(readBytes))
         {
-            throw new IOException("the file could not be put back; its new text is in '" + staged + "'", exception);
+            throw new SourceChangedException(held.Target);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            _ = exception;
-        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    private static async Task WriteInPlaceAsync(SourceWriteLock held, byte[] readBytes, byte[] bytes, CancellationToken cancellationToken)
+    {
+        await using FileStream stream = held.OpenForWrite();
+        byte[] now = await SourceWriteLock.ReadBytesAsync(stream, cancellationToken).ConfigureAwait(false);
+        CheckBytes(held, readBytes, now, cancellationToken);
+        stream.Position = 0;
+        await stream.WriteAsync(bytes, CancellationToken.None).ConfigureAwait(false);
+        stream.SetLength(bytes.Length);
+        await stream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+    }
+
+    internal sealed class SourceChangedException(string path) : IOException(
+        "the file was changed by another program while agni was running, so agni left it as it is; run the command again")
+    {
+        public string Path { get; } = path;
     }
 
     public static async Task<HashSet<(string Function, string Body, string Fingerprint)>> ApprovedAsync(string path, string text, CancellationToken cancellationToken)
     {
         SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(path, text)), cancellationToken).ConfigureAwait(false);
-        var approved = new HashSet<(string Function, string Body, string Fingerprint)>();
+        return [.. ApprovedTests(tree).Select(static t => (t.Function, t.Body, t.Fingerprint))];
+    }
+
+    public static IEnumerable<(string Name, string Function, string Body, string Fingerprint, string Contract)> ApprovedTests(SyntaxTree tree)
+    {
         foreach (TestSyntax test in new FileSyntax(tree.Root).Tests)
         {
             SyntaxNode block = test.Body;
@@ -109,11 +151,29 @@ internal static class SavedTestBodies
                 && TryParseApprovedExample(testName, out string function)
                 && TryReadTrailingFingerprint(tree.File.Text, block.Span.End, out string fingerprint))
             {
-                approved.Add((function, tree.TextOf(block).ReplaceLineEndings("\n"), fingerprint));
+                yield return (testName, function, tree.TextOf(block).ReplaceLineEndings("\n"), fingerprint, Formatter.OneLine(tree, block));
             }
         }
+    }
 
-        return approved;
+    public static string RemoveApproved(SyntaxTree tree, HashSet<string> names)
+    {
+        string text = tree.File.Text;
+        foreach (TestSyntax test in new FileSyntax(tree.Root).Tests.Reverse())
+        {
+            if ((test.Title as SyntaxNode)?.ChildTokens().FirstOrDefault()?.Token.TextValue is not { } name
+                || !names.Contains(name) || !TryReadTrailingFingerprint(text, test.Body.Span.End, out _))
+            {
+                continue;
+            }
+
+            int end = text.IndexOf('\n', test.Body.Span.End);
+            end = end < 0 ? text.Length : end + 1;
+            int start = test.Node.Span.Start;
+            text = text.Remove(start, end - start);
+        }
+
+        return text;
     }
 
     public static string AppendApproved(string source, string name, string body, string fingerprint)

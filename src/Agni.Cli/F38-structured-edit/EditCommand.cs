@@ -70,10 +70,13 @@ internal static class EditCommand
 
         string path = input.Operands[0];
         bool dryRun = input.Options.ContainsKey(DryRunOption);
+        using SourceWriteLock? held = dryRun ? null : await SourceWriteLock.TakeAsync(path, cancellationToken).ConfigureAwait(false);
         byte[] bytes;
         try
         {
-            bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+            bytes = held is null
+                ? await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false)
+                : await held.ReadAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -132,13 +135,21 @@ internal static class EditCommand
                 .ConfigureAwait(false);
         }
 
-        var after = new SingleFileCommands.SourceInput(path, Utf8NoMark.GetBytes(edited));
+        byte[] editedBytes = Utf8NoMark.GetBytes(edited);
+        var after = new SingleFileCommands.SourceInput(path, editedBytes);
         IReadOnlyList<Diagnostic> locked = await ContractsCommand.LockAsync(after, cancellationToken).ConfigureAwait(false);
         if (locked.Count > 0)
         {
-            string context = result.TouchesPromise
-                ? $"touches a promise, and {shownBaseline} locks the promises of {ShownPaths.Slashes(path)}"
-                : $"would leave {ShownPaths.Slashes(path)} in conflict with {shownBaseline}";
+            if (locked.All(d => d.Code == DiagnosticCodes.BaselineWithoutSource.Code))
+            {
+                return await report.RefusedAsync([.. locked], locked[0].Message, cancellationToken, diagnosticsOnly: true).ConfigureAwait(false);
+            }
+
+            string context = Baseline.PathsFor(path).Count > 1
+                ? $"would leave {ShownPaths.Slashes(path)} in conflict with its approvals"
+                : result.TouchesPromise
+                    ? $"touches a promise, and {shownBaseline} locks the promises of {ShownPaths.Slashes(path)}"
+                    : $"would leave {ShownPaths.Slashes(path)} in conflict with {shownBaseline}";
             string reason = $"The edit ({result.Summary}) {context}, "
                 + "so the approval lock refused it, as agni check would refuse the same change made by hand. "
                 + "Only a person can approve a promise change, with agni contracts --approve.";
@@ -158,12 +169,11 @@ internal static class EditCommand
 
         try
         {
-            await File.WriteAllTextAsync(path, edited, Utf8NoMark, cancellationToken).ConfigureAwait(false);
+            await SavedTestBodies.ReplaceLockedAsync(held!, bytes, editedBytes, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return await AgniCommandLine.ReportUsageAsync([$"The edited file '{ShownPaths.Slashes(path)}' could not be written: {exception.Message}"], input.Json, output, error, cancellationToken)
-                .ConfigureAwait(false);
+            throw FileWriteException.From(path, exception);
         }
 
         return await report.DoneAsync("edited", result.Summary, diff, written: true, cancellationToken).ConfigureAwait(false);
@@ -185,6 +195,11 @@ internal static class EditCommand
             if (mixed.Length > 0)
             {
                 problems.Add($"--instruction holds the whole instruction, so {string.Join(", ", mixed)} cannot be given as well.");
+            }
+
+            if (input.Operands.Count > 1)
+            {
+                return (null, problems);
             }
 
             name = ReadJson(json ?? string.Empty, fields, problems);
@@ -367,7 +382,7 @@ internal static class EditCommand
 
     private sealed class Report(bool json, TextWriter output, TextWriter error, string path, string edit)
     {
-        public async Task<int> RefusedAsync(Diagnostic[] diagnostics, string reason, CancellationToken cancellationToken)
+        public async Task<int> RefusedAsync(Diagnostic[] diagnostics, string reason, CancellationToken cancellationToken, bool diagnosticsOnly = false)
         {
             if (json)
             {
@@ -381,8 +396,11 @@ internal static class EditCommand
             }
 
             await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
-            string tail = diagnostics.Length == 1 && diagnostics[0].Message == reason ? "." : ": " + reason;
-            await error.WriteLineAsync($"{ShownPaths.Slashes(path)} was not changed{tail}".AsMemory(), cancellationToken).ConfigureAwait(false);
+            if (!diagnosticsOnly)
+            {
+                string tail = diagnostics.Length == 1 && diagnostics[0].Message == reason ? "." : ": " + reason;
+                await error.WriteLineAsync($"{ShownPaths.Slashes(path)} was not changed{tail}".AsMemory(), cancellationToken).ConfigureAwait(false);
+            }
             return ExitCodes.Failures;
         }
 

@@ -1,3 +1,5 @@
+using Agni.Diagnostics;
+
 namespace Agni.Syntax;
 
 public sealed partial class Parser
@@ -8,6 +10,30 @@ public sealed partial class Parser
         if (ParseReturnType() is { } returnType)
         {
             children.Add(returnType);
+        }
+
+        if (Kind == TokenKind.FatArrow)
+        {
+            SyntaxToken arrow = Take();
+            Report(
+                DiagnosticCodes.UnexpectedToken,
+                arrow.Span,
+                "An inline function's body is written in '{ }', not after '=>', as in 'fn(x: Int) -> Int { x + 1 }'.");
+            var skipped = new List<SyntaxElement> { arrow };
+            if (!AtEndOfStatement && Kind is not (TokenKind.Comma or TokenKind.CloseParen or TokenKind.CloseBracket))
+            {
+                skipped.Add(ParseExpression());
+            }
+
+            children.Add(new SyntaxNode(SyntaxKind.SkippedTokens, skipped));
+            int missingAt = MissingPosition();
+            children.Add(new SyntaxNode(
+                SyntaxKind.Block,
+                [
+                    SyntaxToken.Missing(TokenKind.OpenBrace, missingAt),
+                    SyntaxToken.Missing(TokenKind.CloseBrace, missingAt),
+                ]));
+            return new SyntaxNode(SyntaxKind.FunctionExpression, children);
         }
 
         children.Add(ParseBlock());

@@ -45,7 +45,7 @@ internal sealed partial class Walker
             path.Assume(Holds(invariant, path));
         }
 
-        Term? measure = loop.Promises.FirstOrDefault(static p => !p.IsInvariant) is { } shrinking ? Measure(shrinking, path) : null;
+        MeasureValue? measure = loop.Promises.FirstOrDefault(static p => !p.IsInvariant) is { } shrinking ? Measured(probe => Measure(shrinking, probe), path) : null;
         return new Continuation(new SequenceFrame(loop.Before, 0), new Continuation(new LoopTestFrame(loop, measure), next));
     }
 
@@ -59,8 +59,8 @@ internal sealed partial class Walker
 
         if (back.Loop.Promises.FirstOrDefault(static p => !p.IsInvariant) is { } shrinking && back.Measure is { } before)
         {
-            Prove(ObligationKind.DecreasesBounded, shrinking.Helper, shrinking.Span, path, _ => Formula.AtMost(Term.Number(BigInteger.Zero), before));
-            Prove(ObligationKind.DecreasesShrinks, shrinking.Helper, shrinking.Span, path, probe => Formula.Below(Measure(shrinking, probe), before));
+            Prove(ObligationKind.DecreasesBounded, shrinking.Helper, shrinking.Span, path, _ => Formula.AtMost(Term.Number(BigInteger.Zero), before.Value), before);
+            Prove(ObligationKind.DecreasesShrinks, shrinking.Helper, shrinking.Span, path, probe => Formula.Below(Measure(shrinking, probe), before.Value), before);
         }
     }
 
@@ -71,8 +71,8 @@ internal sealed partial class Walker
             return;
         }
 
-        Prove(ObligationKind.DecreasesBounded, shrinking.Helper, call.Span, path, _ => Formula.AtMost(Term.Number(BigInteger.Zero), before));
-        Prove(ObligationKind.DecreasesShrinks, shrinking.Helper, call.Span, path, probe => Formula.Below(InlineTerm(shrinking.Helper, values, probe), before));
+        Prove(ObligationKind.DecreasesBounded, shrinking.Helper, call.Span, path, _ => Formula.AtMost(Term.Number(BigInteger.Zero), before.Value), before);
+        Prove(ObligationKind.DecreasesShrinks, shrinking.Helper, call.Span, path, probe => Formula.Below(InlineTerm(shrinking.Helper, values, probe), before.Value), before);
     }
 
     private void CallsInCircle(CoreLoopPromise mine, CoreLoopPromise theirs, CoreCall call, List<Sym> values, PathState path)
@@ -82,8 +82,8 @@ internal sealed partial class Walker
             return;
         }
 
-        Prove(ObligationKind.DecreasesBounded, mine.Helper, call.Span, path, _ => Formula.AtMost(Term.Number(BigInteger.Zero), before));
-        Prove(ObligationKind.DecreasesShrinks, mine.Helper, call.Span, path, probe => Formula.Below(InlineTerm(theirs.Helper, values, probe), before));
+        Prove(ObligationKind.DecreasesBounded, mine.Helper, call.Span, path, _ => Formula.AtMost(Term.Number(BigInteger.Zero), before.Value), before);
+        Prove(ObligationKind.DecreasesShrinks, mine.Helper, call.Span, path, probe => Formula.Below(InlineTerm(theirs.Helper, values, probe), before.Value), before);
     }
 
     private Formula Holds(CoreLoopPromise promise, PathState path) =>
@@ -92,11 +92,19 @@ internal sealed partial class Walker
     private Term Measure(CoreLoopPromise promise, PathState path) =>
         InlineTerm(promise.Helper, [.. promise.Arguments.Select(a => Eval(a, null, path, promise: false))], path);
 
-    private void Prove(ObligationKind kind, string helper, TextSpan span, PathState path, Func<PathState, Formula> goal)
+    private void Prove(ObligationKind kind, string helper, TextSpan span, PathState path, Func<PathState, Formula> goal, MeasureValue? measure = null)
     {
         PathState probe = path.Copy();
+        if (measure is not null)
+        {
+            Recall(measure, probe);
+        }
+
         int known = probe.Limits.Count;
         PromiseSite? outer = checking;
+        List<string>? outerMeasuring = measuring;
+        List<string>? trusting = measure is null ? null : [.. measure.Trusting];
+        measuring = trusting;
         checking = kind is ObligationKind.InvariantStart or ObligationKind.InvariantKept ? new PromiseSite(kind, helper, span, null) : null;
         Formula condition;
         try
@@ -106,9 +114,10 @@ internal sealed partial class Walker
         finally
         {
             checking = outer;
+            measuring = outerMeasuring;
         }
 
         string? limit = Limits.Sharpen(PathLimit(probe, known, Logic.NamesOf(condition)), condition);
-        Found.Add(new Obligation(function.Name, kind, helper, null, span, condition, probe.Facts, limit));
+        Found.Add(new Obligation(function.Name, kind, helper, null, span, condition, probe.Facts, limit) { Trusting = trusting ?? [] });
     }
 }

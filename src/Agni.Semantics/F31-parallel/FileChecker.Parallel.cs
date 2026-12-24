@@ -199,6 +199,7 @@ internal sealed partial class FileChecker
         if (TreeReader.IsExpression(source.Kind))
         {
             AgniType sourceType = CheckValue(source);
+            RecordGenericRule(source, sourceType, GenericTypeRule.ParallelCapture);
             if (CollectionTypes.ContainsForeignObject(sourceType))
             {
                 Report(DiagnosticCodes.ForeignObjectInParallel, source.Span, "A parallel loop cannot receive opaque .NET objects from its source.");
@@ -209,6 +210,7 @@ internal sealed partial class FileChecker
             }
             else
             {
+                RecordParallelInterfaceUse(source, sourceType);
                 itemType = LoopItemType(source, sourceType);
             }
         }
@@ -267,13 +269,24 @@ internal sealed partial class FileChecker
         var reads = new Dictionary<Symbol, List<SyntaxNode>>(ReferenceEqualityComparer.Instance);
         foreach ((SyntaxNode root, TextSpan inside) in tasks)
         {
-            SyntaxNode? structUse = ThreadRules.TaskNodes(root).FirstOrDefault(n =>
-                _types.TryGetValue(n, out AgniType? type) && CollectionTypes.ContainsForeignStruct(type));
+            SyntaxNode? structUse = null;
+            foreach (SyntaxNode node in ThreadRules.TaskNodes(root))
+            {
+                if (_types.TryGetValue(node, out AgniType? type))
+                {
+                    RecordGenericRule(node, type, GenericTypeRule.ParallelStruct);
+                    if (structUse is null && CollectionTypes.ContainsForeignStruct(type))
+                    {
+                        structUse = node;
+                    }
+                }
+            }
             if (structUse is not null)
             {
                 Report(DiagnosticCodes.ForeignObjectInParallel, structUse.Span, "Parallel work cannot use an opaque .NET value.");
             }
 
+            CheckTaskOwnerCalls(block, root, reported);
             Dictionary<SyntaxNode, TaskUse> uses = ThreadRules.Uses(root);
             foreach (SyntaxNode name in ThreadRules.TaskNodes(root).Where(n => n.Kind == SyntaxKind.NameExpression))
             {
@@ -283,6 +296,7 @@ internal sealed partial class FileChecker
                     continue;
                 }
 
+                RecordGenericRule(block, symbol.Type, GenericTypeRule.ParallelCapture);
                 if (CollectionTypes.ContainsForeignObject(symbol.Type))
                 {
                     if (structUse is null || !CollectionTypes.ContainsForeignStruct(symbol.Type))
@@ -294,6 +308,7 @@ internal sealed partial class FileChecker
                     continue;
                 }
 
+                RecordParallelInterfaceUse(block, symbol.Type);
                 TaskUse use = uses.GetValueOrDefault(name, TaskUse.Read);
                 if (symbol.Kind == SymbolKind.VarVariable)
                 {
@@ -330,6 +345,40 @@ internal sealed partial class FileChecker
         foreach ((Symbol symbol, List<SyntaxNode> names) in reads)
         {
             ReportTaskReadsVar(block, symbol, names);
+        }
+    }
+
+    private void CheckTaskOwnerCalls(SyntaxNode block, SyntaxNode root, HashSet<Symbol> reported)
+    {
+        if (_body?.Owner is not { IsKeeper: false } owner)
+        {
+            return;
+        }
+
+        foreach (SyntaxNode call in ThreadRules.TaskNodes(root).Where(n => n.Kind == SyntaxKind.CallExpression
+            && new CallSyntax(n).Callee.Kind == SyntaxKind.NameExpression))
+        {
+            if (!_symbols.TryGetValue(call, out Symbol? symbol) || symbol is not FunctionSymbol function
+                || !owner.Members.Any(m => ReferenceEquals(m.Function, function)) || !reported.Add(function))
+            {
+                continue;
+            }
+
+            if (InMutFunction)
+            {
+                ReportTasksShareChangeable(call, function, $"'{function.Name}' reads the fields of the record, which this 'mut fn' may change, and a task may not use them.");
+                continue;
+            }
+
+            foreach (FieldSymbol field in owner.Cases.SelectMany(static c => c.Fields))
+            {
+                RecordGenericRule(block, field.Type, GenericTypeRule.ParallelCapture);
+                RecordParallelInterfaceUse(block, field.Type);
+                if (CollectionTypes.ContainsForeignObject(field.Type) && reported.Add(field))
+                {
+                    Report(DiagnosticCodes.ForeignObjectInParallel, call.Span, $"Parallel work cannot capture the opaque .NET object in '{field.Name}'.");
+                }
+            }
         }
     }
 

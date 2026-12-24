@@ -29,6 +29,95 @@ internal static class InterfaceProofTests
 
         """;
 
+    private const string Eater = """
+        interface Eater {
+            fn eat(owned n: Int, mut m: Int)
+                ensures n == 0
+                ensures m == 2
+        }
+
+        """;
+
+    private const string Circle = """
+        interface Go {
+            fn go(other: Go, n: Int) -> Int
+                ensures result == n + 1 and result == n + 2
+        }
+        record Loopy: Go {
+            fn go(other: Go, n: Int) -> Int { return help(other, n) }
+        }
+        fn help(g: Go, n: Int) -> Int
+            ensures result == n + 1 and result == n + 2
+        { return g.go(g, n) }
+        fn start(g: Go, n: Int) -> Int
+            ensures result == n + 1 and result == n + 2
+        { return g.go(g, n) }
+        lemma absurd(g: Go, n: Int)
+            ensures n == n + 1
+        { let r = start(g, n) }
+        fn five() -> Int
+            ensures result == 6
+        {
+            absurd(Loopy, 3)
+            return 5
+        }
+        """;
+
+    private const string Measured = """
+        interface Sized {
+            fn size(n: Int) -> Int
+                ensures result == n
+        }
+        record Ruler: Sized { fn size(n: Int) -> Int { return n } }
+        fn down(r: Ruler, n: Int) -> Int
+            requires n >= 0 and n <= 100
+            ensures result == 0
+            decreases r.size(n)
+        {
+            if n == 0 { return 0 }
+            return down(r, n - 1)
+        }
+        """;
+
+    private const string MeasuredWithRequires = """
+        interface Sized {
+            fn size(n: Int) -> Int
+                requires n >= 0
+        }
+        record Ruler: Sized {
+            fn size(n: Int) -> Int
+                ensures result >= 0
+                ensures result <= n
+            { return n }
+        }
+        fn down(r: Ruler, n: Int) -> Int
+            ensures result == 0
+            decreases r.size(-5)
+        { return down(r, n) }
+        """;
+
+    private const string OnlyThroughInterface = """
+        interface Go { fn go(n: Int) -> Int }
+        record Back: Go { fn go(n: Int) -> Int { return down(Back, n - 1) } }
+        fn down(g: Go, n: Int) -> Int
+            requires n >= 0
+            ensures result == 0
+            decreases n
+        {
+            if n == 0 { return 0 }
+            return g.go(n)
+        }
+        """;
+
+    private static void Shrinks(string source, bool proved, string reason, CancellationToken cancellationToken)
+    {
+        VerificationReport report = Verify(source, cancellationToken);
+        LoopVerdict line = report.Loops.Single(static l => l.Function == "down");
+        Check.Equal(proved, line.Proved, line.Reason);
+        Check.Equal(proved, report.Promises.Single(static p => p.Function == "down" && p.Promise.Kind == CorePromiseKind.Ensures).Proved, line.Reason);
+        Check.Contains(reason, line.Reason);
+    }
+
     [Test(Smoke = true)]
     private static Task Interface_calls_use_the_declared_promises(CancellationToken cancellationToken) => CaseRows.RunAsync(
     [
@@ -73,6 +162,23 @@ internal static class InterfaceProofTests
                 """, token);
             IsProved(report, "Gauge.read", "ensures result >= n (from Meter)");
             IsProved(report, "Gauge.read", "ensures result == n");
+            return Task.CompletedTask;
+        }),
+        ("hidden interface text cannot prove an incorrect literal", token =>
+        {
+            VerificationReport report = Verify("""
+                keeper K { var n: Int }
+                interface Face {}
+                record Live: Face { k: K }
+                fn describe() -> Text
+                    ensures result == "Live(k: K(n: 42))"
+                {
+                    let item: Face = Live(k: K(n: 42))
+                    return "{item}"
+                }
+                """, token);
+            PromiseVerdict verdict = Promise(report, "describe", "ensures result == \"Live(k: K(n: 42))\"");
+            Check.True(!verdict.Proved, verdict.Reason);
             return Task.CompletedTask;
         }),
         ("a limited comparison used as an explicit hypothesis", token => Proves("""
@@ -165,6 +271,90 @@ internal static class InterfaceProofTests
             interface Any { fn read(n: Int) -> Int }
             record Gauge: Positive, Any { fn read(n: Int) -> Int { return n } }
             """, "Gauge.read", "ensures result >= 0 (from Positive)", "could not rule out", token)),
+        ("an owned value stays the same for the caller", token => Unsure(Eater + """
+            fn feed(e: Eater, k: Int) -> Int
+                ensures result == 0
+            {
+                var m = k
+                var b = 1
+                e.eat(owned m, mut b)
+                return k
+            }
+            """, "feed", "ensures result == 0", "could not rule out", token)),
+        ("an owned value stays the same for a generic caller", token => Unsure(Eater + """
+            fn feed<T: Eater>(e: T, k: Int) -> Int
+                ensures result == 0
+            {
+                var m = k
+                var b = 1
+                e.eat(owned m, mut b)
+                return k
+            }
+            """, "feed", "ensures result == 0", "could not rule out", token)),
+        ("a mut value still takes the promised value", token => Proves(Eater + """
+            fn feed(e: Eater, k: Int) -> Int
+                ensures result == 2
+            {
+                var m = k
+                var b = 1
+                e.eat(owned m, mut b)
+                return b
+            }
+            """, "feed", "ensures result == 2", token)),
+        ("a record that calls itself through its interface", token =>
+        {
+            VerificationReport report = Verify(Circle, token);
+            NotSure(report, "Loopy.go", "ensures result == n + 1 and result == n + 2 (from Go)", "it may call itself through an interface");
+            NotSure(report, "help", "ensures result == n + 1 and result == n + 2", "it may call itself through an interface");
+            NotSure(report, "start", "ensures result == n + 1 and result == n + 2", "calls a function that may not finish (");
+            NotSure(report, "absurd", "ensures n == n + 1", "may not finish");
+            NotSure(report, "five", "ensures result == 6", "relies on");
+            return Task.CompletedTask;
+        }),
+        ("a decreases line uses an inherited promise that is Proved", token =>
+        {
+            Shrinks(Measured, true, string.Empty, token);
+            Shrinks(Measured.Replace("Int { return n }", "Int { return 100 - n }", StringComparison.Ordinal), false, "trusts a promise only when it is Proved", token);
+            Shrinks(MeasuredWithRequires, false, "does not shrink", token);
+            return Task.CompletedTask;
+        }),
+        ("a promise that calls with a value the interface forbids is not Proved", token =>
+        {
+            foreach ((string claim, bool proved) in (ValueTuple<string, bool>[])
+            [
+                ("r.size(-5) == 99", false),
+                ("r.size(-5) == r.size(-5)", false),
+                ("n >= 0 or r.size(n) == 99", false),
+                ("r.size(5) <= 5", true),
+                ("n < 0 or r.size(n) <= n", true),
+            ])
+            {
+                VerificationReport report = Verify(MeasuredWithRequires + "\nfn f(r: Ruler, n: Int) -> Int\n    ensures " + claim + "\n{ return 1 }\n", token);
+                Check.Equal(proved, Promise(report, "f", "ensures " + claim).Proved, claim);
+            }
+
+            return Task.CompletedTask;
+        }),
+        ("a decreases line in a circle through an interface says so", token =>
+        {
+            Shrinks(OnlyThroughInterface, false, "it may call itself through an interface", token);
+            Shrinks(OnlyThroughInterface.Replace("return g.go(n)", "let _ = g.go(n)\n    return down(g, n - 1)", StringComparison.Ordinal), false, "it may call itself through an interface", token);
+            return Task.CompletedTask;
+        }),
+        ("following calls to a bound does not finish the circle", token =>
+        {
+            CoreProgram program = CoreKit.Lower(Circle, "interface-circle.agni");
+            VerificationReport merged = BoundedVerifier.Merge(program, Verifier.Verify(program, token), BoundedVerifier.Verify(program, 2, token));
+            Check.Equal(0, merged.Promises.Count(static p => p.Proved), "no promise in the circle is proved");
+            return Task.CompletedTask;
+        }),
+        ("a lemma does not trust a caller of a wrong provider", token =>
+        {
+            VerificationReport report = Verify(Circle.Replace("return help(other, n)", "return n", StringComparison.Ordinal), token);
+            NotSure(report, "absurd", "ensures n == n + 1", "it calls Loopy.go");
+            NotSure(report, "five", "ensures result == 6", "relies on");
+            return Task.CompletedTask;
+        }),
     ], cancellationToken);
 
     [Test]

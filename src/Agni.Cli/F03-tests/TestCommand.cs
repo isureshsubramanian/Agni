@@ -34,8 +34,7 @@ internal static class TestCommand
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(error);
-        if (input.Options.Keys.Any(static o => o != TimeLimitOption && o != GeneratedTestCommand.Option && o != GeneratedTestCommand.SeedOption && o != GeneratedTestCommand.SaveOption)
-            || (input.Options.ContainsKey(GeneratedTestCommand.SaveOption) && !input.Options.ContainsKey(GeneratedTestCommand.Option)))
+        if (input.Options.Keys.Any(static o => o != TimeLimitOption && o != GeneratedTestCommand.Option && o != GeneratedTestCommand.SeedOption && o != GeneratedTestCommand.SaveOption))
         {
             return await NotAvailableAsync(input, output, error, cancellationToken).ConfigureAwait(false);
         }
@@ -203,13 +202,7 @@ internal static class TestCommand
         string message = $"'agni test' with {options} is not built yet. Today it runs the tests of one file, as in 'agni test hello.agni'.";
         if (input.Json)
         {
-            string json = AgniCommandLine.Json("test", w =>
-            {
-                w.WriteBoolean("ok", false);
-                w.WriteString("status", "not-available");
-                w.WriteString("message", message);
-                w.WriteNumber("exitCode", ExitCodes.NotBuiltYet);
-            });
+            string json = AgniCommandLine.FailureJson("test", "not-available", message, ExitCodes.NotBuiltYet);
             await output.WriteLineAsync(json.AsMemory(), cancellationToken).ConfigureAwait(false);
         }
         else

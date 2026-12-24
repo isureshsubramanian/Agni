@@ -93,14 +93,14 @@ internal sealed partial class FileChecker
             return CheckLimitArgument(parameter, item, at.Span);
         }
 
-        if (ProvidesLimit(item, limit))
-        {
-            return true;
-        }
-
         if (ReportKeeperCompared(at, item))
         {
             return false;
+        }
+
+        if (ProvidesLimit(item, limit))
+        {
+            return true;
         }
 
         if (function == NamedProperties.IsSorted)
@@ -110,9 +110,20 @@ internal sealed partial class FileChecker
                 at.Span,
                 $"'is_sorted' needs a list whose items can be put in order: {NamedProperties.OrderedItems}. This is a List<{item}>. Values of type {item} have no '<='.");
         }
+        else if (CollectionTypes.ContainsForeignObject(item))
+        {
+            Report(DiagnosticCodes.ForeignObjectCompared, at.Span, "'same_items' cannot compare opaque .NET objects.");
+        }
         else if (CollectionTypes.ContainsSequence(item))
         {
             return CheckLimitArgument(parameter, item, at.Span);
+        }
+        else if (!CollectionTypes.CannotPrint(item) && CollectionTypes.ContainsTypeParameter(item))
+        {
+            Report(
+                DiagnosticCodes.NotYetSupported,
+                at.Span,
+                $"'same_items' on a List<{item}> compares its items with '==', which is not supported for a value that contains a type parameter in this version of the compiler; this part was not checked.");
         }
         else
         {

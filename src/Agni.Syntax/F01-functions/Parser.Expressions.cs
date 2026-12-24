@@ -558,17 +558,56 @@ public sealed partial class Parser
 
     private SyntaxNode ParseIf()
     {
-        var children = new List<SyntaxElement> { Take(), ParseCondition(), ParseBlock(endsAtElse: true) };
+        SyntaxToken ifKeyword = Take();
+        SyntaxElement condition = ParseCondition();
+        if (Kind == TokenKind.Name && !NextTokenOnNewLine() && string.Equals(TextOf(Current), "then", StringComparison.Ordinal))
+        {
+            Report(
+                DiagnosticCodes.UnexpectedToken,
+                Current.Span,
+                "Agni writes an 'if' branch in '{ }', without 'then', as in 'if cond { a } else { b }'.");
+        }
+
+        SyntaxNode thenBlock = ParseBlock(endsAtElse: true);
+        var children = new List<SyntaxElement> { ifKeyword, condition, thenBlock };
+        if (thenBlock.FirstToken.IsMissing && thenBlock.LastToken.IsMissing && TakeSameLineRemainder() is { } rest)
+        {
+            children.Add(rest);
+            return new SyntaxNode(SyntaxKind.IfExpression, children);
+        }
+
+        bool bracelessBranch = thenBlock.FirstToken.IsMissing;
         while (Kind == TokenKind.ElseKeyword)
         {
             SyntaxToken elseKeyword = Take();
             if (Kind == TokenKind.IfKeyword)
             {
-                children.Add(new SyntaxNode(SyntaxKind.ElseIfClause, [elseKeyword, Take(), ParseCondition(), ParseBlock(endsAtElse: true)]));
+                SyntaxToken elseIfKeyword = Take();
+                SyntaxElement elseIfCondition = ParseCondition();
+                SyntaxNode elseIfBlock = bracelessBranch && Kind == TokenKind.NewLine
+                    ? OwnStatement(() => ParseBlock(endsAtElse: true))
+                    : ParseBlock(endsAtElse: true);
+                bracelessBranch = elseIfBlock.FirstToken.IsMissing;
+                var elseIfChildren = new List<SyntaxElement> { elseKeyword, elseIfKeyword, elseIfCondition, elseIfBlock };
+                if (elseIfBlock.FirstToken.IsMissing && elseIfBlock.LastToken.IsMissing && TakeSameLineRemainder() is { } elseIfRest)
+                {
+                    elseIfChildren.Add(elseIfRest);
+                    children.Add(new SyntaxNode(SyntaxKind.ElseIfClause, elseIfChildren));
+                    break;
+                }
+
+                children.Add(new SyntaxNode(SyntaxKind.ElseIfClause, elseIfChildren));
                 continue;
             }
 
-            children.Add(new SyntaxNode(SyntaxKind.ElseClause, [elseKeyword, ParseBlock()]));
+            SyntaxNode elseBlock = ParseBlock();
+            var elseChildren = new List<SyntaxElement> { elseKeyword, elseBlock };
+            if (elseBlock.FirstToken.IsMissing && TakeSameLineRemainder() is { } elseRest)
+            {
+                elseChildren.Add(elseRest);
+            }
+
+            children.Add(new SyntaxNode(SyntaxKind.ElseClause, elseChildren));
             break;
         }
 

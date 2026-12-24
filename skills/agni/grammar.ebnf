@@ -284,6 +284,7 @@ assignment    = NAME { "." NAME } ( "=" | "+=" | "-=" | "*=" | "/=" | "%=" ) exp
 return        = "return" [ expr ] ;
 yield_stmt    = "yield" expr ;
 assert        = "assert" expr ;
+(* Each loop_promise starts on a new line. *)
 while         = "while" expr { loop_promise } block ;
 (* for x in xs goes through a list in order, or a set in the order its items first appeared in
    the list it was made from. A map loop uses (key, count), in first-added key order.

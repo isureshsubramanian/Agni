@@ -219,9 +219,26 @@ internal static class AgniCommandTests
                 Check.Equal("build", root.GetProperty("command").GetString(), "command");
                 Check.True(!root.GetProperty("ok").GetBoolean(), "ok is false");
                 Check.Equal("not-available", root.GetProperty("status").GetString(), "status");
+                Check.True(root.TryGetProperty("formatVersion", out JsonElement formatVersion) && formatVersion.GetInt32() > 0, "formatVersion present");
+                Check.True(root.TryGetProperty("diagnostics", out JsonElement diagnostics) && diagnostics.GetArrayLength() == 0, "diagnostics present and empty");
                 Check.True(!root.TryGetProperty("feature", out _), "feature omitted");
                 Check.Equal(3, root.GetProperty("exitCode").GetInt32(), "exitCode");
                 Check.Contains("not built yet", root.GetProperty("message").GetString()!);
+            }),
+            ("list bounds goals show the source expression", static async cancellationToken =>
+            {
+                using CliKit kit = CliKit.Open("explain-list-bounds");
+                await kit.WriteAsync("lists.agni", "fn item(xs: List<Int>, i: Int) -> Int { return xs[i] }\n"
+                    + "fn items(xs: List<Int>, i: Int) -> List<Int> { return xs[0..i] }\n", cancellationToken).ConfigureAwait(false);
+                foreach ((string target, string source, string wording) in new[]
+                    { ("lists.agni:1", "xs[i]", "list index"), ("lists.agni:2", "xs[0..i]", "list slice") })
+                {
+                    ProcessResult result = await kit.AgniAsync(cancellationToken, "explain", target).ConfigureAwait(false);
+                    Check.Equal(0, result.ExitCode, result.Error);
+                    Check.Contains(source, result.Output);
+                    Check.Contains(wording, result.Output);
+                    Check.DoesNotContain("cannot overflow", result.Output);
+                }
             }),
             ("json flag works before or after the command", static async cancellationToken =>
             {
@@ -293,7 +310,17 @@ internal static class AgniCommandTests
                 JsonElement problems = doc.RootElement.GetProperty("problems");
                 Check.Equal(1, problems.GetArrayLength(), "problem count");
                 Check.Contains("Did you mean 'test'?", problems[0].GetString()!);
+                Check.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("command").ValueKind, "no known command");
             }),
+            ("usage error in json has the common fields", ["check", "missing.agni", "--json"], ExitCodes.Usage, static (output, _) =>
+            {
+                using JsonDocument doc = JsonDocument.Parse(output);
+                Check.Equal("check", doc.RootElement.GetProperty("command").GetString(), "command");
+                Check.Equal(1, doc.RootElement.GetProperty("formatVersion").GetInt32(), "formatVersion");
+                Check.Equal(0, doc.RootElement.GetProperty("diagnostics").GetArrayLength(), "diagnostics");
+            }),
+            ("test --save without --generated", ["test", "a.agni", "--save"], ExitCodes.Usage, static (_, error) =>
+                Check.Equal("--save needs --generated, as in 'agni test math.agni --generated --save'.\n", error.ReplaceLineEndings("\n"), "message")),
         ];
         foreach (var row in rows)
         {

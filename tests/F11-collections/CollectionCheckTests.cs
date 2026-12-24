@@ -47,6 +47,14 @@ internal static class CollectionCheckTests
                     Diagnostic note = Only(CheckText(source), DiagnosticCodes.CollectionCopied);
                     Check.Contains("This line copies the set 'b.seen': a set kept inside a record", note.Message);
                 }),
+            ("a built-in property cannot be assigned",
+                "    var xs = [3]\n    xs.length = 4",
+                static source =>
+                {
+                    Diagnostic error = Only(CheckBody(source), DiagnosticCodes.CannotChange);
+                    Check.Contains("cannot be assigned", error.Message);
+                    Check.Contains("Use ", error.Message);
+                }),
             ("mutation without sharing",
                 "    var xs: List<Int> = []\n    for i in 0..3 {\n        mut xs.push(i)\n    }\n    print(\"{xs.length} {xs[0]} {xs.contains(1)}\")\n    let part = xs[0..1]\n    mut xs.push(9)",
                 static source =>
@@ -259,6 +267,21 @@ internal static class CollectionCheckTests
                     Accepted(CheckText("fn show<T>(a: T) {\n    print(\"{a}\")\n}\n"));
                     Accepted(CheckText("fn big<T: Ordered>(a: T) -> T {\n    return a\n}\n"));
                     RejectedWith("fn has<T>(xs: List<T>, x: T) -> Bool {\n    return xs.contains(x)\n}\n", DiagnosticCodes.NotYetSupported);
+                    foreach (string genericEquality in new[]
+                    {
+                        "fn eq<T: Equal>(a: List<T>) -> Bool {\n    return a == a\n}\n",
+                        "fn eq<T: Equal>(b: T?) -> Bool {\n    return b == None\n}\n",
+                        "fn eq<T: Equal>(r: Result<T, Text>) -> Bool {\n    return r == r\n}\n",
+                        "record W<T: Equal> {\n    x: T\n}\nfn eq<T: Equal>(b: W<T>) -> Bool {\n    return b == b\n}\n",
+                        "fn has<T: Equal>(xs: List<T>, x: T) -> Bool {\n    return xs.contains(x)\n}\n",
+                    })
+                    {
+                        Diagnostic honest = RejectedWith(genericEquality, DiagnosticCodes.NotYetSupported);
+                        Check.Contains("contains a type parameter", honest.Message);
+                        Check.True(!honest.Message.Contains("not decided yet", StringComparison.Ordinal), honest.Message);
+                    }
+
+                    Accepted(CheckBody("    let ys: List<Result<Nothing, Text>> = [Ok(), Err(\"a\")]\n    print(\"{same_items(ys, ys)}\")"));
                 }),
             ("function value operations",
                 "    let f = fn(x: Int) -> Int { x }\n    print(\"{f == f}\")",

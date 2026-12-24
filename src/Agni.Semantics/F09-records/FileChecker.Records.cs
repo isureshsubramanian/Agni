@@ -33,6 +33,10 @@ internal sealed partial class FileChecker
                 _brokenGenericData.Add(symbol);
                 _brokenData.Add(symbol);
             }
+            else if (symbol is { IsPublic: true, IsKeeper: false })
+            {
+                CheckPublicTypeParameters(node, symbol.IsChoice ? "a public choice's type parameter" : "a public record's type parameter");
+            }
         }
 
         foreach ((SyntaxNode node, DataTypeSymbol symbol) in declared)
@@ -279,12 +283,11 @@ internal sealed partial class FileChecker
         }
         if (owner.Owner is { IsPublic: true, IsKeeper: false })
         {
-            ReportCrossingType(field.ChildNode(SyntaxKind.TypeReference), type, owner.Owner.IsChoice ? "a public choice's case" : "a public record's field");
-        }
-
-        if (owner.Owner is { IsPublic: true, IsChoice: false, IsKeeper: false })
-        {
-            ReportPrivateSignatureType(field.ChildNode(SyntaxKind.TypeReference), type, isRecordField: true);
+            string where = owner.Owner.IsChoice ? "a public choice's case" : "a public record's field";
+            if (!ReportCrossingType(field.ChildNode(SyntaxKind.TypeReference), type, where))
+            {
+                ReportPrivateSignatureType(field.ChildNode(SyntaxKind.TypeReference), type, where);
+            }
         }
 
         var symbol = new FieldSymbol(name, type, owner, owner.Fields.Count, field, nameToken.Span);
@@ -339,7 +342,7 @@ internal sealed partial class FileChecker
 
         if (TreeReader.Has(node, TokenKind.PubKeyword))
         {
-            CheckPublicSignature(returnTypeNode, parameters, returnType);
+            CheckPublicSignature(node, returnTypeNode, parameters, returnType);
         }
 
         string name = nameToken is null || nameToken.IsMissing ? string.Empty : TextOf(nameToken);
@@ -439,7 +442,7 @@ internal sealed partial class FileChecker
                 Report(
                     DiagnosticCodes.FunctionNamedLikeMember,
                     top.NameSpan,
-                    $"'{top.Name}' is already the name of a function of the record '{data.Name}'. Inside '{data.Name}' a call to '{top.Name}()' finds the record's own function, so a function outside it needs a different name.",
+                    $"'{top.Name}' is already the name of a function of the {DataNoun(data)} '{data.Name}'. Inside '{data.Name}' a call to '{top.Name}()' finds the {DataNoun(data)}'s own function, so a function outside it needs a different name.",
                     [Related(member.Function.NameSpan, $"the function of '{data.Name}' is here")]);
             }
         }
@@ -517,7 +520,7 @@ internal sealed partial class FileChecker
             : made.Owner.IsChoice && expected?.Data?.Definition == made.Owner ? expected : null);
         if (type is null)
         {
-            ReportDataArguments(expression, made.Owner, made.Name);
+            ReportDataArguments(expression, made.Owner, made.Name, expectedHint: _genericValueHint);
             return AgniType.Error;
         }
 
@@ -525,7 +528,7 @@ internal sealed partial class FileChecker
         return type;
     }
 
-    private AgniType CheckConstruction(SyntaxNode call, SyntaxNode callee, Symbol maker, SyntaxNode[] arguments, SyntaxNode? argumentList)
+    private AgniType CheckConstruction(SyntaxNode call, SyntaxNode callee, Symbol maker, SyntaxNode[] arguments, SyntaxNode? argumentList, AgniType? expected = null)
     {
         if (_clashedTypeNames.Contains(TextOf(callee.FirstToken)))
         {
@@ -589,7 +592,7 @@ internal sealed partial class FileChecker
 
         if (explicitType is null && made.Owner.TypeParameters.Count > 0)
         {
-            return CheckGenericConstruction(call, callee, made, arguments);
+            return CheckGenericConstruction(call, callee, made, arguments, expected ?? _genericValueHint);
         }
 
         bool orderReported = false;
@@ -607,7 +610,7 @@ internal sealed partial class FileChecker
             RejectFieldMarker(argument);
             orderReported |= CheckFieldLabel(made, field, argument.Label, value, orderReported);
             FieldSymbol named = argument.Label is { IsMissing: false } label && made.FindField(TextOf(label)) is { } labelled ? labelled : field;
-            ExpectType(named.Type, type, value, $"Field '{named.Name}' of '{made.Name}' is {named.Type}");
+            ExpectType(named.Type, type, value, $"Field '{named.Name}' of '{made.Name}' is {ShownType(named.Type)}");
         }
 
         return made.Owner.Type;
@@ -710,7 +713,7 @@ internal sealed partial class FileChecker
 
         if (targetType.Kind != TypeKind.Record)
         {
-            ReportNotYetSupported(expression.Span, "Reading a field or property with '.' is");
+            ReportUnknownNonRecordField(nameToken, targetType, name);
             return AgniType.Error;
         }
 
@@ -764,6 +767,25 @@ internal sealed partial class FileChecker
             return;
         }
 
+        if (TreeReader.FirstExpression(place) is { } receiver && TypeOfRecorded(receiver) is { } receiverType
+            && place.ChildTokens().LastOrDefault(t => t.Kind == TokenKind.Name) is { } property
+            && TextOf(property) == CollectionTypes.LengthName)
+        {
+            string? replacement = receiverType.Plain.Kind switch
+            {
+                TypeKind.List => "Use 'mut' with '.push(...)' to add an item, or give the list a new value.",
+                TypeKind.Map => "Use 'mut' with '.set(...)' to add an entry, or give the map a new value.",
+                TypeKind.Set => "Use 'mut' with '.add(...)' or '.remove(...)' to change the set.",
+                TypeKind.Text => "Use a new text value with the length you need.",
+                _ => null,
+            };
+            if (replacement is not null)
+            {
+                Report(DiagnosticCodes.CannotChange, property.Span, "The built-in property '.length' cannot be assigned. " + replacement);
+                return;
+            }
+        }
+
         SyntaxNode root = place;
         while (root.Kind == SyntaxKind.FieldAccessExpression && TreeReader.FirstExpression(root) is { } inner)
         {
@@ -784,7 +806,7 @@ internal sealed partial class FileChecker
             return;
         }
 
-        if (!IsChangeable(symbol))
+        if (!GoesThroughKeeper(place) && !IsChangeable(symbol))
         {
             ReportCannotChange(root, symbol);
             return;
@@ -798,14 +820,14 @@ internal sealed partial class FileChecker
         string fieldName = place.ChildTokens().LastOrDefault(t => t.Kind == TokenKind.Name) is { } last ? TextOf(last) : "this field";
         if (op.Kind == TokenKind.Equal)
         {
-            ExpectType(targetType, valueType, value, $"Field '{fieldName}' holds {targetType}");
+            ExpectType(targetType, valueType, value, $"Field '{fieldName}' holds {ShownType(targetType)}");
             return;
         }
 
         AgniType result = CheckArithmetic(op, place, targetType, value, valueType);
         if (!result.IsError && result != targetType)
         {
-            ExpectType(targetType, result, targetType.Kind == TypeKind.Range ? place : value, $"Field '{fieldName}' holds {targetType}");
+            ExpectType(targetType, result, targetType.Kind == TypeKind.Range ? place : value, $"Field '{fieldName}' holds {ShownType(targetType)}");
         }
     }
 
@@ -871,6 +893,8 @@ internal sealed partial class FileChecker
         }
 
         CheckArguments(call, signature, arguments, argumentList);
+        RecordGenericUse(member.Function, nameToken.Span, owner.Definition.TypeParameters,
+            owner == owner.Definition ? owner.TypeParameters : owner.TypeArguments);
         return signature.ReturnType;
     }
 

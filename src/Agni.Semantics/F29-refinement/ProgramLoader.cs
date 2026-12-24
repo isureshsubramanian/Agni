@@ -153,8 +153,7 @@ public static class ProgramLoader
             }
 
             string keyword = refines ? "refines" : "use";
-            if (!char.IsAsciiLetterLower(name[0]) || name.Any(char.IsAsciiLetterUpper)
-                || name.EndsWith('_') || name.Contains("__", StringComparison.Ordinal))
+            if (!IsModuleName(name))
             {
                 current.Report(DiagnosticCodes.NameStyle, token.Span, "Module names are written lower_case_with_underscores.",
                     $"Remove this '{keyword}' line and use the lowercase file name", use.Span);
@@ -213,6 +212,7 @@ public static class ProgramLoader
 
         CheckedFile entry = checkedFiles[entryName];
         CheckMainDeclarations(checkedFiles.Values.Prepend(entry).Distinct());
+        ParallelInterfaces.Check(checkedFiles.Values, cancellationToken);
         return new CheckedProgram(entry, checkedFiles, declarations) { Contracts = contractModules };
     }
 
@@ -266,4 +266,8 @@ public static class ProgramLoader
                 fixes: [new SuggestedFix(fix, [new TextEdit(new SourceLocation(source, removal), string.Empty)], isMachineSafe: false)]));
         }
     }
+
+    public static bool IsModuleName(string name) =>
+        !string.IsNullOrEmpty(name) && char.IsAsciiLetterLower(name[0]) && !name.Any(char.IsAsciiLetterUpper)
+        && !name.EndsWith('_') && !name.Contains("__", StringComparison.Ordinal);
 }

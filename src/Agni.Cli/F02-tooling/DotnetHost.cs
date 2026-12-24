@@ -6,10 +6,11 @@ internal static class DotnetHost
 
     public static string? Root()
     {
-        string? fromHost = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
-        if (!string.IsNullOrEmpty(fromHost) && File.Exists(fromHost))
+        string? host = ConfiguredHost();
+        if (host is not null && Path.GetDirectoryName(host) is { } hostDirectory
+            && Directory.Exists(Path.Combine(hostDirectory, "packs")))
         {
-            return Path.GetDirectoryName(fromHost);
+            return hostDirectory;
         }
 
         string? directory = Path.GetDirectoryName(typeof(object).Assembly.Location);
@@ -29,6 +30,11 @@ internal static class DotnetHost
 
     public static string Executable(string? root)
     {
+        if (ConfiguredHost() is { } host)
+        {
+            return host;
+        }
+
         if (root is not null)
         {
             string candidate = Path.Combine(root, ExecutableName);
@@ -39,5 +45,11 @@ internal static class DotnetHost
         }
 
         return ExecutableName;
+    }
+
+    private static string? ConfiguredHost()
+    {
+        string? host = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
+        return !string.IsNullOrEmpty(host) && File.Exists(host) ? Path.GetFullPath(host) : null;
     }
 }

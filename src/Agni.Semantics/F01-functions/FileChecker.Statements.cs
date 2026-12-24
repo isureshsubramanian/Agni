@@ -522,7 +522,7 @@ internal sealed partial class FileChecker
 
         if (declared is not null && value is not null)
         {
-            ExpectType(declared, valueType, value, $"'{(nameToken is null ? "this value" : TextOf(nameToken))}' is declared as {declared}");
+            ExpectType(declared, valueType, value, $"'{(nameToken is null ? "this value" : TextOf(nameToken))}' is declared as {ShownType(declared)}");
         }
 
         if (!broken && kind != SymbolKind.LetValue && TreeReader.FirstTokenOf(statement, TokenKind.Underscore) is { } underscore)
@@ -661,14 +661,14 @@ internal sealed partial class FileChecker
 
         if (op.Kind == TokenKind.Equal)
         {
-            ExpectType(targetType, valueType, value, $"'{symbol.Name}' holds {targetType}");
+            ExpectType(targetType, valueType, value, $"'{symbol.Name}' holds {ShownType(targetType)}");
             return;
         }
 
         AgniType result = CheckArithmetic(op, place, targetType, value, valueType);
         if (!result.IsError && result != targetType)
         {
-            ExpectType(targetType, result, targetType.Kind == TypeKind.Range ? place : value, $"'{symbol.Name}' holds {targetType}");
+            ExpectType(targetType, result, targetType.Kind == TypeKind.Range ? place : value, $"'{symbol.Name}' holds {ShownType(targetType)}");
         }
     }
 
@@ -815,7 +815,7 @@ internal sealed partial class FileChecker
                 Report(
                     DiagnosticCodes.TypeMismatch,
                     statement.Span,
-                    $"Function '{_body.Name}' gives back {expected}, so 'return' needs a value of type {expected}.");
+                    $"Function '{_body.Name}' gives back {ShownType(expected)}, so 'return' needs a value of type {ShownType(expected)}.");
             }
 
             return;
@@ -840,7 +840,7 @@ internal sealed partial class FileChecker
             return;
         }
 
-        ExpectType(expected, actual, value, $"Function '{_body.Name}' gives back {expected}");
+        ExpectType(expected, actual, value, $"Function '{_body.Name}' gives back {ShownType(expected)}");
     }
 
     private void ReportNothingIgnored(SyntaxNode statement, SyntaxNode value)
@@ -992,16 +992,17 @@ internal sealed partial class FileChecker
             && TreeReader.OperatorToken(bounds) is { Kind: TokenKind.DotDot };
         CheckLoopPromises(statement, overRange ? loopValue : null, overRange ? null : loopValue?.Name, overSequence);
         SyntaxNode? loopBody = TreeReader.Block(statement);
+        bool brokenHeader = statement.ChildNodes().Any(n => n.Kind == SyntaxKind.SkippedTokens) && loopValue is null;
         if (overSequence && source is not null && TreeReader.Unwrap(source) is { Kind: SyntaxKind.NameExpression } name
             && _symbols.GetValueOrDefault(name) is { } sequence)
         {
             _sequenceLoopSources.Push((sequence, statement, source));
-            CheckLoopBody(loopBody, loopValue, second);
+            CheckLoopBody(loopBody, loopValue, second, brokenHeader);
             _sequenceLoopSources.Pop();
         }
         else
         {
-            CheckLoopBody(loopBody, loopValue, second);
+            CheckLoopBody(loopBody, loopValue, second, brokenHeader);
         }
         if (!overSequence && source is not null && !itemType.IsError)
         {
@@ -1034,7 +1035,7 @@ internal sealed partial class FileChecker
         }
     }
 
-    private void CheckLoopBody(SyntaxNode? body, LocalSymbol? loopValue, LocalSymbol? second = null)
+    private void CheckLoopBody(SyntaxNode? body, LocalSymbol? loopValue, LocalSymbol? second = null, bool hasLostName = false)
     {
         if (body is null || body.Kind != SyntaxKind.Block || _body is null)
         {
@@ -1042,7 +1043,7 @@ internal sealed partial class FileChecker
         }
 
         Scope outer = _scope;
-        _scope = new Scope(ScopeKind.Block, outer);
+        _scope = new Scope(ScopeKind.Block, outer) { HasLostName = hasLostName };
         if (loopValue is not null)
         {
             DeclareLocal(loopValue);

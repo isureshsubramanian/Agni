@@ -95,6 +95,10 @@ internal static class FloatTerms
         return Formula.AllOf([NotNaN(left), NotNaN(right), order]);
     }
 
+    public static Formula SameAnswer(Term left, Term right) =>
+        left.Equals(right) ? Formula.True
+            : Formula.Either(Equal(left, right), Formula.Both(IsNaN(left), IsNaN(right)));
+
     public static Formula RoundFits(Term v)
     {
         Term twice = Term.Multiply(Term.Number(2), ValueOf(v));
@@ -295,7 +299,7 @@ internal sealed partial class Walker
 
             case CoreOperation.ListPush when values is [ListSym { Element.Kind: CoreTypeKind.FloatType } list, Sym pushed]:
             {
-                ListSym made = Copied(list, null, Term.Add(list.Length, Term.Number(BigInteger.One)), path);
+                ListSym made = Copied(list, null, Term.Add(list.Length, Term.Number(BigInteger.One)), pushed, path);
                 if (pushed is FloatSym item)
                 {
                     path.Assume(Formula.Equal(At(made.List, list.Length), item.Pattern));
@@ -307,7 +311,7 @@ internal sealed partial class Walker
             case CoreOperation.ListSet when values is [ListSym { Element.Kind: CoreTypeKind.FloatType } list, IntSym index, Sym placed]:
             {
                 IndexGuard(primitive, Inside(list, index.Term), [index.Term], path, promise);
-                ListSym made = Copied(list, index.Term, list.Length, path);
+                ListSym made = Copied(list, index.Term, list.Length, placed, path);
                 if (placed is FloatSym item)
                 {
                     path.Assume(Formula.Equal(At(made.List, index.Term), item.Pattern));

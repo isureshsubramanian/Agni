@@ -48,6 +48,8 @@ internal static class OwnerDecisionRecordTests
         Check.Equal("tax", Underlined(clash), "the top-level function's name is underlined");
         Check.Equal(1, clash.Related.Count, "the record's function is shown");
         Check.Contains("'tax' is already the name of a function of the record 'Order'", clash.Message);
+        Diagnostic keeper = RejectedWith("keeper Stock {\n    var n: Int\n\n    mut fn put(a: Int) {\n        n += a\n    }\n}\n\nfn put(a: Int) {\n    print(\"{a}\")\n}\n\nfn main() {\n    put(1)\n}\n", DiagnosticCodes.FunctionNamedLikeMember);
+        Check.Contains("'put' is already the name of a function of the keeper 'Stock'. Inside 'Stock' a call to 'put()' finds the keeper's own function", keeper.Message);
     }
 
     [Test]

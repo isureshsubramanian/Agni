@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Agni.Diagnostics;
 using Agni.Semantics;
 using Agni.Syntax;
@@ -27,9 +28,18 @@ public sealed class CoreProgramSet
     public IReadOnlyList<CoreModuleSource> Positions { get; }
 }
 
-internal sealed class CoreNames(CheckedProgram? program)
+internal sealed class CoreNames(CheckedProgram? program, IReadOnlySet<AgniType>? nothing = null)
 {
+    private readonly ConditionalWeakTable<AgniType, CoreType> _types = new();
+
     public static CoreNames SingleFile { get; } = new(null);
+
+    public CoreNames WithNothing(IReadOnlySet<AgniType> parameters) => new(program, parameters);
+
+    public CoreType ParameterOf(AgniType type) => CoreType.Parameter(type.Name, type.Position, LimitExample(type)) with
+    {
+        InterfaceLimit = type.Limit?.Interface is { } iface ? Interface(iface) : null,
+    };
 
     public string Qualify(Symbol symbol, string name) =>
         FileOf(symbol)?.ModuleName is { } module
@@ -74,7 +84,9 @@ internal sealed class CoreNames(CheckedProgram? program)
         return range is null && arguments.All(static a => a is null) ? null : new CoreRangeShape(range, arguments);
     }
 
-    internal CoreType TypeOf(AgniType type) => type.Kind switch
+    internal CoreType TypeOf(AgniType type) => _types.GetValue(type, LowerType);
+
+    private CoreType LowerType(AgniType type) => type.Kind switch
     {
         TypeKind.ForeignObject => CoreType.ForeignObject(type.Name),
         TypeKind.Nothing => CoreType.Nothing,
@@ -91,10 +103,7 @@ internal sealed class CoreNames(CheckedProgram? program)
         TypeKind.Seq => CoreType.SequenceOf(TypeOf(type.Element!)),
         TypeKind.List => CoreType.ListOf(TypeOf(type.Element!)),
         TypeKind.Map => CoreType.MapOf(TypeOf(type.Key!), TypeOf(type.Element!)),
-        TypeKind.TypeParameter => CoreType.Parameter(type.Name, type.Position, LimitExample(type)) with
-        {
-            InterfaceLimit = type.Limit?.Interface is { } iface ? Interface(iface) : null,
-        },
+        TypeKind.TypeParameter => nothing?.Contains(type) == true ? CoreType.Nothing : ParameterOf(type),
         TypeKind.Range => TypeOf(type.Base!),
         TypeKind.Set => CoreType.SetOf(TypeOf(type.Element!)),
         TypeKind.Function => CoreType.FunctionOf([.. type.Parameters.Select(TypeOf)], TypeOf(type.Element!)),
@@ -170,25 +179,36 @@ public static partial class CoreLowering
         var refinements = new Dictionary<string, string>(StringComparer.Ordinal);
         string? main = null;
         var positions = new List<CoreModuleSource>();
+        var relocations = new Dictionary<string, ModulePositions>(StringComparer.Ordinal);
         int offset = 0;
         foreach ((string module, CheckedFile file) in program.Files.OrderBy(pair => Path.GetFileName(pair.Value.Tree.File.Path), StringComparer.Ordinal))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            sources.Add(module, file.Tree.File);
+            positions.Add(new CoreModuleSource(module, file.Tree.File, offset) { IsPackage = program.Contracts.ContainsKey(module) });
+            relocations.Add(module, new ModulePositions(offset));
+            offset = checked(offset + file.Tree.File.Text.Length + 1);
+        }
+
+        foreach (CoreModuleSource position in positions)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string module = position.Name;
+            CheckedFile file = program.Files[module];
+            sources.Add(module, position.File);
             if (file.Tree.Root.ChildNode(SyntaxKind.RefinesLine) is { } line && line.ChildTokens().FirstOrDefault(static t => t.Kind is TokenKind.Name or TokenKind.TypeName) is { } target)
             {
                 refinements.Add(module, file.Tree.TextOf(target));
             }
-            positions.Add(new CoreModuleSource(module, file.Tree.File, offset) { IsPackage = program.Contracts.ContainsKey(module) });
-            var relocate = new ModulePositions(offset);
-            offset = checked(offset + file.Tree.File.Text.Length + 1);
+
+            ModulePositions relocate = relocations[module];
             CoreProgram lowered = LowerFile(file, names, types, cancellationToken);
             foreach (CoreFunction function in lowered.Functions)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (owners.TryAdd(function.Name, module))
+                string declaringModule = function.DeclaringModule ?? module;
+                if (owners.TryAdd(function.Name, declaringModule))
                 {
-                    CoreFunction moved = relocate.Function(function);
+                    CoreFunction moved = relocations[declaringModule].Function(function);
                     if (program.Contracts.TryGetValue(module, out PackageContractModule? contract)
                         && function.Name.StartsWith(module + ".", StringComparison.Ordinal)
                         && contract.Functions.TryGetValue(function.Name[(module.Length + 1)..], out PackageContractFunction? imported))

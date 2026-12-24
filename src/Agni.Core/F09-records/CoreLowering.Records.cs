@@ -70,7 +70,16 @@ public static partial class CoreLowering
             functions.AddRange(PromiseHelpers(file, member.Function, member.Owner, names.Member(member), names));
         }
 
-        var byName = allTypes ?? types.ToDictionary(t => t.Name, StringComparer.Ordinal);
+        if (lifted.Specializations.Count != 0)
+        {
+            types = [.. types.Concat(lifted.Specializations.Values.SelectMany(s => CoreBuiltInData.InUse([s.File], s.Names, cancellationToken)))
+                .DistinctBy(static t => t.Name, StringComparer.Ordinal)];
+        }
+
+        var byName = allTypes is null
+            ? types.ToDictionary(t => t.Name, StringComparer.Ordinal)
+            : allTypes.Values.Concat(types).DistinctBy(static t => t.Name, StringComparer.Ordinal)
+                .ToDictionary(t => t.Name, StringComparer.Ordinal);
         foreach (CoreDataType type in types)
         {
             if (!CoreCollectionNames.CannotCompare(type.Type, byName))
@@ -132,12 +141,18 @@ public static partial class CoreLowering
     internal static IReadOnlyList<CoreType> ParametersIn(CoreType type)
     {
         var parameters = new SortedDictionary<int, CoreType>();
+        var seen = new HashSet<CoreType>(ReferenceEqualityComparer.Instance);
         Add(type);
         return parameters.Count == 0 ? [] : [.. Enumerable.Range(0, parameters.Keys.Last() + 1)
             .Select(position => parameters.TryGetValue(position, out CoreType? parameter) ? parameter : CoreType.Parameter("Unused", position))];
 
         void Add(CoreType current)
         {
+            if (!seen.Add(current))
+            {
+                return;
+            }
+
             if (current.Kind == CoreTypeKind.TypeParameter)
             {
                 parameters.TryAdd(current.Position, current);

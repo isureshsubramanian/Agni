@@ -37,22 +37,8 @@ internal static class InternalError
         {
             if (asJson)
             {
-                string json = AgniCommandLine.Json(command, w =>
-                {
-                    w.WriteBoolean("ok", false);
-                    w.WriteString("status", "internal-error");
-                    w.WriteString("message", message);
-                    if (detailsPath is not null)
-                    {
-                        w.WriteString("details", detailsPath);
-                    }
-                    else
-                    {
-                        w.WriteNull("details");
-                    }
-
-                    w.WriteNumber("exitCode", ExitCodes.InternalError);
-                });
+                string json = AgniCommandLine.FailureJson(command, "internal-error", message, ExitCodes.InternalError,
+                    w => w.WriteString("details", detailsPath));
                 await output.WriteAsync((json + "\n").AsMemory(), CancellationToken.None).ConfigureAwait(false);
             }
             else

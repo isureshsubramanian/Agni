@@ -42,7 +42,7 @@ public static class SavedTest
         for (int i = 0; i < function.Parameters.Count; i++)
         {
             CoreLocal parameter = function.Parameters[i];
-            string text = inputs[i].Source;
+            string text = program is null ? inputs[i].Source : Source(program, function, inputs[i]);
             if (string.Equals(parameter.Name, SelfName, StringComparison.Ordinal))
             {
                 if (program is not null && KeeperInputs.IsKeeperFunction(program, function))
@@ -89,6 +89,41 @@ public static class SavedTest
         string full = receiver is null ? call : receiver + "." + call;
         string awaited = function.IsAsync ? "await " + full : full;
         return (setup, visited is null ? awaited : "with " + visited + " { " + awaited + " }");
+    }
+
+    internal static string Source(CoreProgram program, CoreFunction function, Generated value) =>
+        program.Modules is null ? value.Source : SourceIn(program, program.ModuleAt(function.Span)?.Name, value);
+
+    private static string SourceIn(CoreProgram program, string? module, Generated value)
+    {
+        string[] parts = [.. value.Parts.Select(part => SourceIn(program, module, part))];
+        if (value is { Data: { } data, Case: { } made })
+        {
+            return ValueMaker.DataSource(data, made with { Name = CaseName(data, made, module) }, parts);
+        }
+
+        if (value is { Value: CoreKeeperValue keeper } && program.FindDataType(keeper.Type) is { Cases: [CoreCase fields, ..] })
+        {
+            return ValueMaker.DataSource(program.FindDataType(keeper.Type)!, fields with { Name = Owner(keeper.Type, module) + fields.Name }, parts);
+        }
+
+        return parts.Length == 0 ? value.Source : value.Type?.Kind switch
+        {
+            CoreTypeKind.List => "[" + string.Join(", ", parts) + "]",
+            CoreTypeKind.Set => "Set([" + string.Join(", ", parts) + "])",
+            CoreTypeKind.Map => "[" + string.Join(", ", parts.Chunk(2).Select(static entry => string.Join(": ", entry))) + "]",
+            _ => value.Source,
+        };
+    }
+
+    internal static string CaseName(CoreDataType data, CoreCase made, string? module) =>
+        data.Origin == CoreDataOrigin.Declared ? Owner(data.Name, module) + made.Name : made.Name;
+
+    private static string Owner(string type, string? module)
+    {
+        string name = type.Split('<', 2)[0];
+        int dot = name.LastIndexOf('.');
+        return dot < 0 || string.Equals(name[..dot], module, StringComparison.Ordinal) ? string.Empty : Agni.Semantics.PackageContractModule.WithoutMark(name[..(dot + 1)]);
     }
 
     private static string CollectionTypeSource(CoreType type, CoreRangeShape? shape)
@@ -140,11 +175,27 @@ public static class SavedTest
 
     internal static string TwinBody(CoreProgram program, CoreFunction fast, CoreFunction simple, Generated[] inputs, string message)
     {
+        var taken = new HashSet<string>(program.Modules?.Positions.Select(static module => module.IsPackage
+            ? Agni.Semantics.PackageContractModule.WithoutMark(module.Name) : module.Name) ?? [], StringComparer.Ordinal);
+
+        string Local(string first)
+        {
+            string name = first;
+            for (int suffix = 2; !taken.Add(name); suffix++)
+            {
+                name = first + "_" + suffix.ToString(CultureInfo.InvariantCulture);
+            }
+
+            return name;
+        }
+
         CoreFunction LocalsFor(CoreFunction function, string prefix) => function with
         {
             Name = program.NameInFile(function),
-            Parameters = [.. function.Parameters.Select(p => p with { Name = prefix + p.Name })],
+            Parameters = [.. function.Parameters.Select((p, i) => p with { Name = Local(prefix + p.Name), WrittenType = fast.Parameters[i].WrittenType })],
         };
+
+        inputs = [.. inputs.Select(input => input with { Source = Source(program, fast, input) })];
 
         CoreFunction fastCall = LocalsFor(fast, "fast_input_");
         CoreFunction simpleCall = LocalsFor(simple, "simple_input_");
@@ -159,8 +210,10 @@ public static class SavedTest
 
         var lines = new List<string>(fastSetup.Concat(simpleSetup));
         bool givesValue = fast.ReturnType != CoreType.Nothing;
-        string fastLine = givesValue ? "let fast_answer = " + runFast : runFast;
-        string simpleLine = givesValue ? "let simple_answer = " + runSimple : runSimple;
+        string fastAnswer = Local("fast_answer");
+        string simpleAnswer = Local("simple_answer");
+        string fastLine = givesValue ? "let " + fastAnswer + " = " + runFast : runFast;
+        string simpleLine = givesValue ? "let " + simpleAnswer + " = " + runSimple : runSimple;
         if (message.StartsWith(simple.Name + " stopped:", StringComparison.Ordinal))
         {
             lines.Add(simpleLine);
@@ -174,14 +227,19 @@ public static class SavedTest
 
         if (givesValue)
         {
-            lines.Add("assert fast_answer == simple_answer");
+            lines.Add(TwinAssert(program, fast.ReturnType, fastAnswer, simpleAnswer));
         }
 
         lines.AddRange(fastCall.Parameters.Zip(simpleCall.Parameters)
             .Where(static pair => pair.First.Kind == CoreLocalKind.MutParameter)
-            .Select(static pair => "assert " + pair.First.Name + " == " + pair.Second.Name));
+            .Select(pair => TwinAssert(program, pair.First.Type, pair.First.Name, pair.Second.Name)));
         return string.Concat(lines.Select(static line => "    " + line + "\n"));
     }
+
+    private static string TwinAssert(CoreProgram program, CoreType type, string fast, string simple) =>
+        Obligations.TwinPromises.MayHoldDecimals(program, type)
+            ? "assert \"{" + fast + "}\" == \"{" + simple + "}\""
+            : "assert " + fast + " == " + simple;
 
     public static string Name(GeneratedFunctionReport report, IReadOnlyCollection<string> taken)
     {

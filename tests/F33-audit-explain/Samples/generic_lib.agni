@@ -1,0 +1,7 @@
+// Saves.
+pub fn save() -> Result<Nothing, Text> { return Ok() }
+
+// Divides.
+pub fn divide<T>(r: Result<T, Text>, n: Int) -> Int {
+    return 10 / n
+}

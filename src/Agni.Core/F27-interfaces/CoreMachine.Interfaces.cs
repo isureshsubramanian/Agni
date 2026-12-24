@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using System.Text;
 using Agni.Runtime;
 
 namespace Agni.Core;
@@ -30,35 +32,105 @@ internal sealed partial class CoreMachine
             : null;
     }
 
-    private string FormatInterfaceValue(object? value, bool quoteText = false) => value switch
+    private string FormatInterfaceValue(object? value, string aliases)
     {
-        CoreDataValue record => FormatInterfaceData(record),
-        System.Collections.Immutable.ImmutableList<object?> list =>
-            "[" + string.Join(", ", list.Select(item => FormatInterfaceValue(item, quoteText: true))) + "]",
-        CoreMapValue map => map.Keys.Count == 0 ? "[:]" : "[" + string.Join(", ", map.Keys.Select(key =>
-            FormatInterfaceValue(key, quoteText: true) + ": " + FormatInterfaceValue(map.Values[key!], quoteText: true))) + "]",
-        CoreSetValue set => "Set(" + FormatInterfaceValue(set.Items) + ")",
-        _ => InterfaceText.FormatItem(value, quoteText),
-    };
-
-    private string FormatInterfaceData(CoreDataValue value)
-    {
-        if (_functions.TryGetValue(CoreDataNames.TextFunction(value.Type), out CoreFunction? helper))
+        var text = new StringBuilder();
+        var pending = new Stack<(object? Value, bool Quote)>();
+        pending.Push((value, false));
+        while (pending.TryPop(out var item))
         {
-            return (string)Invoke(helper, [value])!;
+            switch (item.Value)
+            {
+                case CoreDataValue record:
+                    AppendData(record);
+                    break;
+                case ImmutableList<object?> list:
+                    AppendList(list, "[", "]");
+                    break;
+                case CoreMapValue map:
+                    text.Append(map.Keys.Count == 0 ? "[:" : "[");
+                    pending.Push(("]", false));
+                    for (int i = map.Keys.Count - 1; i >= 0; i--)
+                    {
+                        object? key = map.Keys[i];
+                        pending.Push((map.Values[key!], true));
+                        pending.Push((": ", false));
+                        pending.Push((key, true));
+                        PushSeparator(i);
+                    }
+
+                    break;
+                case CoreSetValue set:
+                    AppendList(set.Items, "Set([", "])");
+                    break;
+                case CoreKeeperValue keeper:
+                    text.Append(keeper.Type.AsSpan(keeper.Type.LastIndexOf('.') + 1));
+                    break;
+                case CoreClosure:
+                    text.Append("fn");
+                    break;
+                case CoreSequence:
+                    text.Append("Sequence");
+                    break;
+                default:
+                    text.Append(InterfaceText.FormatItem(item.Value, item.Quote, aliases));
+                    break;
+            }
         }
 
-        CoreDataType data = _program.FindDataType(value.Type)
-            ?? throw new InvalidOperationException($"The core form has no type {value.Type}.");
-        CoreCase made = data.FindCase(value.Case)!;
-        bool positional = data.Origin is CoreDataOrigin.Option or CoreDataOrigin.Result;
-        if (made.Fields.Count == 0)
+        return text.ToString();
+
+        void PushSeparator(int index)
         {
-            return data.Origin == CoreDataOrigin.Result ? made.Name + "()" : made.Name;
+            if (index > 0)
+            {
+                pending.Push((", ", false));
+            }
         }
 
-        return made.Name + "(" + string.Join(", ", value.Fields.Select((field, i) =>
-            (positional ? string.Empty : made.Fields[i].Name + ": ") + FormatInterfaceValue(field, quoteText: true))) + ")";
+        void AppendList(ImmutableList<object?> list, string start, string end)
+        {
+            text.Append(start);
+            pending.Push((end, false));
+            for (int i = list.Count - 1; i >= 0; i--)
+            {
+                pending.Push((list[i], true));
+                PushSeparator(i);
+            }
+        }
+
+        void AppendData(CoreDataValue record)
+        {
+            CoreDataType type = _program.FindDataType(record.Type)
+                ?? throw new InvalidOperationException($"The core form has no type {record.Type}.");
+            if (type.Origin == CoreDataOrigin.ForeignError)
+            {
+                text.Append(ValueText.ForeignErrorText).Append((string?)record.Fields[0])
+                    .Append(" (").Append((string?)record.Fields[1]).Append(')');
+                return;
+            }
+
+            CoreCase made = type.FindCase(record.Case)!;
+            text.Append(made.Name);
+            if (record.Fields.Count == 0 && type.Origin != CoreDataOrigin.Result)
+            {
+                return;
+            }
+
+            text.Append('(');
+            pending.Push((")", false));
+            bool positional = type.Origin is CoreDataOrigin.Option or CoreDataOrigin.Result;
+            for (int i = record.Fields.Count - 1; i >= 0; i--)
+            {
+                pending.Push((record.Fields[i], true));
+                if (!positional)
+                {
+                    pending.Push((made.Fields[i].Name + ": ", false));
+                }
+
+                PushSeparator(i);
+            }
+        }
     }
 
     private bool EqualData(object left, object right) => (left, right) switch

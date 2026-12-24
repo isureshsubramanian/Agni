@@ -61,26 +61,29 @@ internal static class ProgramCommands
     public static IEnumerable<CheckedFile> InFileOrder(CheckedProgram program) =>
         program.Files.Where(pair => !program.Contracts.ContainsKey(pair.Key)).Select(static pair => pair.Value).OrderBy(file => Path.GetFileName(file.Tree.File.Path), StringComparer.Ordinal);
 
-    public static async Task<IReadOnlyList<Diagnostic>> LockAsync(CheckedProgram checkedProgram, CoreProgram? program, VerificationReport? report, CancellationToken cancellationToken)
+    public static async Task<IReadOnlyList<Diagnostic>> LockAsync(CheckedProgram checkedProgram, CoreProgram? program, VerificationReport? report, CancellationToken cancellationToken, bool includeRejectedExamples = false)
     {
         if (checkedProgram.HasErrors)
         {
             return [];
         }
 
+        SourceFile source = checkedProgram.EntryFile.Tree.File;
+        IReadOnlyList<Diagnostic> orphaned = await DeepWork.RunAsync(
+            () => ApprovalLock.OrphanedBaselines(source, cancellationToken), cancellationToken).ConfigureAwait(false);
         CheckedFile[] locked = [.. InFileOrder(checkedProgram)
             .Where(file => ApprovalLock.BaselineMayExist(Baseline.PathFor(file.Tree.File.Path)))];
         if (locked.Length == 0)
         {
-            return [];
+            return orphaned;
         }
 
         program ??= await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.LowerProgram(checkedProgram, cancellationToken), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
         report ??= await Counterexamples.VerifyAsync(program, runMain: false, cancellationToken).ConfigureAwait(false);
-        var diagnostics = new List<Diagnostic>();
+        var diagnostics = new List<Diagnostic>(orphaned);
         foreach (CheckedFile file in locked)
         {
-            diagnostics.AddRange(await ApprovalLock.CheckAsync(ContractsCommand.Sheet(checkedProgram, file, program, report), file.Tree.File, cancellationToken).ConfigureAwait(false));
+            diagnostics.AddRange(await ApprovalLock.CheckAsync(ContractsCommand.Sheet(checkedProgram, file, program, report), file.Tree.File, cancellationToken, includeRejectedExamples).ConfigureAwait(false));
         }
 
         return diagnostics;
@@ -89,10 +92,12 @@ internal static class ProgramCommands
     public static VerificationReport ForFile(CoreProgram program, VerificationReport report, SourceFile source, bool includeLibraryRequires = false)
     {
         bool Here(TextSpan span) => program.SourceAt(span) == source;
+        bool FromPackage(string function) => program.FindFunction(function)?.Library is not null
+            || program.LibraryInterfaceMembers.Keys.Any(key => string.Equals(key.Interface + "." + key.Member, function, StringComparison.Ordinal));
         return report with
         {
             Promises = [.. report.Promises.Where(p => Here(p.Promise.Span)
-                || (includeLibraryRequires && source == program.Source && program.FindFunction(p.Function)?.Library is not null))],
+                || (includeLibraryRequires && source == program.Source && FromPackage(p.Function)))],
             Overflows = [.. report.Overflows.Where(o => Here(o.Operation.Span))],
             Loops = [.. report.Loops.Where(l => Here(l.Promise.Span))],
             Asserts = [.. report.Asserts.Where(a => Here(a.Check.Span))],

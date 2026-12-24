@@ -22,12 +22,12 @@ internal sealed partial class FunctionLowerer
         _lifted = lifted;
     }
 
-    public CoreFunction LowerFunction(SyntaxNode node, FunctionSymbol function)
+    public CoreFunction LowerFunction(SyntaxNode node, FunctionSymbol function, string? specialization = null)
     {
         var parameters = new List<CoreLocal>();
-        _owner = Names.Function(function);
+        _owner = specialization ?? Names.Function(function);
         _proofOnly = new FunctionSyntax(node).IsLemma;
-        _typeParameters = [.. function.TypeParameters.Select(Names.TypeOf)];
+        _typeParameters = [.. function.TypeParameters.Select(Names.ParameterOf)];
         foreach (ParameterSymbol parameter in function.Parameters)
         {
             parameters.Add(Declare(parameter, KindOf(parameter)));
@@ -53,7 +53,7 @@ internal sealed partial class FunctionLowerer
         return new CoreFunction(
             _owner,
             CoreFunctionKind.Function,
-            function.IsPublic,
+            function.IsPublic && specialization is null,
             parameters,
             returnType,
             [.. _locals],
