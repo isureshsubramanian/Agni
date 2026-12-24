@@ -294,7 +294,9 @@ internal static class TextFunctionTests
             "fn open_cut(t: Text, by: Text) -> Int {\n    return t.split(by).length\n}\n\n"
             + "fn guarded(t: Text, by: Text) -> Int {\n    if by.length == 0 {\n        return 0\n    }\n    return t.split(by).length\n}\n\n"
             + "fn promised(t: Text, by: Text) -> Text\n    requires by != \"\"\n{\n    return t.replace(by, \"\")\n}\n\n"
-            + "fn main() {\n    print(\"{open_cut(\"a\", \"b\")}{guarded(\"a\", \"\")}{promised(\"a\", \"a\")}\")\n}\n";
+            + "fn main() {\n    print(\"{open_cut(\"a\", \"b\")}{guarded(\"a\", \"\")}{promised(\"a\", \"a\")}\")\n}\n\n"
+            + "fn pieces(t: Text) -> Int\n    ensures result <= 2\n{\n    return t.split(\"aa\").length + t.length / 6\n}\n\n"
+            + "fn swapped(t: Text) -> Int\n    ensures result <= 2\n{\n    return t.replace(\"aa\", \"b\").length / 6\n}\n";
         using CliKit kit = CliKit.Open("text-to-find");
         string path = await kit.WriteAsync("cut.agni", Source, cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "verify", path).ConfigureAwait(false);
@@ -307,6 +309,11 @@ internal static class TextFunctionTests
         ])
         {
             Check.Contains(line, output);
+        }
+
+        foreach (string call in (string[])["t.split(", "t.replace("])
+        {
+            Check.True(!output.Contains("= \"" + call, StringComparison.Ordinal), "the code of a call is never tried as an input: " + call);
         }
     }
 

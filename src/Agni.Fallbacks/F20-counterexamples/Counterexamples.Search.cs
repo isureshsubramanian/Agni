@@ -567,7 +567,7 @@ internal sealed partial class Replay
 
     private static IEnumerable<CoreExpression> SearchChildren(CoreExpression expression) => expression switch
     {
-        CorePrimitive primitive => primitive.Arguments,
+        CorePrimitive primitive => ValueMaker.WrittenParts(primitive),
         CoreChoose choice => [choice.Condition, choice.WhenTrue, choice.WhenFalse],
         CoreCall call => call.Arguments,
         CoreInterfaceCall call => [call.Target, .. call.Arguments],
