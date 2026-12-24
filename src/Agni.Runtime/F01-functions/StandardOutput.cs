@@ -8,6 +8,10 @@ internal sealed partial class StandardOutput(Stream fallback) : Stream
 
     private const int UnixInterrupted = 4;
 
+    private const int UnixReadMarks = 1;
+
+    private const int UnixPrivateMark = 1;
+
     private const int UnixBrokenPipe = 32;
 
     private const int WindowsBrokenPipe = 109;
@@ -19,6 +23,17 @@ internal sealed partial class StandardOutput(Stream fallback) : Stream
     private volatile bool _closed;
 
     public bool IsClosed => _closed;
+
+    public static bool WasOpenAtStart(int unixDescriptor)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return true;
+        }
+
+        int marks = UnixControl(unixDescriptor, UnixReadMarks);
+        return marks >= 0 && (marks & UnixPrivateMark) == 0;
+    }
 
     public override bool CanRead => false;
 
@@ -111,6 +126,10 @@ internal sealed partial class StandardOutput(Stream fallback) : Stream
     [LibraryImport("libc", EntryPoint = "write", SetLastError = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
     private static unsafe partial nint UnixWrite(int descriptor, byte* buffer, nuint count);
+
+    [LibraryImport("libc", EntryPoint = "fcntl", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    private static partial int UnixControl(int descriptor, int request);
 
     [LibraryImport("libc", EntryPoint = "dup", SetLastError = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
