@@ -34,6 +34,11 @@ internal static class ParallelEmitTests
             ("async items give their results",
                 Notes + "async fn main() {\n    let n = 3\n    let (a, b) = await parallel { load(n), load(1) }\n    print(\"{a} {b}\")\n}\n",
                 "103 101\n", false, ["StartAsync"]),
+            ("a generic record's tasks, inline functions and loop promises",
+                "record Box<T> {\n    item: T\n\n    fn count(n: Int) -> Int\n        requires n >= 0 and n < 100\n    {\n        let keep = item\n        let same = fn() -> T { keep }\n        let _ = same()\n        var i = 0\n"
+                + "        while i < n\n            invariant i >= 0 and i <= n\n            decreases n - i\n        {\n            i += 1\n        }\n        return i\n    }\n\n"
+                + "    async fn go() -> Text {\n        let (a, b) = await parallel { count(3), item }\n        return \"{a} {b}\"\n    }\n}\n\nasync fn main() {\n    let box = Box(item: \"hi\")\n    print(\"{await box.go()}\")\n}\n",
+                "3 hi\n", false, ["Start"]),
             ("nothing-giving sync and async items all run",
                 Notes + "async fn main() {\n    await parallel { note(1), save(2), note(3) }\n    let (_, c) = await parallel { save(4), load(5) }\n    print(\"done {c}\")\n}\n",
                 "done 105\nnote 1\nnote 3\nsave 2\nsave 4\n", true, ["Start", "StartAsync"]),

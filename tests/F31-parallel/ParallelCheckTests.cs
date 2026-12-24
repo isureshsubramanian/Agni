@@ -194,6 +194,9 @@ internal static class ParallelCheckTests
                 ("the record's own function in an inline function",
                     "record W {\n    id: Int\n\n    fn tax(n: Int) -> Int {\n        return n + id\n    }\n\n    fn all() -> Int {\n        let f = fn(x: Int) -> Int { tax(x) }\n        return f(1)\n    }\n}\n",
                     static file => Check.Contains("Calling the record's own function 'tax' inside an inline function", Only(file, DiagnosticCodes.NotYetSupported).Message)),
+                ("a 'mut fn' of the record in an inline function",
+                    "record W {\n    id: Int\n\n    mut fn add() {\n        id += 1\n    }\n\n    mut fn all() {\n        let f = fn() { mut add() }\n        f()\n    }\n}\n",
+                    static file => Check.Contains("Call 'add' outside the inline function", Only(file, DiagnosticCodes.CannotChange).Message)),
                 ("an owned parameter of the function around the block",
                     Prelude + "async fn keep(owned order: Order) -> Int {\n    let (a, b) = await parallel { price(order), load(1) }\n    return a + b\n}\n",
                     static file =>

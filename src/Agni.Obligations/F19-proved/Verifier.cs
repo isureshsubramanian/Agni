@@ -824,7 +824,8 @@ public static partial class Verifier
             return summary.TooComplex is null && LoopVerdicts.Unfinished(program, callee.Name, results) is null;
         }
 
-        return !CoreWalk.Statements(callee.Body).Any(static s => s is CoreLoop { Quantifier: null }) && !facts.CallsItself(callee.Name);
+        return !CoreWalk.Statements(callee.Body).Any(static s => s is CoreLoop { Quantifier: null })
+            && (!facts.CallsItself(callee.Name) || (facts.TaskOwner(callee.Name) is { } owner && Finishes(program, facts, walked, owner, results)));
     }
 
     private static bool TestCalls(CoreProgram program, string test, string name) =>

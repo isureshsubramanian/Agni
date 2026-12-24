@@ -409,6 +409,9 @@ internal sealed class ProgramFacts
 
     public bool IsWalkedTask(string name) => ParallelTasks.Of(program, CancellationToken).IsInlined(name);
 
+    public CoreFunction? TaskOwner(string name) =>
+        ParallelTasks.Of(program, CancellationToken).OwnerOf(name) is { } owner ? Find(owner) : null;
+
     public bool ComesBackThroughValue(string function)
     {
         valueTargets ??= FindValueTargets();

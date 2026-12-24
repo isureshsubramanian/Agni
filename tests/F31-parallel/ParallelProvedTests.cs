@@ -79,6 +79,21 @@ internal static class ParallelProvedTests
             ProvedKit.EveryProofPassesTheKernel(report);
         }, cancellationToken).ConfigureAwait(false);
 
+        await TestRows.RunAsync("a function that calls itself in its items finishes only when every call shrinks", async token =>
+        {
+            await Task.Yield();
+            foreach ((string second, bool finishes) in (ValueTuple<string, bool>[])[("m", true), ("n", false)])
+            {
+                VerificationReport report = ProvedKit.Verify("async fn f(n: Int) -> Int\n    requires n >= 0 and n <= 5\n    ensures result == 0\n    decreases n\n{\n    if n == 0 {\n        return 0\n    }\n    let m = n - 1\n    let (a, b) = await parallel { f(m), f(" + second + ") }\n    return a + b\n}\n\n"
+                    + "async fn user() -> Int\n    ensures result == 0\n{\n    return await f(3)\n}\n\nfn main() {\n}\n", token);
+                foreach (string name in (string[])["f", "user"])
+                {
+                    PromiseVerdict promise = ProvedKit.Promise(report, name, "ensures result == 0");
+                    Check.Equal(finishes, promise.Proved, name + " with f(" + second + "): " + promise.Reason);
+                }
+            }
+        }, cancellationToken).ConfigureAwait(false);
+
         await TestRows.RunAsync("wrong promises, sibling items and items the prover cannot follow are never Proved", async token =>
         {
             VerificationReport report = await BoundedKit.PlainAsync(Honest, token).ConfigureAwait(false);

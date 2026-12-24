@@ -142,7 +142,9 @@ internal sealed partial class FileChecker
             Report(
                 DiagnosticCodes.CannotChange,
                 call.Span,
-                $"'{name}' is a 'mut fn' and changes the record, so only another 'mut fn' of the record can call it. Make this function a 'mut fn' too.",
+                _inlineFunctions.Count > 0
+                    ? $"'{name}' is a 'mut fn' and changes the record, and an inline function never changes anything outside itself. Call '{name}' outside the inline function, from a 'mut fn' of the record."
+                    : $"'{name}' is a 'mut fn' and changes the record, so only another 'mut fn' of the record can call it. Make this function a 'mut fn' too.",
                 [Related(function, "the 'mut fn' is declared here")]);
             return;
         }

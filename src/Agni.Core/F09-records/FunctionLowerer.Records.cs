@@ -24,6 +24,7 @@ internal sealed partial class FunctionLowerer
 
         CoreType returnType = Names.TypeOf(function.ReturnType);
         List<CoreStatement> prologue = StartEnsures(function, _owner, member.Owner.TypeParameters);
+        _typeParameters = _ownTypeArguments;
         AddInheritedEnsures(function, parameters, prologue);
         List<CoreStatement> statements = FinishEnsures(prologue, LowerBody(new FunctionSyntax(node).Body, returnType), parameters, returnType);
         List<CoreStatement> entry = function.IsPublic
