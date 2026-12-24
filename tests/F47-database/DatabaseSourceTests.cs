@@ -108,15 +108,15 @@ internal static class DatabaseSourceTests
             ("a command as a value", "let x = sql\"select 1\"\nprint(\"{x}\")", DiagnosticCodes.SqlCommandMisplaced, "sql\"select 1\"", "not a text"),
             ("too few values", Rows + "sql\"select a from b where c = $1 and d = $2\", 1, most: 1)?", DiagnosticCodes.DatabaseValueCount, "(sql\"select a from b where c = $1 and d = $2\", 1, most: 1)", "needs 2 values, but this call gives 1"),
             ("too many values", Rows + "sql\"select 1\", 1, most: 1)?", DiagnosticCodes.DatabaseValueCount, "(sql\"select 1\", 1, most: 1)", "takes no values, but this call gives 1."),
-            ("a list outside in", Rows + "sql\"select a from \\u{1F600} where c = $1\", ids, most: 1)?", DiagnosticCodes.SqlCommandRefused, "$1", "The list $1 can only be written as in ($1)."),
+            ("a list outside in", Rows + "sql\"select a from \\u{1F600} where c = $1\", ids, most: 1)?", DiagnosticCodes.SqlCommandRefused, "$1", "Put the list marker alone inside the parentheses after IN."),
             ("a list of records as a value", Rows + "sql\"select a from b where c in ($1)\", fresh, most: 1)?", DiagnosticCodes.DatabaseValueWrong, "fresh", "A List<NewItem> cannot be given to a command"),
             ("a value with a name", Rows + "sql\"select a from b where c = $1\", id: 1, most: 1)?", DiagnosticCodes.DatabaseValueWrong, "id", "Only 'most:' has a name here"),
             ("no most", Rows + "sql\"select 1\")?", DiagnosticCodes.DatabaseMostWrong, "read", "write 'most:' last"),
             ("most on read_one", "let item: Item? = await db.read_one(sql\"select 1\", most: 1)?", DiagnosticCodes.DatabaseMostWrong, "most: 1", "'read_one' reads one row"),
             ("most before a value", Rows + "sql\"select $1\", most: 1, 5)?", DiagnosticCodes.DatabaseMostWrong, "most: 1", "as the last thing"),
             ("most is a text", Rows + "sql\"select 1\", most: word)?", DiagnosticCodes.TypeMismatch, "word", "'most:' is a number of rows, an Int"),
-            ("a command that is not allowed", Rows + "sql\"select 1 \\\\ drop\", most: 1)?", DiagnosticCodes.SqlCommandRefused, "drop", "Drop is not allowed here."),
-            ("a change in a read", Rows + "sql\"delete from item\", most: 1)?", DiagnosticCodes.SqlCommandRefused, "delete", "Only select is allowed here."),
+            ("a command that is not allowed", Rows + "sql\"select '\\\\' as a, drop\", most: 1)?", DiagnosticCodes.SqlCommandRefused, "drop", "'drop' is not allowed here."),
+            ("a change in a read", Rows + "sql\"delete from item\", most: 1)?", DiagnosticCodes.SqlCommandRefused, "delete", "Write a select command here."),
             ("rows of an unknown type", "let items = await db.read(sql\"select 1\", most: 1)?\nprint(\"{items}\")", DiagnosticCodes.DatabaseRowTypeUnknown, "db.read(sql\"select 1\", most: 1)", "let items: List<Item>"),
             ("rows that are no record", "let items: List<Int> = await db.read(sql\"select 1\", most: 1)?", DiagnosticCodes.DatabaseRowTypeWrong, "db.read(sql\"select 1\", most: 1)", "Int is not one"),
             ("a field a row cannot hold", "let items: List<Tagged> = await db.read(sql\"select 1\", most: 1)?", DiagnosticCodes.DatabaseRowTypeWrong, "db.read(sql\"select 1\", most: 1)", "The field 'tags' of 'Tagged' is a List<Text>"),
@@ -227,7 +227,7 @@ internal static class DatabaseSourceTests
             ("a read in a for loop", "for id in ids {\n    let item: Item? = await db.read_one(sql\"select $1\", id)?\n    print(\"{item}\")\n}", DiagnosticCodes.DatabaseReadInLoop, "db.read_one"),
             ("a read in two loops is said once", "for id in ids {\n    while id > 0 {\n        let one: List<Item> = await db.read(sql\"select 1\", most: 1)?\n        print(\"{one}\")\n    }\n}", DiagnosticCodes.DatabaseReadInLoop, "db.read"),
             ("very many rows", "let all: List<Item> = await db.read(sql\"select 1\", most: 100_001)?", DiagnosticCodes.DatabaseMostVeryLarge, "100_001"),
-            ("very many changes", "let n = await db.change(sql\"delete from item\", most: 200_000)?\nprint(\"{n}\")", DiagnosticCodes.DatabaseMostVeryLarge, "200_000"),
+            ("very many changes", "let n = await db.change(sql\"delete from item where price = 0\", most: 200_000)?\nprint(\"{n}\")", DiagnosticCodes.DatabaseMostVeryLarge, "200_000"),
         ])
         {
             CheckedFile file = CheckWith(Function(body), Describing);

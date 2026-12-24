@@ -17,8 +17,8 @@ public static class DatabaseFit
             if (wanted is not null && wanted != actual)
             {
                 return wanted.Length == 0
-                    ? "The database cannot take this value type exactly. Use a database type Agni can write."
-                    : $"Use {wanted} for the value or list element to match the database type.";
+                    ? $"Value {i + 1} goes to the database type {command.Values[i]}, which Agni cannot write exactly. Compare or store it as another type in the command, for example with cast."
+                    : $"Value {i + 1} is {(values[i].StartsWith("List<", StringComparison.Ordinal) ? "a list of " + actual : actual)}, but the database expects {wanted}.";
             }
         }
 
@@ -32,7 +32,7 @@ public static class DatabaseFit
         {
             if (!names.Add(column.Name))
             {
-                return "Give each returned column a different name.";
+                return $"Two returned columns are named {column.Name}. Give each a different name with as.";
             }
         }
 
@@ -41,7 +41,7 @@ public static class DatabaseFit
             DatabaseField? field = fields.FirstOrDefault(f => f.Name.Equals(column.Name, StringComparison.OrdinalIgnoreCase));
             if (field is null)
             {
-                return "Add a matching field for each returned column.";
+                return $"The command returns the column {column.Name}, but the record has no matching field. Add the field, or leave the column out.";
             }
 
             string? wanted = Holds(engine, column.Type, writing: false);
@@ -49,17 +49,19 @@ public static class DatabaseFit
             if (wanted is not null && wanted != actual && !(engine == DatabaseEngine.Sqlite && wanted == "Int" && actual == "Bool"))
             {
                 return wanted.Length == 0
-                    ? "Convert the returned column to a type Agni can hold exactly."
-                    : $"Use {wanted} for the field to match the returned column type.";
+                    ? $"The column {column.Name} has the database type {column.Type}, which Agni cannot hold exactly. Convert it in the command, for example with cast."
+                    : $"The column {column.Name} holds {wanted}, but its field is {actual}.";
             }
 
             if (column.MayBeEmpty && !field.Type.EndsWith('?'))
             {
-                return "Add ? to the field type for the column that may be empty.";
+                return $"The column {column.Name} may be empty, but its field cannot be. Add ? to the field type, as in {field.Type}?.";
             }
         }
 
-        return fields.Any(field => !names.Contains(field.Name)) ? "Return a matching column for each field." : null;
+        return fields.FirstOrDefault(field => !names.Contains(field.Name)) is { } missing
+            ? $"The record has the field {missing.Name}, but the command returns no matching column."
+            : null;
     }
 
     private static string? Holds(DatabaseEngine engine, string type, bool writing)

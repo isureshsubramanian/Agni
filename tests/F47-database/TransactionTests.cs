@@ -64,7 +64,7 @@ internal static class TransactionTests
         (string Label, string Text, DatabaseSettings? Settings, DiagnosticCodeInfo? Code, string Says)[] rows =
         [
             ("changes and an outside var", Work("await transaction db {", "    total = " + Change, "}?"), MayChange, null, ""),
-            ("change_many is an ordinary call", Pair + Work("await transaction db {", "    total = await db.change_many(sql\"insert into a (v) values ($1)\", [Pair(1), Pair(2)], most: 2)?", "}?"), MayChange, null, ""),
+            ("change_many is an ordinary call", Pair + Work("await transaction db {", "    total = await db.change_many(sql\"insert into a (v) values ($1)\", [Pair(v: 1), Pair(v: 2)], most: 2)?", "}?"), MayChange, null, ""),
             ("a loop of its own may be left", Work("await transaction db {", "    for i in 1..3 {", "        if i == 2 { break }", "        total = " + Change, "    }", "}?"), MayChange, null, ""),
             ("for_user before the block", Work("let mine = db.for_user(\"ann\")", "await transaction mine {", "    total = await mine.change(sql\"update a set v = 1 where v = 2\", most: 1)?", "}?"), MayChange, null, ""),
             ("the result handled with match", Work("match await transaction db {", "    total = " + Change, "} {", "    Ok() => print(\"saved\")", "    Err(e) => print(e.message)", "}"), MayChange, null, ""),

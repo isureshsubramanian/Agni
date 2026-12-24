@@ -129,7 +129,7 @@ internal static class DatabaseDescriptionTests
         {
             DescribedCommand command = new("select", SqlUse.Read, [integer, text], [new("Name", text, true)]);
             Check.Equal(null, DatabaseFit.Problem(command, engine, ["List<Int>", "List<Text>"], [new("name", "Text?")]));
-            Check.Contains("Use Int", DatabaseFit.Problem(command, engine, ["List<Text>"], null)!);
+            Check.Contains("expects Int", DatabaseFit.Problem(command, engine, ["List<Text>"], null)!);
             Check.Contains("Add ?", DatabaseFit.Problem(command, engine, [], [new("name", "Text")])!);
             Check.Contains("matching field", DatabaseFit.Problem(command, engine, [], [])!);
             Check.Contains("matching column", DatabaseFit.Problem(command, engine, [], [new("name", "Text?"), new("extra", "Int")])!);

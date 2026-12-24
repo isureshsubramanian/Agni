@@ -95,7 +95,7 @@ public static partial class SqlCommands
             Token token = tokens[i];
             if (token.Kind == TokenKind.Word && Never.Contains(token.Text))
             {
-                return At(token, allowed);
+                return At(token, $"'{token.Text}' is not allowed here. {allowed}");
             }
 
             if (engine == DatabaseEngine.SqlServer && (IsWord(token, "nolock") || IsWord(token, "readuncommitted")))
@@ -116,6 +116,11 @@ public static partial class SqlCommands
         if (main < 0 || (use == SqlUse.Read ? !IsWord(tokens[main], "select") : !IsChange(tokens[main])))
         {
             return At(tokens[Math.Max(0, main)], allowed);
+        }
+
+        if (main > 0 && (!IsSymbol(tokens[main - 1], ")") || tokens[1].Kind == TokenKind.Symbol))
+        {
+            return At(tokens[1], "Write each part after with as a name, as and a select in parentheses.");
         }
 
         verb = tokens[main].Text.ToLowerInvariant();

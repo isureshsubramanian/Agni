@@ -177,6 +177,8 @@ internal static class TransactionKit
                     return Evaluate(awaited.Call, frame);
                 case CoreDatabaseCall call:
                     return Database(call, (FakeDatabase)Evaluate(call.Database!, frame)!);
+                case CoreDatabaseValue { Part: CoreDatabasePart.NewValues }:
+                    return null;
                 case CoreDatabaseValue value:
                     return Part(value.Part, (Answer)Evaluate(value.Arguments[0], frame)!);
                 case CorePrimitive primitive:

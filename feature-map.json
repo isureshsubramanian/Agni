@@ -1,7 +1,7 @@
 {
   "kernelGroup": "F18-kernel",
   "kernelFolder": "src/Agni.Kernel",
-  "proofFeatures": ["F36-cache", "F27-interfaces", "F28-sequences", "F29-refinement", "F23-bounded", "F19-proved", "F20-counterexamples", "F21-loops", "F22-lemmas", "F42-named-properties", "F24-bits-nonlinear", "F25-float-text", "F26-solvers", "F30-keepers", "F31-parallel", "F46-text-functions"],
+  "proofFeatures": ["F36-cache", "F27-interfaces", "F28-sequences", "F29-refinement", "F23-bounded", "F19-proved", "F20-counterexamples", "F21-loops", "F22-lemmas", "F42-named-properties", "F24-bits-nonlinear", "F25-float-text", "F26-solvers", "F30-keepers", "F31-parallel", "F46-text-functions", "F47-database"],
   "shared": {
     "src/Agni.Core/F34-nuget-build": ["F34-nuget-build"],
     "src/Agni.Emit/F34-nuget-build": ["F34-nuget-build"],

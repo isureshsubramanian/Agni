@@ -28,9 +28,9 @@ internal static class DatabaseRuntimeTests
             ("sqlserver", "sqlserver://u:p@localhost/db", "Microsoft.Data.SqlClient"),
         })
         {
-            (_, DatabaseFailure? driverMissing) = await DatabaseDriver.Connect(engine, address, cancellationToken).ConfigureAwait(false);
-            Check.Equal("CannotConnect", driverMissing?.Kind);
-            Check.Contains("agni add " + package, driverMissing!.Message);
+            object driverMissing = await ConnectInFreshRuntime(engine, address, cancellationToken).ConfigureAwait(false);
+            Check.Equal("CannotConnect", (string?)driverMissing.GetType().GetProperty("Kind")!.GetValue(driverMissing));
+            Check.Contains("agni add " + package, (string)driverMissing.GetType().GetProperty("Message")!.GetValue(driverMissing)!);
         }
 
         foreach ((string engine, string address, string key, string expected) in cases)
@@ -54,6 +54,23 @@ internal static class DatabaseRuntimeTests
 
         (_, DatabaseFailure? missing) = await DatabaseDriver.Connect("sqlite", null, cancellationToken).ConfigureAwait(false);
         Check.Equal("NoAddress", missing?.Kind);
+    }
+
+    private static async Task<object> ConnectInFreshRuntime(string engine, string address, CancellationToken cancellationToken)
+    {
+        var fresh = new System.Runtime.Loader.AssemblyLoadContext("runtime without drivers", isCollectible: true);
+        try
+        {
+            Type driver = fresh.LoadFromAssemblyPath(typeof(DatabaseDriver).Assembly.Location).GetType(typeof(DatabaseDriver).FullName!, throwOnError: true)!;
+            var connecting = (Task)driver.GetMethod("Connect")!.Invoke(null, [engine, address, cancellationToken])!;
+            await connecting.ConfigureAwait(false);
+            var answer = (System.Runtime.CompilerServices.ITuple)connecting.GetType().GetProperty("Result")!.GetValue(connecting)!;
+            return answer[1]!;
+        }
+        finally
+        {
+            fresh.Unload();
+        }
     }
 
     [Test]
