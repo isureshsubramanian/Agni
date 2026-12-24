@@ -586,6 +586,9 @@ internal static class LibraryCallerTests
             ("a far interface: a wrong user record is Broken", BrokenMug, true, "verify", 1, "Broken    main.Mug.price  ensures result >= 0 (from Priced)"),
             ("a far interface: a wrong user record is not all proved", BrokenMug, true, "verify --all-proved", 1, "Broken    main.Mug.price  ensures result >= 0 (from Priced)"),
             ("a far interface: a user record nobody calls gets a verdict", FarMeter, true, "verify --all-proved", 0, "Proved    main.Tap.turn  ensures n == old(n) (from Turned)"),
+            ("a package function with a Proved ensures finishes", Caller, true, "verify --all-proved", 0, "Proved    main.answer  ensures result == 4"),
+            ("a package function without a promise may not finish", "use package \"Shop\"\nfn f() -> Int { return shop.count(4) }\nfn g() -> Int { return f() }\nfn main() {}\n", false, "verify --all-proved", 1, "not sure  main.f  always finishes at main.agni, line 2, column 4 it calls shop.count, and its package does not show that it always finishes"),
+            ("a far interface: a member without a promise may not finish", "use package \"Shop\"\nfn f(a: shop.Asked) -> Int { return a.ask(1) }\nfn main() {}\n", true, "verify --all-proved", 1, "not sure  main.f  always finishes at main.agni, line 2, column 4 it calls shop.Asked.ask, and its package does not show that it always finishes"),
             ("a far interface: a requires nobody calls does not count", "use package \"Shop\"\nfn main() {}\n", true, "verify --all-proved", 0, "0 of 0 promises proved"),
             ("a far interface: a requires that a call breaks is named", "use package \"Shop\"\nfn ask(a: shop.Asked) -> Int { return a.ask(-1) }\nfn main() {}\n", true, "verify --all-proved", 1, "not sure  shop.Asked.ask  requires n >= 0"),
             ("a user record breaking a package interface promise stops", BrokenMug, true, "run", 70, "main.Mug.price broke its promise ensures result >= 0 (from Priced)"),
@@ -603,6 +606,8 @@ internal static class LibraryCallerTests
                 {
                     "re-verify a library with a failing call in a test" => Library
                         + "fn valid_call() -> Int { return keep(1) }\ntest \"requires\" { print(\"{keep(-1)}\") }\n",
+                    "a package function without a promise may not finish" => Library
+                        + new string('/', 2) + " Counts up to n.\npub fn count(n: Int) -> Int {\n    var i = 0\n    while i != n {\n        i = i + 1\n    }\n    return i\n}\n",
                     "package helper fits stay in the package" => RangeLibrary
                         + new string('/', 2) + " Returns the supplied count.\npub fn guarded(n: Int) -> Int\n    requires n >= 1 and n <= 10\n    ensures result == keep_qty(n)\n{ return n }\n",
                     "unproved ensures are ignored" or "an unproved package promise gives no limit" => Library.Replace("    return n\n", "    var total = 0\n    while total < n {\n        total = total + 1\n    }\n    return total\n", StringComparison.Ordinal),

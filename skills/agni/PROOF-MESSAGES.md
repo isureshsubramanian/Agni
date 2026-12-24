@@ -77,7 +77,9 @@ no caller yet  f  requires ...
 - `not sure  f  always finishes at line 1, column 4`: only with `--all-proved`. The function may run
   forever. Give its `while` loop, or the function if it calls itself, a `decreases` line. When the
   reason is `it calls a function value that may come back to it, and such a call is not checked to
-  get smaller; call the function by its name and give it a decreases line`, do what it says.
+  get smaller; call the function by its name and give it a decreases line`, do what it says. When it is
+  `it calls shop.count, and its package does not show that it always finishes`, ask the package for an
+  `ensures` line that is `Proved`, or write the function yourself; this names the function that calls.
 - `checked 40 of 120 checks...` (with ` (algebra solver)` while the solver works) is progress on a
   terminal; it is cleared before the results.
 - `Compiled confirmation: 1.2 s` follows the report with `--compiled` or `--save`.

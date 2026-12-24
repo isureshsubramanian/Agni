@@ -57,6 +57,11 @@ public static class Termination
                 reason = function.Decreases is null && facts.ComesBackThroughValue(function.Name) ? Limits.MayComeBack : null;
             }
 
+            if (reason is null && UnfinishedPackageCall(program, facts, function) is { } callee)
+            {
+                reason = Limits.PackageMayNotFinish(program.ShownName(callee));
+            }
+
             string name = function.SpecializedFrom ?? function.Name;
             if (reason is not null && !found.Any(f => string.Equals(f.Function, name, StringComparison.Ordinal)))
             {
@@ -66,6 +71,42 @@ public static class Termination
         }
 
         return found;
+    }
+
+    private static string? UnfinishedPackageCall(CoreProgram program, ProgramFacts facts, CoreFunction function)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal) { function.Name };
+        var pending = new Queue<CoreFunction>([function]);
+        while (pending.TryDequeue(out CoreFunction? current))
+        {
+            foreach (CoreInterfaceCall call in CoreWalk.Expressions(current.Body.Concat(current.EntryChecks).Concat(current.SequenceEntryChecks)).OfType<CoreInterfaceCall>())
+            {
+                if (program.LibraryInterfaceMembers.TryGetValue((call.Interface, call.Member), out CoreLibraryFunction? member) && member.ProvedEnsures.Count == 0)
+                {
+                    return call.Interface + "." + call.Member;
+                }
+            }
+
+            foreach (string name in facts.Needs(current).Where(seen.Add))
+            {
+                if (program.FindFunction(name) is not { } callee)
+                {
+                    continue;
+                }
+
+                if (callee.Library is { ProvedEnsures.Count: 0 })
+                {
+                    return name;
+                }
+
+                if (CoreWalk.IsPromiseHelper(name))
+                {
+                    pending.Enqueue(callee);
+                }
+            }
+        }
+
+        return null;
     }
 
     private static string ThroughOthers(CoreFunction function, ProgramFacts facts) =>
