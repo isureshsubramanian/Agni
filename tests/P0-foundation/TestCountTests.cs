@@ -7,7 +7,7 @@ internal static class TestCountTests
 {
     private const string FoundationGroup = "P0";
     private const int FoundationCap = 60;
-    private const int PlannedFeatureTestTotal = 1220;
+    private const int PlannedFeatureTestTotal = 1260;
 
     private static readonly Dictionary<string, int> PlannedPerFeature = new(StringComparer.Ordinal)
     {
@@ -17,7 +17,7 @@ internal static class TestCountTests
         ["F20"] = 25, ["F21"] = 40, ["F22"] = 30, ["F23"] = 25, ["F42"] = 25, ["F24"] = 35, ["F25"] = 35,
         ["F26"] = 35, ["F38"] = 25, ["F27"] = 35, ["F28"] = 25, ["F29"] = 20, ["F30"] = 30, ["F31"] = 30,
         ["F32"] = 30, ["F33"] = 20, ["F39"] = 25, ["F41"] = 15, ["F34"] = 20, ["F35"] = 20, ["F36"] = 25,
-        ["F37"] = 15, ["F46"] = 25,
+        ["F37"] = 15, ["F46"] = 25, ["F47"] = 40,
     };
 
     [Test(Smoke = true)]

@@ -93,6 +93,7 @@ public static class SheetBuilder
             TypeFacts = TypeFacts.Collect(tree, checkedFile, used, program),
             DeclaredTypeRules = TypeFacts.Declared(tree, checkedFile, program),
             KeeperRules = keeperRules,
+            DatabaseCommands = checkedFile is null ? [] : DatabaseSheet.Commands(checkedFile),
         };
     }
 

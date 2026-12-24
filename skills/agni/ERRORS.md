@@ -513,6 +513,7 @@ Restore errors can include the message from the .NET SDK.
 | Code | What to do |
 | --- | --- |
 | `AGNI3690` | Match the .NET type and method arity, and use supported type arguments, such as `Int` or `Text`. |
+| `AGNI3755` | A database command is new or changed, and no person has approved it. `agni build`, `agni run` and `agni test` refuse it. Ask a person to read the command and run `agni contracts <file> --approve`. Never run it yourself. An unchanged command needs no new approval, also after moving to another file in the same folder. |
 
 ## Additional diagnostic codes
 

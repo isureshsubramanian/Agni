@@ -31,6 +31,8 @@
     "src/Agni.SpecQuality/F17-contracts-lock": ["F17-contracts-lock", "F29-refinement"],
     "src/Agni.Lock/F17-contracts-lock": ["F17-contracts-lock", "F29-refinement"],
     "src/Agni.Cli/F17-contracts-lock": ["F17-contracts-lock", "F29-refinement"],
+    "src/Agni.SpecQuality/F47-database": ["F47-database"],
+    "src/Agni.Lock/F47-database": ["F47-database"],
     "skills/agni/examples/refinement": ["F05-agentkit", "F29-refinement"],
     "src/Agni.Semantics/F29-refinement": ["F29-refinement"],
     "global.json": ["*"],

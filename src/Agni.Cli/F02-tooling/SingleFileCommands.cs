@@ -588,9 +588,10 @@ internal static class SingleFileCommands
     internal static async Task<int?> RefuseLockedAsync(
         string command, SourceInput source, CheckedProgram? modules, bool json, TextWriter output, TextWriter error, bool msbuild, CancellationToken cancellationToken)
     {
-        IReadOnlyList<Diagnostic> refused = modules is null
-            ? await ContractsCommand.LockAsync(source, cancellationToken).ConfigureAwait(false)
-            : await ProgramCommands.LockAsync(modules, null, null, cancellationToken).ConfigureAwait(false);
+        CheckedProgram program = modules ?? await ProgramCommands.LoadAsync(source.Path, source.Text, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<Diagnostic> refused = await ProgramCommands.LockAsync(program, null, null, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<Diagnostic> database = await ProgramCommands.DatabaseApprovalsAsync(program, cancellationToken).ConfigureAwait(false);
+        refused = [.. refused, .. database.Where(d => !refused.Any(r => r.Code == d.Code && r.Message == d.Message))];
         if (refused.Count == 0)
         {
             return null;

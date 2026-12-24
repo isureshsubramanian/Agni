@@ -1781,6 +1781,13 @@ public static class DiagnosticCodes
         "Invalid generic .NET binding",
         "Match the .NET generic signature and use supported type arguments.");
 
+    public static readonly DiagnosticCodeInfo DatabaseCommandNotApproved = new(
+        "AGNI3755",
+        "Database command not approved",
+        "A person approves every database command once, before agni build, run or test uses it. This one is new, or its text or "
+        + "use changed since the approval. Ask a person to read the command shown and to run 'agni contracts name.agni --approve'. "
+        + "Moving an approved command to another place needs no new approval.");
+
     public static readonly DiagnosticCodeInfo DatabaseForeignBlock = new(
         "AGNI3770",
         "Database library in a foreign block",
@@ -2081,6 +2088,7 @@ public static class DiagnosticCodes
         FileNotWritten,
         RuntimeVersionMixed,
         ForeignGenericBinding,
+        DatabaseCommandNotApproved,
         DatabaseForeignBlock,
         DatabasePackageUse,
         DatabaseForeignSignature,

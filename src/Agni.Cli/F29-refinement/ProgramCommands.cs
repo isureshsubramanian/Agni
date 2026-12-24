@@ -89,6 +89,12 @@ internal static class ProgramCommands
         return diagnostics;
     }
 
+    public static Task<IReadOnlyList<Diagnostic>> DatabaseApprovalsAsync(CheckedProgram checkedProgram, CancellationToken cancellationToken) =>
+        checkedProgram.HasErrors
+            ? Task.FromResult<IReadOnlyList<Diagnostic>>([])
+            : DatabaseApprovals.CheckAsync([.. InFileOrder(checkedProgram)],
+                static path => CommandHint.Quoted("contracts", ShownPaths.Diagnostic(path), " --approve"), cancellationToken);
+
     public static VerificationReport ForFile(CoreProgram program, VerificationReport report, SourceFile source, bool includeLibraryRequires = false)
     {
         bool Here(TextSpan span) => program.SourceAt(span) == source;
