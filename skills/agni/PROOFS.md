@@ -436,7 +436,7 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
   ([Runs that did not confirm a break](PROOF-MESSAGES.md#runs-that-did-not-confirm-a-break)).
   Long runs show terminal progress and clear it before printing results; progress is hidden with `--json` or when stderr is not a terminal. The prover counts steps, so answers never depend on time.
   With `--all-proved`, verify exits 1 unless every promise, loop line, assert, range fit check and arithmetic check is
-  `Proved`, and says so. Fix the code or tighten a `requires` without weakening the promise.
+  `Proved` and every function is shown to finish, and says so. A function fails with `always finishes` when it has a `while` loop or calls itself without a `decreases` line, also when it has no promises. This includes programs meant to run forever, such as a server with `while true`; for those, leave the option out. Fix the code or tighten a `requires` without weakening the promise.
   A `not sure` line may say candidate inputs ran without failing. Unproved or broken ordinary promises retain their run-time checks. `agni verify` exits with 1 if anything is Broken, otherwise 0, even if much is `not sure`.
   Agents may use Broken inputs to fix code. Use `--save` only when asked; it confirms inputs
   in compiled tests and saves confirmed failures as tests (a broken test block is already a test,

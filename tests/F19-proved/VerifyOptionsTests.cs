@@ -90,6 +90,7 @@ internal static class VerifyOptionsTests
         CaseRows.RunAsync(
             [
                 ("exit status", All_proved_fails_unless_everything_is_proved),
+                ("functions that may never end", All_proved_names_functions_that_may_never_end),
                 ("help text", The_help_of_verify_lists_all_proved),
             ],
             cancellationToken);
@@ -120,6 +121,38 @@ internal static class VerifyOptionsTests
         Check.True(provedDocument.RootElement.GetProperty("allProved").GetBoolean(), "allProved is true");
         ProcessResult bounded = await kit.AgniAsync(cancellationToken, "verify", "half.agni", "--all-proved", "--bounded", "4").ConfigureAwait(false);
         Check.Equal(1, bounded.ExitCode, "works with --bounded. " + bounded.Output);
+    }
+
+    private static async Task All_proved_names_functions_that_may_never_end(CancellationToken cancellationToken)
+    {
+        const string Main = "\nfn main() {\n    print(\"{f(1)}\")\n}\n";
+        const string Forever = "fn forever() -> Seq<Int> {\n    while true {\n        yield 1\n    }\n}\n\nfn main() {\n    for n in forever() {\n        print(\"{n}\")\n    }\n}\n";
+        using CliKit kit = CliKit.Open("all-proved-endless");
+        foreach ((string label, string program, string? line) in ((string, string, string?)[])
+            [
+                ("a while loop", "fn f(n: Int) -> Int {\n    while true {\n    }\n    return n\n}\n" + Main, "not sure  f  always finishes at line 1, column 4"),
+                ("a call of itself", "fn f(n: Int) -> Int {\n    return f(n)\n}\n" + Main, "not sure  f  always finishes at line 1, column 4"),
+                ("a circle through a value", "fn apply(g: fn(Int) -> Int, n: Int) -> Int {\n    return g(n)\n}\n\nfn f(n: Int) -> Int {\n    return apply(f, n)\n}\n" + Main, "not sure  f  always finishes at line 5, column 4"),
+                ("an endless sequence", Forever, "not sure  forever  always finishes at line 1, column 4"),
+                ("a loop with decreases", "fn f(n: Int) -> Int {\n    var i = n\n    while i > 0\n        decreases i\n    {\n        i = i - 1\n    }\n    return i\n}\n" + Main, null),
+                ("a function value that ends", "fn apply(g: fn(Int) -> Int, n: Int) -> Int {\n    return g(n)\n}\n\nfn same(n: Int) -> Int {\n    return n\n}\n\nfn f(n: Int) -> Int {\n    return apply(same, n)\n}\n" + Main, null),
+                ("a sequence that ends", Forever.Replace("while true", "for i in 0..3", StringComparison.Ordinal), null),
+            ])
+        {
+            await kit.WriteAsync("end.agni", program, cancellationToken).ConfigureAwait(false);
+            ProcessResult strict = await kit.AgniAsync(cancellationToken, "verify", "end.agni", "--all-proved").ConfigureAwait(false);
+            Check.Equal(line is null ? 0 : 1, strict.ExitCode, label + ": " + strict.Output + strict.Error);
+            ProcessResult plain = await kit.AgniAsync(cancellationToken, "verify", "end.agni", "--json").ConfigureAwait(false);
+            Check.Equal(0, plain.ExitCode, label + ": without the option it passes");
+            using JsonDocument document = JsonDocument.Parse(plain.Output);
+            Check.Equal(line is null, document.RootElement.GetProperty("allProved").GetBoolean(), label + ": allProved");
+            Check.Equal(line is null, document.RootElement.GetProperty("mayNotFinish").GetArrayLength() == 0, label + ": mayNotFinish");
+            if (line is not null)
+            {
+                Check.Contains(line, strict.Output);
+                Check.Contains(VerifyCommandText.NotAllProved, strict.Output);
+            }
+        }
     }
 
     private static async Task The_help_of_verify_lists_all_proved(CancellationToken cancellationToken)

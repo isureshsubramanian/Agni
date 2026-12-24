@@ -13,7 +13,9 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
   **machine-safe** can be applied as it is; read any other fix before applying it.
 - Exit codes of `agni`: `0` success; `1` the file has mistakes, a test failed, or a layout check
   failed; `2` the command was used wrongly; `3` this command is not built yet; `130` stopped with
-  Ctrl+C. `agni run` gives the program's own exit code, and `70` when Agni stopped it.
+  Ctrl+C. `agni run` gives the program's own exit code, and `70` when Agni stopped it. When
+  nothing reads the output any more (`agni run app.agni | head -1`), the program ends quietly at
+  its next `print`, with exit code `141`.
 - If `agni` itself has a bug, it prints one line, `agni has a bug (internal error): <reason>.
   Please report it.`, plus the file where the details were saved, and exits with `70`.
   With `--json`, including `agni mcp --json`, an internal error before the server starts
@@ -39,7 +41,8 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
   - `add`: `added` or `already-listed`
   - `assist`: `done`, `rounds-used-up`, `lock-refused`, `model-failed` or `file-changed`; with `--tasks`: `measured`
   - `verify`: `verified` (each promise with `"verdict"` and, when Broken, a `"counterexample"` with the inputs and the stop), or `errors`.
-    A top-level `"allProved"` is `true` only when everything is `Proved`. Every entry with a
+    A top-level `"allProved"` is `true` only when everything is `Proved` and no function may run
+    forever; `"mayNotFinish"` lists the functions that may, each with its place and reason. Every entry with a
     `"function"` (readable text, such as `the function value made on line 12`) also has an `"id"`
     that tools can match on: the function's own name (`total`), or for a function value the id of the
     function it is written in, then `.fn@line:column` where it is made (`main.fn@12:9`).

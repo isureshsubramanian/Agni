@@ -15,6 +15,8 @@ internal static class CliRunTests
                 ("Output and exit code", Run_reports_program_results_and_leaves_no_files),
                 ("Diagnostics and stops", Run_reports_diagnostics_and_program_stops),
                 ("Forced CLI exit ends the program", Forced_exit_ends_the_program),
+                ("A program stops when nobody reads its output", Program_stops_when_its_output_is_closed),
+                ("A long output keeps every emoji whole", Long_output_keeps_characters_whole),
                 ("A dotnet wrapper can launch a program", Dotnet_wrapper_launches_program),
                 ("The program receives the original environment", Program_receives_original_environment),
                 ("JSON build failure", Owner171CliTests.D169_run_in_json_of_a_file_with_errors_says_not_built),
@@ -23,6 +25,52 @@ internal static class CliRunTests
             static row => row.Label,
             static (row, token) => row.Verify(token),
             cancellationToken);
+
+    private static async Task Program_stops_when_its_output_is_closed(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("closed-output");
+        string source = await kit.WriteAsync("main.agni", "fn main() {\n    while true {\n        print(\"line\")\n    }\n}\n", cancellationToken).ConfigureAwait(false);
+        var start = new ProcessStartInfo(ProcessRun.DotnetPath())
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (string argument in new[] { Agni.Program, "run", source })
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using Process command = Process.Start(start)!;
+        try
+        {
+            Task<string> error = command.StandardError.ReadToEndAsync(cancellationToken);
+            Check.Equal("line", await command.StandardOutput.ReadLineAsync(cancellationToken).ConfigureAwait(false), "the first line");
+            command.StandardOutput.Close();
+            Task ended = command.WaitForExitAsync(cancellationToken);
+            Check.True(await Task.WhenAny(ended, Task.Delay(TimeSpan.FromSeconds(10), cancellationToken)).ConfigureAwait(false) == ended,
+                "The program was still running ten seconds after its output was closed.");
+            Check.Equal(141, command.ExitCode, "exit code");
+            Check.Equal(string.Empty, await error.ConfigureAwait(false), "no message");
+        }
+        finally
+        {
+            if (!command.HasExited)
+            {
+                command.Kill(entireProcessTree: true);
+            }
+        }
+    }
+
+    private static async Task Long_output_keeps_characters_whole(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("whole-characters");
+        string line = "a" + string.Concat(Enumerable.Repeat("\U0001F600", 5000));
+        await kit.WriteAsync("main.agni", "fn main() {\n    for i in 0..20 {\n        print(\"" + line + "\")\n    }\n}\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "run", "main.agni").ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, result.Error);
+        Check.True(result.Output == string.Concat(Enumerable.Repeat(line + "\n", 20)), "every character arrives whole");
+    }
 
     private static async Task Forced_exit_ends_the_program(CancellationToken cancellationToken)
     {

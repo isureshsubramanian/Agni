@@ -473,7 +473,9 @@ public static class AssistLoop
         using var writer = new StringWriter(CultureInfo.InvariantCulture);
         await SingleFileCommands.WriteJsonAsync(writer, "verify", path, "verified", broken ? ExitCodes.Failures : ExitCodes.Success, diagnostics, [], w =>
         {
-            w.WriteBoolean("allProved", VerifyCommand.AllProved(report));
+            IReadOnlyList<EndlessFunction> endless = Termination.MayNotFinish(program, report.OnlyFunctions, cancellationToken);
+            w.WriteBoolean("allProved", report.AllProved && endless.Count == 0);
+            VerifyCommand.WriteEndless(w, program, endless);
             VerifyCommand.WriteJson(w, program, report, null);
             ProofOutput.WriteJson(w, program, report, holes);
         }, cancellationToken).ConfigureAwait(false);

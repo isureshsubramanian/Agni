@@ -22,7 +22,7 @@ internal static class VerifyCommand
         + "Broken means the prover's case was turned into concrete inputs and the function really failed when run with them on the reference interpreter; the inputs and the stop are shown. "
         + "A call in a test block that breaks a requires is Broken too, named by the test, once the test block was run and stopped there; --save adds nothing for it, as the test is already in the file. "
         + "An unproved promise is still checked every time the program runs (Guarded), so it never blocks a build. "
-        + "Exits 1 if anything is Broken, otherwise 0; existing error codes still apply. With --all-proved it also exits 1 when anything is not Proved. --compiled confirms Broken inputs in compiled tests; --save implies --compiled and appends confirmed failing tests. Arithmetic checks that were proved are left out when the program is built, except in pub functions, which keep them until C# callers are checked on entry. Range hints (simple facts such as 0 <= i for a loop counter) are suggested to the prover; "
+        + "Exits 1 if anything is Broken, otherwise 0; existing error codes still apply. With --all-proved it also exits 1 when anything is not Proved, or when a function may never finish, and names that function. --compiled confirms Broken inputs in compiled tests; --save implies --compiled and appends confirmed failing tests. Arithmetic checks that were proved are left out when the program is built, except in pub functions, which keep them until C# callers are checked on entry. Range hints (simple facts such as 0 <= i for a loop counter) are suggested to the prover; "
         + "a hint is used only after the kernel has checked that it holds when the loop starts and stays true each time round. "
         + "--bounded n (1 to " + BoundedLimit + ") also follows every loop up to n times and recursive calls up to n deep: a promise or assert true on all those paths is Bounded, with the bound stated, "
         + "and one that fails on one of them is Broken with the real inputs; if every loop is shown to end within n rounds, it is Proved.";
@@ -148,8 +148,9 @@ internal static class VerifyCommand
         }
 
         report = WrittenVerdicts.ForReport(program, report);
-        bool allProved = AllProved(report);
         bool wantsAllProved = input.Options.ContainsKey(AllProvedOption);
+        IReadOnlyList<EndlessFunction> endless = json || wantsAllProved ? Termination.MayNotFinish(program, report.OnlyFunctions, cancellationToken) : [];
+        bool allProved = report.AllProved && endless.Count == 0;
         if (reportPath is not null)
         {
             await SingleFileCommands.WriteReportAsync(reportPath, ToSarifEntries(program, report, diagnostics), cancellationToken).ConfigureAwait(false);
@@ -161,6 +162,7 @@ internal static class VerifyCommand
             await SingleFileCommands.WriteJsonAsync(output, "verify", source.Path, "verified", code, diagnostics, [], w =>
             {
                 w.WriteBoolean("allProved", allProved);
+                WriteEndless(w, program, endless);
                 WriteJson(w, program, report, bound);
                 ProofOutput.WriteJson(w, program, report, holes);
                 if (compiledDuration is { } duration)
@@ -180,6 +182,17 @@ internal static class VerifyCommand
             VerificationReport local = ProgramCommands.ForFile(program, report, current, includeLibraryRequires: true);
             await output.WriteAsync((Text(current == program.Source ? source.Path : ShownPaths.FromEntry(source.Path, current.Path), program, local, bound) + ProofOutput.Text(local, holes, program)).AsMemory(), cancellationToken).ConfigureAwait(false);
         }
+        if (wantsAllProved)
+        {
+            var lines = new StringBuilder();
+            foreach (EndlessFunction function in endless)
+            {
+                Line(lines, false, null, program.ShownName(function.Function) + "  always finishes at " + Verifier.Where(program, function.Span), function.Reason, null);
+            }
+
+            await output.WriteAsync(lines, cancellationToken).ConfigureAwait(false);
+        }
+
         if (wantsAllProved && !allProved)
         {
             await output.WriteLineAsync(NotAllProvedLine.AsMemory(), cancellationToken).ConfigureAwait(false);
@@ -196,10 +209,20 @@ internal static class VerifyCommand
 
     public const string NotAllProvedLine = "Not everything is Proved, so --all-proved fails.";
 
-    public static bool AllProved(VerificationReport report)
+    internal static void WriteEndless(Utf8JsonWriter writer, CoreProgram program, IReadOnlyList<EndlessFunction> endless)
     {
-        ArgumentNullException.ThrowIfNull(report);
-        return report.AllProved;
+        writer.WriteStartArray("mayNotFinish");
+        foreach (EndlessFunction function in endless)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("function", program.ShownName(function.Function));
+            writer.WriteString("id", StableId(program, function.Function));
+            WritePlace(writer, program, function.Span);
+            writer.WriteString("reason", function.Reason);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
     }
 
     public const string KeeperNotConfirmedNote =
