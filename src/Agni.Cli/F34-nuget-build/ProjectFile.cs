@@ -6,6 +6,8 @@ namespace Agni.Cli;
 
 public sealed record ProjectPackage(string Name, string Version);
 
+public sealed record ProjectDatabase(Agni.Semantics.DatabaseEngine Engine, bool Changes);
+
 public sealed record ProjectFile(
     string Path,
     string? Name,
@@ -14,6 +16,8 @@ public sealed record ProjectFile(
     string Kind,
     IReadOnlyList<ProjectPackage> Packages)
 {
+    public ProjectDatabase? Database { get; init; }
+
     public string? Authors { get; init; }
 
     public string? Description { get; init; }

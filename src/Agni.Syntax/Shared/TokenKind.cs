@@ -105,4 +105,6 @@ public enum TokenKind
     CloseBracket,
     OpenBrace,
     CloseBrace,
+
+    SqlLiteral,
 }

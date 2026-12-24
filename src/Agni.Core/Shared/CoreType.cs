@@ -37,6 +37,14 @@ public enum CoreTypeKind
     Started,
 
     ForeignObject,
+
+    Database,
+
+    DatabaseOpening,
+
+    DatabaseAnswer,
+
+    DatabaseValues,
 }
 
 public sealed record CoreType
@@ -60,6 +68,14 @@ public sealed record CoreType
     public static CoreType Byte { get; } = new(CoreTypeKind.Byte, "Byte");
 
     public static CoreType Captures { get; } = new(CoreTypeKind.Captures, "$captures");
+
+    public static CoreType Database { get; } = new(CoreTypeKind.Database, "Database");
+
+    public static CoreType DatabaseOpening { get; } = new(CoreTypeKind.DatabaseOpening, "$database opening");
+
+    public static CoreType DatabaseAnswer { get; } = new(CoreTypeKind.DatabaseAnswer, "$database answer");
+
+    public static CoreType DatabaseValues { get; } = new(CoreTypeKind.DatabaseValues, "$database values");
 
     public CoreTypeKind Kind { get; }
 

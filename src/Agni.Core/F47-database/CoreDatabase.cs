@@ -1,0 +1,59 @@
+using Agni.Diagnostics;
+using Agni.Semantics;
+
+namespace Agni.Core;
+
+public enum CoreDatabaseAction
+{
+    Open,
+
+    Read,
+
+    Change,
+
+    ChangeRead,
+
+    ChangeMany,
+
+    Begin,
+
+    Save,
+
+    Undo,
+}
+
+public enum CoreDatabasePart
+{
+    NewValues,
+
+    AddValue,
+
+    AddList,
+
+    EndRow,
+
+    Failed,
+
+    FailureKind,
+
+    FailureMessage,
+
+    Opened,
+
+    Changed,
+
+    Count,
+
+    IsNone,
+
+    Value,
+}
+
+public sealed record CoreDatabaseCall(CoreDatabaseAction Action, SqlCommandText? Command, CoreExpression? Database, CoreExpression? Values, CoreExpression? Most, CoreType Type, TextSpan Span)
+    : CoreExpression(Type, Span)
+{
+    public IReadOnlyList<DatabaseField> Fields { get; init; } = [];
+}
+
+public sealed record CoreDatabaseValue(CoreDatabasePart Part, IReadOnlyList<CoreExpression> Arguments, CoreType Type, TextSpan Span)
+    : CoreExpression(Type, Span);

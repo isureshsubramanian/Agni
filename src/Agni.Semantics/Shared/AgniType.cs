@@ -43,6 +43,8 @@ public enum TypeKind
     Interface,
 
     ForeignObject,
+
+    Database,
 }
 
 public sealed class AgniType
@@ -66,6 +68,8 @@ public sealed class AgniType
     public static AgniType Text { get; } = new(TypeKind.Text, "Text");
 
     public static AgniType Byte { get; } = new(TypeKind.Byte, "Byte");
+
+    public static AgniType Database { get; } = new(TypeKind.Database, DatabaseTypes.DatabaseName);
 
     public DataTypeSymbol? Data { get; private set; }
 
