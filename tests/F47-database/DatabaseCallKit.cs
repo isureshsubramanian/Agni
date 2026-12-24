@@ -3,9 +3,11 @@ using System.Runtime.Loader;
 using Agni.Core;
 using Agni.Diagnostics;
 using Agni.Emit;
+using Agni.Runtime;
 using Agni.Semantics;
 using Agni.Syntax;
 using Agni.TestRunner;
+using Agni.Tests.DatabaseGroup;
 using Agni.Tests.Functions;
 
 namespace Agni.Tests.Database;
@@ -25,6 +27,11 @@ internal sealed class DatabaseCallKit : IDisposable
             limit: Price?
         }
 
+        record Added {
+            id: Int
+            name: Text
+        }
+
         record NewItem {
             name: Text
             price: SalePrice?
@@ -32,69 +39,21 @@ internal sealed class DatabaseCallKit : IDisposable
 
         """;
 
-    public const string Asked = """
-
-        fn ask_for_user(db: Database, name: Text) -> Database {
-            return db
-        }
-
-        fn ask_with_limit(db: Database, seconds: Int) -> Database {
-            return db
-        }
-
-        async fn ask_open() -> Result<Database, DbError> {
-            return await ask_open()
-        }
-
-        async fn ask_read(db: Database, word: Text, most: Int) -> Result<List<Item>, DbError> {
-            return await ask_read(db, word, most)
-        }
-
-        async fn ask_change_read(db: Database, word: Text, most: Int) -> Result<List<Item>, DbError> {
-            return await ask_change_read(db, word, most)
-        }
-
-        async fn ask_read_one(db: Database, id: Int) -> Result<Item?, DbError> {
-            return await ask_read_one(db, id)
-        }
-
-        async fn ask_change(db: Database, a: Int, b: Float, c: Bool, d: Text, e: Price?, f: Text?, g: List<Int>, h: List<Text>, most: Int) -> Result<Int, DbError> {
-            return await ask_change(db, a, b, c, d, e, f, g, h, most)
-        }
-
-        async fn ask_change_many(db: Database, items: List<NewItem>, most: Int) -> Result<Int, DbError> {
-            return await ask_change_many(db, items, most)
-        }
-
-        """;
-
-    private static readonly SqlCommandText Select = new("select \"x\" where name = $1", "select \"x\" where name = @p1", 1, "select");
-
-    private static readonly SqlCommandText Insert = new("insert into item (name, price) values ($1, $2)", "insert into item (name, price) values (@p1, @p2)", 2, "insert")
-    {
-        InsertTable = "item",
-        InsertColumns = ["name", "price"],
-    };
-
-    private static readonly Dictionary<string, (DatabaseCallKind Kind, SqlCommandText? Command)> Calls = new(StringComparer.Ordinal)
-    {
-        ["ask_for_user"] = (DatabaseCallKind.ForUser, null),
-        ["ask_with_limit"] = (DatabaseCallKind.WithLimit, null),
-        ["ask_open"] = (DatabaseCallKind.Open, null),
-        ["ask_read"] = (DatabaseCallKind.Read, Select),
-        ["ask_change_read"] = (DatabaseCallKind.ChangeRead, Insert),
-        ["ask_read_one"] = (DatabaseCallKind.ReadOne, Select),
-        ["ask_change"] = (DatabaseCallKind.Change, Insert),
-        ["ask_change_many"] = (DatabaseCallKind.ChangeMany, Insert),
-    };
+    public static DatabaseSettings Settings { get; } = new(DatabaseEngine.Postgres, true, null) { IsDescribing = true };
 
     private readonly WriterKit _writer;
     private readonly AssemblyLoadContext _context = new("database calls", isCollectible: true);
 
-    private DatabaseCallKit(WriterKit writer, string programPath)
+    private DatabaseCallKit(WriterKit writer, string programPath, PretendDatabase? pretend)
     {
         _writer = writer;
         ProgramPath = programPath;
+        if (pretend is not null)
+        {
+            Type driver = _context.LoadFromAssemblyPath(typeof(DatabaseDriver).Assembly.Location).GetType(typeof(DatabaseDriver).FullName!, throwOnError: true)!;
+            driver.GetMethod(nameof(DatabaseDriver.Use))!.Invoke(null, ["postgresql", pretend]);
+        }
+
         Program = _context.LoadFromAssemblyPath(programPath);
     }
 
@@ -104,42 +63,41 @@ internal sealed class DatabaseCallKit : IDisposable
 
     public static CoreProgram Lower(string source)
     {
-        CheckedFile file = Checker.Check(Parser.Parse(new SourceFile("shop.agni", Types + source + Asked)));
+        CheckedFile file = Checker.Check(Parser.Parse(new SourceFile("shop.agni", Types + source)), null, Settings);
         Check.True(!file.HasErrors, "the program checks without errors:\n" + DiagnosticText.Format(file.AllDiagnostics));
-        Mark(file);
         return CoreLowering.Lower(file);
     }
 
-    public static void Mark(CheckedFile file)
-    {
-        var found = new Dictionary<SyntaxNode, DatabaseCall>(ReferenceEqualityComparer.Instance);
-        foreach (SyntaxNode node in file.Tree.Root.DescendantNodesAndSelf().Where(static n => n.Kind == SyntaxKind.CallExpression))
-        {
-            if (file.SymbolOf(node) is FunctionSymbol function && Calls.TryGetValue(function.Name, out (DatabaseCallKind Kind, SqlCommandText? Command) call))
-            {
-                SyntaxNode[] given = [.. new CallSyntax(node).Arguments.Select(static a => a.Value)];
-                bool limited = call.Kind is DatabaseCallKind.Read or DatabaseCallKind.Change or DatabaseCallKind.ChangeRead or DatabaseCallKind.ChangeMany;
-                AgniType? row = call.Kind switch
-                {
-                    DatabaseCallKind.Read or DatabaseCallKind.ChangeRead or DatabaseCallKind.ReadOne => function.ReturnType.Element!.Element,
-                    DatabaseCallKind.ChangeMany => function.Parameters[1].Type.Element,
-                    _ => null,
-                };
-                found.Add(node, new DatabaseCall(call.Kind, call.Command, given.FirstOrDefault(), given.Length == 0 ? [] : given[1..(limited ? ^1 : ^0)], limited ? given[^1] : null, row));
-            }
-        }
-
-        typeof(CheckedFile).GetProperty(nameof(CheckedFile.DatabaseCalls))!.SetValue(file, found);
-        typeof(CheckedFile).GetProperty(nameof(CheckedFile.DatabaseSettings))!.SetValue(file, new DatabaseSettings(DatabaseEngine.Postgres, true, null));
-    }
-
-    public static async Task<DatabaseCallKit> CompileAsync(string name, CoreProgram program, CancellationToken cancellationToken)
+    public static async Task<DatabaseCallKit> CompileAsync(string name, CoreProgram program, CancellationToken cancellationToken, PretendDatabase? pretend = null)
     {
         WriterKit writer = await WriterKit.OpenAsync(name, cancellationToken).ConfigureAwait(false);
         Outcome<ProgramWriter> made = CodeGenerator.Generate(program, writer.Catalog, TargetProfiles.Default, name, allowLibrary: true);
         Check.True(made.Succeeded, "the program is written: " + string.Join(" ", made.Problems));
         ProgramFiles files = await made.Value.SaveAsync(writer.Folder, cancellationToken).ConfigureAwait(false);
-        return new DatabaseCallKit(writer, files.ProgramPath);
+        return new DatabaseCallKit(writer, files.ProgramPath, pretend);
+    }
+
+    public static async Task<DatabaseCallKit> ConnectAsync(string name, CoreProgram program, PretendDatabase pretend, CancellationToken cancellationToken)
+    {
+        CoreProgram described = program with { Database = Settings with { Description = new DatabaseDescription(DatabaseEngine.Postgres, true, []) } };
+        DatabaseCallKit kit = await CompileAsync(name, described, cancellationToken, pretend).ConfigureAwait(false);
+        string? previous = Environment.GetEnvironmentVariable("DATABASE_URL");
+        try
+        {
+            Environment.SetEnvironmentVariable("DATABASE_URL", "postgresql://agni_test:test@localhost/agni_calls_test");
+            object? found = await kit.CallAsync("connect_now").ConfigureAwait(false);
+            Check.Equal("connected", (string?)await kit.CallAsync("show_connected", found).ConfigureAwait(false), "the pretend database is open");
+            return kit;
+        }
+        catch
+        {
+            kit.Dispose();
+            throw;
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("DATABASE_URL", previous);
+        }
     }
 
     public static CoreProgram Answering(CoreProgram program) =>

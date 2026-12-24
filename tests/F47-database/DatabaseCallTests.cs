@@ -8,6 +8,7 @@ using Agni.Diagnostics;
 using Agni.Runtime;
 using Agni.Semantics;
 using Agni.TestRunner;
+using Agni.Tests.DatabaseGroup;
 using Agni.Tests.Foundation;
 using Agni.Tests.Functions;
 
@@ -17,43 +18,51 @@ internal static class DatabaseCallTests
 {
     private const string Program = """
         async fn connect(db: Database) -> Result<Database, DbError> {
-            return await ask_open()
+            return await open_database()
         }
 
         async fn find(db: Database, word: Text) -> Result<List<Item>, DbError> {
-            return await ask_read(db, word, 100)
+            return await db.read(sql"select id, name, price, weight, sold, \"limit\" from item where name = $1", word, most: 100)
         }
 
-        async fn add(db: Database, word: Text) -> Result<List<Item>, DbError> {
-            let items = await ask_change_read(db, word, 5)?
-            return Ok(items)
+        async fn add(db: Database, word: Text) -> Result<List<Added>, DbError> {
+            let made: List<Added> = await db.change_read(sql"insert into item (name) values ($1) returning id, name", word, most: 5)?
+            return Ok(made)
         }
 
         async fn one(db: Database, id: Int) -> Result<Item?, DbError> {
-            return await ask_read_one(db, id)
+            return await db.read_one(sql"select id, name, price, weight, sold, \"limit\" from item where id = $1", id)
         }
 
         async fn change(db: Database, a: Int, e: Price?, f: Text?, g: List<Int>, most: Int) -> Result<Int, DbError> {
-            return await ask_change(db, a, 2.5, true, "ann", e, f, g, ["x", "y"], most)
+            return await db.change(sql"update item set price = $1, weight = $2, sold = $3, name = $4, \"limit\" = $5, note = $6 where id in ($7) and name in ($8)", a, 2.5, true, "ann", e, f, g, ["x", "y"], most: most)
         }
 
         async fn change_none(db: Database) -> Result<Int, DbError> {
-            return await ask_change(db, 1, 2.5, false, "", None, None, [], [], 9)
+            let no_price: Price? = None
+            let no_note: Text? = None
+            let ids: List<Int> = []
+            let names: List<Text> = []
+            return await db.change(sql"update item set price = $1, weight = $2, sold = $3, name = $4, \"limit\" = $5, note = $6 where id in ($7) and name in ($8)", 1, 2.5, false, "", no_price, no_note, ids, names, most: 9)
         }
 
         async fn load(db: Database, items: List<NewItem>) -> Result<Int, DbError> {
-            return await ask_change_many(db, items, 1000)
+            return await db.change_many(sql"insert into item (name, price) values ($1, $2)", items, most: 1000)
         }
 
         async fn load_two(db: Database) -> Result<Int, DbError> {
             return await load(db, [NewItem(name: "a", price: Some(5)), NewItem(name: "b", price: None)])
         }
 
-        fn chosen(db: Database) -> Database {
-            return ask_with_limit(ask_for_user(db, "ann"), 120)
+        async fn chosen(db: Database, word: Text) -> Result<List<Item>, DbError> {
+            return await db.for_user("ann").with_limit(120).read(sql"select id, name, price, weight, sold, \"limit\" from item where name = $1", word, most: 100)
         }
 
         fn show_items(found: Result<List<Item>, DbError>) -> Text {
+            return "{found}"
+        }
+
+        fn show_added(found: Result<List<Added>, DbError>) -> Text {
             return "{found}"
         }
 
@@ -77,6 +86,57 @@ internal static class DatabaseCallTests
 
         """;
 
+    private const string Checked = """
+        async fn connect_now() -> Result<Database, DbError> {
+            return await open_database()
+        }
+
+        async fn add_checked() -> Result<List<Item>, DbError> {
+            let db = await open_database()?
+            return await db.change_read(sql"insert into item (name) values ($1) returning id, name, price, weight, sold, \"limit\"", "pen", most: 5)
+        }
+
+        async fn add_in_block() -> Result<Int, DbError> {
+            let db = await open_database()?
+            var seen = 0
+            await transaction db {
+                let found: Result<List<Item>, DbError> = await db.change_read(sql"insert into item (name) values ($1) returning id, name, price, weight, sold, \"limit\"", "pen", most: 5)
+                match found {
+                    Ok(_) => { seen = 2 }
+                    Err(_) => { seen = 1 }
+                }
+            }?
+            return Ok(seen)
+        }
+
+        async fn read_in_block() -> Result<Int, DbError> {
+            let db = await open_database()?
+            var seen = 0
+            await transaction db {
+                let found: Result<List<Item>, DbError> = await db.read(sql"select id, name, price, weight, sold, \"limit\" from item where name = $1", "pen", most: 5)
+                match found {
+                    Ok(_) => { seen = 2 }
+                    Err(_) => { seen = 1 }
+                }
+            }?
+            return Ok(seen)
+        }
+
+        async fn one_in_block() -> Result<Int, DbError> {
+            let db = await open_database()?
+            var seen = 0
+            await transaction db {
+                let found: Result<Item?, DbError> = await db.read_one(sql"select id, name, price, weight, sold, \"limit\" from item where id = $1", 1)
+                match found {
+                    Ok(_) => { seen = 2 }
+                    Err(_) => { seen = 1 }
+                }
+            }?
+            return Ok(seen)
+        }
+
+        """;
+
     private static readonly object?[] Good = [1L, "pen", 100L, 1.5, true, 7L];
 
     [Test]
@@ -95,10 +155,11 @@ internal static class DatabaseCallTests
                 "Err(row 2, column price: the value does not fit SalePrice where value <= 100)"),
             ("a value below the outer rule", "find", "show_items", Rows([2L, "x", -98765L, null, false, null], Good), ["w"],
                 "Err(row 1, column price: the value does not fit Price where value >= 0)"),
-            ("a rule on an optional field", "add", "show_items", Rows(Good, Good, [3L, "x", 1L, null, false, -98765L]), ["w"],
+            ("a rule on an optional field", "find", "show_items", Rows(Good, Good, [3L, "x", 1L, null, false, -98765L]), ["w"],
                 "Err(row 3, column limit: the value does not fit Price where value >= 0)"),
             ("a failure while reading", "find", "show_items", Failed("TooManyRows", "there are more than 100 rows"), ["w"], "Err(there are more than 100 rows)"),
-            ("a failure passed on by ?", "add", "show_items", Failed("Blocked", "try later"), ["w"], "Err(try later)"),
+            ("changed rows without rules", "add", "show_added", Rows([3L, "cup"]), ["w"], "Ok([Added(id: 3, name: \"cup\")])"),
+            ("a failure passed on by ?", "add", "show_added", Failed("Blocked", "try later"), ["w"], "Err(try later)"),
             ("no single row", "one", "show_one", Rows(), [1L], "Ok(None)"),
             ("a single row", "one", "show_one", Rows(Good), [1L], "Ok(Some(" + Pen + "))"),
             ("a single bad row", "one", "show_one", Rows([1L, "x", 101L, null, false, null]), [1L],
@@ -111,6 +172,31 @@ internal static class DatabaseCallTests
         {
             object? found = await kit.CallAsync(row.Function, [row.Answer, .. row.More]).ConfigureAwait(false);
             Check.Equal(row.Expected, (string?)await kit.CallAsync(row.Show, found).ConfigureAwait(false), "the result as text");
+        }))), cancellationToken).ConfigureAwait(false);
+
+        var pretend = new PretendDatabase();
+        using DatabaseCallKit connected = await DatabaseCallKit.ConnectAsync("f47checked", DatabaseCallKit.Lower(Program + Checked), pretend, cancellationToken).ConfigureAwait(false);
+        const string Broken = "row 1, column price: the value does not fit SalePrice where value <= 100";
+        object?[] bad = [1L, "pen", 101L, 1.5, true, 7L];
+        (string Label, string Function, string Show, object?[] Row, bool SaveFails, string Events, string Expected)[] steps =
+        [
+            ("rows that fit are saved", "add_checked", "show_items", Good, false, "open begin commit close", "Ok([" + Pen + "])"),
+            ("a broken rule undoes the change", "add_checked", "show_items", bad, false, "open begin rollback close", "Err(" + Broken + ")"),
+            ("a failed save is the failure", "add_checked", "show_items", Good, true, "open begin commit rollback close",
+                "Err(Saving could not be confirmed. Check the database before retrying.)"),
+            ("a block with rows that fit is saved", "add_in_block", "show_count", Good, false, "open begin commit close", "changed 2"),
+            ("a block with a broken change_read cannot be saved", "add_in_block", "show_count", bad, false, "open begin rollback close", "BadRow: " + Broken),
+            ("a block with a broken read cannot be saved", "read_in_block", "show_count", bad, false, "open begin rollback close", "BadRow: " + Broken),
+            ("a block with a broken read_one cannot be saved", "one_in_block", "show_count", bad, false, "open begin rollback close", "BadRow: " + Broken),
+        ];
+        await RunAsync(steps.Select(step => (step.Label, (Func<Task>)(async () =>
+        {
+            pretend.Read = _ => PretendDatabase.Rows(["id", "name", "price", "weight", "sold", "limit"], step.Row);
+            pretend.SaveError = step.SaveFails ? new InvalidOperationException("not saved") : null;
+            pretend.Events.Clear();
+            object? found = await connected.CallAsync(step.Function).ConfigureAwait(false);
+            Check.Equal(step.Expected, (string?)await connected.CallAsync(step.Show, found).ConfigureAwait(false), "the result as text");
+            Check.Equal(step.Events, string.Join(' ', pretend.Events), "what the database was asked to do");
         }))), cancellationToken).ConfigureAwait(false);
     }
 
@@ -127,7 +213,7 @@ internal static class DatabaseCallTests
             ("a text", "find", ["it's"], "row it's"),
             ("every kind", "change", [1L, some, new AgniSome<string>("t"), numbers, 9L], "row 1|2.5|True|ann|4|t|[7,8]|[x,y]"),
             ("missing values", "change", [1L, new AgniNone<long>(), new AgniNone<string>(), new AgniList<long>(0), 9L], "row 1|2.5|True|ann|none|none|[]|[x,y]"),
-            ("None written in the call", "change_none", [], "row 1|2.5|False||none|none|[]|[]"),
+            ("None and empty lists written in the function", "change_none", [], "row 1|2.5|False||none|none|[]|[]"),
         ];
         await RunAsync(rows.Select(row => (row.Label, (Func<Task>)(async () =>
         {
@@ -146,7 +232,7 @@ internal static class DatabaseCallTests
                     mut items.push(NewItem(name: first, price: if i == 0 { Some(5) } else { None }))
                 }
 
-                return await ask_change_many(db, items, 1000)
+                return await db.change_many(sql"insert into item (name, price) values ($1, $2)", items, most: 1000)
             }
             """;
         using DatabaseCallKit kit = await DatabaseCallKit.CompileAsync("f47rows", DatabaseCallKit.GivingValues(DatabaseCallKit.Lower(Source)), cancellationToken).ConfigureAwait(false);
@@ -161,8 +247,7 @@ internal static class DatabaseCallTests
     [Test]
     private static async Task Every_database_step_is_written_as_working_code(CancellationToken cancellationToken)
     {
-        CoreProgram program = DatabaseCallKit.Lower(Program);
-        program = program with { Functions = [.. program.Functions, .. new[] { CoreDatabaseAction.Begin, CoreDatabaseAction.Save, CoreDatabaseAction.Undo }.Select(Step)] };
+        CoreProgram program = DatabaseCallKit.Lower(Program + Checked);
         using DatabaseCallKit kit = await DatabaseCallKit.CompileAsync("f47steps", program, cancellationToken).ConfigureAwait(false);
         foreach (MethodInfo method in kit.Program.GetTypes().Where(static t => !t.ContainsGenericParameters)
             .SelectMany(static t => t.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
@@ -176,14 +261,16 @@ internal static class DatabaseCallTests
         string[] called = [.. reader.MemberReferences.Select(reader.GetMemberReference)
             .Where(m => m.Parent.Kind == HandleKind.TypeReference && reader.GetString(reader.GetTypeReference((TypeReferenceHandle)m.Parent).Name) == nameof(AgniDatabase))
             .Select(m => reader.GetString(m.Name)).Distinct().Order(StringComparer.Ordinal)];
-        Check.Equal("Begin Change ChangeMany ChangeRead ForUser Open Read Save Undo WithLimit", string.Join(' ', called), "the runtime methods in use");
+        Check.Equal("Begin Change ChangeMany ChangeRead Fail ForUser Open Read Save Undo WithLimit", string.Join(' ', called), "the runtime methods in use");
         var texts = new HashSet<string>(StringComparer.Ordinal);
         for (UserStringHandle handle = MetadataTokens.UserStringHandle(1); !handle.IsNil; handle = reader.GetNextHandle(handle))
         {
             texts.Add(reader.GetUserString(handle));
         }
 
-        foreach (string expected in new[] { "postgresql", "select \"x\" where name = $1", "select \"x\" where name = @p1", "insert", "item", "id:Int", "price:Int", "weight:Float?", "limit:Int?", "sold:Bool" })
+        foreach (string expected in new[] { "postgresql", "select id, name, price, weight, sold, \"limit\" from item where name = $1",
+            "select id , name , price , weight , sold , \"limit\" from item where name = $1", "insert into item ( name , price ) values ( $1 , $2 )",
+            "update item set price = $1 , weight = $2 , sold = $3 , name = $4 , \"limit\" = $5 , note = $6 where id = any ( $7 ) and name = any ( $8 )", "insert", "item", "id:Int", "price:Int", "weight:Float?", "limit:Int?", "sold:Bool" })
         {
             Check.True(texts.Contains(expected), "the program carries the text " + expected);
         }
@@ -197,10 +284,9 @@ internal static class DatabaseCallTests
         {
             string entry = Path.Combine(folder, "app.agni");
             await File.WriteAllTextAsync(entry, "use shop\n\nfn main() {\n    print(\"hi\")\n}\n", cancellationToken).ConfigureAwait(false);
-            await File.WriteAllTextAsync(Path.Combine(folder, "shop.agni"), DatabaseCallKit.Types + Program + DatabaseCallKit.Asked, cancellationToken).ConfigureAwait(false);
-            Agni.Semantics.CheckedProgram modules = await ProgramLoader.LoadAsync(entry, cancellationToken).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(folder, "shop.agni"), DatabaseCallKit.Types + Program, cancellationToken).ConfigureAwait(false);
+            Agni.Semantics.CheckedProgram modules = await ProgramLoader.LoadAsync(entry, cancellationToken, database: DatabaseCallKit.Settings).ConfigureAwait(false);
             Check.True(!modules.HasErrors, DiagnosticText.Format(modules.AllDiagnostics));
-            DatabaseCallKit.Mark(modules.Files["shop"]);
             CoreProgram program = CoreLowering.Lower(modules);
             Check.Equal(DatabaseEngine.Postgres, program.Database!.Engine, "the settings reach the program");
             using DatabaseCallKit kit = await DatabaseCallKit.CompileAsync("app", DatabaseCallKit.Answering(program), cancellationToken).ConfigureAwait(false);
@@ -216,38 +302,35 @@ internal static class DatabaseCallTests
     [Test]
     private static async Task The_interpreter_refuses_and_the_core_form_can_be_read(CancellationToken cancellationToken)
     {
-        CoreProgram program = DatabaseCallKit.Lower(Program + "async fn main() {\n    print(\"before\")\n    let found = await ask_open()\n    print(\"after\")\n}\n");
+        CoreProgram program = DatabaseCallKit.Lower(Program + Checked + "async fn main() {\n    print(\"before\")\n    let found = await open_database()\n    print(\"after\")\n}\n");
         using var output = new StringWriter { NewLine = "\n" };
         CoreRunResult run = await CoreInterpreter.RunMainAsync(program, output, null, cancellationToken).ConfigureAwait(false);
         Check.Equal(CoreRunOutcome.DatabaseCall, run.Outcome, "the outcome");
         Check.Equal(CoreDatabaseNames.NotInterpreted, run.StopMessage, "the message");
         Check.Equal("before\n", output.ToString(), "what was printed");
-        (string Function, string Part)[] rows =
+        (string Function, string Part, bool Present)[] rows =
         [
-            ("connect", "(await (database-call Open))"),
-            ("find", "(await (database-call Read \"select \\\"x\\\" where name = $1\" [id:Int, name:Text, price:Int, weight:Float?, sold:Bool, limit:Int?] db $t1 100))"),
-            ("one", "$t1 1))"),
-            ("chosen", "(database WithLimit $t1 120)"),
-            ("chosen", "(database ForUser db \"ann\")"),
+            ("connect", "(await (database-call Open))", true),
+            ("find", "(await (database-call Read \"select id, name, price, weight, sold, \\\"limit\\\" from item where name = $1\" [id:Int, name:Text, price:Int, weight:Float?, sold:Bool, limit:Int?] db $t1 100))", true),
+            ("one", "$t1 1))", true),
+            ("chosen", "(database WithLimit $t1 120)", true),
+            ("chosen", "(database ForUser db \"ann\")", true),
+            ("find", "(database Fail ", false),
+            ("add", "(database-call Begin", false),
+            ("add", "(database-call Save", false),
+            ("add_checked", "(database-call Begin", true),
+            ("add_checked", "(database-call Save", true),
+            ("add_checked", "(database-call Undo", true),
+            ("add_checked", "(database Fail ", false),
+            ("add_in_block", "(database Fail ", true),
+            ("read_in_block", "(database Fail ", true),
+            ("one_in_block", "(database Fail ", true),
         ];
-        foreach ((string function, string part) in rows)
+        foreach ((string function, string part, bool present) in rows)
         {
-            Check.Contains(part, CoreKit.Printed(program, function));
+            string printed = CoreKit.Printed(program, function);
+            Check.True(printed.Contains(part, StringComparison.Ordinal) == present, $"{function} {(present ? "has" : "does not have")} {part}:\n{printed}");
         }
-    }
-
-    private static CoreFunction Step(CoreDatabaseAction action)
-    {
-        TextSpan at = default;
-        var database = new CoreLocal(0, "db", CoreType.Database, CoreLocalKind.Parameter, at);
-        CoreType type = action == CoreDatabaseAction.Begin ? CoreType.DatabaseOpening : CoreType.DatabaseAnswer;
-        var answer = new CoreLocal(1, "answer", type, CoreLocalKind.Let, at);
-        return new CoreFunction("step_" + action, CoreFunctionKind.Function, false, [database], type, [database, answer],
-        [
-            new CoreSet(answer, new CoreAwait(new CoreDatabaseCall(action, null, new CoreRead(database, at), null, null, type, at), at), at),
-            new CoreJump(CoreJumpKind.Return, null, new CoreRead(answer, at), at),
-        ], at, at)
-        { IsAsync = true };
     }
 
     private static DatabaseAnswer Rows(params object?[][] rows) => new() { Rows = rows };

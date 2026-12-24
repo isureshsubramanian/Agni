@@ -511,7 +511,7 @@ internal sealed partial class FileChecker
 
         AgniType valueType = value is null ? AgniType.Error
             : broken ? CheckBrokenValue(value)
-            : ignored || nothingDeclared ? CheckValueOrNothing(value)
+            : ignored || nothingDeclared ? CheckValueOrNothing(value, nothingDeclared ? null : declared)
             : value.Kind == SyntaxKind.ListExpression && declared?.Kind == TypeKind.List && typeReference is not null
                 ? Record(value, IsBroken(value) ? AgniType.Error : CheckListLiteral(value, declared, typeReference))
                 : CheckValue(value, declared);

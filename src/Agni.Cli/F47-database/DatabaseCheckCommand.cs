@@ -40,7 +40,7 @@ internal static class DatabaseCheckCommand
                     {
                         if (connection is null || failure is not null)
                         {
-                            diagnostics.Add(At(DiagnosticCodes.DatabaseCheckConnection, entry));
+                            diagnostics.Add(NotConnected(entry, failure));
                         }
                         else
                         {
@@ -71,7 +71,7 @@ internal static class DatabaseCheckCommand
                 catch (Exception exception) when (exception is DbException or IOException or InvalidOperationException or TimeoutException)
                 {
                     stop.ThrowIfCancellationRequested();
-                    diagnostics.Add(At(DiagnosticCodes.DatabaseCheckConnection, entry));
+                    diagnostics.Add(NotConnected(entry, null));
                 }
 
                 if (diagnostics.All(static d => d.Severity != Severity.Error) && problems.Count == 0)
@@ -263,6 +263,12 @@ internal static class DatabaseCheckCommand
             File.Delete(temporary);
         }
     }
+
+    private static Diagnostic NotConnected(SourceFile file, DatabaseFailure? failure) =>
+        new(DiagnosticCodes.DatabaseCheckConnection.Code, Severity.Error,
+            failure is null ? "The connection to the database was lost while checking. Run the command again."
+                : $"Agni could not open the database that DATABASE_URL names ({failure.Kind}). {failure.Message}",
+            new SourceLocation(file, new TextSpan(0, 0)));
 
     private static Diagnostic At(DiagnosticCodeInfo code, SourceFile file) =>
         new(code.Code, Severity.Error, code.Explanation, new SourceLocation(file, new TextSpan(0, 0)));

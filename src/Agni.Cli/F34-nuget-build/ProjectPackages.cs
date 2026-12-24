@@ -244,8 +244,14 @@ internal sealed class ProjectPackages
     private static int RidOrder(string rid) => Array.IndexOf(RidsHere, rid);
 
     private static readonly string[] RidsHere = OperatingSystem.IsWindows()
-        ? [RuntimeInformation.RuntimeIdentifier, "win", "any"]
-        : [RuntimeInformation.RuntimeIdentifier, OperatingSystem.IsMacOS() ? "osx" : "linux", "unix", "any"];
+        ? [RuntimeInformation.RuntimeIdentifier, "win-" + Processor, "win", "any"]
+        : OperatingSystem.IsMacOS()
+            ? [RuntimeInformation.RuntimeIdentifier, "osx-" + Processor, "osx", "unix", "any"]
+            : RuntimeInformation.RuntimeIdentifier.Contains("musl", StringComparison.Ordinal)
+                ? [RuntimeInformation.RuntimeIdentifier, "linux-musl-" + Processor, "linux", "unix", "any"]
+                : [RuntimeInformation.RuntimeIdentifier, "linux-" + Processor, "linux", "unix", "any"];
+
+    private static string Processor => RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
 
     private static bool UsedForContracts(RestoredPackage package, IReadOnlyList<string> used,
         Dictionary<string, RestoredPackage> packages) =>

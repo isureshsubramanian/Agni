@@ -158,12 +158,6 @@ internal sealed partial class FunctionLowerer
 
     private void AddValue(SyntaxNode node, CoreRead values, List<CoreStatement> into)
     {
-        if (Unwrap(node) is { Kind: SyntaxKind.NameExpression } name && string.Equals(TextOf(name), BuiltInTypes.None, StringComparison.Ordinal))
-        {
-            into.Add(AddTo(values, node.Span));
-            return;
-        }
-
         CoreExpression value = LowerValue(node, into);
         AddValue(value.Type.Kind == CoreTypeKind.Choice ? Hold(value, node.Span, into) : value, node, values, into);
     }

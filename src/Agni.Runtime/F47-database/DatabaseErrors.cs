@@ -37,6 +37,11 @@ internal static class DatabaseErrors
             return new("TimeLimit", "The time limit was reached. Try again or allow more time.");
         }
 
+        if (error is TypeInitializationException or DllNotFoundException or EntryPointNotFoundException)
+        {
+            return new("CannotConnect", "The database driver could not be loaded here. Add it again with agni add, and copy the whole output folder with the program.");
+        }
+
         for (Exception? inner = error; inner is not null; inner = inner.InnerException)
         {
             if (inner is AuthenticationException || inner.GetType().Namespace == "Npgsql" && inner.Message.Contains("SSL", StringComparison.OrdinalIgnoreCase))

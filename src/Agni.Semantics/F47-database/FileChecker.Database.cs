@@ -7,7 +7,7 @@ namespace Agni.Semantics;
 internal sealed partial class FileChecker
 {
     private const ulong ManyRows = 100_000;
-    private const string CheckCommand = "agni database check";
+    private const string CheckCommand = "agni database check name.agni";
 
     private readonly Dictionary<SyntaxNode, DatabaseCall> _databaseCalls = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SyntaxNode, DatabaseCommandUse> _databaseCommands = new(ReferenceEqualityComparer.Instance);
