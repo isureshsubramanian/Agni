@@ -444,6 +444,10 @@ internal sealed partial class CoreMachine
             case CoreOperation.TextLength or CoreOperation.TextPart or CoreOperation.TextAt
                 or CoreOperation.TextContains or CoreOperation.TextStartsWith or CoreOperation.TextEndsWith:
                 return ApplyText(primitive, a);
+            case CoreOperation.TextTrim or CoreOperation.TextToUpper or CoreOperation.TextToLower or CoreOperation.TextFind
+                or CoreOperation.TextSplit or CoreOperation.TextLines or CoreOperation.TextReplace or CoreOperation.TextJoin
+                or CoreOperation.TextToInt or CoreOperation.TextToFloat:
+                return ApplyTextFunction(primitive, a);
             case CoreOperation.TaskStart or CoreOperation.DeepShare:
                 return ApplyParallel(primitive, a);
             default:

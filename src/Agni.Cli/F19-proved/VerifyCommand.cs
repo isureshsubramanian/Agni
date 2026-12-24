@@ -737,6 +737,7 @@ internal static class VerifyCommand
             CoreOperation.RemainderInt => " cannot divide by zero",
             CoreOperation.ShiftLeft or CoreOperation.ShiftRight => " has a count from 0 to 63",
             CoreOperation.TextPart or CoreOperation.TextAt => " stays inside the text",
+            CoreOperation.TextSplit or CoreOperation.TextReplace => " never looks for an empty text",
             CoreOperation.ListSlice or CoreOperation.ListGet or CoreOperation.ListSet => " stays inside the list",
             _ => " cannot overflow",
         };

@@ -254,6 +254,10 @@ internal sealed partial class Walker
             case CoreOperation.TextLength or CoreOperation.TextPart or CoreOperation.TextAt
                 or CoreOperation.TextContains or CoreOperation.TextStartsWith or CoreOperation.TextEndsWith:
                 return TextLibrary(primitive, values, path, promise);
+            case CoreOperation.TextTrim or CoreOperation.TextToUpper or CoreOperation.TextToLower or CoreOperation.TextFind
+                or CoreOperation.TextSplit or CoreOperation.TextLines or CoreOperation.TextReplace or CoreOperation.TextJoin
+                or CoreOperation.TextToInt or CoreOperation.TextToFloat:
+                return TextFunction(primitive, values, path, promise);
             case CoreOperation.CallValue:
                 ForgetAllKeepers(path);
                 return Limited(Limits.FunctionValue, primitive.Type, "value", path);

@@ -741,6 +741,14 @@ Items run at the same time, so they share only values that cannot change:
 | `t.length` | counts Unicode code points in a Text. A one-code-point emoji or `"é"` counts as 1; a flag or a joined emoji counts each of its code points. An `e` followed by a separate accent counts as 2. Counting takes longer for long text |
 | `t[a..b]`, `t[i]` | gives the Text from `a` up to but excluding `b`, or one character at `i`. Positions count code points from zero. The program stops outside `0 <= a <= b <= t.length` or `0 <= i < t.length` |
 | `t.contains(part)`, `t.starts_with(prefix)`, `t.ends_with(suffix)` | gives a Bool using exact matching, with no case or accent rules. Every Text contains, starts with, and ends with `""` |
+| `t.split(separator)` | gives a `List<Text>` of the pieces between separators. Empty pieces are kept: `"a,,b".split(",")` is `["a", "", "b"]`, and splitting `""` gives `[""]`. An empty separator is refused (`AGNI2052`) or stops the program |
+| `t.lines()` | gives a `List<Text>` of the lines, ended by `\n` or `\r\n`, without the line ends. No extra empty line at the end; `""` gives `[]` |
+| `parts.join(separator)` | joins a `List<Text>` into one Text with the separator between items |
+| `t.trim()` | removes all blank characters (spaces, tabs, line ends and other Unicode blanks) at both ends |
+| `t.find(part)` | gives an `Int?`: `Some(place)` of the first match, counted in code points from zero, or `None`. `t.find("")` is `Some(0)` |
+| `t.replace(part, replacement)` | replaces every match, left to right. An empty `part` is refused (`AGNI2052`) or stops the program |
+| `t.to_upper()`, `t.to_lower()` | capital or small letters, the same on every machine. Each character changes into one character, so the length stays and `"straße"` becomes `"STRAßE"` |
+| `t.to_int()`, `t.to_float()` | reads a number: `Result<Int, Text>` or `Result<Float, Text>`. `"abc".to_int()` is `Err("'abc' is not a whole number")`. Spaces, commas, `NaN` and `Infinity` are refused, so use `t.trim()` first; `"1.5"`, `".5"`, `"1."` and `"1e3"` are decimals. A number too big gives `Err` |
 | `compare_text(a, b)` | -1 when `a` comes first, 0 when equal, 1 when `b` comes first; by Unicode code point on every machine, so `"Zebra"` comes before `"apple"` |
 | `sort(xs)` | gives a new list of an `Ordered` item type in ascending order, keeping the order of equal items; Float NaNs go to the end. The prover treats the result as a fresh list with ordinary length bounds. Promises that depend on what sorting did, such as ordering or preserving the input items, can stay `not sure` |
 | `is_sorted(xs)` | true when adjacent items in a list with an `Ordered` item type are in ascending order; false for any list that holds a Float NaN (see "Named properties" in `PROOFS.md`) |
@@ -748,18 +756,9 @@ Items run at the same time, so they share only values that cannot change:
 
 `.round()` rounds to the nearest Int, with halves away from zero. The program stops if the rounded value falls outside the Int range or the input is NaN or infinite. When Agni proves the result fits, the compiled program leaves out that check, as it does for proved whole-number overflow checks; the interpreter checks every round.
 
-Lists, maps and sets have their own: `xs.length`, `xs[i]`, `xs[a..b]`, `mut xs.push(item)`,
-`xs.contains(item)`, `xs.get(i)`, `mut xs.set(i, item)`, `m.get(key)`, `mut m.set(key, value)`,
-`m.contains(key)`, `m.length`, `Set(xs)`, `s.contains(item)`, `s.length`, `mut s.add(item)`, `mut s.remove(item)` (see
-"Lists, maps and generic functions"). Text functions such as `find`, `split`, `trim`, and
-`to_upper` are unavailable (`AGNI1108`). Files and more are reached only through `foreign`.
+Lists, maps and sets have their own: `xs.length`, `xs[i]`, `xs[a..b]`, `mut xs.push(item)`, `xs.contains(item)`, `xs.get(i)`, `mut xs.set(i, item)`, `m.get(key)`, `mut m.set(key, value)`, `m.contains(key)`, `m.length`, `Set(xs)`, `s.contains(item)`, `s.length`, `mut s.add(item)`, `mut s.remove(item)` (see "Lists, maps and generic functions"). Files and more are reached only through `foreign`.
 
-Text received from .NET replaces each unpaired UTF-16 surrogate with U+FFFD. Valid surrogate
-pairs stay intact. Every Text therefore holds only Unicode scalar values. Agni rejects source escapes in the
-range `\u{D800}` through `\u{DFFF}` with `AGNI1005`.
-Join Text values by inserting them in `"{a}{b}"`. The joined length equals
-`a.length + b.length`.
-
+Text received from .NET replaces each unpaired UTF-16 surrogate with U+FFFD. Valid surrogate pairs stay intact. Every Text therefore holds only Unicode scalar values. Agni rejects source escapes in the range `\u{D800}` through `\u{DFFF}` with `AGNI1005`. Join Text values by inserting them in `"{a}{b}"`. The joined length equals `a.length + b.length`.
 
 ## Examples
 

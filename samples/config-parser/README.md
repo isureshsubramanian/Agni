@@ -20,8 +20,8 @@ never closed, an unknown escape, text after a closing quote, and a key set twice
 
 | File | Shows |
 |---|---|
-| `text_scan.agni` | Text helpers that work by position. Each one promises its result stays inside the text (`ensures result >= start and result <= line.length`), proved with loop `invariant` and `decreases` lines. `word_count` promises at most `(n + 1) / 2` words in `n` characters. |
-| `config.agni` | A `choice` of problems, records, `Result<List<Entry>, List<ParseError>>`, a `Map` to find duplicate keys, `?` to pass a failure on, and an `ensures match result { ... }` promise about a `Result`. The line number is a range type (`LineNumber`), and the `requires text.length < 1000000` on `parse_config` lets `agni verify` prove every line number fits it. |
+| `text_scan.agni` | Text helpers with bounded results. `split_lines` gives at most one line more than the text has characters, and `word_count` at most `(n + 1) / 2` words in `n` characters, both proved with loop `invariant` and `decreases` lines. |
+| `config.agni` | A `choice` of problems, records, `Result<List<Entry>, List<ParseError>>`, a `Map` to find duplicate keys, `?` to pass a failure on, and an `ensures match result { ... }` promise about a `Result`. `parse_line` uses the built-in `trim`, `find` and `starts_with`; from what proofs know about them, Agni proves that the key is shorter than the line. The line number is a range type (`LineNumber`), and the `requires text.length < 1000000` on `parse_config` lets `agni verify` prove every line number fits it. |
 | `main.agni` | Reading files through `foreign "System.IO.File"` with `Result<Text, ForeignError>`, and checking the text length before calling `parse_config`, so that call is proved too. |
 
 Every promise, loop promise, index, arithmetic check and range fit check in the program is

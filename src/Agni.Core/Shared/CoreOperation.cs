@@ -99,6 +99,17 @@ public enum CoreOperation
     KeeperSet,
     KeeperEnter,
     KeeperLeave,
+
+    TextTrim,
+    TextToUpper,
+    TextToLower,
+    TextFind,
+    TextSplit,
+    TextLines,
+    TextReplace,
+    TextJoin,
+    TextToInt,
+    TextToFloat,
 }
 
 public static class CoreOperations
@@ -107,7 +118,8 @@ public static class CoreOperations
         CoreOperation.AddInt or CoreOperation.SubtractInt or CoreOperation.MultiplyInt
         or CoreOperation.DivideInt or CoreOperation.RemainderInt or CoreOperation.NegateInt
         or CoreOperation.RoundToInt or CoreOperation.ListGet or CoreOperation.ListSlice or CoreOperation.ListSet or CoreOperation.CallValue
-        or CoreOperation.TextPart or CoreOperation.TextAt or CoreOperation.SequenceToList or CoreOperation.TaskStart;
+        or CoreOperation.TextPart or CoreOperation.TextAt or CoreOperation.SequenceToList or CoreOperation.TaskStart
+        or CoreOperation.TextSplit or CoreOperation.TextReplace;
 
     public static bool HasEffect(CoreOperation operation) => operation is CoreOperation.Print or CoreOperation.CallValue or CoreOperation.FirstVisit
         or CoreOperation.SequenceToList or CoreOperation.TaskStart or CoreOperation.KeeperMake or CoreOperation.KeeperSet
@@ -120,11 +132,12 @@ public static class CoreOperations
             or CoreOperation.IntToFloat or CoreOperation.RoundToInt or CoreOperation.ByteToInt or CoreOperation.TextOf or CoreOperation.Print
             or CoreOperation.QuoteText or CoreOperation.ListLength or CoreOperation.MapLength or CoreOperation.MapKeys
             or CoreOperation.SetMake or CoreOperation.SetLength or CoreOperation.SetItems or CoreOperation.HashItem or CoreOperation.TextLength
-            or CoreOperation.TaskStart or CoreOperation.DeepShare => 1,
+            or CoreOperation.TaskStart or CoreOperation.DeepShare or CoreOperation.TextTrim or CoreOperation.TextToUpper or CoreOperation.TextToLower
+            or CoreOperation.TextLines or CoreOperation.TextToInt or CoreOperation.TextToFloat => 1,
         CoreOperation.Concat or CoreOperation.ListMake or CoreOperation.MapMake or CoreOperation.CaptureMake or CoreOperation.CallValue
             or CoreOperation.KeeperMake or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave => -1,
-        CoreOperation.ListSlice or CoreOperation.MapSet or CoreOperation.ListSet or CoreOperation.TextAt or CoreOperation.KeeperSet => 3,
-        CoreOperation.TextPart => 4,
+        CoreOperation.ListSlice or CoreOperation.MapSet or CoreOperation.ListSet or CoreOperation.TextAt or CoreOperation.KeeperSet or CoreOperation.TextSplit => 3,
+        CoreOperation.TextPart or CoreOperation.TextReplace => 4,
         CoreOperation.ListSameItems => 4,
         _ => 2,
     };
@@ -150,6 +163,8 @@ public static class CoreOperations
         CoreOperation.GreaterEqual => ">=",
         CoreOperation.Not => "not",
         CoreOperation.RoundToInt => ".round()",
+        CoreOperation.TextSplit => ".split()",
+        CoreOperation.TextReplace => ".replace()",
         _ => operation.ToString(),
     };
 }

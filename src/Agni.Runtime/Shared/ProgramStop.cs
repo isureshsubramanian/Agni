@@ -24,6 +24,7 @@ public static class ProgramStop
             StopKind.DivisionByZero => "division by zero",
             StopKind.IndexOutOfRange => "list index out of range",
             StopKind.TextIndexOutOfRange => "text index out of range",
+            StopKind.EmptyTextToFind => "the text to look for is empty",
             StopKind.AbsentValue => "unwrapped an absent value",
             StopKind.DecimalDoesNotFit => "decimal does not fit in a whole number",
             StopKind.AssertFailed => "assert failed",

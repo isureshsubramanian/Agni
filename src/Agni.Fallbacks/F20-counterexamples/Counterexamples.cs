@@ -22,6 +22,8 @@ public static class Counterexamples
 
     public const string TextIndexPhrase = "text index out of range";
 
+    public const string EmptyTextPhrase = "the text to look for is empty";
+
     public const string ListIndexPhrase = "list index out of range";
 
     public const int MostListItems = 1_000;
@@ -769,7 +771,9 @@ internal sealed partial class Replay
 
         if (obligation.Kind == ObligationKind.TextInRange)
         {
-            return stop.EndsWith(at, StringComparison.Ordinal) && string.Equals(StopReason.Key(stop), Counterexamples.TextIndexPhrase, StringComparison.Ordinal);
+            return stop.EndsWith(at, StringComparison.Ordinal) && string.Equals(StopReason.Key(stop),
+                obligation.Operation is { Operation: CoreOperation.TextSplit or CoreOperation.TextReplace } ? Counterexamples.EmptyTextPhrase : Counterexamples.TextIndexPhrase,
+                StringComparison.Ordinal);
         }
 
         if (obligation.Kind == ObligationKind.ListInRange)

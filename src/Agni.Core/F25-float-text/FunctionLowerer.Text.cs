@@ -29,6 +29,11 @@ internal sealed partial class FunctionLowerer
         var parts = new List<Lowered> { LowerPart(access.Target) };
         parts.AddRange(syntax.Arguments.Select(a => LowerPart(a.Value)));
         List<CoreExpression> values = Combine(parts, into);
+        if (TextFunctions.All.Contains(function))
+        {
+            return LowerTextFunction(call, function, values, access.Name.Span);
+        }
+
         CoreOperation operation = function == TextMethods.Contains ? CoreOperation.TextContains
             : function == TextMethods.StartsWith ? CoreOperation.TextStartsWith
             : CoreOperation.TextEndsWith;

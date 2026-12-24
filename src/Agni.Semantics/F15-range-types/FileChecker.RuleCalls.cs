@@ -38,7 +38,9 @@ internal sealed partial class FileChecker
                 if (operation.Span.Start < arithmeticOffset)
                 {
                     arithmeticOffset = operation.Span.Start;
-                    arithmetic = $"{function.Name} could {(operation.Kind is TokenKind.LessLess or TokenKind.GreaterGreater ? "use an out-of-range shift count" : "overflow or divide by zero")} at line {_tree.File.GetLine(operation.Span.Start)}; add the guard {guard}";
+                    arithmetic = operation.Kind == TokenKind.Name
+                        ? $"{function.Name} could look for an empty text at line {_tree.File.GetLine(operation.Span.Start)}; {(guard.Length > 0 ? "add the guard " + guard : "write the text to look for in quotes")}"
+                        : $"{function.Name} could {(operation.Kind is TokenKind.LessLess or TokenKind.GreaterGreater ? "use an out-of-range shift count" : "overflow or divide by zero")} at line {_tree.File.GetLine(operation.Span.Start)}; add the guard {guard}";
                 }
             });
             foreach (SyntaxNode node in declaration.DescendantNodesAndSelf())

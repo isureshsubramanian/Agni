@@ -26,7 +26,7 @@ internal static class Completion
 
     private const int TypeItem = 22;
 
-    private static readonly string[] CollectionMethods = ["push", "get", "set", "contains", "add", "remove"];
+    private static readonly string[] CollectionMethods = ["push", "get", "set", "contains", "add", "remove", "join"];
 
     private static readonly string[] CollectionTypeNames = [CollectionTypes.ListName, CollectionTypes.MapName, CollectionTypes.SetName, BuiltIns.SeqName, "Result"];
 

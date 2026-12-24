@@ -38,6 +38,8 @@ public enum StopKind
 
     TooLarge = 17,
 
+    EmptyTextToFind = 18,
+
     RequiresBroken = 20,
 
     EnsuresBroken = 21,

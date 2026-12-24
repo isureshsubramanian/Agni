@@ -103,6 +103,22 @@ fn read_quoted(line: Text, start: Int) -> Result<Quoted, Problem>
     return Err(UnclosedQuote)
 }
 
+// Reads what follows the equals sign: a quoted setting, or plain words up to a comment.
+fn read_setting(written: Text) -> Result<Text, Problem> {
+    if written.length > 0 and written[0] == "\"" {
+        let quoted = read_quoted(written, 0)?
+        let after = written[quoted.stop..written.length].trim()
+        if after.length > 0 and not after.starts_with("#") {
+            return Err(TextAfterQuote)
+        }
+        return Ok(quoted.content)
+    }
+    return match written.find("#") {
+        Some(hash) => Ok(written[0..hash].trim())
+        None => Ok(written)
+    }
+}
+
 // Reads one line: Ok(None) for a blank line or a comment, Ok(Some(pair)) for a setting.
 fn parse_line(line: Text) -> Result<Pair?, Problem>
     ensures match result {
@@ -110,38 +126,24 @@ fn parse_line(line: Text) -> Result<Pair?, Problem>
         else => true
     }
 {
-    let start = text_scan.skip_spaces(line, 0)
-    if start == line.length {
+    let content = line.trim()
+    if content == "" or content.starts_with("#") or content.starts_with(";") {
         return Ok(None)
     }
-    let first = line[start]
-    if first == "#" or first == ";" {
-        return Ok(None)
-    }
-    let equals = text_scan.find_char(line, "=", start)
-    if equals == line.length {
-        return Err(MissingEquals)
-    }
-    let key_end = text_scan.trim_end(line, start, equals)
-    if key_end == start {
-        return Err(EmptyKey)
-    }
-    let key = line[start..key_end]
-    if not is_key(key) {
-        return Err(BadKey(key: key))
-    }
-    let setting_start = text_scan.skip_spaces(line, equals + 1)
-    if setting_start < line.length and line[setting_start] == "\"" {
-        let quoted = read_quoted(line, setting_start)?
-        let after = text_scan.skip_spaces(line, quoted.stop)
-        if after < line.length and line[after] != "#" {
-            return Err(TextAfterQuote)
+    match content.find("=") {
+        Some(equals) => {
+            let key = content[0..equals].trim()
+            if key == "" {
+                return Err(EmptyKey)
+            }
+            if not is_key(key) {
+                return Err(BadKey(key: key))
+            }
+            let setting = read_setting(content[equals + 1..content.length].trim())?
+            return Ok(Some(Pair(key: key, setting: setting)))
         }
-        return Ok(Some(Pair(key: key, setting: quoted.content)))
+        None => return Err(MissingEquals)
     }
-    let hash = text_scan.find_char(line, "#", setting_start)
-    let setting_end = text_scan.trim_end(line, setting_start, hash)
-    return Ok(Some(Pair(key: key, setting: line[setting_start..setting_end])))
 }
 
 // Reads a whole config. Gives every setting in file order, or every problem found.
@@ -203,9 +205,7 @@ fn needs_quotes(setting: Text) -> Bool
     if setting.length == 0 {
         return true
     }
-    let first = setting[0]
-    let last = setting[setting.length - 1]
-    if first == " " or first == "\t" or last == " " or last == "\t" or first == "\"" {
+    if setting.trim() != setting or setting.starts_with("\"") {
         return true
     }
     return setting.contains("#") or setting.contains("\"") or setting.contains("\\")

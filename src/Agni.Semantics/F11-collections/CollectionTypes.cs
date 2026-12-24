@@ -26,6 +26,8 @@ public enum CollectionOperation
     SetContains,
 
     SetMake,
+
+    ListJoin,
 }
 
 public static class CollectionTypes
@@ -37,6 +39,8 @@ public static class CollectionTypes
     public const string SetName = "Set";
 
     public const string LengthName = "length";
+
+    public const string JoinName = "join";
 
     private static readonly Lock Gate = new();
     private static readonly ConditionalWeakTable<AgniType, AgniType> Lists = new();
@@ -148,7 +152,7 @@ public static class CollectionTypes
         return type.Plain.Kind is TypeKind.IntType or TypeKind.Text or TypeKind.Byte or TypeKind.Bool or TypeKind.Error;
     }
 
-    public static bool IsMethodName(string name) => name is "push" or "contains" or "get" or "set" or "add" or "remove";
+    public static bool IsMethodName(string name) => name is "push" or "contains" or "get" or "set" or "add" or "remove" or JoinName;
 
     public static FunctionSymbol? FindMethod(AgniType receiver, string name)
     {
@@ -177,6 +181,7 @@ public static class CollectionTypes
         {
             TypeKind.Map => "'.get(key)', 'mut .set(key, value)', '.contains(key)' and '.length'",
             TypeKind.Set => "'.contains(item)' and '.length'",
+            TypeKind.List when TextMethods.IsText(receiver.Element!) => "'mut .push(item)', '.get(i)', 'mut .set(i, item)', '.contains(item)', '.join(separator)', '.length', '[i]' and '[a..b]'",
             _ => "'mut .push(item)', '.get(i)', 'mut .set(i, item)', '.contains(item)', '.length', '[i]' and '[a..b]'",
         };
     }
@@ -307,6 +312,11 @@ public static class CollectionTypes
             methods.Add("contains", Method("contains", [("item", item)], AgniType.Bool, CollectionOperation.ListContains, changes: false));
             methods.Add("get", Method("get", [("index", AgniType.IntType)], BuiltInTypes.OptionOf(item), CollectionOperation.ListGet, changes: false));
             methods.Add("set", Method("set", [("index", AgniType.IntType), ("item", item)], AgniType.Nothing, CollectionOperation.ListSet, changes: true));
+            if (TextMethods.IsText(item))
+            {
+                methods.Add(JoinName, Method(JoinName, [("separator", AgniType.Text)], AgniType.Text, CollectionOperation.ListJoin, changes: false));
+            }
+
             return methods;
         }
 
