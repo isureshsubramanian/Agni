@@ -196,10 +196,13 @@ internal static class RecordsCheckTests
     }
 
     [Test]
-    private static async Task A_choice_needs_at_least_one_case(CancellationToken cancellationToken)
+    private static async Task Small_mistakes_in_records_and_choices_are_refused(CancellationToken cancellationToken)
     {
         await Task.Yield();
         RejectedWith("choice Empty {\n}\n", DiagnosticCodes.ChoiceWithoutCases);
+        RejectedWith(Line + "fn main() {\n    let tea = Line(name: \"tea\", cents: 1)\n    tea.cents = 2\n}\n", DiagnosticCodes.CannotChange);
+        RejectedWith(Line + "fn main() {\n    var tea = Line(name: \"tea\", cents: 1)\n    tea.cents = \"two\"\n}\n", DiagnosticCodes.TypeMismatch);
+        RejectedWith("record line {\n    name: Text\n}\n", DiagnosticCodes.NameStyle);
     }
 
     [Test]
@@ -273,14 +276,6 @@ internal static class RecordsCheckTests
     }
 
     [Test]
-    private static async Task Only_fields_of_var_variables_can_change(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        RejectedWith(Line + "fn main() {\n    let tea = Line(name: \"tea\", cents: 1)\n    tea.cents = 2\n}\n", DiagnosticCodes.CannotChange);
-        RejectedWith(Line + "fn main() {\n    var tea = Line(name: \"tea\", cents: 1)\n    tea.cents = \"two\"\n}\n", DiagnosticCodes.TypeMismatch);
-    }
-
-    [Test]
     private static async Task Cases_without_fields_are_written_without_brackets(CancellationToken cancellationToken)
     {
         await Task.Yield();
@@ -289,13 +284,6 @@ internal static class RecordsCheckTests
         Check.True(ApplySafeFixes(file).Contains("let d = Dot\n", StringComparison.Ordinal), "brackets removed");
         RejectedWith(Shapes + "fn main() {\n    let c = Circle\n    print(\"{c}\")\n}\n", DiagnosticCodes.FieldsNotGiven);
         RejectedWith(Shapes + "fn main() {\n    let c = Shape\n    print(\"{c}\")\n}\n", DiagnosticCodes.UnknownCase);
-    }
-
-    [Test]
-    private static async Task Record_and_case_names_start_with_a_capital(CancellationToken cancellationToken)
-    {
-        await Task.Yield();
-        RejectedWith("record line {\n    name: Text\n}\n", DiagnosticCodes.NameStyle);
     }
 
     [Test]

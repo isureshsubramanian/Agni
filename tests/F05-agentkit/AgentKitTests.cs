@@ -7,8 +7,21 @@ namespace Agni.Tests.AgentKit;
 internal static class AgentKitTests
 {
     [Test(Smoke = true)]
-    private static Task Basic_greeting_examples_match_their_recordings(CancellationToken cancellationToken) =>
-        ExamplesMatchRecordingsAsync(["hello", "greeting"], cancellationToken);
+    private static Task Basic_examples_match_their_recordings(CancellationToken cancellationToken) =>
+        ExamplesMatchRecordingsAsync(["hello", "greeting", "temperature", "quantities", "bits"], cancellationToken);
+
+    [Test]
+    private static Task Other_examples_match_their_recordings(CancellationToken cancellationToken) =>
+        ExamplesMatchRecordingsAsync(
+            [
+                "fizz_buzz", "collatz", "largest", "sum_to",
+                "factorial", "gcd", "primes", "maths",
+                "grades", "lookup", "shapes", "shopping",
+                "ignore_result", "ownership", "waiting",
+                "exit_code", "stopped", "promises",
+                "doubling", "sum_list",
+            ],
+            cancellationToken);
 
     private static async Task ExamplesMatchRecordingsAsync(string[] names, CancellationToken cancellationToken)
     {
@@ -24,34 +37,6 @@ internal static class AgentKitTests
             }
         }
     }
-
-    [Test]
-    private static Task Branching_and_loop_examples_match_their_recordings(CancellationToken cancellationToken) =>
-        ExamplesMatchRecordingsAsync(["fizz_buzz", "collatz", "largest", "sum_to"], cancellationToken);
-
-    [Test]
-    private static Task Numeric_examples_match_their_recordings(CancellationToken cancellationToken) =>
-        ExamplesMatchRecordingsAsync(["factorial", "gcd", "primes", "maths"], cancellationToken);
-
-    [Test(Smoke = true)]
-    private static Task Conversion_examples_match_their_recordings(CancellationToken cancellationToken) =>
-        ExamplesMatchRecordingsAsync(["temperature", "quantities", "bits"], cancellationToken);
-
-    [Test]
-    private static Task Collection_examples_match_their_recordings(CancellationToken cancellationToken) =>
-        ExamplesMatchRecordingsAsync(["grades", "lookup", "shapes", "shopping"], cancellationToken);
-
-    [Test]
-    private static Task Effects_examples_match_their_recordings(CancellationToken cancellationToken) =>
-        ExamplesMatchRecordingsAsync(["ignore_result", "ownership", "waiting"], cancellationToken);
-
-    [Test]
-    private static Task Exit_and_contract_examples_match_their_recordings(CancellationToken cancellationToken) =>
-        ExamplesMatchRecordingsAsync(["exit_code", "stopped", "promises"], cancellationToken);
-
-    [Test]
-    private static Task Verified_examples_match_their_recordings(CancellationToken cancellationToken) =>
-        ExamplesMatchRecordingsAsync(["doubling", "sum_list"], cancellationToken);
 
     [Test]
     private static async Task Example_doubling_proves_the_fast_version_equals_the_slow_one(CancellationToken cancellationToken)
