@@ -10,7 +10,7 @@ internal static class Meaning
 {
     private const int MaxHelpers = 64;
 
-    public static string Key(SyntaxTree tree, CheckedFile file, IEnumerable<SyntaxNode> nodes, string prefix = "", CheckedProgram? program = null)
+    public static string Key(SyntaxTree tree, CheckedFile? file, IEnumerable<SyntaxNode> nodes, string prefix = "", CheckedProgram? program = null)
     {
         var shape = new StringBuilder(prefix).Append('|');
         foreach (SyntaxNode node in nodes)
@@ -72,7 +72,7 @@ internal static class Meaning
         return function.Name;
     }
 
-    private static void Shape(SyntaxTree tree, CheckedFile file, SyntaxNode node, StringBuilder shape, CheckedProgram? program)
+    private static void Shape(SyntaxTree tree, CheckedFile? file, SyntaxNode node, StringBuilder shape, CheckedProgram? program)
     {
         shape.Append('(').Append(node.Kind.ToString());
         foreach (SyntaxElement child in node.Children)
@@ -95,7 +95,7 @@ internal static class Meaning
                 : tree.TextOf(token));
         }
 
-        switch (file.SymbolOf(node))
+        switch (file?.SymbolOf(node))
         {
             case FunctionSymbol { Collection: not CollectionOperation.None } collection when node.Kind == SyntaxKind.CallExpression:
                 shape.Append(" @").Append(collection.Collection.ToString());
@@ -108,7 +108,7 @@ internal static class Meaning
                     shape.Append(declaring.ModuleName).Append('.');
                 }
 
-                shape.Append(NameOf(declaring, called));
+                shape.Append(NameOf(declaring!, called));
                 break;
             case FieldSymbol field:
                 shape.Append(" :").Append(field.Owner.Owner.Name).Append('.').Append(field.Name).Append(':').Append(field.Type.Name);
@@ -120,6 +120,6 @@ internal static class Meaning
         shape.Append(')');
     }
 
-    private static string Hash(string text) =>
+    internal static string Hash(string text) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)), 0, 8);
 }

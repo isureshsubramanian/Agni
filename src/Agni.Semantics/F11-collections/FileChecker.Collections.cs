@@ -36,7 +36,8 @@ internal sealed partial class FileChecker
                 Report(
                     DiagnosticCodes.CollectionTypeNotKnown,
                     list.Span,
-                    "Agni cannot tell what kind of items this empty list holds. Write the type where the list is kept, as in 'var names: List<Text> = []'.");
+                    "Agni cannot tell what kind of items this empty list holds. "
+                        + MissingContextAdvice("Write the type where the list is kept, as in 'var names: List<Text> = []'.", "[]", CollectionTypes.ListOf(AgniType.Text)));
                 return AgniType.Error;
             }
 
@@ -62,7 +63,7 @@ internal sealed partial class FileChecker
                 AgniType made = CheckListLiteral(list, null);
                 if (!made.IsError)
                 {
-                    ExpectType(expected, made, list, $"{Capitalised(WithArticle(expected))} is expected here");
+                    ExpectType(expected, made, list, $"{Capitalised(WithShownArticle(expected))} is expected here");
                 }
 
                 return AgniType.Error;
@@ -99,7 +100,7 @@ internal sealed partial class FileChecker
             {
                 later.Add((item, type));
             }
-            else if (!ExpectType(element, type, item, $"This list holds {element} items"))
+            else if (!ExpectType(element, type, item, $"This list holds {ShownType(element)} items"))
             {
                 broken = true;
             }
@@ -110,7 +111,7 @@ internal sealed partial class FileChecker
             element = PlainJoin(later.Select(l => l.Type).Append(element)) ?? element;
             foreach ((SyntaxNode item, AgniType type) in later)
             {
-                broken |= !WidensTo(element, type) && !ExpectType(element, type, item, $"This list holds {element} items");
+                broken |= !WidensTo(element, type) && !ExpectType(element, type, item, $"This list holds {ShownType(element)} items");
             }
         }
 
@@ -194,7 +195,8 @@ internal sealed partial class FileChecker
                 Report(
                     DiagnosticCodes.CollectionTypeNotKnown,
                     map.Span,
-                    "Agni cannot tell what keys and values this empty map holds. Write the type where the map is kept, as in 'var prices: Map<Text, Int> = [:]'.");
+                    "Agni cannot tell what keys and values this empty map holds. "
+                        + MissingContextAdvice("Write the type where the map is kept, as in 'var prices: Map<Text, Int> = [:]'.", "[:]", CollectionTypes.MapOf(AgniType.Text, AgniType.IntType)));
                 return AgniType.Error;
             }
 
@@ -433,6 +435,15 @@ internal sealed partial class FileChecker
 
         if (method.Collection == CollectionOperation.ListContains && CollectionTypes.CannotCompare(receiverType.Element!))
         {
+            if (!CollectionTypes.CannotPrint(receiverType.Element!) && CollectionTypes.ContainsTypeParameter(receiverType.Element!))
+            {
+                Report(
+                    DiagnosticCodes.NotYetSupported,
+                    nameToken.Span,
+                    $"'.contains()' on a {receiverType} is not supported for a value that contains a type parameter in this version of the compiler; this part was not checked.");
+                return AgniType.Error;
+            }
+
             ReportNotYetSupported(nameToken.Span, $"'.contains()' on a list of {receiverType.Element} (it needs '==' on the items, and {CollectionTypes.UndecidedPart(receiverType.Element!, printing: false)}) is");
             return AgniType.Error;
         }

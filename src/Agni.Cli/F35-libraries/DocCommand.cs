@@ -102,11 +102,9 @@ internal static class DocCommand
 
             await File.WriteAllBytesAsync(target, Utf8NoMark.GetBytes(reference.Markdown()), cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
-            await error.WriteLineAsync($"The reference could not be written to '{target}': {exception.Message}".AsMemory(), cancellationToken).ConfigureAwait(false);
-            return ExitCodes.Failures;
+            throw FileWriteException.From(target, exception);
         }
 
         await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);

@@ -110,7 +110,8 @@ internal sealed partial class FileChecker
             Report(
                 DiagnosticCodes.CaseTypeNotKnown,
                 token.Span,
-                "Agni cannot tell here what kind of value is absent. Write the type where the value is kept, as in 'let found: Int? = None'.");
+                "Agni cannot tell here what kind of value is absent. "
+                    + MissingContextAdvice("Write the type where the value is kept, as in 'let found: Int? = None'.", BuiltInTypes.None, BuiltInTypes.OptionOf(AgniType.IntType)));
             return AgniType.Error;
         }
 
@@ -224,12 +225,17 @@ internal sealed partial class FileChecker
         {
             if (expected is null)
             {
+                string writtenCall = argumentList is not null && !TextOf(argumentList).Contains('\n', StringComparison.Ordinal)
+                    ? name + TextOf(argumentList)
+                    : isOk ? "Ok(5)" : "Err(\"too big\")";
                 Report(
                     DiagnosticCodes.CaseTypeNotKnown,
                     callee.Span,
                     isOk
-                        ? "Agni cannot tell here how this Result could fail. Write the type where the value is kept, as in 'let answer: Result<Int, Text> = Ok(5)'."
-                        : "Agni cannot tell here what a success of this Result gives. Write the type where the value is kept, as in 'let answer: Result<Int, Text> = Err(\"too big\")'.");
+                        ? "Agni cannot tell here how this Result could fail. "
+                            + MissingContextAdvice("Write the type where the value is kept, as in 'let answer: Result<Int, Text> = Ok(5)'.", writtenCall, BuiltInTypes.ResultOf(AgniType.IntType, AgniType.Text))
+                        : "Agni cannot tell here what a success of this Result gives. "
+                            + MissingContextAdvice("Write the type where the value is kept, as in 'let answer: Result<Int, Text> = Err(\"too big\")'.", writtenCall, BuiltInTypes.ResultOf(AgniType.IntType, AgniType.Text)));
             }
             else if (!expected.IsError)
             {
@@ -335,15 +341,15 @@ internal sealed partial class FileChecker
             return value;
         }
 
-        string passed = absent ? $"an absent value ({type})" : $"a failure ({type.Failure})";
+        string passed = absent ? $"an absent value ({ShownType(type)})" : $"a failure ({ShownType(type.Failure!)})";
         string owner = _body.IsTest ? "A test" : $"'{_body.Name}'";
         string message = target.Kind switch
         {
             TypeKind.Nothing => $"'?' would pass on {passed} to the caller, but {owner} gives nothing back, so there is nowhere to pass it.",
-            TypeKind.Option => $"'?' would pass on a failure ({type.Failure}), but {owner} gives back {target}, which can be absent but cannot carry a failure.",
-            TypeKind.Result when absent => $"'?' would pass on an absent value ({type}), but {owner} gives back {target}, which carries failures, not absent values.",
-            TypeKind.Result => $"'?' would pass on a failure of type {type.Failure}, but {owner} fails with {target.Failure}. Agni does not turn one failure type into another by itself.",
-            _ => $"'?' would pass on {passed} to the caller, but {owner} gives back {target}, which can be neither absent nor a failure.",
+            TypeKind.Option => $"'?' would pass on a failure ({ShownType(type.Failure!)}), but {owner} gives back {ShownType(target)}, which can be absent but cannot carry a failure.",
+            TypeKind.Result when absent => $"'?' would pass on an absent value ({ShownType(type)}), but {owner} gives back {ShownType(target)}, which carries failures, not absent values.",
+            TypeKind.Result => $"'?' would pass on a failure of type {ShownType(type.Failure!)}, but {owner} fails with {ShownType(target.Failure!)}. Agni does not turn one failure type into another by itself.",
+            _ => $"'?' would pass on {passed} to the caller, but {owner} gives back {ShownType(target)}, which can be neither absent nor a failure.",
         };
         string handle = absent
             ? " Handle it here with 'match' (Some(x) => ..., None => ...), or take the value with '.unwrap()', which stops the program if it is absent."
@@ -386,9 +392,26 @@ internal sealed partial class FileChecker
                 $"'.unwrap()' takes no arguments, but this call gives {arguments.Length}.");
             CheckArgumentsQuietly(arguments);
         }
+        else if (type.Failure is { } failure)
+        {
+            if (CannotShowUnwrapError(failure))
+            {
+                Report(DiagnosticCodes.TypeMismatch, nameToken.Span,
+                    $"'.unwrap()' must be able to show the error when it stops, but '{failure}' has no text form. Use 'match' to handle the error instead.");
+            }
+            else
+            {
+                RecordGenericRule(call, failure, GenericTypeRule.ShowUnwrapError);
+            }
+        }
 
         return type.Element!;
     }
+
+    private static bool CannotShowUnwrapError(AgniType type) =>
+        CollectionTypes.Find(type, static part =>
+            part.Kind is TypeKind.ForeignObject or TypeKind.Function or TypeKind.Seq || part.Data is { IsKeeper: true },
+            new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) is not null;
 
     private bool IsBuiltInConstruction(SyntaxNode value)
     {

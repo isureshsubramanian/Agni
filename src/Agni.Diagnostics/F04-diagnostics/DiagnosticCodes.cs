@@ -477,10 +477,10 @@ public static class DiagnosticCodes
 
     public static readonly DiagnosticCodeInfo FunctionNamedLikeMember = new(
         "AGNI2110",
-        "Function named like a record's function",
-        "Inside a record's function, a call by the bare name, as in 'tax()', finds the record's own function first. "
-        + "So that such a call never has two meanings, a function outside the record may not have the same name as a "
-        + "function of a record in the same file. Rename one of them.");
+        "Function named like a function of a record or keeper",
+        "Inside a function of a record or keeper, a call by the bare name, as in 'tax()', finds its own function first. "
+        + "So that such a call never has two meanings, a function outside it may not have the same name as a "
+        + "function of a record or keeper in the same file. Rename one of them.");
 
     public static readonly DiagnosticCodeInfo RecordContainsItself = new(
         "AGNI2111",
@@ -938,6 +938,16 @@ public static class DiagnosticCodes
         + "not be read, or what it says does not fit together, so nothing can be compared with it and the file is "
         + "refused. Ask a person to restore the baseline from the last reviewed commit, or to save a new one with "
         + "'agni contracts name.agni --json' in a reviewed commit.");
+
+    public static readonly DiagnosticCodeInfo BaselineWithoutSource = new(
+        "AGNI3047",
+        "Approval file without its source",
+        "Rename the approval file to match the renamed source, or remove it if the source is gone.");
+
+    public static readonly DiagnosticCodeInfo ExampleRejected = new(
+        "AGNI3048",
+        "Rejected example waits for review",
+        "Answer yes if the result is correct. If the result is wrong, fix it and approve the file again.");
 
     public static readonly DiagnosticCodeInfo IntentLineMissing = new(
         "AGNI3080",
@@ -1501,7 +1511,8 @@ public static class DiagnosticCodes
         "AGNI3605",
         "Project name not allowed",
         "A project name starts with an English letter and holds only English letters, digits and underscores, "
-        + "at most 64 characters, as in shop or order_tools.");
+        + "at most 64 characters, as in shop or order_tools. A library made with agni new --lib also may not be named "
+        + "like a word of the Agni language, such as test or use, or like a .NET library, such as System.");
 
     public static readonly DiagnosticCodeInfo ProjectVersionInvalid = new(
         "AGNI3606",
@@ -1903,6 +1914,8 @@ public static class DiagnosticCodes
         ForeignNotApproved,
         AssumptionCountRaised,
         BaselineUnreadable,
+        BaselineWithoutSource,
+        ExampleRejected,
         IntentLineMissing,
         ExampleChanged,
         ImportantNeedsTwoApprovals,

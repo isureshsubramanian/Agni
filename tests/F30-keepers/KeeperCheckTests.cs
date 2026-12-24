@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Agni.Diagnostics;
 using Agni.Semantics;
 using Agni.Tests.Foundation;
@@ -43,7 +44,47 @@ internal static class KeeperCheckTests
                 ("a record holding a keeper is not printed", Stock + Holder + "fn main() {\n" + Make + "    print(\"{Holder(stock: stock)}\")\n}\n", [DiagnosticCodes.KeeperComparedOrPrinted], "holds a keeper"),
                 ("a list of keepers has no contains", Stock + "fn main() {\n" + Make + "    let all = [stock]\n    print(\"{all.contains(stock)}\")\n}\n", [DiagnosticCodes.KeeperComparedOrPrinted], null),
                 ("replaced as a whole", Stock + "fn main() {\n    var stock = Stock(on_hand: 10, reserved: 0)\n    stock = Stock(on_hand: 1, reserved: 0)\n}\n", [DiagnosticCodes.KeeperAssignedWhole], null),
+                ("forwarded generic replacement of a keeper", Stock + """
+                    fn replace<T>(mut a: T, b: T) { a = b }
+                    fn forward<U>(mut a: U, b: U) { replace(mut a, b) }
+                    fn swap(mut a: Stock, b: Stock) { forward(mut a, b) }
+                    """, [DiagnosticCodes.KeeperAssignedWhole], "replace"),
+                ("keeper replacement through an interface limit", """
+                    keeper K {
+                        var n: Int
+                    }
+                    interface Reset {
+                        mut fn reset()
+                    }
+                    record Box<T>: Reset {
+                        item: T
+                        other: T
+                        mut fn reset() {
+                            item = other
+                        }
+                    }
+                    fn go<T: Reset>(mut b: T) {
+                        mut b.reset()
+                    }
+                    fn main() {
+                        var b = Box(item: K(n: 1), other: K(n: 2))
+                        go(mut b)
+                        let k = b.item
+                        let n = with k { k.n }
+                        print("{n}")
+                    }
+                    """, [DiagnosticCodes.KeeperAssignedWhole], "reset"),
+                ("generic replacement of an Int", """
+                    fn replace<T>(mut a: T, b: T) { a = b }
+                    fn swap(mut a: Int, b: Int) { replace(mut a, b) }
+                    """, None, null),
                 ("a keeper field is not replaced as a whole", Stock + Holder + "fn main() {\n" + Make + "    var holder = Holder(stock: stock)\n    holder.stock = Stock(on_hand: 1, reserved: 0)\n}\n", [DiagnosticCodes.KeeperAssignedWhole], null),
+                ("a keeper field assigned through a parameter outside with gives one error", Stock + Holder + "fn change(holder: Holder) {\n    holder.stock.on_hand = 3\n}\n\nfn main() {}\n", [DiagnosticCodes.KeeperReachedOutsideWith], "let stock = holder.stock"),
+                ("with on a field path gives one error even when its body uses that path", Stock + Holder + "fn change(holder: Holder) -> Int {\n    with holder.stock {\n        holder.stock.on_hand = 3\n        mut holder.stock.take(1)\n        return holder.stock.on_hand\n    }\n}\n\nfn main() {}\n", [DiagnosticCodes.WithTargetNotAllowed], "let stock = holder.stock"),
+                ("with on a var keeper gives one error even when its body changes fields", Stock + "fn main() {\n    var stock = Stock(on_hand: 10, reserved: 0)\n    with stock {\n        stock.on_hand = 3\n    }\n}\n", [DiagnosticCodes.WithTargetNotAllowed], "'var'"),
+                ("comparing a holder of a keeper has no stray comma before colon", Stock + Holder + "fn main() {\n" + Make + "    let h = Holder(stock: stock)\n    print(\"{h == h}\")\n}\n", [DiagnosticCodes.KeeperComparedOrPrinted], "which holds a keeper: a keeper"),
+                ("a list of keeper holders in contains has no stray comma before colon", Stock + Holder + "fn main() {\n" + Make + "    let hs = [Holder(stock: stock)]\n    print(\"{hs.contains(hs[0])}\")\n}\n", [DiagnosticCodes.KeeperComparedOrPrinted], "which holds a keeper: a keeper"),
+                ("a record holding a keeper inserted in text keeps its comma", Stock + Holder + "fn main() {\n" + Make + "    print(\"{Holder(stock: stock)}\")\n}\n", [DiagnosticCodes.KeeperComparedOrPrinted], "which holds a keeper, cannot be inserted"),
                 ("stored in fields, lists and maps", Stock + Holder + Count + "fn main() {\n" + Make + "    let holder = Holder(stock: stock)\n    let all = [stock, holder.stock]\n    let named = [\"tea\": stock]\n    let first = all[0]\n    print(\"{level(first)} {named.length}\")\n}\n", None, null),
             ]);
     }
@@ -152,6 +193,36 @@ internal static class KeeperCheckTests
         await CaseRows.RunAsync(
             [
                 ("a public keeper used from another file", async token => AcceptedProgram(await LoadAsync("pub_keeper", token).ConfigureAwait(false))),
+                ("check reaches proof analysis for an imported keeper", async token =>
+                {
+                    string app = Path.Combine(Repo.Root, "tests", "F30-keepers", "Samples", "pub_keeper", "app.agni");
+                    ProcessResult result = await Tooling.Agni.RunAsync(token, "check", app, "--json").ConfigureAwait(false);
+                    Check.Equal(0, result.ExitCode, result.Output + result.Error);
+                    Check.Contains("\"status\":\"checked\"", result.Output);
+                }),
+                ("imported invariant arithmetic is checked at the visit", async token =>
+                {
+                    using Tooling.CliKit kit = Tooling.CliKit.Open("imported-invariant");
+                    string app = await kit.WriteAsync("app.agni", """
+                        use store
+
+                        fn main() {
+                            let d = store.make()
+                            with d {
+                                d.a = 9223372036854775807
+                            }
+                        }
+                        """, token).ConfigureAwait(false);
+                    await kit.WriteAsync("store.agni", await File.ReadAllTextAsync(Path.Combine(Repo.Root, "tests", "F30-keepers", "Samples", "imported_invariant", "store.agni"), token).ConfigureAwait(false), token).ConfigureAwait(false);
+                    ProcessResult result = await kit.AgniAsync(token, "verify", app, "--all-proved", "--json").ConfigureAwait(false);
+                    Check.Equal(1, result.ExitCode, result.Output + result.Error);
+                    using JsonDocument report = JsonDocument.Parse(result.Output);
+                    JsonElement site = report.RootElement.GetProperty("arithmetic").EnumerateArray()
+                        .Single(check => check.GetProperty("function").GetString() == "app.main");
+                    Check.Equal("Broken", site.GetProperty("verdict").GetString());
+                    Check.Equal("app.agni", site.GetProperty("file").GetString());
+                    Check.Equal(7, site.GetProperty("line").GetInt32());
+                }),
                 ("a private keeper in a public signature", async token => OnlyInProgram(await LoadAsync("private_keeper", token).ConfigureAwait(false), DiagnosticCodes.PublicSignaturePrivateType, "store.agni")),
                 ("an imported visiting function inside with", async token => OnlyInProgram(await LoadAsync("imported_visit", token).ConfigureAwait(false), DiagnosticCodes.NestedVisit, "app.agni")),
             ],

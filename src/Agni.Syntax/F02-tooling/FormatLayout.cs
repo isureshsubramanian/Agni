@@ -323,7 +323,7 @@ internal sealed class FormatLayout
         if (itemStart && multi is not null)
         {
             multi.ExpectItem = false;
-            multi.HasItems = true;
+            multi.HasItems = item.Kind != TokenKind.Colon;
         }
 
         switch (item.Role)
@@ -346,7 +346,8 @@ internal sealed class FormatLayout
                 break;
         }
 
-        if (item.Kind == TokenKind.Comma && !item.IsVerbatim && Top is { Kind: FrameKind.Multi } top)
+        if (item.Kind == TokenKind.Comma && !item.IsVerbatim && !item.Has(ItemFlags.WithHeaderComma)
+            && Top is { Kind: FrameKind.Multi } top)
         {
             top.ExpectItem = true;
         }

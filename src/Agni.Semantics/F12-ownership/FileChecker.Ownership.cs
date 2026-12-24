@@ -309,7 +309,8 @@ internal sealed partial class FileChecker
             ? symbol
             : null;
 
-    private bool IsChangeablePlace(SyntaxNode value) => PlaceSymbol(value) is { } symbol && IsChangeable(symbol);
+    private bool IsChangeablePlace(SyntaxNode value) =>
+        GoesThroughKeeper(value) || (PlaceSymbol(value) is { } symbol && IsChangeable(symbol));
 
     private bool IsHandOverable(SyntaxNode value)
     {
@@ -336,7 +337,7 @@ internal sealed partial class FileChecker
             return;
         }
 
-        if (ReportSequenceLoopChange(root, symbol))
+        if (ReportSequenceLoopChange(root, symbol) || GoesThroughKeeper(value))
         {
             return;
         }
@@ -369,6 +370,8 @@ internal sealed partial class FileChecker
         }
     }
 
+    private int _ownershipLaps;
+
     private void CheckOwnershipFlow(SyntaxNode body)
     {
         if (body.Kind != SyntaxKind.Block)
@@ -376,6 +379,8 @@ internal sealed partial class FileChecker
             return;
         }
 
-        new OwnershipFlow(_symbols, _file, (code, span, message, related) => Report(code, span, message, related)).Run(body);
+        var flow = new OwnershipFlow(_symbols, _file, (code, span, message, related) => Report(code, span, message, related));
+        flow.Run(body);
+        _ownershipLaps += flow.Laps;
     }
 }

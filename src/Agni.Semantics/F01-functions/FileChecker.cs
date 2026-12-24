@@ -87,6 +87,7 @@ internal sealed partial class FileChecker
         }
 
         CheckKeeperInvariants();
+        CheckGenericTypeRules();
         ResolveWrittenValues();
         CheckRangeLoops();
         CheckRuleCalls();
@@ -96,6 +97,7 @@ internal sealed partial class FileChecker
         CheckForeignObjectRules();
         CheckProofCode();
         CheckWrittenNumbers();
+        CheckNothingInstantiations();
 
         RenameBySymbol();
         AddLabelRenames();
@@ -112,7 +114,14 @@ internal sealed partial class FileChecker
         ReportChangedParameterLists();
         _diagnostics.RemoveAll(_returnedBranchValues.Contains);
 
-        return new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { Effects = _effects, Visits = _visitReasons, Bindings = _bindings, DataTypes = [.. _dataTypes.Values], Interfaces = [.. _interfaces.Values], TypeArguments = _typeArguments, GenericComparisons = _genericComparisons, RangeTypes = [.. _rangeTypes.Values.OrderBy(r => r.Declaration!.Span.Start)], RangeChecks = _rangeChecks, RangeCheckedAbove = _rangeCheckedAbove, RangeConversions = _rangeConversions, Captures = _captures, SnapshotLoops = _snapshotLoops, ParallelItemTypes = _parallelItemTypes, LetPatternSymbols = _letPatternSymbols };
+        var result = new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { GenericTypeRequirements = _genericRules, ParallelProviders = _parallelProviders, ParallelInterfaceUses = _parallelInterfaceUses, Effects = _effects, OwnershipLaps = _ownershipLaps, Visits = _visitReasons, Bindings = _bindings, ForeignTypeNames = [.. _foreignObjects.Where(entry => entry.Value is not null)
+            .Select(entry => (new ForeignSyntax(entry.Key).TypeNameText!, entry.Value!.Name))], DataTypes = [.. _dataTypes.Values], Interfaces = [.. _interfaces.Values], TypeArguments = _typeArguments, GenericComparisons = _genericComparisons, RangeTypes = [.. _rangeTypes.Values.OrderBy(r => r.Declaration!.Span.Start)], RangeChecks = _rangeChecks, RangeCheckedAbove = _rangeCheckedAbove, RangeConversions = _rangeConversions, Captures = _captures, SnapshotLoops = _snapshotLoops, ParallelItemTypes = _parallelItemTypes, LetPatternSymbols = _letPatternSymbols };
+        if (_fileScope.Modules is null)
+        {
+            ParallelInterfaces.Check([result], _cancellationToken);
+        }
+
+        return result;
     }
 
     private static HashSet<string> LostDeclarationNames(SyntaxTree tree)
@@ -203,7 +212,7 @@ internal sealed partial class FileChecker
         bool isPublic = TreeReader.Has(node, TokenKind.PubKeyword);
         if (isPublic)
         {
-            CheckPublicSignature(returnTypeNode, parameters, returnType);
+            CheckPublicSignature(node, returnTypeNode, parameters, returnType);
         }
 
         string name = nameToken is null || nameToken.IsMissing ? string.Empty : TextOf(nameToken);
@@ -423,7 +432,7 @@ internal sealed partial class FileChecker
             return ResolveForeignObject(typeReference, foreignObject);
         }
 
-        if (typeReference.ChildNode(SyntaxKind.TypeArgumentList) is not null || LaterFeatureTypes.Contains(name))
+        if (LaterFeatureTypes.Contains(name))
         {
             ReportNotYetSupported(typeReference.Span, $"The type '{_tree.TextOf(typeReference)}' is");
             return AgniType.Error;
@@ -462,8 +471,17 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
-        string? capitalised = AgniType.Named.Select(t => t.Name).Concat(LaterFeatureTypes)
-            .FirstOrDefault(known => string.Equals(known, name, StringComparison.OrdinalIgnoreCase));
+        SyntaxNode? argumentList = typeReference.ChildNode(SyntaxKind.TypeArgumentList);
+        SyntaxNode[] typeArguments = argumentList is null ? [] : [.. new TypeSyntax(typeReference).Arguments];
+        if (TryReportForeignHabitType(typeReference, nameToken, name, argumentList, typeArguments))
+        {
+            return AgniType.Error;
+        }
+
+        string? capitalised = argumentList is null
+            ? AgniType.Named.Select(t => t.Name).Concat(LaterFeatureTypes)
+                .FirstOrDefault(known => string.Equals(known, name, StringComparison.OrdinalIgnoreCase))
+            : null;
         if (capitalised is not null)
         {
             Report(
@@ -488,7 +506,9 @@ internal sealed partial class FileChecker
             fix = new SuggestedFix(
                 $"Use '{closest[0]}'",
                 [new TextEdit(Location(nameToken.Span), closest[0])],
-                isMachineSafe: (AgniType.FromName(closest[0]) is not null || _dataTypes.ContainsKey(closest[0]) || _rangeTypes.ContainsKey(closest[0])) && NameDistance.Between(name, closest[0]) <= 1);
+                isMachineSafe: argumentList is null
+                    && (AgniType.FromName(closest[0]) is not null || _dataTypes.ContainsKey(closest[0]) || _rangeTypes.ContainsKey(closest[0]))
+                    && NameDistance.Between(name, closest[0]) <= 1);
         }
         else if (closest.Count > 1)
         {
@@ -501,6 +521,77 @@ internal sealed partial class FileChecker
 
         Report(DiagnosticCodes.UnknownType, nameToken.Span, message, fixes: fix is null ? null : [fix]);
         return AgniType.Error;
+    }
+
+    private bool TryReportForeignHabitType(
+        SyntaxNode typeReference,
+        SyntaxToken nameToken,
+        string name,
+        SyntaxNode? argumentList,
+        SyntaxNode[] typeArguments)
+    {
+        string? message;
+        SuggestedFix? fix = null;
+        switch (name)
+        {
+            case "Array" or "Vec" or "IList" or "IEnumerable":
+            {
+                string item = typeArguments.Length == 1 ? TextOf(typeArguments[0]).Trim() : "Int";
+                string suggested = $"List<{item}>";
+                message = $"There is no type named '{name}'. Use 'List', as in '{suggested}'.";
+                if (typeArguments.Length == 1)
+                {
+                    fix = new SuggestedFix($"Write '{suggested}'", [new TextEdit(Location(typeReference.Span), suggested)], isMachineSafe: false);
+                }
+                break;
+            }
+            case "Dict" or "Dictionary" or "HashMap":
+            {
+                string key = typeArguments.Length == 2 ? TextOf(typeArguments[0]).Trim() : "Text";
+                string val = typeArguments.Length == 2 ? TextOf(typeArguments[1]).Trim() : "Int";
+                string suggested = $"Map<{key}, {val}>";
+                message = $"There is no type named '{name}'. Use 'Map', as in '{suggested}'.";
+                fix = new SuggestedFix($"Write '{suggested}'", [new TextEdit(Location(typeReference.Span), suggested)], isMachineSafe: false);
+                break;
+            }
+            case "HashSet":
+            {
+                string item = typeArguments.Length == 1 ? TextOf(typeArguments[0]).Trim() : "T";
+                string suggested = $"Set<{item}>";
+                message = $"There is no type named '{name}'. Use 'Set', as in '{suggested}'.";
+                fix = new SuggestedFix($"Write '{suggested}'", [new TextEdit(Location(typeReference.Span), suggested)], isMachineSafe: false);
+                break;
+            }
+            case "Option" or "Optional" or "Nullable":
+            {
+                string item = typeArguments.Length == 1 ? TextOf(typeArguments[0]).Trim() : "T";
+                string suggested = $"{item}?";
+                message = $"There is no type named '{name}'. Write '?' after a type for a value that may be absent (T?), as in '{suggested}'.";
+                fix = new SuggestedFix($"Write '{suggested}'", [new TextEdit(Location(typeReference.Span), suggested)], isMachineSafe: false);
+                break;
+            }
+            case "String" or "string" or "str":
+                message = $"There is no type named '{name}'. Use 'Text'.";
+                fix = argumentList is null ? new SuggestedFix("Write 'Text'", [new TextEdit(Location(nameToken.Span), "Text")], isMachineSafe: false) : null;
+                break;
+            case "Boolean" or "boolean":
+                message = $"There is no type named '{name}'. Use 'Bool'.";
+                fix = argumentList is null ? new SuggestedFix("Write 'Bool'", [new TextEdit(Location(nameToken.Span), "Bool")], isMachineSafe: false) : null;
+                break;
+            case "Double" or "Single" or "Decimal" or "double" or "f64" or "f32":
+                message = $"There is no type named '{name}'. Use 'Float'.";
+                fix = argumentList is null ? new SuggestedFix("Write 'Float'", [new TextEdit(Location(nameToken.Span), "Float")], isMachineSafe: false) : null;
+                break;
+            case "Long" or "Int64" or "Int32" or "Short" or "Integer" or "long" or "i64" or "i32" or "usize":
+                message = $"There is no type named '{name}'. Use 'Int'.";
+                fix = argumentList is null ? new SuggestedFix("Write 'Int'", [new TextEdit(Location(nameToken.Span), "Int")], isMachineSafe: false) : null;
+                break;
+            default:
+                return false;
+        }
+
+        Report(DiagnosticCodes.UnknownType, nameToken.Span, message, fixes: fix is null ? null : [fix]);
+        return true;
     }
 
     private AgniType ResolveValueSlotType(SyntaxNode typeReference, string what)
@@ -546,6 +637,10 @@ internal sealed partial class FileChecker
 
     private sealed partial record BodyContext(string Name, AgniType ReturnType, bool IsTest, SyntaxNode Declaration, SyntaxToken? NameToken)
     {
+        public SyntaxNode RuleDeclaration { get; init; } = Declaration;
+
+        public string RuleFunction { get; init; } = Name;
+
         public int LoopDepth { get; set; }
 
         public DataTypeSymbol? Owner { get; init; }

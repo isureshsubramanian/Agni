@@ -86,6 +86,7 @@ internal static class GenericDataTests
                     DiagnosticCodes.GenericDataArguments, "<Int, Text>"),
                 Reject("phantom argument cannot be inferred", "record Tag<T> { number: Int }\n" + ProgramWithMain("let a = Tag(number: 1)"),
                     DiagnosticCodes.GenericDataArguments, "Tag"),
+                ("uninferred generic constructions show the working form", CheckWorkingFormMessagesAsync),
                 Reject("inconsistent inference", "record Pair<T> { first: T, second: T }\n" + ProgramWithMain("let a = Pair(first: 1, second: \"tea\")"),
                     DiagnosticCodes.TypeMismatch, "\"tea\""),
                 Reject("direct recursive record", "record Infinite<T> { next: Infinite<T> }\n"
@@ -133,6 +134,66 @@ internal static class GenericDataTests
     }
 
     private static string ProgramWithMain(string body) => "fn main() {\n" + body + "\n}\n";
+
+    private static Task CheckWorkingFormMessagesAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        (string Source, DiagnosticCodeInfo Code, string Expected)[] cases =
+        [
+            ("choice Tree<T> { Leaf, Node(left: Tree<T>) }\n" + ProgramWithMain("let t: Tree<Int> = Node(left: Leaf)"),
+                DiagnosticCodes.GenericDataArguments, "Leaf<Int>"),
+            ("choice Tree<T> { Leaf, Node(left: Tree<T>) }\n" + ProgramWithMain("let t: Tree<Text> = Node(left: Leaf)"),
+                DiagnosticCodes.GenericDataArguments, "Leaf<Text>"),
+            ("choice E<L, R> { Left(l: L), Right(r: R) }\n" + ProgramWithMain("let e: E<Int, Text> = Left(l: 3)"),
+                DiagnosticCodes.GenericDataArguments, "Left<Int, Text>(l: 3)"),
+            ("choice E<L, R> { Left(l: L), Right(r: R) }\nfn make_right<L, R>(l: L) -> E<R, L> { return Right(r: l) }\n",
+                DiagnosticCodes.GenericDataArguments, "Right<R, L>(r: l)"),
+            ("interface S { fn f() -> Int }\nrecord R: S { fn f() -> Int { return 1 } }\nchoice C<T: S> { Empty, Full(x: T) }\n" + ProgramWithMain("let c = Empty"),
+                DiagnosticCodes.GenericDataArguments, "Empty<R>"),
+            ("record B<T> { q: T?, n: T }\n" + ProgramWithMain("let r: B<Int> = B(q: None, n: 1)"),
+                DiagnosticCodes.CaseTypeNotKnown, "B<Int>("),
+            ("fn pair<T>(a: T?, b: T) -> T { return b }\n" + ProgramWithMain("let p: Int = pair(None, 3)"),
+                DiagnosticCodes.CaseTypeNotKnown, "Int?"),
+        ];
+        foreach ((string source, DiagnosticCodeInfo code, string expected) in cases)
+        {
+            Diagnostic diagnostic = RejectedWith(source, code);
+            Check.Contains(expected, diagnostic.Message);
+            Check.True(!diagnostic.Message.Contains("where the value is kept", StringComparison.Ordinal), diagnostic.Message);
+        }
+
+        const string box = "record Box<T> { item: T }\n";
+        (string Declaration, string Call, string Typed)[] contextual =
+        [
+            (box, "Box(item: None)", "Box<Int?>(item: None)"),
+            (box, "Box(item: [])", "Box<List<Int>>(item: [])"),
+            (box, "Box(item: [:])", "Box<Map<Text, Int>>(item: [:])"),
+            (box, "Box(item: Ok(1))", "Box<Result<Int, Text>>(item: Ok(1))"),
+            (box, "Box(item: Err(\"a\"))", "Box<Result<Int, Text>>(item: Err(\"a\"))"),
+            ("record Two<A, B> {\n    a: A\n    b: B\n}\n", "Two(a: 1, b: None)", "Two<Int, Int?>(a: 1, b: None)"),
+            ("record Hold<T> { xs: List<T> }\n", "Hold(xs: [None])", "Hold<Int?>(xs: [None])"),
+        ];
+        foreach ((string declaration, string call, string typed) in contextual)
+        {
+            string source = declaration + ProgramWithMain("let b = " + call);
+            Diagnostic error = CheckText(source).AllDiagnostics.Single(d => d.Severity == Severity.Error);
+            Check.Contains($"'{typed}'", error.Message);
+            Accepted(CheckText(source.Replace(call, typed, StringComparison.Ordinal)));
+        }
+
+        Diagnostic nested = RejectedWith(box + ProgramWithMain("let b = Box(item: Some(None))"), DiagnosticCodes.CaseTypeNotKnown);
+        Check.Contains("'let item: Int? = None'", nested.Message);
+        Accepted(CheckText(box + ProgramWithMain("let item: Int? = None\nlet b = Box(item: Some(item))")));
+
+        foreach (string empty in new[] { "[]", "[:]" })
+        {
+            Diagnostic mismatch = RejectedWith(ProgramWithMain($"let a: Text = {empty}"), DiagnosticCodes.TypeMismatch);
+            Check.Equal(0, mismatch.Fixes.Count, mismatch.Message);
+            Check.True(!mismatch.Message.Contains("as in", StringComparison.Ordinal), mismatch.Message);
+        }
+
+        return Task.CompletedTask;
+    }
 
     private static (string, Func<CancellationToken, Task>) Runs(string label, string declaration, string body, string output) =>
         (label, cancellationToken => RecordsKit.RunsAsync("genericdata", declaration + ProgramWithMain(body), output, cancellationToken));

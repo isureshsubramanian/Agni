@@ -7,6 +7,58 @@ internal sealed partial class FileChecker
 {
     private readonly HashSet<(SyntaxNode Item, Symbol Declaration)> _privateModuleReports = [];
 
+    private string ShownType(AgniType type)
+    {
+        if (_fileScope.Modules is not { } modules)
+        {
+            return type.ToString();
+        }
+
+        return FormatType(type);
+
+        string FormatType(AgniType current)
+        {
+            switch (current.Kind)
+            {
+                case TypeKind.List:
+                    return $"{CollectionTypes.ListName}<{FormatType(current.Element!)}>";
+                case TypeKind.Set:
+                    return $"{CollectionTypes.SetName}<{FormatType(current.Element!)}>";
+                case TypeKind.Seq:
+                    return $"{BuiltIns.SeqName}<{FormatType(current.Element!)}>";
+                case TypeKind.Map:
+                    return $"{CollectionTypes.MapName}<{FormatType(current.Key!)}, {FormatType(current.Element!)}>";
+                case TypeKind.Option:
+                    return $"{FormatType(current.Element!)}?";
+                case TypeKind.Result:
+                    return $"{BuiltInTypes.ResultName}<{FormatType(current.Element!)}, {FormatType(current.Failure!)}>";
+                case TypeKind.Function:
+                    return "fn(" + string.Join(", ", current.Parameters.Select(FormatType)) + ")"
+                        + (current.Element!.Kind == TypeKind.Nothing ? string.Empty : " -> " + FormatType(current.Element));
+                case TypeKind.Record or TypeKind.Choice when current.Data is { IsBuiltIn: false } data:
+                {
+                    string prefix = modules.ModuleNameOf(data.Definition, _tree) is { } mod ? mod + "." : string.Empty;
+                    string args = data.Arguments.Count > 0
+                        ? "<" + string.Join(", ", data.Arguments.Select(FormatType)) + ">"
+                        : string.Empty;
+                    return prefix + data.Name + args;
+                }
+                case TypeKind.Range when current.Range is { } range:
+                    return (modules.ModuleNameOf(range, _tree) is { } rangeMod ? rangeMod + "." : string.Empty) + range.Name;
+                case TypeKind.Interface when current.Interface is { } iface:
+                    return (modules.ModuleNameOf(iface, _tree) is { } ifaceMod ? ifaceMod + "." : string.Empty) + iface.Name;
+                default:
+                    return current.ToString();
+            }
+        }
+    }
+
+    private string WithShownArticle(AgniType type)
+    {
+        string name = ShownType(type);
+        return (name.Length > 0 && "AEIOUaeiou".Contains(name[0], StringComparison.Ordinal) ? "an " : "a ") + name;
+    }
+
     private bool TryGetModule(SyntaxNode receiver, out string name, out CheckedFile? module)
     {
         module = null;
@@ -102,7 +154,7 @@ internal sealed partial class FileChecker
         ?? module.DataTypes.SelectMany(data => data.Cases).FirstOrDefault(made => made.Name == name)
         ?? FindModuleType(module, name);
 
-    private AgniType CheckModuleCall(SyntaxNode call, SyntaxNode callee, SyntaxNode[] arguments, SyntaxToken token, string moduleName, CheckedFile? module)
+    private AgniType CheckModuleCall(SyntaxNode call, SyntaxNode callee, SyntaxNode[] arguments, SyntaxToken token, string moduleName, CheckedFile? module, AgniType? expected = null)
     {
         if (module is null || module.HasErrors)
         {
@@ -120,9 +172,9 @@ internal sealed partial class FileChecker
         {
             case FunctionSymbol function:
                 _symbols[callee] = function;
-                return CheckNamedCall(call, function, arguments, argumentList, token);
+                return CheckNamedCall(call, function, arguments, argumentList, token, expected);
             case DataTypeSymbol or CaseSymbol:
-                return CheckConstruction(call, callee, symbol, arguments, argumentList);
+                return CheckConstruction(call, callee, symbol, arguments, argumentList, expected);
             case RangeTypeSymbol range:
                 Report(DiagnosticCodes.RangeTypeCalled, token.Span,
                     $"'{moduleName}.{range.Name}' is a range type. Give the plain {range.Base} where the range type is wanted, or call '{moduleName}.{range.Name}.{RangeTypeSymbol.ConversionName}(...)'.",
@@ -218,22 +270,55 @@ internal sealed partial class FileChecker
         return false;
     }
 
-    private void CheckPublicSignature(SyntaxNode? returnTypeNode, IReadOnlyList<ParameterSymbol> parameters, AgniType returnType)
+    private void CheckPublicSignature(
+        SyntaxNode owner,
+        SyntaxNode? returnTypeNode,
+        IReadOnlyList<ParameterSymbol> parameters,
+        AgniType returnType,
+        string signatureWhere = "a public function's signature",
+        string parameterWhere = "a public function's parameter",
+        string resultWhere = "a public function's result")
     {
+        if (CheckPublicTypeParameters(owner, signatureWhere))
+        {
+            return;
+        }
+
         foreach (ParameterSymbol parameter in parameters)
         {
             SyntaxNode? syntax = parameter.Declaration?.ChildNode(SyntaxKind.TypeReference);
-            if (ReportCrossingType(syntax, parameter.Type, "a public function's parameter") || ReportPrivateSignatureType(syntax, parameter.Type))
+            if (ReportCrossingType(syntax, parameter.Type, parameterWhere) || ReportPrivateSignatureType(syntax, parameter.Type, signatureWhere))
             {
                 return;
             }
         }
 
         SyntaxNode? resultSyntax = returnTypeNode?.ChildNode(SyntaxKind.TypeReference);
-        if (!ReportCrossingType(resultSyntax, returnType, "a public function's result"))
+        if (!ReportCrossingType(resultSyntax, returnType, resultWhere))
         {
-            ReportPrivateSignatureType(resultSyntax, returnType);
+            ReportPrivateSignatureType(resultSyntax, returnType, signatureWhere);
         }
+    }
+
+    private bool CheckPublicTypeParameters(SyntaxNode owner, string where)
+    {
+        if (owner.ChildNode(SyntaxKind.GenericParameterList) is not { } list || _broken.Contains(list))
+        {
+            return false;
+        }
+
+        foreach (SyntaxNode parameter in list.ChildNodes().Where(n => n.Kind == SyntaxKind.GenericParameter))
+        {
+            if (parameter.ChildNode(SyntaxKind.TypeReference) is { } limit
+                && _symbols.TryGetValue(limit, out Symbol? symbol)
+                && symbol is InterfaceSymbol { IsPublic: false } hidden)
+            {
+                ReportPrivateSymbol(limit, hidden, where);
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private bool ReportCrossingType(SyntaxNode? syntax, AgniType type, string where)
@@ -257,7 +342,7 @@ internal sealed partial class FileChecker
             return type;
         }
 
-        foreach (AgniType part in type.Parameters)
+        foreach (AgniType part in type.Data?.Arguments ?? type.Parameters)
         {
             if (CrossingPart(part) is { } found)
             {
@@ -270,34 +355,37 @@ internal sealed partial class FileChecker
             ?? (type.Failure is { } failure ? CrossingPart(failure) : null);
     }
 
-    private bool ReportPrivateSignatureType(SyntaxNode? syntax, AgniType type, bool isRecordField = false)
+    private bool ReportPrivateSignatureType(SyntaxNode? syntax, AgniType type, string where)
     {
-        if (syntax is null || PrivateSignatureType(type, rangesOnly: isRecordField) is not { } hidden)
+        if (syntax is null || PrivateSignatureType(type) is not { } hidden)
         {
             return false;
         }
 
+        ReportPrivateSymbol(syntax, hidden, where);
+        return true;
+    }
+
+    private void ReportPrivateSymbol(SyntaxNode syntax, Symbol hidden, string where)
+    {
         SourceFile source = _fileScope.Modules?.SourceOf(hidden, _file) ?? _file;
         var insertion = new SourceLocation(source, new TextSpan(hidden.Declaration!.FirstToken.Span.Start, 0));
         SyntaxToken? token = syntax.DescendantNodesAndSelf().SelectMany(node => node.ChildTokens())
             .FirstOrDefault(token => TextOf(token) == hidden.Name);
         Report(DiagnosticCodes.PublicSignaturePrivateType, token?.Span ?? syntax.Span,
-            isRecordField
-                ? $"The private type '{hidden.Name}' cannot appear in a public record's field."
-                : $"The private type '{hidden.Name}' cannot appear in a public function's signature.",
+            $"The private type '{hidden.Name}' cannot appear in {where}.",
             [new RelatedLocation(new SourceLocation(source, hidden.NameSpan), "the private type is declared here")],
             [new SuggestedFix($"Add 'pub' to '{hidden.Name}'", [new TextEdit(insertion, "pub ")], isMachineSafe: false)]);
-        return true;
     }
 
-    private static Symbol? PrivateSignatureType(AgniType type, bool rangesOnly)
+    private static Symbol? PrivateSignatureType(AgniType type)
     {
-        if (!rangesOnly && type.Data is { IsBuiltIn: false, IsPublic: false } data)
+        if (type.Data is { IsBuiltIn: false, IsPublic: false } data)
         {
-            return data;
+            return data.Definition;
         }
 
-        if (!rangesOnly && type.Interface is { IsPublic: false } iface)
+        if (type.Interface is { IsPublic: false } iface)
         {
             return iface;
         }
@@ -307,16 +395,16 @@ internal sealed partial class FileChecker
             return range;
         }
 
-        foreach (AgniType part in type.Parameters)
+        foreach (AgniType part in type.Data?.Arguments ?? type.Parameters)
         {
-            if (PrivateSignatureType(part, rangesOnly) is { } found)
+            if (PrivateSignatureType(part) is { } found)
             {
                 return found;
             }
         }
 
-        return (type.Key is { } key ? PrivateSignatureType(key, rangesOnly) : null)
-            ?? (type.Element is { } element ? PrivateSignatureType(element, rangesOnly) : null)
-            ?? (type.Failure is { } failure ? PrivateSignatureType(failure, rangesOnly) : null);
+        return (type.Key is { } key ? PrivateSignatureType(key) : null)
+            ?? (type.Element is { } element ? PrivateSignatureType(element) : null)
+            ?? (type.Failure is { } failure ? PrivateSignatureType(failure) : null);
     }
 }

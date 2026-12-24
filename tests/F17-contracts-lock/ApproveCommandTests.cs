@@ -152,6 +152,30 @@ internal static class ApproveCommandTests
                 ProcessResult check = await kit.AgniAsync(rowToken, "check", "a.agni").ConfigureAwait(false);
                 Check.Equal(0, check.ExitCode, "passes after approval: " + check.Error);
             }),
+            ("options that cannot be used together", static async rowToken =>
+            {
+                using CliKit kit = CliKit.Open("f17-approve-mixed");
+                await kit.WriteAsync("a.agni", Clamp, rowToken).ConfigureAwait(false);
+                (string[] Options, string Message)[] mixed =
+                [
+                    (["--approve", "--by", "Ann", "--examples"], "--approve and --examples cannot be used together. Run them one at a time"),
+                    (["--approve", "--answer", "clamp-1-aaaa=yes"], "--approve and --answer cannot be used together."),
+                    (["--clear", "clamp", "--examples"], "--clear and --examples cannot be used together."),
+                    (["--examples", "--answer", "id=yes"], "--examples and --answer cannot be used together. Run them one at a time."),
+                    (["--answer", "id=no", "--examples"], "--examples and --answer cannot be used together. Run them one at a time."),
+                    (["--approve", "--clear", "clamp"], "Clearing and approving are separate. Use --clear without --approve."),
+                    (["--by", "Ann", "--examples"], "--by needs --approve"),
+                    (["--by", "Ann"], "--by needs --approve"),
+                ];
+                foreach ((string[] options, string message) in mixed)
+                {
+                    ProcessResult refused = await kit.AgniAsync(rowToken, ["contracts", "a.agni", .. options]).ConfigureAwait(false);
+                    Check.Equal(2, refused.ExitCode, string.Join(' ', options));
+                    Check.Contains(message, refused.Error);
+                    Check.Equal(Clamp, await File.ReadAllTextAsync(Path.Combine(kit.Folder, "a.agni"), rowToken).ConfigureAwait(false), "source unchanged");
+                    Check.True(!File.Exists(Path.Combine(kit.Folder, "a.baseline.json")), "nothing approved");
+                }
+            }),
             ("JSON changes and invalid source", static async rowToken =>
             {
                 using CliKit kit = CliKit.Open("f17-approve-json");

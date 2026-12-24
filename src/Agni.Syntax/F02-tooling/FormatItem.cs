@@ -14,6 +14,7 @@ internal enum ItemFlags
     DropComma = 128,
     JoinsTwoValues = 256,
     BlankLineBefore = 512,
+    WithHeaderComma = 1024,
 }
 
 internal enum ItemRole

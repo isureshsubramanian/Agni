@@ -5,8 +5,12 @@ using Agni.Core;
 using Agni.Emit;
 using Agni.Runtime;
 using Agni.TestRunner;
+using Agni.Tests.Foreign;
 using Agni.Tests.Functions;
 using Agni.Tests.RuntimeChecks;
+using Agni.Tests.Tooling;
+using DiagnosticText = Agni.Diagnostics.DiagnosticText;
+using ProgramLoader = Agni.Semantics.ProgramLoader;
 
 namespace Agni.Tests.Interfaces;
 
@@ -34,6 +38,93 @@ internal static class InterfaceRunTests
     [Test]
     private static Task Interface_runs(CancellationToken cancellationToken) => CaseRows.RunAsync(
     [
+        ("generic match on a result with no success value", token => AgreesAsync("""
+            fn save(ok: Bool) -> Result<Nothing, Text> {
+                if ok { return Ok() }
+                return Err("failed")
+            }
+            fn worked<T>(r: Result<T, Text>) -> Bool {
+                return match r {
+                    Ok(_) => true
+                    Err(_) => false
+                }
+            }
+            fn main() {
+                print("{worked(save(true))} {worked(save(false))}")
+            }
+            """, "true false\n", token)),
+        ("generic callback that gives nothing", token => AgreesAsync("""
+            fn call<T>(f: fn() -> T) -> T { return f() }
+            fn note() { print("called") }
+            fn main() { call(note) }
+            """, "called\n", token)),
+        ("generic result cannot store nothing", token => Verify(() =>
+        {
+            const string source = """
+                fn wrap<T>(f: fn() -> T) -> List<T> { return [f()] }
+                fn note() {}
+                fn main() { let xs = wrap(note) }
+                """;
+            var error = CoreKit.Checked(source).AllDiagnostics.Single(d => d.Code == Agni.Diagnostics.DiagnosticCodes.NothingIsNotAValueType.Code);
+            Check.Equal("wrap", source.Substring(error.Location.Span.Start, error.Location.Span.Length));
+        }, token)),
+        ("generic interpolation needs a value", token => Verify(() =>
+        {
+            const string source = """
+                fn show<T>(f: fn() -> T) { assert "{f()}" == "hello" }
+                fn note() {}
+                fn main() { show(note) }
+                """;
+            var error = CoreKit.Checked(source).AllDiagnostics.Single(d => d.Code == Agni.Diagnostics.DiagnosticCodes.NothingIsNotAValueType.Code);
+            Check.Contains("line 1", error.Message);
+        }, token)),
+        ("generic match cannot read a success value of nothing", token => Verify(() =>
+        {
+            foreach (string arm in (string[])["Ok(x) => Ok(x)", "Ok(x) => { return Ok(x) }"])
+            {
+                string source = $$"""
+                    fn save() -> Result<Nothing, Text> { return Ok() }
+                    fn relabel<T>(r: Result<T, Text>) -> Result<T, Int> {
+                        return match r {
+                            {{arm}}
+                            Err(e) => Err(e.length)
+                        }
+                    }
+                    fn main() { print("{relabel(save())}") }
+                    """;
+                var error = CoreKit.Checked(source).AllDiagnostics.Single(d => d.Code == Agni.Diagnostics.DiagnosticCodes.NothingIsNotAValueType.Code);
+                Check.Contains("line 4", error.Message);
+            }
+        }, token)),
+        ("generic match that ignores its success value runs", token => AgreesAsync("""
+            fn save() -> Result<Nothing, Text> { return Ok() }
+            fn count<T>(r: Result<T, Text>) -> Int {
+                return match r {
+                    Ok(x) => 1
+                    Err(e) => e.length
+                }
+            }
+            fn main() { print("{count(save())}") }
+            """, "1\n", token)),
+        ("generic record cannot infer a Nothing type argument", token => Verify(() =>
+        {
+            const string source = """
+                record Job<T> { run: fn() -> T }
+                fn note() {}
+                fn main() { let _ = Job(run: note) }
+                """;
+            Check.Equal(1, CoreKit.Checked(source).AllDiagnostics.Count(d => d.Code == Agni.Diagnostics.DiagnosticCodes.NothingIsNotAValueType.Code));
+        }, token)),
+        ("generic record can store a whole callback or result", token => AgreesAsync("""
+            record Box<T> { item: T }
+            fn note() { print("note") }
+            fn save() -> Result<Nothing, Text> { return Ok() }
+            fn main() {
+                let f = Box(item: note).item
+                f()
+                print("{Box(item: save()).item}")
+            }
+            """, "note\nOk()\n", token)),
         ("direct inherited promise agrees with compiled output", token => AgreesAsync("""
             interface Size {
                 fn size() -> Int
@@ -164,6 +255,67 @@ internal static class InterfaceRunTests
                 print("{values}")
             }
             """, "[Circle(radius: 2.0), Label(text: \"blue\")]\n", token)),
+        ("interface text hides opaque parts through containers and generics", token => BindingKit.SameEverywhereAsync("interface-opaque", """
+            foreign "System.Text.StringBuilder" {
+                type Builder
+                fn new() -> Builder
+            }
+            keeper K { var n: Int }
+            interface Face {}
+            record Hidden<T>: Face { item: T }
+            record Wrapped { item: Face }
+            choice Pick { Chosen(item: Face), Empty }
+            fn one() -> Int { return 1 }
+            fn items() -> Seq<Int> {
+                print("sequence was read")
+                yield 1
+            }
+            fn show<T>(item: T) { print("{item}") }
+            fn hide<T>(item: T) -> Face { return Hidden(item: item) }
+            fn main() {
+                let k = hide(K(n: 42))
+                let b: Face = Hidden(item: new())
+                let f: Face = Hidden(item: one)
+                let s: Face = Hidden(item: items())
+                let xs: List<Face> = [k, b, f, s]
+                let m: Map<Text, Face> = ["key": b]
+                let opt: Face? = Some(s)
+                print(k)
+                show(xs)
+                print("{m} {opt} {Wrapped(item: f)} {Chosen(item: s)}")
+            }
+            """, "Hidden(item: K)\n[Hidden(item: K), Hidden(item: Builder), Hidden(item: fn), Hidden(item: Sequence)]\n"
+                + "[\"key\": Hidden(item: Builder)] Some(Hidden(item: Sequence)) Wrapped(item: Hidden(item: fn)) Chosen(item: Hidden(item: Sequence))\n", 0, null, token)),
+        ("opaque type names are local to the printing file", async token =>
+        {
+            using CliKit kit = CliKit.Open("interface-opaque-name");
+            await kit.WriteAsync("provider.agni", """
+                foreign "System.Text.StringBuilder" {
+                    type Builder
+                    fn new() -> Builder
+                }
+                """ + "\n" + CheckerKit.IntentLine + """
+                pub interface Face {}
+                record Log: Face { b: Builder }
+                """ + "\n" + CheckerKit.IntentLine + """
+                pub fn make() -> Face { return Log(b: new()) }
+                """, token).ConfigureAwait(false);
+            string entry = await kit.WriteAsync("main.agni", """
+                use provider
+                fn main() { print("{provider.make()}") }
+                """, token).ConfigureAwait(false);
+            const string expected = "Log(b: StringBuilder)\n";
+            var references = await Agni.Tests.Foreign.ReferencePack.OpenAsync(token).ConfigureAwait(false);
+            var program = await ProgramLoader.LoadAsync(entry, token, references).ConfigureAwait(false);
+            Check.True(!program.HasErrors, DiagnosticText.Format(program.AllDiagnostics));
+            using var output = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
+            CoreRunResult interpreted = await CoreInterpreter.RunMainAsync(CoreLowering.Lower(program), output, limits: null, token).ConfigureAwait(false);
+            Check.Equal(CoreRunOutcome.Finished, interpreted.Outcome, interpreted.StopMessage);
+            Check.Equal(expected, output.ToString());
+            var compiled = await kit.AgniAsync(token, "run", "main.agni").ConfigureAwait(false);
+            Check.Equal(0, compiled.ExitCode, compiled.Error);
+            Check.Equal(expected, compiled.Output);
+        }),
         ("dispatch through a record field", token => AgreesAsync(Shapes + """
             record Group { shape: Shape }
             fn main() {
@@ -445,6 +597,7 @@ internal static class InterfaceRunTests
                     InterfaceBoundary.AgniCallsNext(sized, "Measure", new SourceLocation("test", 1, 1));
                     return Bridge("size", [null]);
                 }, "the caller gave null for xs of Sized.size"),
+                ("an interface call with the stack nearly full", () => CallWithLittleStack(sized), "out of stack: calls nested too deep in a call through Measure at test:1:1"),
                 ("a C# class given as an Agni interface", () => Public("measured", DotNetObject(measure, static (_, _) => 1L)),
                     "was given as Measure; in Agni 1.0 only Agni records can implement an Agni interface"),
                 ("a C# function through a generic", () => program.GetMethod("same")!.MakeGenericMethod(typeof(Func<long>)).Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, parameters: [(Func<long>)(static () => 1L)], culture: null), "a function value cannot cross between Agni and .NET"),
@@ -485,6 +638,19 @@ internal static class InterfaceRunTests
         {
             context.Unload();
         }
+    }
+
+    private static object? CallWithLittleStack(object receiver)
+    {
+        if (System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            object? given = CallWithLittleStack(receiver);
+            GC.KeepAlive(receiver);
+            return given;
+        }
+
+        InterfaceBoundary.AgniCallsNext(receiver, "Measure", new SourceLocation("test", 1, 1));
+        return null;
     }
 
     private static class MutHolder

@@ -49,6 +49,9 @@ internal sealed partial class Walker
             CheckTwinSafety(condition, path, primitive.Span);
         }
 
-        Guard(condition, path, promise);
+        if (!ShownInProof(primitive, condition, path, promise, Limits.PlaceInProof))
+        {
+            Guard(condition, path, promise);
+        }
     }
 }

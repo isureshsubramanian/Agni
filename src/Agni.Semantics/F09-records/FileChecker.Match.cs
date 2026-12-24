@@ -153,15 +153,45 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        string giver = "The first arm";
+        bool adoptedExpected = false;
         if ((ExpectedCoversAll(expected, values.Select(v => v.Type)) ?? PlainJoin(values.Select(v => v.Type))) is { } joined)
         {
             result = joined;
         }
 
+        if (result == AgniType.IntType
+            && expected is { IsError: false, Plain: var expectedPlain } && expectedPlain == AgniType.Byte
+            && values.Any(v => v.Type.Plain == AgniType.Byte || (v.Type == AgniType.IntType && v.Value is not null && IsWrittenWholeNumber(v.Value))))
+        {
+            result = expected;
+            adoptedExpected = true;
+        }
+        else if (result == AgniType.IntType && values.Any(v => v.Type.Plain == AgniType.Byte)
+            && values.All(v => v.Type.IsError || v.Type.Plain == AgniType.Byte || (v.Type == AgniType.IntType && v.Value is not null && IsWrittenWholeNumber(v.Value))))
+        {
+            result = AgniType.Byte;
+            giver = "An arm";
+        }
+
+        bool armBroken = false;
         foreach ((AgniType armType, SyntaxNode? value) in values)
         {
             if (armType.IsError || RangeFits(result, armType) || WidensTo(result, armType))
             {
+                continue;
+            }
+
+            string armContext = adoptedExpected
+                ? $"{Capitalised(WithShownArticle(result))} is expected here"
+                : $"{giver} of this 'match' gives {ShownType(result)}, so every arm must";
+            if (result.Plain == AgniType.Byte && armType == AgniType.IntType && value is not null && IsWrittenWholeNumber(value))
+            {
+                if (!ExpectType(result, armType, value, armContext) || TypeOfRecorded(value)?.Plain != AgniType.Byte)
+                {
+                    armBroken = true;
+                }
+
                 continue;
             }
 
@@ -170,13 +200,13 @@ internal sealed partial class FileChecker
                 return values.Exists(v => v.Type == AgniType.Nothing) ? AgniType.Nothing : AgniType.Error;
             }
 
-            if (!ExpectType(result, armType, value ?? match, $"The first arm of this 'match' gives {result}, so every arm must"))
+            if (!ExpectType(result, armType, value ?? match, armContext))
             {
-                return AgniType.Error;
+                armBroken = true;
             }
         }
 
-        return result;
+        return armBroken ? AgniType.Error : result;
     }
 
     private (AgniType? Type, SyntaxNode? Value) CheckArmValue(SyntaxNode statement, bool finalLine, AgniType? expected)
@@ -198,6 +228,12 @@ internal sealed partial class FileChecker
     private (Pat Pattern, bool Clean) CheckPattern(SyntaxNode node, AgniType type)
     {
         _types[node] = type;
+        if (node.Kind == SyntaxKind.Pattern
+            && node.Children is [SyntaxNode { Kind: SyntaxKind.SkippedTokens }, SyntaxToken { Kind: TokenKind.TypeName, IsMissing: false } qualifiedCase, ..])
+        {
+            return CheckCasePattern(node, qualifiedCase, type);
+        }
+
         if (node.Kind != SyntaxKind.Pattern || node.Children[0] is not SyntaxToken first)
         {
             return (Pat.Wild, false);
@@ -296,7 +332,11 @@ internal sealed partial class FileChecker
 
         if (made is null)
         {
-            ReportUnknownCase(nameToken, name, type);
+            if (!_broken.Contains(node))
+            {
+                ReportUnknownCase(nameToken, name, type);
+            }
+
             CheckPatternsQuietly(inner);
             return (Pat.Wild, false);
         }

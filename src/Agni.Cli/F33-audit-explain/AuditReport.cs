@@ -33,7 +33,8 @@ internal sealed record AuditedAcceptedLower(
     string Kind,
     string Promise,
     Verdict Verdict,
-    int? Bound);
+    int? Bound,
+    bool Lowered);
 
 internal sealed record AuditedReliedOn(
     string Caller,
@@ -54,7 +55,7 @@ internal sealed record AuditLists(
 
     public IReadOnlyList<LibraryAssumption> GuardedLibraryPromises { get; init; } = [];
 
-    public int AssumptionCount => Foreign.Count + Holes.Count + AcceptedLower.Count + LibraryAssumptions.Count;
+    public int AssumptionCount => Foreign.Count + Holes.Count + AcceptedLower.Count(static item => item.Lowered) + LibraryAssumptions.Count;
 
     public IReadOnlyList<string> LibraryChanges { get; init; } = [];
 }
@@ -90,7 +91,7 @@ internal static class AuditReport
         List<AuditedAcceptedLower> acceptedLower = CollectAcceptedLower(baseline);
 
         CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
-        bool needsVerify = holeNodes.Count > 0
+        bool needsVerify = baseline is not null || holeNodes.Count > 0
             || program.Functions.Concat(program.Lemmas).Any(static f => f.Promises.Count > 0);
         VerificationReport? report = needsVerify
             ? await Counterexamples.VerifyAsync(program, runMain: false, new ReplayRuns(), null, cancellationToken).ConfigureAwait(false)
@@ -101,6 +102,8 @@ internal static class AuditReport
             ? []
             : await DeepWork.RunAsync(() => CollectReliedOn(program, report, baseline, cancellationToken), cancellationToken).ConfigureAwait(false);
 
+        IReadOnlyList<Diagnostic> lockDiagnostics = await ProgramCommands.LockAsync(checkedProgram, program, report, cancellationToken, includeRejectedExamples: true)
+            .ConfigureAwait(false);
         IReadOnlyList<LibraryAssumption> current = LibraryAssumption.From(LibraryCalls.From(program, program.Source));
         IReadOnlyList<LibraryAssumption> libraryPromises = LibraryAssumption.From(LibraryCalls.From(program));
         return (new AuditLists(foreign, holes, acceptedLower, reliedOn, FixedTrustList)
@@ -112,7 +115,12 @@ internal static class AuditReport
                 .. current.Except(baseline.LibraryAssumptions).Select(static a => "added library assumption: " + a.Reading),
                 .. baseline.LibraryAssumptions.Except(current).Select(static a => "removed library assumption: " + a.Reading),
             ],
-        }, []);
+        }, [.. lockDiagnostics.Where(d => d.Code == DiagnosticCodes.PromiseChangedSinceApproval.Code
+            || d.Code == DiagnosticCodes.PromiseRemovedSinceApproval.Code
+            || d.Code == DiagnosticCodes.VerdictLowered.Code
+            || d.Code == DiagnosticCodes.BaselineUnreadable.Code
+            || d.Code == DiagnosticCodes.BaselineWithoutSource.Code
+            || d.Code == DiagnosticCodes.ExampleRejected.Code)]);
     }
 
     public static string AppendLists(string header, AuditLists lists)
@@ -430,14 +438,15 @@ internal static class AuditReport
         {
             foreach (BaselinePromise promise in function.Promises)
             {
-                if (promise.AcceptedLower && promise.Verdict < Verdict.Proved)
+                if (promise.Verdict < Verdict.Proved)
                 {
                     found.Add(new AuditedAcceptedLower(
                         function.Name,
                         promise.Kind,
                         promise.Text,
                         promise.Verdict,
-                        promise.Verdict == Verdict.Bounded ? promise.Bound : null));
+                        promise.Verdict == Verdict.Bounded ? promise.Bound : null,
+                        promise.AcceptedLower));
                 }
             }
         }

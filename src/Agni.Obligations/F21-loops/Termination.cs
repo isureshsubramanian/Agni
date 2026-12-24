@@ -12,22 +12,33 @@ internal static class Termination
             return Limits.MayNotFinish;
         }
 
+        if (facts.InInterfaceCircle(function.Name))
+        {
+            return Limits.MayNotFinishInterface;
+        }
+
         if (facts.CallsItself(function.Name))
         {
             bool others = facts.CallsItselfThroughOthers(function.Name);
-            if (function.Decreases is null)
+            if (function.Decreases is null && !facts.IsWalkedTask(function.Name))
             {
-                return others ? Limits.MayNotFinishOthers : Limits.MayNotFinishCalls;
+                return others ? ThroughOthers(function, facts) : Limits.MayNotFinishCalls;
             }
 
-            if (others && facts.Circle(function.Name).Any(other => facts.Find(other) is not { Decreases: not null }))
+            if (others && MissesALine(function, facts))
             {
-                return Limits.MayNotFinishOthers;
+                return ThroughOthers(function, facts);
             }
         }
 
         return Untracked(function);
     }
+
+    private static string ThroughOthers(CoreFunction function, ProgramFacts facts) =>
+        facts.ThroughHelper(function.Name) is { } helper ? Limits.Finishing + helper : Limits.MayNotFinishOthers;
+
+    public static bool MissesALine(CoreFunction function, ProgramFacts facts) =>
+        facts.Circle(function.Name).Any(other => !facts.IsWalkedTask(other) && facts.Find(other) is not { Decreases: not null });
 
     public static string? Untracked(CoreFunction function)
     {

@@ -125,6 +125,8 @@ These come with `--compiled` or `--save` (which confirm Broken inputs in compile
 - `the compiled program did not fail the same way: ...` and `the compiled test "..." did not stop
   the same way when run as 'agni test' runs it, so it is not reported as broken`: the compiled
   program disagreed, so the line is not Broken.
+- `the test cannot be saved because the file needs 'use data'`: Agni can confirm the break with the
+  import in a temporary compiled test. Add the named line to save the test.
 - `compiled confirmation timed out`; `the failing test was not saved: ...` (the file could not be
   written, with why).
 
@@ -142,13 +144,22 @@ below is printed under the line; `PROOFS.md` explains the workarounds in
 | `is not kept: it may be false after one more time round the loop` | add the invariant the step needs |
 | `does not shrink: it may be below 0 while the loop goes on` (or `... below 0 at the call on line 20`) | bound the `decreases` value by the loop test |
 | `does not shrink: one time round the loop may not make it smaller` | change the `decreases` value |
+| `it uses what size_of promises, and a 'decreases' line never runs, so it trusts a promise only when it is Proved: ...` | get the promises of `size_of` Proved (the text after the colon says what is missing), or write the `decreases` value without a call |
 | `does not shrink: it may not get smaller at the call on line 20` | each call must make it smaller, also around a circle of calls |
+| `it calls itself through another function, and every function in that circle needs a decreases line, so this line does not show that the function finishes` | add `decreases` to each function in the circle |
+| `this line does not show that the function finishes: the calls come back to f through its own 'ensures ...', and a decreases line does not cover the calls a promise makes; ...` (or `through 'requires ...' of g`, a loop's `invariant` or a lemma's `ensures`) | write that promise without a call that leads back to `f`, or do without the call of `g` |
+| `this line does not show that the function finishes: the calls come back to f through the inline function on line 9, and an inline function cannot have a decreases line; ...` | call a named function with a `decreases` line instead |
+| `... the calls come back to f through the parallel task on line 9, which is too long for the prover to follow; ...` | write the task as one plain call, such as `f(n - 1)`, and work out its arguments before the `parallel` block |
+| `a function value that is called on the way may come back to this function, and such a call is not checked to get smaller, so this line does not show that the function finishes; ...` | call the function by its name instead of through a value |
+| `it may call itself through an interface, and the prover cannot follow a circle through an interface yet, so this line does not show that the function finishes` | accept it, or call the record's function by its record type so the call cannot come back |
 | `it relies on 'invariant ...' in f, which is not proved` | prove that invariant first |
 | `it relies on 'ensures ...', which is not proved` | fix the earlier promise line first |
 | `it depends on a value changed inside a loop that has no invariant line; say what stays true with 'invariant'` | add an `invariant` |
 | `the promise holds whenever the function finishes, but that it always finishes is not proved: a while loop has no decreases line` | add `decreases` |
 | `... it calls itself and has no decreases line` | add `decreases` |
 | `... it calls itself through another function, and every function in that circle needs a decreases line that gets smaller at each call around the circle` | add `decreases` to each |
+| `... the calls come back to f through ...` | the same as for the `this line does not show ...` reasons above |
+| `... it may call itself through an interface, because such a call can reach every record that provides the interface, and the prover does not follow a decreases line around that circle` | accept it, or call the record's function by its record type so the call cannot come back |
 | `... it calls a function value, which may not finish` | accept it, or avoid the function value |
 | `... it reads a sequence, and a sequence may never end; where the promise must be Proved, work on a List instead of a Seq` | use a `List` |
 | `calls a function that may not finish` | give the callee `decreases` |
@@ -157,6 +168,9 @@ An invariant over records reads `it depends on fields of records inside a list o
 prover does not follow yet, so it was not checked when the loop is first reached`.
 
 ### Lists, maps, sets and records
+
+In `agni explain`, a list index or slice goal shows the expression and checks whether the
+index or slice stays inside the list.
 
 | Reason | What to do |
 |---|---|
@@ -170,6 +184,9 @@ prover does not follow yet, so it was not checked when the loop is first reached
 | `it uses is_sorted or same_items on items of a type parameter, which the prover does not follow yet` | use `List<Int>`, `List<Float>` or `List<Text>` |
 | `the prover cannot describe how the condition of a 'forall' or 'exists' is evaluated` | simplify the condition |
 | `the prover cannot use facts established separately for each item of a 'forall' or 'exists'` | simplify the condition |
+| `that the index or slice in proof code is always inside the text or list is not proved; proof code never runs, so it must be shown there` | in a `lemma`, a `calc` or a lemma argument, add a `requires` on the length (such as `requires xs.length > 0`) or put the line inside an `if` that checks it |
+| `a value given to a range type in proof code may break its rule; proof code never runs, so the 'where' rule must be shown there: Small` | in a `lemma`, a `calc` or a lemma argument, add a `requires` that keeps the value in the rule, or put the line inside an `if` that checks it |
+| `the value given for 'n' may be a number that does not fit in 64 bits; the lemma uses functions, whose promises hold only for numbers that fit, so each call must show that its numbers fit` | add a `requires` that limits the number, such as `requires n <= 1000` |
 | `that the list index or slice is always inside the list is not proved, so it keeps its run-time check` | guard the index or add a `requires` on the length |
 | `that the text index or slice is always inside the text is not proved, so it keeps its run-time check` | guard the index |
 
@@ -269,6 +286,7 @@ value read from a map can still give the decimals-or-text reason.
 | Reason | What to do |
 |---|---|
 | `it depends on a keeper field changed inside a loop, which the prover does not follow yet` | `--bounded` follows it, or accept it |
+| `it uses what valid promises, which is not proved` (or `it uses what outer promises, and that rests on what inner promises, which is not proved`) | a keeper `invariant` calls that function: get its `ensures` Proved, or write the rule without a call; the check still runs at the end of each visit |
 | `it depends on a keeper declared in another file, whose invariant lines the prover does not see` | accept it |
 | `a value is built from too many operations for the prover to follow` | split the work into helpers with promises |
 | `the function has too many paths through it to check one by one` | split the function |
@@ -336,7 +354,7 @@ of them is a bug report.
 - `the candidate input ... could not be checked against the rule of ... (...), because checking it
   calls package code the checker does not run, so it is not reported as broken`.
 
-Verification and test output show a used module relative to the entry file's folder. SARIF locations keep full paths. Existing relative file fields in command JSON keep their spelling. In verification text, long `not sure` reasons continue on indented lines.
+Verification output shows a used module relative to the entry file's folder. Stop messages, from `agni run` and `agni test` alike, show a file relative to the project folder. SARIF locations keep full paths. Existing relative file fields in command JSON keep their spelling. In verification text, long `not sure` reasons continue on indented lines.
 
 ## `agni test --generated`
 
@@ -367,7 +385,8 @@ Result: 1 tested, 1 broken, 1 too slow, 1 not tested, 4 total in 0.4 s (seed 1, 
   `already saved as a test in ...`, or `not saved: ...` with why: `it was found by checking ... against
   the file it refines, and such failures are saved only when you ask: run '... --generated --save'
   to save it as a test` (a path with spaces or other special characters is put in double quotes, as in `run 'agni test "my file.agni" --generated --save'`); `the time limit for the whole run ran out while the test Agni wrote for it
-  was being run again, so it was not saved`; or `the test Agni wrote for it does not compile
+  was being run again, so it was not saved`; `the test cannot be saved because the file needs 'use data'`
+  (add the named import); or `the test Agni wrote for it does not compile
   (...)`, `... was not found after compiling` or `... did not fail the same way when compiled and
   run as 'agni test' runs it (...)`, each ending `so it was not saved; this is a bug in agni,
   please report it`.
@@ -406,6 +425,15 @@ Result: 1 tested, 1 broken, 1 too slow, 1 not tested, 4 total in 0.4 s (seed 1, 
 | `every generated input exceeded the reference interpreter's budget of 1,000,000 steps` | only for a completely proved function, so nothing is wrong; bound the inputs to test it |
 | `neither version could be compared to completion on a generated input` | twins: bound the inputs |
 | `the comparison needs answers and mut outputs that support equality. Sequence collection is limited to the outer return` | twins: give back comparable values |
+
+A twin that is Broken shows `fast.f and simple.f give different answers`, in `agni verify` and
+`agni test --generated`. When the first difference is between two decimals, they follow, the
+refining function's first: `...: 1.5 and 2.0`. For twins any NaN matches any NaN, and `0.0` does
+not match `-0.0`: `...: -0.0 and 0.0 (the sign of zero counts)`. Ordinary `==` is unchanged, so a
+test that `--save` writes for such a twin compares the answers as text:
+`assert "{fast_answer}" == "{simple_answer}"`. When the simple function has a loop, an open twin
+says `the simple function has a loop; a lemma about its result or --bounded may help`, and for
+answers that hold decimals only `--bounded may help`, because a lemma proves ordinary `==`.
 
 ## Libraries and the proof cache
 

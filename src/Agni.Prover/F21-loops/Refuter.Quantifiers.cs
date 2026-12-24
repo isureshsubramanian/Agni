@@ -181,22 +181,7 @@ internal sealed partial class Refuter
         return position;
     }
 
-    private bool Entailed(Branch branch, Term low, Term high)
-    {
-        var scratch = new CertificateWriter(int.MaxValue, Math.Max(writer.Remaining, 1), writer.CancellationToken);
-        try
-        {
-            return new Elimination(scratch, products).Refute(branch.Literals.Append((0, Formula.Below(low, high)))) is not null;
-        }
-        catch (OutOfBudget)
-        {
-            return false;
-        }
-        finally
-        {
-            writer.Spend(scratch.Work);
-        }
-    }
+    private bool Entailed(Branch branch, Term low, Term high) => Contradicts(branch.Literals, Formula.Below(low, high));
 
     private int DeriveEqual(Branch branch, Term a, Term b)
     {

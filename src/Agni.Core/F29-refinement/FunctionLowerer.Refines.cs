@@ -94,21 +94,12 @@ internal sealed partial class FunctionLowerer
             _bySymbol[member.Parameters[i]] = parameters[i];
         }
 
-        CheckedFile refining = _file;
-        try
+        foreach (SyntaxNode old in OldNodes(member))
         {
-            _file = source;
-            foreach (SyntaxNode old in OldNodes(member))
-            {
-                CoreExpression value = LowerValue(Expression(old), prologue);
-                CoreLocal kept = Temporary(value.Type, function.NameSpan);
-                prologue.Add(Set(kept, value, function.NameSpan));
-                _oldTemporaries.Add(kept);
-            }
-        }
-        finally
-        {
-            _file = refining;
+            CoreExpression value = LowerOldFrom(source, old, function.NameSpan, prologue);
+            CoreLocal kept = Temporary(value.Type, function.NameSpan);
+            prologue.Add(Set(kept, value, function.NameSpan));
+            _oldTemporaries.Add(kept);
         }
 
         int number = 0;

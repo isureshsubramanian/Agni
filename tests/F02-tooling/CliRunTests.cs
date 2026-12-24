@@ -14,12 +14,113 @@ internal static class CliRunTests
             [
                 ("Output and exit code", Run_reports_program_results_and_leaves_no_files),
                 ("Diagnostics and stops", Run_reports_diagnostics_and_program_stops),
+                ("Forced CLI exit ends the program", Forced_exit_ends_the_program),
+                ("A dotnet wrapper can launch a program", Dotnet_wrapper_launches_program),
+                ("The program receives the original environment", Program_receives_original_environment),
                 ("JSON build failure", Owner171CliTests.D169_run_in_json_of_a_file_with_errors_says_not_built),
                 ("Paths in debug files and stops", Owner171CliTests.D171_debug_file_maps_the_path_and_stop_message_keeps_the_typed_path),
             ],
             static row => row.Label,
             static (row, token) => row.Verify(token),
             cancellationToken);
+
+    private static async Task Forced_exit_ends_the_program(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("forced-exit");
+        string source = await kit.WriteAsync("main.agni", """
+            foreign "System.Threading.Thread" {
+                fn Sleep(milliseconds_timeout: Int)
+            }
+
+            fn main() {
+                print("ready")
+                Sleep(4000)
+            }
+            """, cancellationToken).ConfigureAwait(false);
+        var start = new ProcessStartInfo(ProcessRun.DotnetPath())
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (string argument in new[] { Agni.Program, "run", source })
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using Process command = Process.Start(start)!;
+        try
+        {
+            string? ready = await command.StandardOutput.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+            Check.Equal("ready", ready, ready is null ? await command.StandardError.ReadToEndAsync(cancellationToken).ConfigureAwait(false) : "");
+            command.Kill();
+            Task<string> remaining = command.StandardOutput.ReadToEndAsync(cancellationToken);
+            Task finished = await Task.WhenAny(remaining, Task.Delay(TimeSpan.FromSeconds(2), cancellationToken)).ConfigureAwait(false);
+            await remaining.ConfigureAwait(false);
+            Check.True(finished == remaining, "The program was still running two seconds after the command was killed.");
+        }
+        finally
+        {
+            if (!command.HasExited)
+            {
+                command.Kill(entireProcessTree: true);
+            }
+
+            await command.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task Dotnet_wrapper_launches_program(CancellationToken cancellationToken)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using CliKit kit = CliKit.Open("dotnet-wrapper");
+        string dotnet = ProcessRun.DotnetPath();
+        string quoted = dotnet.Replace("'", "'\"'\"'", StringComparison.Ordinal);
+        string runtime = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
+        string root = Path.GetFullPath(Path.Combine(runtime, "..", "..", ".."));
+        Directory.CreateSymbolicLink(Path.Combine(kit.Folder, "packs"), Path.Combine(root, "packs"));
+        string script = await kit.WriteAsync("dotnet", $"#!/bin/sh\n'{quoted}' \"$@\"\n", cancellationToken).ConfigureAwait(false);
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        string source = await kit.WriteAsync("main.agni", "fn main() -> Int { return 7 }", cancellationToken).ConfigureAwait(false);
+        var environment = new Dictionary<string, string?>(StringComparer.Ordinal) { ["DOTNET_HOST_PATH"] = script };
+        ProcessResult result = await ProcessRun.RunAsync(dotnet, [Agni.Program, "run", source], kit.Folder, environment, cancellationToken).ConfigureAwait(false);
+        Check.Equal(7, result.ExitCode, result.Output + result.Error);
+    }
+
+    private static async Task Program_receives_original_environment(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("startup-environment");
+        string source = await kit.WriteAsync("main.agni", """
+            foreign "System.Environment" {
+                fn GetEnvironmentVariable(name: Text) -> Result<Text?, ForeignError>
+            }
+
+            fn show(name: Text) {
+                match GetEnvironmentVariable(name) {
+                    Ok(Some(found)) => print("[{found}]")
+                    Ok(None) => print("absent")
+                    Err(_) => print("error")
+                }
+            }
+
+            fn main() {
+                show("DOTNET_STARTUP_HOOKS")
+                show("AGNI_COMMAND_PROCESS")
+            }
+            """, cancellationToken).ConfigureAwait(false);
+        var environment = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["DOTNET_STARTUP_HOOKS"] = "",
+            ["AGNI_COMMAND_PROCESS"] = "user:value",
+        };
+        ProcessResult result = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [Agni.Program, "run", source], kit.Folder, environment, cancellationToken).ConfigureAwait(false);
+        Check.Equal(0, result.ExitCode, result.Error);
+        Check.Equal("[]\n[user:value]\n", result.Output.ReplaceLineEndings("\n"));
+    }
 
     private static async Task Run_reports_program_results_and_leaves_no_files(CancellationToken cancellationToken)
     {

@@ -27,6 +27,33 @@ internal static class ContractsCommand
         + "Use --seen <finding id> with --approve --by <name> after reading a finding; several ids go separated by commas, "
         + "and --seen all marks every open finding of the file except impossible requirements, which stay open. Agents never pass --clear.";
 
+    public static string? UsageProblem(CommandLineInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        bool approves = input.Options.ContainsKey("--approve");
+        bool clears = input.Options.ContainsKey("--clear");
+        bool listsExamples = input.Options.ContainsKey("--examples");
+        bool answersExamples = input.Options.ContainsKey("--answer");
+        if (approves && clears)
+        {
+            return "Clearing and approving are separate. Use --clear without --approve.";
+        }
+
+        if (listsExamples && answersExamples)
+        {
+            return "--examples and --answer cannot be used together. Run them one at a time.";
+        }
+
+        string? change = approves ? "--approve" : clears ? "--clear" : null;
+        string? example = listsExamples ? "--examples" : answersExamples ? "--answer" : null;
+        if (change is not null && example is not null)
+        {
+            return $"{change} and {example} cannot be used together. Run them one at a time: first 'agni contracts' with {example}, then with {change}.";
+        }
+
+        return change is null && input.Options.ContainsKey("--by") ? "--by needs --approve, as in 'agni contracts bank.agni --approve --by Asha'." : null;
+    }
+
     public static async Task<int> RunAsync(
         SingleFileCommands.SourceInput source, CheckedProgram checkedProgram, bool json, bool approve, string? clear, string? by, string? seen, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
@@ -56,12 +83,12 @@ internal static class ContractsCommand
         ContractSheet sheet = Sheet(checkedProgram, checkedProgram.EntryFile, program, report);
         if (clear is not null)
         {
-            return await ClearAsync(source, sheet, clear, approve, json, by, output, error, cancellationToken).ConfigureAwait(false);
+            return await ClearAsync(source, sheet, clear, json, by, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         if (approve)
         {
-            return await ApproveAsync(source, checkedProgram.EntryFile.Tree, sheet, diagnostics, json, by, seen, output, error, cancellationToken).ConfigureAwait(false);
+            return await ApproveAsync(source, checkedProgram.EntryFile.Tree, sheet, program, diagnostics, json, by, seen, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         if (json)
@@ -96,7 +123,7 @@ internal static class ContractsCommand
     }
 
     private static async Task<int> ClearAsync(
-        SingleFileCommands.SourceInput source, ContractSheet sheet, string function, bool approve, bool json, string? by,
+        SingleFileCommands.SourceInput source, ContractSheet sheet, string function, bool json, string? by,
         TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         string path = Baseline.PathFor(source.Path);
@@ -116,8 +143,7 @@ internal static class ContractsCommand
         }
 
         (Baseline? baseline, _) = Baseline.Read(text);
-        string? problem = approve ? "Clearing and approving are separate. Use --clear without --approve."
-            : !sheet.Functions.Any(f => f.Name == function) ? $"Unknown function {function}."
+        string? problem = !sheet.Functions.Any(f => f.Name == function) ? $"Unknown function {function}."
             : baseline is null ? "No usable baseline; restore the reviewed baseline before clearing."
             : !baseline.Flags.Any(f => f.Function == function) ? $"Function {function} has no re-review flags." : null;
         if (problem is not null)
@@ -181,7 +207,7 @@ internal static class ContractsCommand
     private static async Task<int> ApproveAsync(
         SingleFileCommands.SourceInput source,
         SyntaxTree tree,
-        ContractSheet sheet,
+        ContractSheet sheet, CoreProgram program,
         Diagnostic[] diagnostics,
         bool json,
         string? by,
@@ -190,40 +216,122 @@ internal static class ContractsCommand
         TextWriter error,
         CancellationToken cancellationToken)
     {
-        string path = Baseline.PathFor(source.Path);
-        Baseline? old = null;
-        string? oldText = null;
-        if (ApprovalLock.BaselineMayExist(path))
+        IReadOnlyList<string> candidates = Baseline.PathsFor(source.Path);
+        string[] paths = [.. candidates.Where(ApprovalLock.BaselineMayExist)];
+        if (paths.Length == 0)
         {
-            try
+            paths = [candidates[^1]];
+        }
+
+        var updates = new List<ApprovalUpdate>();
+        foreach (string path in paths)
+        {
+            string name = ApprovalLock.BaselineName(path, candidates.Count > 1);
+            (ApprovalUpdate? update, int code) = await PrepareApprovalAsync(
+                source, tree, sheet, program, diagnostics, path, name, json, by, seen, output, error, cancellationToken).ConfigureAwait(false);
+            if (update is null)
             {
-                oldText = await File.ReadAllTextAsync(path, new UTF8Encoding(true, true), cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or DecoderFallbackException)
-            {
-                return await RefuseAsync(source, DiagnosticCodes.BaselineUnreadable.Code,
-                    $"The baseline {Path.GetFileName(path)} could not be read ({exception.Message}).", json, output, error, cancellationToken).ConfigureAwait(false);
+                return code;
             }
 
-            (old, IReadOnlyList<string> problems) = Baseline.Read(oldText);
-            if (old is null)
+            updates.Add(update);
+        }
+
+        foreach (ApprovalUpdate update in updates)
+        {
+            await WriteBaselineAsync(update.Path, update.Root, update.OldText, cancellationToken).ConfigureAwait(false);
+        }
+
+        bool multiple = updates.Count > 1;
+        ApprovalUpdate first = updates[0];
+        await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
+        if (json)
+        {
+            await SingleFileCommands.WriteJsonAsync(output, "contracts", source.Path, "approved", ExitCodes.Success, diagnostics, [], w =>
             {
-                return await RefuseAsync(source, DiagnosticCodes.BaselineUnreadable.Code,
-                    $"The baseline {Path.GetFileName(path)} cannot be used: {string.Join("; ", problems)}. Nothing is approved until a person restores it.",
-                    json, output, error, cancellationToken).ConfigureAwait(false);
+                w.WriteString("baseline", first.Path);
+                w.WriteBoolean("hadBaseline", first.OldText is not null);
+                w.WriteNumber("assumptionCount", first.AssumptionCount);
+                if (multiple)
+                {
+                    w.WriteStartArray("baselines");
+                    foreach (ApprovalUpdate update in updates)
+                    {
+                        w.WriteStringValue(update.Path);
+                    }
+
+                    w.WriteEndArray();
+                }
+
+                w.WriteStartArray("changes");
+                foreach (ApprovalUpdate update in updates)
+                {
+                    foreach (string change in update.Changes)
+                    {
+                        w.WriteStringValue(multiple ? $"{ShownPaths.Relative(update.Path)}: {change}" : change);
+                    }
+                }
+
+                w.WriteEndArray();
+            }, cancellationToken).ConfigureAwait(false);
+            return ExitCodes.Success;
+        }
+
+        var report = new StringBuilder();
+        foreach (ApprovalUpdate update in updates)
+        {
+            string shown = candidates.Count > 1 ? ShownPaths.Relative(update.Path) : update.Path;
+            report.Append(update.OldText is null ? "Approved. Wrote the first baseline " : "Approved. Wrote the baseline ").Append(shown).Append('\n');
+            if (update.Changes.Count == 0)
+            {
+                report.Append("Nothing changed since the old baseline.\n");
             }
+            else
+            {
+                report.Append("Changes since the old baseline:\n");
+                foreach (string change in update.Changes)
+                {
+                    report.Append("  ").Append(change).Append('\n');
+                }
+            }
+        }
+
+        report.Append(System.Globalization.CultureInfo.InvariantCulture, $"Taken on trust: {first.AssumptionCount}.");
+        await output.WriteLineAsync(report.ToString().AsMemory(), cancellationToken).ConfigureAwait(false);
+        return ExitCodes.Success;
+    }
+
+    private sealed record ApprovalUpdate(string Path, string? OldText, JsonNode Root, IReadOnlyList<string> Changes, int AssumptionCount);
+
+    private static async Task<(ApprovalUpdate? Update, int Code)> PrepareApprovalAsync(
+        SingleFileCommands.SourceInput source, SyntaxTree tree, ContractSheet sheet, CoreProgram program, Diagnostic[] diagnostics,
+        string path, string baselineName, bool json, string? by, string? seen, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        (Baseline? old, string? oldText, Diagnostic? baselineError) =
+            await ApprovalLock.ReadAsync(tree.File, path, baselineName, cancellationToken).ConfigureAwait(false);
+        if (old is null && oldText is not null && baselineError is null)
+        {
+            return (null, await RefuseAsync(source, DiagnosticCodes.BaselineUnreadable.Code,
+                $"Move {baselineName} to another name before approving. It contains data from another tool.",
+                json, output, error, cancellationToken).ConfigureAwait(false));
+        }
+
+        baselineError ??= old is null ? null : ApprovalLock.CheckLegacyText(sheet, old, tree.File, baselineName);
+        if (baselineError is not null)
+        {
+            return (null, await RefuseAsync(source, baselineError.Code, baselineError.Message, json, output, error, cancellationToken).ConfigureAwait(false));
         }
 
         if (old?.Flags.Count > 0)
         {
-            return await RefuseAsync(source, "AGNI3103", "Open re-review flags: " + string.Join(", ", old.Flags.Select(f => f.Function).Distinct(StringComparer.Ordinal)) + ". Use --clear <function> after re-reading each.", json, output, error, cancellationToken).ConfigureAwait(false);
+            return (null, await RefuseAsync(source, "AGNI3103", "Open re-review flags: " + string.Join(", ", old.Flags.Select(f => f.Function).Distinct(StringComparer.Ordinal)) + ". Use --clear <function> after re-reading each.", json, output, error, cancellationToken).ConfigureAwait(false));
         }
 
         if ((by is not null && !NamedApprovals.Valid(by)) || (old?.Important.Count > 0 && by is null))
         {
-            return await RefuseAsync(source, DiagnosticCodes.ApprovalNameRequired.Code,
+            return (null, await RefuseAsync(source, DiagnosticCodes.ApprovalNameRequired.Code,
                 "Use --approve --by <name>; the name must be nonempty, at most 100 characters, and contain no control characters.",
-                json, output, error, cancellationToken).ConfigureAwait(false);
+                json, output, error, cancellationToken).ConfigureAwait(false));
         }
 
         string? reviewer = by?.Trim();
@@ -255,16 +363,16 @@ internal static class ContractsCommand
 
             if (unknown.Count > 0 && ids.Length == 1)
             {
-                return await RefuseAsync(source, DiagnosticCodes.ApprovalFindingsUnseen.Code,
-                    $"No current open finding has id '{unknown[0]}'.", json, output, error, cancellationToken).ConfigureAwait(false);
+                return (null, await RefuseAsync(source, DiagnosticCodes.ApprovalFindingsUnseen.Code,
+                    $"No current open finding has id '{unknown[0]}'.", json, output, error, cancellationToken).ConfigureAwait(false));
             }
 
             if (unknown.Count > 0)
             {
                 string named = string.Join(", ", unknown.Select(static id => "'" + id + "'"));
-                return await AgniCommandLine.ReportUsageAsync(
+                return (null, await AgniCommandLine.ReportUsageAsync(
                     [$"{DiagnosticCodes.ApprovalFindingsUnseen.Code}: no current open finding has id {named}. Nothing was recorded."],
-                    json, output, error, cancellationToken).ConfigureAwait(false);
+                    json, output, error, cancellationToken).ConfigureAwait(false));
             }
 
             foreach ((string id, string function) in marks)
@@ -293,7 +401,7 @@ internal static class ContractsCommand
             SourceLocation? location = functionWithRefusal is { Promises.Count: > 0 }
                 ? new SourceLocation(tree.File, functionWithRefusal.Promises[0].Span)
                 : null;
-            return await RefuseAsync(source, refusal.Code.Code, refusal.Message, json, output, error, cancellationToken, location).ConfigureAwait(false);
+            return (null, await RefuseAsync(source, refusal.Code.Code, refusal.Message, json, output, error, cancellationToken, location).ConfigureAwait(false));
         }
 
         ContractSheet approved = ApprovalLock.Accept(sheet, old);
@@ -303,7 +411,7 @@ internal static class ContractsCommand
             approvals[function] = [.. approvals[function].Where(quality[function].ReviewerSawAll)];
         }
         IReadOnlyList<ReReviewFlag> flags = [];
-        IReadOnlyList<string> changes = BaselineChanges.Describe(approved, old);
+        List<string> changes = [.. BaselineChanges.Describe(approved, old)];
         string text = Json(source.Path, approved, diagnostics, old?.Important ?? [], forBaseline: true).TrimEnd('\n', '\r') + "\n";
         var root = JsonNode.Parse(text)!;
         if (quality.Count > 0)
@@ -311,47 +419,91 @@ internal static class ContractsCommand
             root["quality"] = JsonSerializer.SerializeToNode(quality, QualityRecord.JsonOptions);
         }
 
-        root["rejectedExamples"] = JsonSerializer.SerializeToNode(old?.RejectedExamples);
+        root["rejectedExamples"] = await RemainingRejectionsAsync(old, program, changes, cancellationToken).ConfigureAwait(false);
+        Dictionary<string, string> approvedExamples = await ReviewApprovedExamplesAsync(tree, old, program, changes, cancellationToken)
+            .ConfigureAwait(false);
+
+        root["approvedExamples"] = JsonSerializer.SerializeToNode(approvedExamples);
         root["approvals"] = JsonSerializer.SerializeToNode(approvals);
         root["reReview"] = JsonSerializer.SerializeToNode(flags.Select(f => new { function = f.Function, promise = f.Promise, stop = f.Stop }));
-        await WriteBaselineAsync(path, root, oldText, cancellationToken).ConfigureAwait(false);
-        await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
-        if (json)
+        return (new ApprovalUpdate(path, oldText, root, changes, approved.AssumptionCount), ExitCodes.Success);
+    }
+
+    private static async Task<Dictionary<string, string>> ReviewApprovedExamplesAsync(
+        SyntaxTree tree, Baseline? baseline, CoreProgram program, List<string> changes, CancellationToken cancellationToken)
+    {
+        Dictionary<string, string> tests = ApprovalLock.ExampleTestContracts(tree);
+        var current = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach ((string name, string previous) in baseline?.ApprovedExamples.AsEnumerable() ?? [])
         {
-            await SingleFileCommands.WriteJsonAsync(output, "contracts", source.Path, "approved", ExitCodes.Success, diagnostics, [], w =>
+            if (!tests.TryGetValue(name, out string? body))
             {
-                w.WriteString("baseline", path);
-                w.WriteBoolean("hadBaseline", old is not null);
-                w.WriteNumber("assumptionCount", approved.AssumptionCount);
-                w.WriteStartArray("changes");
-                foreach (string change in changes)
+                changes.Add($"removed approved example '{name}': was '{previous}', now removed");
+            }
+            else
+            {
+                current.Add(name, body);
+                if (body != previous)
                 {
-                    w.WriteStringValue(change);
+                    changes.Add($"changed approved example '{name}': was '{previous}', now '{body}'");
                 }
-
-                w.WriteEndArray();
-            }, cancellationToken).ConfigureAwait(false);
-            return ExitCodes.Success;
-        }
-
-        var report = new StringBuilder();
-        report.Append(old is null ? "Approved. Wrote the first baseline " : "Approved. Wrote the baseline ").Append(path).Append('\n');
-        if (changes.Count == 0)
-        {
-            report.Append("Nothing changed since the old baseline.\n");
-        }
-        else
-        {
-            report.Append("Changes since the old baseline:\n");
-            foreach (string change in changes)
-            {
-                report.Append("  ").Append(change).Append('\n');
             }
         }
 
-        report.Append(System.Globalization.CultureInfo.InvariantCulture, $"Taken on trust: {approved.AssumptionCount}.");
-        await output.WriteLineAsync(report.ToString().AsMemory(), cancellationToken).ConfigureAwait(false);
-        return ExitCodes.Success;
+        foreach (var test in SavedTestBodies.ApprovedTests(tree))
+        {
+            if (current.TryAdd(test.Name, test.Contract) && baseline is not null)
+            {
+                changes.Add($"added approved example '{test.Name}': '{test.Contract}'");
+            }
+        }
+
+        foreach ((string name, string body) in current)
+        {
+            if (baseline?.ApprovedExamples.GetValueOrDefault(name) is { } previous && body != previous)
+            {
+                continue;
+            }
+
+            if (await ExampleCases.FailedSavedResultAsync(program, name, cancellationToken).ConfigureAwait(false) is { } result)
+            {
+                changes.Add($"approved example '{name}' no longer holds: {result}");
+            }
+        }
+
+        return current;
+    }
+
+    private static async Task<JsonArray> RemainingRejectionsAsync(
+        Baseline? baseline, CoreProgram program, List<string> changes, CancellationToken cancellationToken)
+    {
+        var remaining = new JsonArray();
+        if (baseline?.RejectedExamples is not { ValueKind: JsonValueKind.Array } rejected)
+        {
+            return remaining;
+        }
+
+        foreach (JsonElement example in rejected.EnumerateArray())
+        {
+            if (example.TryGetProperty("inputs", out JsonElement inputs) && inputs.ValueKind == JsonValueKind.Array
+                && example.TryGetProperty("result", out JsonElement result) && result.ValueKind == JsonValueKind.String)
+            {
+                string?[] values = [.. inputs.EnumerateArray().Select(static input =>
+                    input.ValueKind == JsonValueKind.Object && input.TryGetProperty("text", out JsonElement text)
+                    && text.ValueKind == JsonValueKind.String ? text.GetString() : null)];
+                if (values.All(static value => value is not null)
+                    && await ExampleCases.RejectionResolvedAsync(program, example.GetProperty("function").GetString()!,
+                        [.. values.Select(static value => value!)], result.GetString()!, cancellationToken).ConfigureAwait(false) is { } reason)
+                {
+                    changes.Add($"removed rejected example '{example.GetProperty("reading").GetString()}': {reason}");
+                    continue;
+                }
+            }
+
+            remaining.Add(JsonNode.Parse(example.GetRawText()));
+        }
+
+        return remaining;
     }
 
     private static async Task WriteBaselineAsync(string path, JsonNode root, string? readText, CancellationToken cancellationToken)
@@ -386,7 +538,7 @@ internal static class ContractsCommand
                 || program.FindFunction(promise.Function)?.NameSpan.Start != promise.Promise.Span.Start + offset))],
         };
         ContractSheet sheet = SheetBuilder.Build(file.Tree, VerifyCommand.VerdictOf(localContracts), VerifyCommand.BoundsOf(localContracts), file, checkedProgram);
-        return WithRefinement(WithBroken(sheet, localContracts), file, program, local) with
+        return WithInherited(WithRefinement(WithBroken(sheet, localContracts), file, program, local), program, local, offset) with
         {
             LibraryAssumptions = LibraryAssumption.From(LibraryCalls.From(program, source)),
         };
@@ -424,19 +576,39 @@ internal static class ContractsCommand
                         return promise;
                     }
 
-                    PromiseVerdict[] matches = [.. verdicts[(function.NameSpan, promise.Text, false)]];
-                    return promise with
-                    {
-                        Verdict = matches.Length == 1 && matches[0].Proved ? Verdict.Proved
-                            : matches.Length == 1 && matches[0].IsBounded ? Verdict.Bounded : Verdict.Guarded,
-                        Bound = matches.Length == 1 ? matches[0].Bound : null,
-                        Broken = matches.Length == 1 && matches[0].Counterexample is { } broken ? VerifyCommand.Inputs(broken) : null,
-                    };
+                    return WithVerdict(promise, [.. verdicts[(function.NameSpan, promise.Text, false)]]);
                 })],
             };
         }
 
         return sheet with { Functions = [.. sheet.Functions.Select(Refined)] };
+    }
+
+    private static SheetPromise WithVerdict(SheetPromise promise, PromiseVerdict[] matches) => promise with
+    {
+        Verdict = matches.Length == 1 && matches[0].Proved ? Verdict.Proved
+            : matches.Length == 1 && matches[0].IsBounded ? Verdict.Bounded : Verdict.Guarded,
+        Bound = matches.Length == 1 ? matches[0].Bound : null,
+        Broken = matches.Length == 1 && matches[0].Counterexample is { } broken ? VerifyCommand.Inputs(broken) : null,
+    };
+
+    private static ContractSheet WithInherited(ContractSheet sheet, CoreProgram program, VerificationReport report, int offset)
+    {
+        if (sheet.Functions.All(static function => function.ProviderPromises.Count == 0))
+        {
+            return sheet;
+        }
+
+        var verdicts = report.Promises.Where(static promise => !promise.IsTwin)
+            .ToLookup(promise => (program.FindFunction(promise.Function)?.NameSpan.Start - offset, promise.Promise.Text));
+        return sheet with
+        {
+            Functions = [.. sheet.Functions.Select(function => function with
+            {
+                InheritedPromises = [.. function.ProviderPromises.Select(promise =>
+                    WithVerdict(promise, [.. verdicts[(function.NameSpan.Start, promise.Text)]]))],
+            })],
+        };
     }
 
     private static ContractSheet WithBroken(ContractSheet sheet, VerificationReport report)

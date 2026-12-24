@@ -166,7 +166,11 @@ internal static class SingleFileCommands
             problems = [.. problems, $"'{reportOption}' is a folder, not a file. '--report' takes a file path."];
         }
 
-        if (command.Name == "contracts" && input.Options.TryGetValue("--seen", out string? seen)
+        if (command.Name == "contracts" && ContractsCommand.UsageProblem(input) is { } contractsProblem)
+        {
+            problems = [.. problems, contractsProblem];
+        }
+        else if (command.Name == "contracts" && input.Options.TryGetValue("--seen", out string? seen)
             && (SeenList.Parse(seen) is null || !input.Options.ContainsKey("--approve")
                 || input.Options.GetValueOrDefault("--by") is not { } reviewer || !NamedApprovals.Valid(reviewer)
                 || input.Options.ContainsKey("--clear") || ExampleCommand.Wanted(input)))
@@ -183,6 +187,15 @@ internal static class SingleFileCommands
         if (problems.Count > 0)
         {
             return await ReportInputProblemsAsync(path, problems, msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        string? destination = command.Name == "doc" && !input.Json
+            ? input.Options.GetValueOrDefault(DocCommand.OutOption) ?? DocCommand.DefaultPath(path)
+            : reportOption;
+        if (destination is not null
+            && await ProtectedOutput.ProblemAsync(path, destination, cancellationToken).ConfigureAwait(false) is { } outputProblem)
+        {
+            return await ReportInputProblemsAsync(path, [outputProblem], msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         (ProjectFound? project, IReadOnlyList<Diagnostic> diagnostics, string? projectReadError) =
@@ -379,7 +392,7 @@ internal static class SingleFileCommands
             : await DeepWork.RunAsync(() => CodeGenerator.CheckProgram(program, allowLibrary: true), cancellationToken).ConfigureAwait(false);
         if (!HasErrors(diagnostics, problems))
         {
-            diagnostics = [.. diagnostics, .. await ProgramCommands.LockAsync(checkedProgram, program, null, cancellationToken).ConfigureAwait(false)];
+            diagnostics = [.. diagnostics, .. await ProgramCommands.LockAsync(checkedProgram, program, null, cancellationToken, includeRejectedExamples: true).ConfigureAwait(false)];
         }
 
         if (reportPath is not null)
@@ -390,10 +403,7 @@ internal static class SingleFileCommands
                 entries.Add(new SarifEntry(DiagnosticCodes.MainShape.Code, Severity.Error, problem, source.Path, 1, 1));
             }
 
-            if (await TryWriteReportAsync(reportPath, entries, json, output, error, cancellationToken).ConfigureAwait(false) is int failedWrite)
-            {
-                return failedWrite;
-            }
+            await WriteReportAsync(reportPath, entries, cancellationToken).ConfigureAwait(false);
         }
 
         bool failed = HasErrors(diagnostics, problems);
@@ -448,6 +458,7 @@ internal static class SingleFileCommands
 
         VerificationReport report = await Counterexamples.VerifyAsync(
             program, new VerifyOptions { CertificateStore = store }, runMain: false, new ReplayRuns(), null, null, cancellationToken).ConfigureAwait(false);
+        report = WrittenVerdicts.ForReport(program, report);
         string counts = VerifyCommand.Counts(report);
         const string NoPromises = "0 of 0 promises proved; ";
         if (report.Promises.Count == 0 && counts.StartsWith(NoPromises, StringComparison.Ordinal))
@@ -625,7 +636,7 @@ internal static class SingleFileCommands
         {
             try
             {
-                await File.WriteAllTextAsync(source.Path, result.Text, Utf8NoMark, cancellationToken).ConfigureAwait(false);
+                await SavedTestBodies.ReplaceAsync(source.Path, source.Bytes, Utf8NoMark.GetBytes(result.Text), cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -946,27 +957,15 @@ internal static class SingleFileCommands
         await output.WriteLineAsync(json.AsMemory(), cancellationToken).ConfigureAwait(false);
     }
 
-    internal static async Task<int?> TryWriteReportAsync(
-        string reportPath,
-        IEnumerable<SarifEntry> entries,
-        bool json,
-        TextWriter output,
-        TextWriter error,
-        CancellationToken cancellationToken)
+    internal static async Task WriteReportAsync(string reportPath, IEnumerable<SarifEntry> entries, CancellationToken cancellationToken)
     {
         try
         {
             await SarifReport.WriteFileAsync(reportPath, entries, cancellationToken).ConfigureAwait(false);
-            return null;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            return await AgniCommandLine.ReportUsageAsync(
-                [$"The report file '{ShownPaths.Slashes(reportPath)}' could not be written: {exception.Message}"],
-                json,
-                output,
-                error,
-                cancellationToken).ConfigureAwait(false);
+            throw FileWriteException.From(reportPath, exception);
         }
     }
 

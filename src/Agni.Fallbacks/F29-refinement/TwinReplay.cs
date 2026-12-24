@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Agni.Core;
 using Agni.Runtime;
 
@@ -23,10 +24,15 @@ internal static class TwinReplay
     {
         CoreRunResult first = await CallAsync(program, fast, values, limits, cancellationToken).ConfigureAwait(false);
         CoreRunResult second = await CallAsync(program, simple, values, limits, cancellationToken).ConfigureAwait(false);
+        return Judge(fast, simple, first, second);
+    }
+
+    public static TwinRun Judge(CoreFunction fast, CoreFunction simple, CoreRunResult first, CoreRunResult second)
+    {
         if (first.Outcome == CoreRunOutcome.Finished && second.Outcome == CoreRunOutcome.Finished)
         {
-            bool differs = !AgniOrder.Equal(first.Value, second.Value, EqualData);
-            return new TwinRun(first, second, differs ? fast.Name + " and " + simple.Name + " give different answers" : null, "assert failed");
+            string? difference = Difference(first.Value, second.Value);
+            return new TwinRun(first, second, difference is null ? null : fast.Name + " and " + simple.Name + " give different answers" + difference, "assert failed");
         }
 
         if (first.Outcome == CoreRunOutcome.Stopped && second.Outcome == CoreRunOutcome.Finished)
@@ -45,9 +51,15 @@ internal static class TwinReplay
     private static Task<CoreRunResult> CallAsync(CoreProgram program, CoreFunction target, object[] values,
         CoreRunLimits limits, CancellationToken cancellationToken)
     {
+        (CoreProgram prepared, string name) = Prepare(program, target);
+        return CoreInterpreter.CallAsync(prepared, name, values, TextWriter.Null, limits, cancellationToken);
+    }
+
+    public static (CoreProgram Program, string Name) Prepare(CoreProgram program, CoreFunction target)
+    {
         if (target.IsSequence)
         {
-            const string listed = "$replay_twin_list";
+            string listed = "$replay_twin_list$" + target.Name;
             var at = target.NameSpan;
             var produce = new CoreCall(target.Name, [.. target.Parameters.Select(p => new CoreRead(p, at))], target.ReturnType, at);
             var items = new CorePrimitive(CoreOperation.SequenceToList, [produce], CoreType.ListOf(target.ReturnType.Arguments[0]), at);
@@ -56,16 +68,15 @@ internal static class TwinReplay
             {
                 EntryChecks = [.. target.EntryChecks, .. target.SequenceEntryChecks],
             };
-            return CoreInterpreter.CallAsync(program with { Functions = [.. program.Functions, collect] }, listed, values,
-                TextWriter.Null, limits, cancellationToken);
+            return (program with { Functions = [.. program.Functions, collect] }, listed);
         }
 
         if (!target.Parameters.Any(static p => p.Kind == CoreLocalKind.MutParameter))
         {
-            return CoreInterpreter.CallAsync(program, target.Name, values, TextWriter.Null, limits, cancellationToken);
+            return (program, target.Name);
         }
 
-        const string name = "$replay_twin";
+        string name = "$replay_twin$" + target.Name;
         var span = target.NameSpan;
         CoreExpression[] arguments = [.. target.Parameters.Select(p => p.Kind == CoreLocalKind.MutParameter
             ? (CoreExpression)new CoreRef(p, span) : new CoreRead(p, span))];
@@ -78,16 +89,24 @@ internal static class TwinReplay
         {
             EntryChecks = target.EntryChecks,
         };
-        return CoreInterpreter.CallAsync(program with { Functions = [.. program.Functions, wrapper] }, name, values,
-            TextWriter.Null, limits, cancellationToken);
+        return (program with { Functions = [.. program.Functions, wrapper] }, name);
     }
 
-    private static bool EqualData(object left, object right) => (left, right) switch
+    private static string? Difference(object? left, object? right) => (left, right) switch
     {
+        (double a, double b) => SameAnswer(a, b) ? null
+            : ": " + AgniText.OfFloat(a) + " and " + AgniText.OfFloat(b) + (a == b ? " (the sign of zero counts)" : string.Empty),
+        (ImmutableList<object?> a, ImmutableList<object?> b) => a.Count == b.Count ? FirstDifference(a, b) : string.Empty,
         (CoreDataValue a, CoreDataValue b) => a.Type == b.Type && a.Case == b.Case && a.Fields.Count == b.Fields.Count
-            && a.Fields.Zip(b.Fields).All(pair => AgniOrder.Equal(pair.First, pair.Second, EqualData)),
-        _ => Equals(left, right),
+            ? FirstDifference(a.Fields, b.Fields) : string.Empty,
+        _ => AgniOrder.Equal(left, right, Equals) ? null : string.Empty,
     };
+
+    private static string? FirstDifference(IEnumerable<object?> left, IEnumerable<object?> right) =>
+        left.Zip(right).Select(static pair => Difference(pair.First, pair.Second)).FirstOrDefault(static found => found is not null);
+
+    private static bool SameAnswer(double left, double right) =>
+        (double.IsNaN(left) && double.IsNaN(right)) || BitConverter.DoubleToInt64Bits(left) == BitConverter.DoubleToInt64Bits(right);
 
     public const string UnsupportedEquality = "the comparison needs answers and mut outputs that support equality. Sequence collection is limited to the outer return";
 

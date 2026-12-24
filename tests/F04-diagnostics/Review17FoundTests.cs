@@ -28,6 +28,7 @@ internal static class Review17FoundTests
                 ("misspelled record constructor name", A_misspelled_record_name_at_a_construction_is_an_unknown_name_with_a_suggestion_not_AGNI1108),
                 ("capitalized variable name", A_variable_written_with_a_capital_letter_is_an_unknown_name_with_a_suggestion_not_AGNI1108),
                 ("misspelled range type name suggests the range type", A_misspelled_range_type_name_suggests_the_range_type),
+                ("unknown types and members vs planned features", Unknown_types_and_members_use_unknown_errors_while_planned_features_keep_AGNI1108),
             ],
             cancellationToken);
 
@@ -53,6 +54,54 @@ internal static class Review17FoundTests
             "type Small = Int where value >= 0 and value <= 10\n\nfn main() {\n    let s: Smal = 3\n    print(\"{s}\")\n}\n",
             DiagnosticCodes.UnknownType);
         Check.Contains("Did you mean 'Small'?", d.Message);
+    }
+
+    private static async Task Unknown_types_and_members_use_unknown_errors_while_planned_features_keep_AGNI1108(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        (string TypeText, string ExpectedHint)[] typeCases =
+        [
+            ("Array<Int>", "List"),
+            ("Vec<Int>", "List"),
+            ("Dict<Text, Int>", "Map"),
+            ("HashSet<Text>", "Set"),
+            ("Option<Int>", "Int?"),
+            ("String", "Text"),
+            ("string", "Text"),
+            ("Boolean", "Bool"),
+            ("Double", "Float"),
+            ("Long", "Int"),
+            ("UnknownBox<Int>", "no type named 'UnknownBox'"),
+        ];
+        foreach ((string typeText, string expectedHint) in typeCases)
+        {
+            Diagnostic unknownType = RejectedWith($"fn f(x: {typeText}) {{}}\n", DiagnosticCodes.UnknownType);
+            Check.Contains(expectedHint, unknownType.Message);
+        }
+
+        Diagnostic bareArray = RejectedWith("fn f(xs: Array) {}\n", DiagnosticCodes.UnknownType);
+        Check.Contains("List<Int>", bareArray.Message);
+        Check.Equal(0, bareArray.Fixes.Count, bareArray.Message);
+        Accepted(CheckText("fn f(xs: List<Int>) {}\n"));
+
+        Diagnostic foo = BodyRejectedWith("    let n = 3\n    print(\"{n.foo()}\")", DiagnosticCodes.UnknownName);
+        Check.Contains("foo", foo.Message);
+        Diagnostic toStringCall = BodyRejectedWith("    let n = 3\n    print(\"{n.toString()}\")", DiagnosticCodes.UnknownName);
+        Check.Contains("{n}", toStringCall.Message);
+        BodyRejectedWith("    let t = \"hi\"\n    print(\"{t.bogus()}\")", DiagnosticCodes.UnknownName);
+        RejectedWith("record R {\n    x: Int\n}\nfn main() {\n    let r = R(x: 1)\n    print(\"{r.bogus()}\")\n}\n", DiagnosticCodes.UnknownName);
+        RejectedWith("choice C { A, B }\nfn main() {\n    let c = A\n    print(\"{c.bogus()}\")\n}\n", DiagnosticCodes.UnknownName);
+
+        BodyRejectedWith("    let n = 3\n    print(\"{n.x}\")", DiagnosticCodes.UnknownField);
+        BodyRejectedWith("    let x = 1.5\n    print(\"{x.y}\")", DiagnosticCodes.UnknownField);
+        BodyRejectedWith("    let b = true\n    print(\"{b.z}\")", DiagnosticCodes.UnknownField);
+        BodyRejectedWith("    let y: Byte = 4\n    print(\"{y.w}\")", DiagnosticCodes.UnknownField);
+
+        BodyRejectedWith("    let n = 3\n    print(\"{n.to_byte()}\")", DiagnosticCodes.NotYetSupported);
+        BodyRejectedWith("    let t = \"hi\"\n    print(\"{t.to_upper()}\")", DiagnosticCodes.NotYetSupported);
+        BodyRejectedWith("    let t = \"hi\"\n    print(\"{t.trim()}\")", DiagnosticCodes.NotYetSupported);
+        BodyRejectedWith("    let t = \"hi\"\n    let i = t.find(\"h\")", DiagnosticCodes.NotYetSupported);
+        BodyRejectedWith("    let t = \"hi\"\n    let xs = t.split(\",\")", DiagnosticCodes.NotYetSupported);
     }
 
     internal static async Task A_value_left_without_return_inside_an_if_is_not_machine_fixed_into_let_underscore(CancellationToken cancellationToken)

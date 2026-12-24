@@ -28,18 +28,10 @@ internal static class SeenFindings
         findings.RemoveAll(f => f.Kind != "impossible-requires" && quality.GetValueOrDefault(f.Function)?.HasSeen(f.Id) == true);
     }
 
-    public static async Task<IReadOnlySet<string>> SeenIdsAsync(
-        string sourcePath, CheckedProgram program, IReadOnlyList<SpecFinding> findings, CancellationToken cancellationToken)
+    public static IReadOnlySet<string> SeenIds(Baseline? baseline, CheckedProgram program, IReadOnlyList<SpecFinding> findings)
     {
         ArgumentNullException.ThrowIfNull(findings);
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        string baselinePath = Baseline.PathFor(sourcePath);
-        if (!File.Exists(baselinePath))
-        {
-            return seen;
-        }
-
-        Baseline? baseline = Baseline.Read(await File.ReadAllTextAsync(baselinePath, cancellationToken).ConfigureAwait(false)).Baseline;
         if (baseline is null || baseline.Quality.Count == 0)
         {
             return seen;

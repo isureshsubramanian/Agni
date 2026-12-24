@@ -254,6 +254,8 @@ internal static class FeedbackCliTests
         [
             ("pending flags", Audit_lists_promises_waiting_for_re_review),
             ("empty or unusable baseline", Audit_with_nothing_waiting_no_baseline_or_a_broken_one),
+            ("baseline at a directory or dangling link", Audit_and_spec_refuse_unreadable_baselines),
+            ("removed approval", Audit_refuses_removed_promise),
             ("human approval to clear", Clearing_a_flag_needs_a_person_s_approval),
         ];
         foreach (var (label, checkCase) in rows)
@@ -291,6 +293,44 @@ internal static class FeedbackCliTests
         JsonElement flag = doc.RootElement.GetProperty("reReview")[0];
         Check.Equal("withdraw", flag.GetProperty("function").GetString(), "function");
         Check.Equal(EnsuresStop, flag.GetProperty("stop").GetString(), "stop");
+    }
+
+    private static async Task Audit_and_spec_refuse_unreadable_baselines(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f43-baseline-directory");
+        await kit.WriteAsync(Bank, "fn main() {}\n", cancellationToken).ConfigureAwait(false);
+        string baseline = Path.Combine(kit.Folder, BankBaseline);
+        Directory.CreateDirectory(baseline);
+        await CheckUnreadableAsync().ConfigureAwait(false);
+        Directory.Delete(baseline);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.CreateSymbolicLink(baseline, "missing.json");
+            await CheckUnreadableAsync().ConfigureAwait(false);
+        }
+
+        async Task CheckUnreadableAsync()
+        {
+            foreach (string command in new[] { "audit", "spec" })
+            {
+                ProcessResult result = await kit.AgniAsync(cancellationToken, command, Bank, "--json").ConfigureAwait(false);
+                Check.Equal(1, result.ExitCode, result.Error + result.Output);
+                using JsonDocument json = JsonDocument.Parse(result.Output);
+                Check.Equal("AGNI3046", json.RootElement.GetProperty("diagnostics")[0].GetProperty("code").GetString());
+            }
+        }
+    }
+
+    private static async Task Audit_refuses_removed_promise(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await ApprovedBankAsync("f43-audit-removed", cancellationToken).ConfigureAwait(false);
+        string path = Path.Combine(kit.Folder, Bank);
+        string text = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync(Bank, text.Replace("    ensures result >= 0", "", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "audit", Bank, "--json").ConfigureAwait(false);
+        Check.Equal(1, result.ExitCode, result.Error + result.Output);
+        using JsonDocument json = JsonDocument.Parse(result.Output);
+        Check.Equal("AGNI3042", json.RootElement.GetProperty("diagnostics")[0].GetProperty("code").GetString());
     }
 
     private static async Task Audit_with_nothing_waiting_no_baseline_or_a_broken_one(CancellationToken cancellationToken)

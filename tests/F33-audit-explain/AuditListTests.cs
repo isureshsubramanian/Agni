@@ -81,11 +81,13 @@ internal static class AuditListTests
     {
         using CliKit kit = await ApprovedMixAsync("f33-lower", cancellationToken).ConfigureAwait(false);
         ProcessResult before = await kit.AgniAsync(cancellationToken, "audit", Mix).ConfigureAwait(false);
-        Has(before.Output, "Promises accepted below Proved: none\n");
+        Has(before.Output, "Promises accepted below Proved: 1\n  shout: " + ShoutPromise + " (Guarded)\n");
+        Has(before.Output, "Taken on trust: 2.\n");
         await EditBaselineAsync(kit, AcceptLower, cancellationToken).ConfigureAwait(false);
         ProcessResult audit = await kit.AgniAsync(cancellationToken, "audit", Mix).ConfigureAwait(false);
         Check.Equal(0, audit.ExitCode, "nothing waits: " + audit.Error);
         Has(audit.Output, "Promises accepted below Proved: 1\n  shout: " + ShoutPromise + " (Guarded)\n");
+        Has(audit.Output, "Taken on trust: 3.\n");
     }
 
     private static async Task Relied_on_promises_behind_a_helper_are_listed(CancellationToken cancellationToken)

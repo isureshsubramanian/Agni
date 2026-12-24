@@ -14,6 +14,8 @@ public sealed record ProofAttempt(string? Certificate, string Reason, int Steps)
 
     public long SolverWork { get; init; }
 
+    public int Searches { get; init; }
+
     public bool Found => Certificate is not null;
 }
 
@@ -66,7 +68,7 @@ public static class AutoProver
         List<int> all = ProofOrder.Indices(assumptions.Count, orderSeed);
         ProofAttempt second = Attempt(goal, assumptions, all, stepBudget, workBudget, solver, orderSeed, cancellationToken);
         string reason = !second.Found && first.Reason.StartsWith(KernelRefusedStart, StringComparison.Ordinal) ? first.Reason : second.Reason;
-        return second with { Reason = reason, Work = first.Work + second.Work, SolverWork = first.SolverWork + second.SolverWork, SolverReason = second.SolverReason ?? first.SolverReason };
+        return second with { Reason = reason, Work = first.Work + second.Work, SolverWork = first.SolverWork + second.SolverWork, Searches = first.Searches + second.Searches, SolverReason = second.SolverReason ?? first.SolverReason };
     }
 
     private static ProofAttempt Attempt(Formula goal, IReadOnlyList<Formula> assumptions, List<int> chosen, int stepBudget, long workBudget, SolverAccount? solver, int orderSeed, CancellationToken cancellationToken)
@@ -98,7 +100,7 @@ public static class AutoProver
             if (contradiction is not int found)
             {
                 return new ProofAttempt(null, "the prover found a case it could not rule out", writer.Steps)
-                { Work = writer.Work, Open = refuter.Open, SolverReason = refuter.SearchReason, SolverWork = refuter.AlgebraSteps };
+                { Work = writer.Work, Open = refuter.Open, SolverReason = refuter.SearchReason, SolverWork = refuter.AlgebraSteps, Searches = refuter.Searches };
             }
 
             writer.Conclude(found);
@@ -108,15 +110,15 @@ public static class AutoProver
                 KernelResult verdict = CertificateWriter.Check(goal, assumptions, certificate, Math.Min(stepBudget, ProofKernel.MaxStepBudget));
                 if (!verdict.IsAccepted)
                 {
-                    return new ProofAttempt(null, KernelRefused(verdict), writer.Steps) { Work = writer.Work, SolverWork = refuter.AlgebraSteps };
+                    return new ProofAttempt(null, KernelRefused(verdict), writer.Steps) { Work = writer.Work, SolverWork = refuter.AlgebraSteps, Searches = refuter.Searches };
                 }
             }
 
-            return new ProofAttempt(certificate, "proved", writer.Steps) { Work = writer.Work, SolverWork = refuter.AlgebraSteps };
+            return new ProofAttempt(certificate, "proved", writer.Steps) { Work = writer.Work, SolverWork = refuter.AlgebraSteps, Searches = refuter.Searches };
         }
         catch (OutOfBudget budget)
         {
-            return new ProofAttempt(null, budget.Message, writer.Steps) { Work = writer.Work, SolverReason = refuter.SearchReason, SolverWork = refuter.AlgebraSteps };
+            return new ProofAttempt(null, budget.Message, writer.Steps) { Work = writer.Work, SolverReason = refuter.SearchReason, SolverWork = refuter.AlgebraSteps, Searches = refuter.Searches };
         }
     }
 

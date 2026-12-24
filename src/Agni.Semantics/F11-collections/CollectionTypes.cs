@@ -184,8 +184,18 @@ public static class CollectionTypes
     internal static bool ContainsSequence(AgniType type) =>
         Find(type, static t => t.Kind == TypeKind.Seq, new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) is not null;
 
+    internal static bool ContainsTypeParameter(AgniType type) =>
+        Find(type, static t => t.Kind == TypeKind.TypeParameter, new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) is not null;
+
     internal static bool ContainsInterface(AgniType type) =>
         Find(type, static t => t.Kind == TypeKind.Interface, new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) is not null;
+
+    public static bool MayPrintInterface(AgniType type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        return Find(type, static t => t.Kind is TypeKind.Interface or TypeKind.TypeParameter,
+            new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) is not null;
+    }
 
     internal static bool ContainsForeignObject(AgniType type) =>
         Find(type, static t => t.Kind == TypeKind.ForeignObject, new HashSet<AgniType>(ReferenceEqualityComparer.Instance), includeSequenceItems: true) is not null;
@@ -208,6 +218,7 @@ public static class CollectionTypes
 
     internal static bool ProvidesEquality(AgniType type) =>
         Find(type, static t => t.Kind is TypeKind.Nothing or TypeKind.Seq or TypeKind.Function or TypeKind.Interface or TypeKind.ForeignObject
+            || t.Data is { IsKeeper: true }
             || t.Kind == TypeKind.TypeParameter && t.Limit != TypeParameterLimit.Equal && t.Limit != TypeParameterLimit.Ordered,
             new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) is null;
 
@@ -247,7 +258,7 @@ public static class CollectionTypes
 
     private static bool IsUndecided(AgniType type) => type.Kind is TypeKind.TypeParameter or TypeKind.Function;
 
-    private static AgniType? Find(AgniType type, Func<AgniType, bool> matches, HashSet<AgniType> seen, bool includeSequenceItems = false)
+    internal static AgniType? Find(AgniType type, Func<AgniType, bool> matches, HashSet<AgniType> seen, bool includeSequenceItems = false)
     {
         if (matches(type))
         {
@@ -266,7 +277,8 @@ public static class CollectionTypes
 
         if (type.Kind is TypeKind.Result)
         {
-            return Find(type.Element!, matches, seen, includeSequenceItems) ?? (type.Failure is { } failure ? Find(failure, matches, seen, includeSequenceItems) : null);
+            return (type.Element is { Kind: not TypeKind.Nothing } element ? Find(element, matches, seen, includeSequenceItems) : null)
+                ?? (type.Failure is { } failure ? Find(failure, matches, seen, includeSequenceItems) : null);
         }
 
         if (!type.IsData || !seen.Add(type) || type.Data is null)

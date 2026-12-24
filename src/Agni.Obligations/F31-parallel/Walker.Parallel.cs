@@ -58,7 +58,7 @@ internal sealed class ParallelTasks
                 continue;
             }
 
-            if (!only.InTest && (lifted.Parameters.Count == 1 || Verifier.RangeFitsOf(lifted).Any()))
+            if (!only.InTest && (lifted.Parameters.Count == 1 || Verifier.RangeFitsOf(lifted).Any() || CallsMeasured(program, lifted)))
             {
                 inlinedOwners.Add(task, only.Owner);
             }
@@ -89,6 +89,9 @@ internal sealed class ParallelTasks
         var all = functions.ToList();
         return all.Where(f => !IsInlined(f.Name)).Concat(all.Where(f => IsInlined(f.Name)));
     }
+
+    private static bool CallsMeasured(CoreProgram program, CoreFunction lifted) =>
+        CoreWalk.Expressions(lifted.Body).OfType<CoreCall>().Any(c => program.FindFunction(c.Function) is { Decreases: not null });
 
     private static bool CanInline(CoreFunction lifted)
     {

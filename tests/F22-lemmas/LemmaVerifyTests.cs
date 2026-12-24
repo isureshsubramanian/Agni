@@ -1,5 +1,6 @@
 using Agni.Obligations;
 using Agni.TestRunner;
+using Agni.Tests.Functions;
 using static Agni.Tests.Lemmas.LemmaKit;
 
 namespace Agni.Tests.Lemmas;
@@ -125,8 +126,123 @@ internal static class LemmaVerifyTests
                 ("plain arithmetic", A_lemma_with_an_empty_body_proves_plain_arithmetic),
                 ("proof assertion", A_proof_assert_inside_a_lemma_is_a_proof_step),
                 ("call in a test", A_lemma_call_in_a_test_is_checked_and_used),
+                ("index in proof code", An_index_in_proof_code_never_gives_a_wrong_proof),
+                ("range types in proof code", A_value_that_breaks_its_range_type_in_proof_code_never_gives_a_wrong_proof),
+                ("numbers above 64 bits in proof code", A_number_above_64_bits_in_proof_code_never_gives_a_wrong_proof),
             ],
             cancellationToken);
+
+    private static async Task An_index_in_proof_code_never_gives_a_wrong_proof(CancellationToken cancellationToken)
+    {
+        const string Any = "lemma any(n: Int)\n    ensures n == n\n{\n}\n\n";
+        const string Text = "fn f(t: Text) -> Bool\n    ensures result\n{\n    ";
+        const string List = "fn f(t: List<Int>) -> Bool\n    ensures result\n{\n    ";
+        const string EmptyText = "\n    return t.length > 0\n}\n\nfn main() {\n    print(\"{f(\"\")}\")\n}\n";
+        const string EmptyList = "\n    return t.length > 0\n}\n\nfn main() {\n    print(\"{f([])}\")\n}\n";
+        var wrong = new List<string>();
+        foreach ((string label, string source) in (ValueTuple<string, string>[])
+        [
+            ("a character in a lemma", "lemma some(t: Text)\n    ensures t.length > 0\n{\n    let first = t[0]\n}\n\n" + Text + "some(t)" + EmptyText),
+            ("a part in a lemma", "lemma some(t: Text)\n    ensures t.length > 0\n{\n    let first = t[0..1]\n}\n\n" + Text + "some(t)" + EmptyText),
+            ("an item in a lemma", "lemma some(t: List<Int>)\n    ensures t.length > 0\n{\n    let first = t[0]\n}\n\n" + List + "some(t)" + EmptyList),
+            ("a slice in a lemma", "lemma some(t: List<Int>)\n    ensures t.length > 0\n{\n    let first = t[0..1]\n}\n\n" + List + "some(t)" + EmptyList),
+            ("a character in a lemma argument", Any + Text + "any(t[0].length)" + EmptyText),
+            ("an item in a lemma argument", Any + List + "any(t[0])" + EmptyList),
+            ("a character in a calc", Text + "calc { t[0].length == t[0].length }" + EmptyText),
+            ("a character in a function that a calc opens", "fn g(t: Text) -> Int {\n    return t[0].length\n}\n\n" + Text + "calc { g(t) == g(t) }" + EmptyText),
+            ("an item in a function that a calc opens", "fn g(t: List<Int>) -> Int {\n    return t[0]\n}\n\n" + List + "calc { g(t) == g(t) }" + EmptyList),
+            ("an item in a calc", List + "calc { t[0] == t[0] }" + EmptyList),
+        ])
+        {
+            CoreKit.Run run = await CoreKit.RunAsync(source, cancellationToken, path: "f22.agni").ConfigureAwait(false);
+            Check.Contains("f broke its promise ensures result", run.Result.StopMessage ?? label + ": finished");
+            if (Promise(Verify(source, cancellationToken), "f", "ensures result").Proved)
+            {
+                wrong.Add(label + ": 'ensures result' is Proved, but running the program breaks it");
+            }
+        }
+
+        Check.True(wrong.Count == 0, string.Join(Environment.NewLine, wrong));
+    }
+
+    private static Task A_value_that_breaks_its_range_type_in_proof_code_never_gives_a_wrong_proof(CancellationToken cancellationToken)
+    {
+        const string Small = "type Small = Int where value >= 0 and value <= 10\n\nrecord Box {\n    s: Small\n}\n\n";
+        const string One = "fn one(p: Small) -> Int\n    ensures result == p and result <= 10\n{\n    return p\n}\n\n";
+        const string Field = "fn low(b: Box) -> Int\n    ensures result == b.s and result <= 10\n{\n    return b.s\n}\n\n";
+        const string First = "lemma first(xs: List<Small>)\n    requires xs.length > 0\n    ensures xs[0] <= 10\n{}\n\n";
+        const string Any = "lemma any(o: List<Small>?)\n    ensures match o {\n        Some(v) => v.length == 0 or v[0] <= 10\n        None => true\n    }\n{}\n\n";
+        static string Claim(string step, bool fits) =>
+            "fn f(n: Int) -> Int\n" + (fits ? "    requires n >= 0 and n <= 10\n" : string.Empty) + "    ensures result <= 10\n{\n    " + step + "\n    return n\n}\n\nfn main() {\n    print(\"{f(" + (fits ? "5" : "50") + ")}\")\n}\n";
+        static string Lemma(string step, bool fits) =>
+            "lemma low_n(n: Int)\n" + (fits ? "    requires n >= 0 and n <= 10\n" : string.Empty) + "    ensures n <= 10\n{\n    " + step + "\n}\n\n" + Claim("low_n(n)", fits);
+        return NeverWrongAsync(
+            [
+                ("an argument in a calc", static fits => Small + One + Claim("calc { one(n) == n }", fits)),
+                ("an argument in a lemma", static fits => Small + One + Lemma("assert one(n) == n", fits)),
+                ("a record field in a lemma", static fits => Small + Field + Lemma("assert low(Box(s: n)) == n", fits)),
+                ("a list item in a lemma", static fits => Small + First + Lemma("let xs: List<Small> = [n]\n    first(xs)", fits)),
+                ("a list item in a lemma argument", static fits => Small + First + Claim("first([n])", fits)),
+                ("a list inside an option in a lemma argument", static fits => Small + Any + Claim("any(Some([n]))", fits)),
+            ],
+            "f broke its promise ensures result",
+            static report => Promise(report, "f", "ensures result <= 10").Proved,
+            cancellationToken);
+    }
+
+    private static Task A_number_above_64_bits_in_proof_code_never_gives_a_wrong_proof(CancellationToken cancellationToken)
+    {
+        const string Cap = "record Box {\n    s: Int\n}\n\nfn cap(n: Int) -> Int\n    ensures result == n and n <= 9223372036854775807\n{\n    return n\n}\n\n";
+        const string Field = "fn field(b: Box) -> Int\n    ensures result == b.s and b.s <= 9223372036854775807\n{\n    return b.s\n}\n\n";
+        const string Option = "fn held(o: Int?) -> Int\n    ensures match o {\n        Some(v) => v <= 9223372036854775807\n        None => true\n    }\n{\n    return 1\n}\n\n";
+        const string List = "fn first(xs: List<Int>) -> Int\n    requires xs.length > 0\n    ensures result == xs[0] and xs[0] <= 9223372036854775807\n{\n    return xs[0]\n}\n\n";
+        const string Fits = "lemma fits(n: Int)\n    ensures n <= 9223372036854775807\n{\n    let b = cap(n)\n}\n\n";
+        const string Again = "lemma again(n: Int)\n    ensures n <= 9223372036854775807\n{\n    fits(n)\n}\n\n";
+        const string Items = "lemma items(xs: List<Int>)\n    requires xs.length > 0\n    ensures xs[0] <= 9223372036854775807\n{\n    assert first(xs) == xs[0]\n}\n\n";
+        const string Made = "fn made(n: Int) -> List<Int>\n    ensures result.length == 1\n{\n    return [n]\n}\n\nfn boxed(n: Int) -> Held\n    ensures result.xs.length == 1\n{\n    return Held(xs: [n])\n}\n\nrecord Held {\n    xs: List<Int>\n}\n\n";
+        const string Pure = "fn in_ten(x: Int) -> Bool {\n    return x >= 0 and x <= 10\n}\n\ntype Small = Int where in_ten(value)\n\nlemma square(k: Int)\n    ensures k * k >= 0\n{\n    let _ = Small.from(5)\n}\n\n";
+        static string Claim(string step, bool fits) =>
+            "fn f(n: Int) -> Int\n" + (fits ? "    requires n <= 1000\n" : string.Empty) + "    ensures result == n + 1\n{\n    " + step + "\n    return n + 1\n}\n\nfn main() {\n    print(\"{f(" + (fits ? "5" : "9223372036854775807") + ")}\")\n}\n";
+        return NeverWrongAsync(
+            [
+                ("an argument in a calc", static fits => Cap + Claim("calc { cap(n + 1) == n + 1 }", fits)),
+                ("a call inside a call", static fits => Cap + Claim("calc { cap(cap(n + 1)) == n + 1 }", fits)),
+                ("a record field in a calc", static fits => Cap + Field + Claim("calc { field(Box(s: n + 1)) == n + 1 }", fits)),
+                ("an option in a calc", static fits => Cap + Option + Claim("calc { held(Some(n + 1)) == held(Some(n + 1)) }", fits)),
+                ("a list item in a calc", static fits => Cap + List + Claim("calc { first([n + 1]) == n + 1 }", fits)),
+                ("a lemma argument", static fits => Cap + Fits + Claim("fits(n + 1)", fits)),
+                ("a lemma argument passed on", static fits => Cap + Fits + Again + Claim("again(n + 1)", fits)),
+                ("a list item in a lemma argument", static fits => Cap + List + Items + Claim("items([n + 1])", fits)),
+                ("an item of a list that a function gives back", static fits => Cap + Made + Claim("calc { cap(made(n)[0]) == made(n)[0] }", fits)),
+                ("an item of a list in a record that a function gives back", static fits => Cap + Made + Claim("calc { cap(boxed(n).xs[0]) == boxed(n).xs[0] }", fits)),
+                ("a lemma of pure maths beside a range type whose rule calls a helper", static fits => Pure + Claim("square(n - 1)", fits)),
+            ],
+            "whole-number overflow in 9223372036854775807 + 1",
+            static report => report.Overflows.Single(static o => o.Function == "f").Proved && report.ProofSteps.All(static s => s.Proved),
+            cancellationToken);
+    }
+
+    private static async Task NeverWrongAsync(
+        (string Label, Func<bool, string> Source)[] rows, string stop, Func<VerificationReport, bool> proved, CancellationToken cancellationToken)
+    {
+        var wrong = new List<string>();
+        foreach ((string label, Func<bool, string> source) in rows)
+        {
+            CoreKit.Run run = await CoreKit.RunAsync(source(false), cancellationToken, path: "f22.agni").ConfigureAwait(false);
+            Check.Contains(stop, run.Result.StopMessage ?? label + ": finished");
+            if (proved(Verify(source(false), cancellationToken)))
+            {
+                wrong.Add(label + ": it is Proved, but running the program breaks it");
+            }
+
+            if (!proved(Verify(source(true), cancellationToken)))
+            {
+                wrong.Add(label + ": with a 'requires' that keeps the value in range it is no longer Proved");
+            }
+        }
+
+        Check.True(wrong.Count == 0, string.Join(Environment.NewLine, wrong));
+    }
 
     private static async Task A_lemma_with_an_empty_body_proves_plain_arithmetic(CancellationToken cancellationToken)
     {

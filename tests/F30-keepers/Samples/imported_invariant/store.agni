@@ -1,0 +1,10 @@
+pub keeper D {
+    var a: Int
+
+    invariant a + 1 > 0
+}
+
+// Makes a keeper.
+pub fn make() -> D {
+    return D(a: 1)
+}

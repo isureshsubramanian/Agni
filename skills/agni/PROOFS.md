@@ -56,6 +56,7 @@ Agni stopped the program: percent_of broke its promise ensures result >= 0 and r
 ### Proving interface promises
 
 Generic code limited by an interface, and calls through an interface value, are proved once, using the interface's promises: the caller meets the member's `requires` and may use its `ensures`, never a record's added guarantees. Only Agni records implement an interface in Agni 1.0; a C# class given as one stops the program at the call, so these proofs hold for every implementation. C# gets its own deep copy of every list, map and record Agni hands it, and Agni keeps a deep copy of what comes back, so the prover may treat Agni's values as unchanged.
+A function that may call itself again through an interface stays `not sure`, even with a `decreases` line that really shrinks, because the prover cannot follow that circle yet; so do the promises that rely on it.
 Every implementation carries the interface's promise. It is checked against it, shown as `Square.area  ensures result >= 0.0 (from Shape)`. An `Ordered` limit allows comparisons, but Float inputs can still be NaN, and a nonempty list alone cannot guarantee a maximum that is at least every element.
 
 ### Loop promises: `invariant` and `decreases`
@@ -153,11 +154,14 @@ fn fast_double(n: Int) -> Int
   so the prover sees its body (`slow_double(n)` is `slow_double(n - 1) + 2` when `n > 0`).
 - A lemma is called on a line of its own, in a function, a lemma or a `test`; never as a value,
   inside a promise or in an inline function (`AGNI3180`).
-- Proof code is pure maths. A lemma's `Int` inputs and the results of calls inside a lemma or
-  `calc` have no 64-bit limits, so a lemma never makes `x + 1` look safe from overflow. An input
-  of a range type (`q: Pos`) must keep its rule at each lemma call, as a `requires` must.
+- Proof code is pure maths: whole numbers in a lemma or `calc` have no 64-bit limits, so a lemma
+  never makes `x + 1` look safe from overflow. A lemma whose promises or steps use functions takes
+  only numbers that fit in 64 bits, and each call of it must show that they do.
 - Each lemma call must show that its inputs fit their types: range-typed arguments keep their
-  rule, Byte arguments are 0 to 255, and the Byte and range-typed fields of record arguments fit.
+  rule, Byte arguments are 0 to 255, and the Byte and range-typed fields of record arguments and
+  items of lists fit. A value given to a range type inside proof code must be shown to keep the rule.
+- A function's promise is used in proof code only for inputs that fit its parameters, and a
+  `decreases` line uses only Proved promises.
 - Proof code trusts only Proved promises: it uses another function's `ensures` only when they and
   every check inside that function are Proved (not `Broken`, `not sure` or only checked as the
   program runs). A function opened up in proof code tells its body only for inputs that pass its
@@ -353,10 +357,8 @@ fn total_cents(quantity: Quantity, unit_cents: Int) -> Int
   checked right there while the program runs: `let q: Quantity = 5`, `total_cents(12, 250)`, `return
   n * 2` from a function that gives back a `Quantity`, a field, `Some(9)`, a list item, `q += 1`. A
   value that is already a `Quantity` is never checked again. A value written directly in the code
-  that breaks the rule (`let q: Quantity = 0`) is refused before the program runs (`AGNI3004`); a
-  written number that fits needs no check. Written text that fits a `Text` rule (`let c: Code =
-  "abc"` with `type Code = Text where value.length == 3`) is still checked as the program runs,
-  and `agni verify` lists it as a range fit check that stays `not sure`, so `--all-proved` fails. Rules must not overflow or divide by zero. Put guards first: `value != 0
+  that breaks the rule (`let q: Quantity = 0`) is refused before the program runs (`AGNI3004`), also as the value of an `if` or `match`; a
+  written number or text that fits needs no check. Rules must not overflow or divide by zero. Put guards first: `value != 0
   and 10 / value > 1`. A rule must always finish without stopping: it may not index or slice (use
   `.get(i)`), call `.unwrap()` or `.round()`, or use `forall` / `exists`. A rule that could stop is
   refused with one `AGNI3008` error that lists every reason. A rule that no value can meet, such as
@@ -472,7 +474,7 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
 
 ### Twin verdicts
 
-`agni verify fast_sum.agni` lists one twin verdict per public refining function, and `--all-proved` requires each twin to be `Proved`. A proof file can import both modules and prove a lemma equating the two calls for every input allowed by the simple function.
+`agni verify fast_sum.agni` lists one twin verdict per public refining function, and `--all-proved` requires each twin to be `Proved`. A proof file can import both modules and prove a lemma equating the two calls for every input allowed by the simple function. For answers that hold a Float, such a lemma is not enough, because `==` treats `0.0` and `-0.0` as equal and NaN as unequal to itself: twins give the same answer when both give NaN or both give the same number with the same sign.
 Calling a function value can leave termination unproved, whether the function calls the value directly or through a callee. A loop bound does not establish termination for that call. When that call is the remaining termination gap, the verdict stays `not sure`.
 `Bounded` covers only the stated limits, which can include list length as well as loop and recursion bounds. Full promotion to `Proved` requires equivalent results and final `mut` values, safety and termination for both twins and the functions they call, and no reachable cutoff. Both checkers must accept all cutoff, comparison, and safety certificates behind the promotion. A refusal or an unavailable certificate leaves the twin `Bounded`.
 Twin comparisons happen only in verification and generated tests. `not sure` leaves the verdict open. `Broken` shows replayed inputs that gave different results or final `mut` values, or stopped in one twin.
@@ -492,8 +494,8 @@ gives one result per item in order. An item with its own `if`, `match` or loop k
 
 `agni verify` lists each place a keeper's `invariant` is checked: where a keeper is made (`Proved    main  a new stock keeps invariant on_hand >= 0 at line 25, column 17`) and each way out of a `with` (`a visit to stock keeps invariant on_hand >= 0 at line 20, column 5`). The summary adds `N of M keeper invariant checks proved`; `--json` lists them under `"keepers"` (`kind` is `made` or `visit`), and `--all-proved` counts them.
 A visit starts from the invariant only, never from what an earlier visit left: another task may have changed the keeper in between. A field value given back out of a visit is unknown to the caller. A keeper's own `fn` and `mut fn` are used by their `requires` and `ensures`, so write `ensures on_hand == old(on_hand) - n` to let a visit that calls `mut stock.take(n)` be proved.
-`Broken` shows the fields as inputs: `it fails when run with stock.on_hand = 0, n = 1`; a keeper made with a bad value shows `it fails when main() is run` or the inputs it was made from. Replays, `agni test --generated` and `--bounded` build only keepers that keep their invariant (a keeper declared in another file is not built).
-Stays `not sure`: `with a, b` on two keepers of one type that may be the same keeper; a loop that changes a field inside a visit (`--bounded` follows it); a keeper declared in another file. A visit-end check that is Proved is left out of the built program, except in a `pub fn`, a function a `pub fn` reaches, or a function whose `requires` lines are not all Proved; a check where a keeper is made is always kept.
+`Broken` shows the fields as inputs: `it fails when run with stock.on_hand = 0, n = 1`; a keeper made with a bad value shows `it fails when main() is run` or the inputs it was made from. Replays, `agni test --generated` and `--bounded` build only keepers that keep their invariant.
+Stays `not sure`: `with a, b` on two keepers of one type that may be the same keeper; a loop that changes a field inside a visit (`--bounded` follows it). A keeper declared in another file of the program is checked at each visit like one of the same file. A visit-end check that is Proved is left out of the built program, except in a `pub fn`, a function a `pub fn` reaches, or a function whose `requires` lines are not all Proved; a check where a keeper is made is always kept.
 
 ## What `agni verify` cannot prove yet
 
@@ -686,6 +688,8 @@ A refused `--approve` leaves the baseline as it was (AGNI3441 still records `--s
 `agni assist` can write checked new functions with `requires`, `ensures`, `invariant` or `decreases` and new `type ... where` rules if verification finds nothing newly Broken and the lock allows the other changes.
 The baseline holds the pending marks. `agni audit` lists them as "added by assist, waiting for review" and exits 1 until a person runs `agni contracts --approve`. New or stronger contracts on existing functions still need prior approval.
 
+The baseline belongs to its file, also when the file is opened through a link. When `name.agni` is renamed or removed, rename or remove `name.baseline.json` with it (`AGNI3047`). The comment line above an approved public function or public interface member is approved too: changing its words is `AGNI3040`. Descriptions of records are not.
+
 Helpers and places are approved too:
 
 - A promise or type rule that calls one of your functions (for example `requires positive(n)` or
@@ -731,7 +735,10 @@ a record, choice or keeper, and for every member of a `pub interface` (`fn price
 `agni contracts file.agni --examples` asks a person about concrete cases: `total-1-a3f9  quantity = 3,
 price = 250 gives 750: correct?`. Copy the full `name-N-hhhh` ID, including its four lowercase hexadecimal fingerprint characters; an id without its fingerprint (`total-1=yes`) is a usage error (exit 2). The person answers with `--answer total-1-a3f9=yes,total-2-b421=no`. A
 yes is saved at the end of the file as an ordinary test named `<function> approved example <n>`,
-so `agni test` repeats it. A no is flagged with the case shown: once a baseline exists it is stored in `.baseline.json` (`"rejectedExamples"`) and stays flagged across runs until the result changes or the promise rules it out; before first approval, a no flags the case for that run only and creates no baseline.
+so `agni test` repeats it. Both answers are kept in `.baseline.json`, which the first answer creates when there is none; the promises still need `--approve`.
+- A saved `yes` test that is changed or deleted is refused by `agni check` (`AGNI3040`, `AGNI3042`) until it is restored or a person approves again. `contracts --approve` lists such changes, and says when an approved answer no longer holds.
+- A `no` shows as the warning `AGNI3048` in `agni check` and as an open item in `agni audit`. It is closed by a `yes` for the same case, or by an approval after the result has changed. A `no` also takes back an earlier `yes` and removes its saved test if nobody edited it.
+
 An answer whose id no longer matches an offered example, because the code, a promise or the function's name changed since the examples were shown, is refused with `AGNI3081` (status `errors`) and nothing is saved: run `--examples` again and let the person answer the new ids. If the file changes on disk while `yes` answers are saved, Agni re-reads it and adds them to the new text, or refuses with `AGNI3081` when the cases changed or another program changed the file just before writing.
 Renaming a function or editing its promises does not carry `yes` or `no` answers over: saved `yes` tests stay in the file under `<old> approved example <n>` (after a rename, update the call inside an untouched saved test before running), baseline `no` flags stay tied to the old fingerprint, and `--examples` asks fresh cases (`--answer` also refuses writes while the approval lock fails). An approved example that no longer holds is reported as `FAILING` (its input is not asked again with the new result), and
 `agni test` fails it. Answering is a person's job, like approving: never run `--answer` yourself,
@@ -778,6 +785,7 @@ malformed instruction is a usage error (exit `2`).
   is used (text holes such as `"{best}"` included); field names and argument names stay.
 - Give one JSON object as in `agni edit a.agni --instruction '{"edit":"add-line","fn":"largest","loop":1,"text":"invariant i >= 1"}'`.
   The fields are `edit`, `fn`, `loop`, `line`, `text`, `name`, `to` and `after`.
+- Several `agni edit` commands at once on one file wait for each other, so no change is lost. An edit is refused when another program changed the file in between: run it again.
 - The approval lock applies: in a file with a baseline, an edit that adds, changes or removes a
   `requires` or `ensures` line is refused with the code `agni check` would give (`AGNI3040`,
   `AGNI3041`, `AGNI3042`, or `AGNI3043` for a lower verdict), and with `AGNI3385` while the file

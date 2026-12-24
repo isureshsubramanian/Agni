@@ -140,7 +140,7 @@ internal sealed partial class FunctionLowerer
             return;
         }
 
-        if (_file.TypeOf(value).Kind == TypeKind.Nothing)
+        if (TypeOf(value) == CoreType.Nothing)
         {
             LowerEffect(value, statement.Span, into);
             into.Add(new CoreJump(CoreJumpKind.Return, null, null, statement.Span));

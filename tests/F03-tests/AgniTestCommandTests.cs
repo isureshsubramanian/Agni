@@ -38,6 +38,27 @@ internal static class AgniTestCommandTests
                         TestKit.WithoutTimes(result.Output),
                         "report");
                 }),
+                ("Stop paths start at the project folder", static async cancellationToken =>
+                {
+                    using TestKit kit = TestKit.Open("project-paths");
+                    string folder = Path.Combine(kit.Folder, "shop", "parts");
+                    Directory.CreateDirectory(folder);
+                    await File.WriteAllTextAsync(Path.Combine(kit.Folder, "shop", "agni.toml"), "name = \"shop\"\n", cancellationToken).ConfigureAwait(false);
+                    await File.WriteAllTextAsync(Path.Combine(folder, "second.agni"),
+                        new string('/', 2) + " Gives the second item.\npub fn second(xs: List<Int>) -> Int {\n    return xs[1]\n}\n", cancellationToken).ConfigureAwait(false);
+                    string path = Path.Combine(folder, "app.agni");
+                    await File.WriteAllTextAsync(path,
+                        "use second\n\nfn main() {\n    print(\"{second.second([1])}\")\n}\n\ntest \"other file\" {\n    assert second.second([1]) == 1\n}\n\ntest \"this file\" {\n    assert 1 == 2\n}\n", cancellationToken).ConfigureAwait(false);
+                    foreach (string typed in new[] { path, Path.Combine("shop", "parts", "app.agni") })
+                    {
+                        ProcessResult run = await kit.AgniAsync(cancellationToken, "run", typed).ConfigureAwait(false);
+                        Check.Contains(" at parts/second.agni:3:", run.Error);
+                        ProcessResult result = await kit.AgniAsync(cancellationToken, "test", typed).ConfigureAwait(false);
+                        Check.Equal(1, result.ExitCode, "exit code: " + result.Error);
+                        Check.Contains(" at parts/second.agni:3:", result.Output);
+                        Check.Contains(" at parts/app.agni:12:5\n", result.Output);
+                    }
+                }),
             ],
             static row => row.Label,
             static (row, token) => row.Verify(token),

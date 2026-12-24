@@ -20,7 +20,7 @@ public static class BaselineChanges
                 : $"changed refinement: was 'refines {oldRefines}', now 'refines {nowRefines}'");
         }
 
-        Entries(sheet.Functions, old?.Functions ?? [], lines, lowerVerdictOutcome, interfaceMembers: false);
+        Entries(ApprovalLock.EntriesForComparison(sheet, old), old?.Functions ?? [], lines, lowerVerdictOutcome, interfaceMembers: false);
         Entries(sheet.Interfaces.SelectMany(iface => iface.Members), old?.InterfaceMembers ?? [], lines, lowerVerdictOutcome, interfaceMembers: true);
 
         TypeFacts(sheet, old, lines);
@@ -62,6 +62,11 @@ public static class BaselineChanges
         foreach (SheetFunction function in entries)
         {
             IReadOnlyList<BaselinePromise> before = approved.Remove(function.Name, out BaselineFunction? found) ? found.Promises : [];
+            if (found?.ApprovedIntent is { } intent && intent != function.ApprovalIntent)
+            {
+                lines.Add($"changed description of {function.Name}: was '{intent}', now '{function.ApprovalIntent}'");
+            }
+
             if (found is not null && before.Count > 0 && function.Promises.Count > 0
                 && !string.Equals(found.Header, function.Header, StringComparison.Ordinal))
             {
@@ -77,7 +82,11 @@ public static class BaselineChanges
             {
                 List<SheetPromise> current = [.. function.Promises.Where(p => p.Kind == kind)];
                 List<BaselinePromise> prior = [.. before.Where(p => p.Kind == kind)];
-                Promises(function.Name, current, prior, lines, promiseLabel, lowerVerdictOutcome);
+                foreach (var (now, approvedKind) in ApprovalLock.ByPromiseKind(current, prior, kind))
+                {
+                    Promises(function.Name, now, approvedKind, lines, promiseLabel, lowerVerdictOutcome);
+                }
+
                 if (!interfaceMembers)
                 {
                     Order(function.Name, current, prior, lines, kind + " promises");

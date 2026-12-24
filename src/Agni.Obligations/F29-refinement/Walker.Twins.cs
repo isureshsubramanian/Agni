@@ -18,9 +18,11 @@ public static class TwinPromises
         return name.Contains('.', StringComparison.Ordinal) ? null : program.FindFunction(simple + "." + name);
     }
 
+    public static bool MayHoldDecimals(CoreProgram program, CoreType type) => ProgramFacts.MayHoldFloat(program, type);
+
     internal static IEnumerable<(CoreFunction Lemma, CorePromise Ensures)> LemmasOf(CoreProgram program, CoreFunction fast, CoreFunction simple)
     {
-        if (fast.ReturnType == CoreType.Nothing || fast.Parameters.Any(static p => p.IsChangeable)
+        if (fast.ReturnType == CoreType.Nothing || ProgramFacts.MayHoldFloat(program, fast.ReturnType) || fast.Parameters.Any(static p => p.IsChangeable)
             || !Agni.Semantics.ProofCode.IsProofFile(program.Source.Path))
         {
             yield break;
@@ -131,12 +133,14 @@ internal sealed partial class Walker
         else if (simple.Parameters.All(static p => p.Kind != CoreLocalKind.MutParameter)
             && path.Memo.TryGetValue(CallKey(simple.Name, twinInputs), out Sym? remembered))
         {
-            AddTwin(promise, Same(value ?? NothingSym.Value, remembered, path), path, null);
+            AddTwin(promise, Same(value ?? NothingSym.Value, remembered, path, twins: true), path, null);
             return;
         }
         else if (Mode.Bound == 0 && CoreWalk.Statements(simple.Body).Any(static s => s is CoreLoop || s is CoreSequenceLoop))
         {
-            why = "the simple function has a loop; a lemma about its result or --bounded may help";
+            why = ProgramFacts.MayHoldFloat(program, function.ReturnType)
+                ? "the simple function has a loop; --bounded may help"
+                : "the simple function has a loop; a lemma about its result or --bounded may help";
         }
         else
         {
@@ -148,8 +152,8 @@ internal sealed partial class Walker
                 {
                     PathState pair = path.Copy();
                     pair.Facts = pair.Facts.AddRange(other.Facts);
-                    var equal = new List<Formula> { Same(value ?? NothingSym.Value, other.Value ?? NothingSym.Value, pair) };
-                    equal.AddRange(mutations.Zip(other.Mutations, (a, b) => Same(a, b, pair)));
+                    var equal = new List<Formula> { Same(value ?? NothingSym.Value, other.Value ?? NothingSym.Value, pair, twins: true) };
+                    equal.AddRange(mutations.Zip(other.Mutations, (a, b) => Same(a, b, pair, twins: true)));
                     AddTwin(promise, Formula.AllOf(equal), pair, other.Limits.FirstOrDefault());
                 }
 
@@ -180,7 +184,7 @@ internal sealed partial class Walker
 
         if (simple.Decreases is { } decreases)
         {
-            other.entryMeasure = other.InlineTerm(decreases.Helper, twinInputs, entry);
+            other.entryMeasure = other.Measured(probe => other.InlineTerm(decreases.Helper, twinInputs, probe), entry);
         }
 
         if (Mode.Bound > 0 && Mode.TwinListLength is null)

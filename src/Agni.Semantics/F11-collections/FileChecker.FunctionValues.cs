@@ -165,13 +165,14 @@ internal sealed partial class FileChecker
 
         foreach (AgniType parameter in function.TypeParameters)
         {
-            if (!CheckLimitArgument(parameter, bindings[parameter], token.Span))
+            if (!CheckLimitArgument(parameter, bindings[parameter], token.Span, function))
             {
                 return AgniType.Error;
             }
         }
 
         _typeArguments[expression] = [.. function.TypeParameters.Select(t => bindings[t])];
+        RecordGenericUse(function, token.Span, function.TypeParameters, _typeArguments[expression]);
         return Substitute(own, bindings, function.TypeParameters, out _) ?? AgniType.Error;
     }
 
@@ -244,6 +245,8 @@ internal sealed partial class FileChecker
         {
             TypeParameters = outerBody.TypeParameters,
             Owner = outerBody.Owner,
+            RuleDeclaration = outerBody.RuleDeclaration,
+            RuleFunction = outerBody.RuleFunction,
         };
         _promise = null;
         _scope = new Scope(ScopeKind.Function, outerScope);

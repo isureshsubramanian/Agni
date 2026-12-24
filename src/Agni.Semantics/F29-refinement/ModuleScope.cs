@@ -17,6 +17,35 @@ internal sealed class ModuleScope(Dictionary<string, CheckedFile?> imports, Dict
     public CheckedFile? FileOf(Symbol symbol) =>
         symbol.Declaration is { } declaration ? declarations.GetValueOrDefault(declaration) : null;
 
+    public string? ModuleNameOf(Symbol symbol, SyntaxTree currentTree)
+    {
+        if (FileOf(symbol) is not { } owner || ReferenceEquals(owner.Tree, currentTree))
+        {
+            return null;
+        }
+
+        if (owner.PackageContract is { } package)
+        {
+            return package.Alias;
+        }
+
+        foreach (var (name, imported) in imports)
+        {
+            if (ReferenceEquals(imported, owner))
+            {
+                return name;
+            }
+        }
+
+        if (!string.IsNullOrEmpty(owner.ModuleName))
+        {
+            return PackageContractModule.WithoutMark(owner.ModuleName);
+        }
+
+        string stem = Path.GetFileNameWithoutExtension(owner.Tree.File.Path);
+        return stem.Length > 0 ? stem : null;
+    }
+
     public static bool IsPublic(Symbol symbol) => symbol switch
     {
         FunctionSymbol function => function.IsPublic,

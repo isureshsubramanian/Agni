@@ -293,6 +293,7 @@ public static partial class Verifier
         }
 
         List<LoopVerdict> allLoops = [.. LoopVerdicts.Judge(program, set, results, cancellationToken).Select(l => retried.Contains(l.Function) ? l with { OthersRetried = true } : l)];
+        results = KeeperVerdicts.Settle(program, results, () => Promises(program, set.Functions, set.Tests, results, allLoops, null, cancellationToken), alone => Run([alone], null)[0], cancellationToken);
         List<LoopVerdict> shownLoops = onlyFunctions is null ? allLoops : [.. allLoops.Where(l => IsNamedOrLifted(l.Function, onlyFunctions))];
         List<ProofStepVerdict> shownSteps = onlyFunctions is null ? steps : [.. steps.Where(s => IsNamedOrLifted(s.Function, onlyFunctions))];
         return new VerificationReport(Promises(program, set.Functions, set.Tests, results, allLoops, onlyFunctions, cancellationToken), Overflows(results, onlyFunctions), results)
@@ -791,10 +792,15 @@ public static partial class Verifier
                 continue;
             }
 
+            bool packaged = program.LibraryInterfaceMembers.ContainsKey((iface, member));
             foreach (CorePromise promise in contract.Where(static p => p.Kind == CorePromiseKind.Requires))
             {
-                verdicts.Add(Requires(program, iface + "." + member, promise, results, crowdedCaller: false,
-                    UncheckedInterfaceCaller(program, summaries, walkedTests, promise.Helper, cancellationToken)));
+                PromiseVerdict verdict = Requires(program, iface + "." + member, promise, results, crowdedCaller: false,
+                    UncheckedInterfaceCaller(program, summaries, walkedTests, promise.Helper, cancellationToken));
+                if (!packaged || !verdict.NoCaller)
+                {
+                    verdicts.Add(verdict);
+                }
             }
         }
 

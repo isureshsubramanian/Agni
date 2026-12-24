@@ -21,6 +21,7 @@ public static class McpServer
         using var writes = new SemaphoreSlim(1);
         using var tools = new SemaphoreSlim(1);
         var pending = new List<Pending>();
+        bool eof = false;
 
         async Task SendAsync(object message, CancellationToken token)
         {
@@ -145,6 +146,8 @@ public static class McpServer
                     await SendAsync(response, session.Token).ConfigureAwait(false);
                 }
             }
+
+            eof = true;
         }
         catch (OperationCanceledException) when (session.IsCancellationRequested)
         {
@@ -155,7 +158,11 @@ public static class McpServer
         }
         finally
         {
-            await session.CancelAsync().ConfigureAwait(false);
+            if (!eof)
+            {
+                await session.CancelAsync().ConfigureAwait(false);
+            }
+
             try
             {
                 await Task.WhenAll(pending.Select(call => call.Work)).ConfigureAwait(false);

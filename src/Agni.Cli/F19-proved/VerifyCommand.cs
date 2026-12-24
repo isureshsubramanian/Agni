@@ -103,12 +103,9 @@ internal static class VerifyCommand
         string? reportPath = input.Options.GetValueOrDefault(CommandCatalog.Report.Name);
         if (program is null || report is null)
         {
-            if (reportPath is not null
-                && await SingleFileCommands.TryWriteReportAsync(reportPath, diagnostics.Select(diagnostic =>
-                    SarifEntry.FromDiagnostic(diagnostic)),
-                    json, output, error, cancellationToken).ConfigureAwait(false) is int failedErrorReport)
+            if (reportPath is not null)
             {
-                return failedErrorReport;
+                await SingleFileCommands.WriteReportAsync(reportPath, diagnostics.Select(SarifEntry.FromDiagnostic), cancellationToken).ConfigureAwait(false);
             }
 
             if (json)
@@ -150,12 +147,12 @@ internal static class VerifyCommand
             report = BoundedVerifier.Merge(program, report, run);
         }
 
+        report = WrittenVerdicts.ForReport(program, report);
         bool allProved = AllProved(report);
         bool wantsAllProved = input.Options.ContainsKey(AllProvedOption);
-        if (reportPath is not null
-            && await SingleFileCommands.TryWriteReportAsync(reportPath, ToSarifEntries(program, report, diagnostics), json, output, error, cancellationToken).ConfigureAwait(false) is int failedVerifyReport)
+        if (reportPath is not null)
         {
-            return failedVerifyReport;
+            await SingleFileCommands.WriteReportAsync(reportPath, ToSarifEntries(program, report, diagnostics), cancellationToken).ConfigureAwait(false);
         }
 
         int code = report.Results.Any(static result => result.Counterexample is not null) || report.Loops.Any(static loop => loop.IsBroken) || (wantsAllProved && !allProved) ? ExitCodes.Failures : ExitCodes.Success;
@@ -214,11 +211,11 @@ internal static class VerifyCommand
     public static string NotConfirmedNote(string shown) =>
         "this could not be confirmed in compiled code or saved as a test, because a test cannot call " + shown + " by name; the run on the reference interpreter stopped as shown";
 
-    private sealed class Saving(SingleFileCommands.SourceInput source, string? standaloneModule, HashSet<string> taken)
+    private sealed class Saving(SingleFileCommands.SourceInput source, string? ownerModule, HashSet<string> taken)
     {
         public SingleFileCommands.SourceInput Source { get; } = source;
 
-        public string? StandaloneModule { get; } = standaloneModule;
+        public string? OwnerModule { get; } = ownerModule;
 
         public string Original { get; } = source.Text.ReplaceLineEndings("\n");
 
@@ -249,9 +246,7 @@ internal static class VerifyCommand
             SingleFileCommands.SourceInput input = entry ? source
                 : new SingleFileCommands.SourceInput(owner.Path, await File.ReadAllBytesAsync(owner.Path, token).ConfigureAwait(false));
             var taken = new HashSet<string>(program.Tests.Where(t => program.SourceAt(t.Span) == owner).Select(program.NameInFile), StringComparer.Ordinal);
-            SyntaxTree ownerTree = Parser.Parse(owner);
-            string? standaloneModule = module is not null && !AgniCompiler.UsesModules(ownerTree) && ownerTree.Root.ChildNode(SyntaxKind.RefinesLine) is null ? module.Name : null;
-            var saved = new Saving(input, standaloneModule, taken);
+            var saved = new Saving(input, module?.Name, taken);
             saves.Add(owner.Path, saved);
             return saved;
         }
@@ -416,14 +411,8 @@ internal static class VerifyCommand
         try
         {
             string key = broken.TwinStopKey ?? StopReason.Key(broken.Stop);
-            if (saving.StandaloneModule is { } module)
-            {
-                string prefix = module + ".";
-                key = key.StartsWith(prefix, StringComparison.Ordinal) ? key[prefix.Length..]
-                    : key.Replace(" of " + prefix, " of ", StringComparison.Ordinal);
-            }
-
-            (string? mismatch, string? unavailable) = await GeneratedTestCommand.RepeatsAsync(saving.Source.Path, text, test, key, timer.Token).ConfigureAwait(false);
+            (string? mismatch, string? unavailable) = await GeneratedTestCommand.RepeatsAsync(
+                saving.Source.Path, text, test, key, timer.Token, saving.OwnerModule).ConfigureAwait(false);
             return new Confirmation(mismatch, unavailable);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
@@ -560,7 +549,8 @@ internal static class VerifyCommand
         return counterexample.Test is not null ? counterexample.Function
             : counterexample.Inputs.Count == 0
             ? counterexample.CalledText
-            : counterexample.Function + " with " + counterexample.Shown;
+            : (counterexample.Function.StartsWith(LiftedFunctions.Prefix, StringComparison.Ordinal) ? "the function value" : counterexample.Function)
+                + " with " + counterexample.Shown;
     }
 
     private static string Text(string path, CoreProgram program, VerificationReport report, int? bound)
@@ -691,7 +681,7 @@ internal static class VerifyCommand
         writer.WriteString("function", program.ShownName(broken.Function));
         writer.WriteString("id", StableId(program, broken.Function));
         CoreFunction? function = broken.Test is { } test ? program.FindTest(test) : program.FindFunction(broken.Function);
-        writer.WriteString("file", JsonFile(program, function is null ? program.Source.Path : program.SourceAt(function.Span).Path));
+        WriteFile(writer, program, function is null ? program.Source.Path : program.SourceAt(function.Span).Path);
         writer.WriteStartArray("inputs");
         foreach (CounterexampleInput input in broken.Inputs)
         {
@@ -905,10 +895,26 @@ internal static class VerifyCommand
         }
     }
 
+    private static void WriteFile(Utf8JsonWriter writer, CoreProgram program, string path)
+    {
+        string entry = ShownPaths.Slashes(program.Source.Path);
+        bool package = program.Modules?.Positions.Any(module => module.IsPackage && module.File.Path == path) == true;
+        writer.WriteString("file", package ? entry : JsonFile(program, path));
+        if (package)
+        {
+            writer.WriteString("sourceFile", path);
+        }
+
+        if (!string.Equals(path, program.Source.Path, StringComparison.Ordinal))
+        {
+            writer.WriteString("entryFile", entry);
+        }
+    }
+
     internal static void WritePlace(Utf8JsonWriter writer, CoreProgram program, TextSpan span)
     {
         LinePosition position = program.PositionAt(span.Start, span);
-        writer.WriteString("file", JsonFile(program, program.SourceAt(span).Path));
+        WriteFile(writer, program, program.SourceAt(span).Path);
         writer.WriteNumber("line", position.Line);
         writer.WriteNumber("column", position.Column);
     }
@@ -996,7 +1002,7 @@ internal static class VerifyCommand
 
             LinePosition pos = program.PositionAt(step.Span.Start, step.Span);
             string filePath = program.SourceAt(step.Span).Path;
-            string message = $"{step.Function}: {step.Text} ({step.Reason})";
+            string message = $"{program.ShownName(step.Function)}: {step.Text} ({step.Reason})";
             entries.Add(new SarifEntry("AGNI3127", Severity.Warning, message, filePath, pos.Line, pos.Column, "Proof step not proved"));
         }
 

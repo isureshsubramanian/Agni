@@ -48,7 +48,7 @@ public static class ProofSteps
     {
         List<(string Function, CoreProof Step)> owners = Owners(program, cancellationToken);
         var results = new List<ObligationResult>(found);
-        if (owners.Count == 0 && !program.Functions.Any(static f => f.IsLemma))
+        if (owners.Count == 0 && !found.Any(static r => r.Obligation.Trusting.Count > 0) && !program.Functions.Any(static f => f.IsLemma))
         {
             return (results, []);
         }
@@ -73,7 +73,17 @@ public static class ProofSteps
                 cancellationToken.ThrowIfCancellationRequested();
                 if (results[i].Proved && judge.Endless(results[i].Obligation.Function) is { } endless)
                 {
-                    results[i] = results[i] with { Proved = false, Reason = "the lemma uses " + endless + ", which may not finish, so facts about it cannot be trusted", Certificate = null };
+                    results[i] = results[i] with { Proved = false, Reason = Limits.LemmaUses + endless + ", which may not finish, so facts about it cannot be trusted", Certificate = null };
+                    changed = true;
+                }
+            }
+
+            for (int i = 0; i < results.Count; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (results[i].Proved && results[i].Obligation.Trusting.Select(c => judge.MeasureTrust(results[i].Obligation.Function, c)).FirstOrDefault(static w => w is not null) is { } doubtful)
+                {
+                    results[i] = results[i] with { Proved = false, Reason = doubtful, Certificate = null };
                     changed = true;
                 }
             }
@@ -217,7 +227,7 @@ public static class ProofSteps
         }
 
         public string? Endless(string function) =>
-            facts.Find(function) is { IsLemma: true } ? facts.MayNotFinish(function, Finishes) : null;
+            facts.Find(function) is { IsLemma: true } && facts.MayNotFinish(function, Finishes) is { } endless ? facts.DescribeCall(function, endless) : null;
 
         public string Describe(CoreProof step)
         {
@@ -289,7 +299,7 @@ public static class ProofSteps
                 return crowded;
             }
 
-            foreach (ObligationResult result in Own(step))
+            foreach (ObligationResult result in Own(step).OrderBy(static r => r.Obligation.Limitation?.StartsWith(Limits.RangeInProof, StringComparison.Ordinal) == true))
             {
                 if (Failure(result) is { } failure)
                 {
@@ -490,6 +500,15 @@ public static class ProofSteps
                 }
             }
 
+            foreach (ObligationResult result in results.Where(r => r.Obligation.Kind == ObligationKind.ProofStep && r.Obligation.Proof is null
+                && string.Equals(r.Obligation.Function, name, StringComparison.Ordinal)))
+            {
+                if (Failure(result) is { } failure)
+                {
+                    return failure;
+                }
+            }
+
             return Distrusted(name, null);
         }
 
@@ -504,6 +523,13 @@ public static class ProofSteps
             }
 
             return null;
+        }
+
+        public string? MeasureTrust(string owner, string callee)
+        {
+            string? why = facts.Needs(callee, owner) ? "it depends on " + program.ShownName(owner) + " itself, which goes round in a circle" : Trusted(callee);
+            return why is null ? null
+                : "it uses what " + program.ShownName(callee) + " promises, and a 'decreases' line never runs, so it trusts a promise only when it is Proved: " + why;
         }
 
         private string? Trusted(string name)
@@ -551,8 +577,8 @@ public static class ProofSteps
                     continue;
                 }
 
-                IEnumerable<string> called = CoreWalk.Expressions(function.Body).OfType<CoreCall>().Select(static c => c.Function)
-                    .Concat(function.Promises.Select(static p => p.Helper));
+                IEnumerable<string> called = CoreWalk.Expressions(function.Body).SelectMany(e => CoreWalk.Callees(program, e))
+                    .Concat(function.Promises.Concat(function.InheritedPromises).Select(static p => p.Helper));
                 foreach (string next in called)
                 {
                     if (!seen.Add(next) || facts.Find(next) is not { IsLemma: false } found)
@@ -721,7 +747,8 @@ public static class ProofSteps
                 return distrusted;
             }
 
-            return Own(step).FirstOrDefault(r => !r.Proved && r.Obligation.Kind != ObligationKind.ProofStep) is { } other ? other.Reason : null;
+            return Own(step).FirstOrDefault(r => !r.Proved
+                && (r.Obligation.Kind != ObligationKind.ProofStep || !step.Goals.Any(g => g.Span == r.Obligation.Span))) is { } other ? other.Reason : null;
         }
     }
 }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Agni.Tests.Tooling;
 using Agni.TestRunner;
 using static Agni.Tests.Contracts.ContractsKit;
@@ -15,12 +16,161 @@ internal static class LockCliTests
         return sheet.Output;
     }
 
+    private static Task Approved_descriptions_are_locked(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("approved intent", static async token =>
+                {
+                    using CliKit kit = CliKit.Open("f17-approved-intent");
+                    const string function = "pub fn count() -> Int {\n    return 1\n}\n";
+                    await kit.WriteAsync("app.agni", "// Gives a count.\n" + function, token).ConfigureAwait(false);
+                    Check.Equal(0, (await kit.AgniAsync(token, "contracts", "app.agni", "--approve").ConfigureAwait(false)).ExitCode, "approved");
+                    await kit.WriteAsync("app.agni", "// Gives a\n//   count.\n" + function, token).ConfigureAwait(false);
+                    Check.Equal(0, (await kit.AgniAsync(token, "check", "app.agni").ConfigureAwait(false)).ExitCode, "wrapping");
+                    await kit.WriteAsync("app.agni", "// Gives the stock count.\n" + function, token).ConfigureAwait(false);
+                    var changed = await kit.AgniAsync(token, "check", "app.agni").ConfigureAwait(false);
+                    Check.Equal(1, changed.ExitCode, "changed intent");
+                    Check.Contains("Gives the stock count.", changed.Error);
+                    var renewed = await kit.AgniAsync(token, "contracts", "app.agni", "--approve").ConfigureAwait(false);
+                    Check.Equal(0, renewed.ExitCode, renewed.Error);
+                    Check.Contains("Gives a count.", renewed.Output);
+                    Check.Contains("Gives the stock count.", renewed.Output);
+                }),
+            ], cancellationToken);
+
     [Test(Smoke = true)]
     private static Task Commands_enforce_the_approval_lock(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
             [
+                ("approval repairs", ApprovalRepairTests.Approval_repairs),
+                ("approved descriptions", Approved_descriptions_are_locked),
                 ("approval required", Commands_apply_the_approval_lock),
                 ("broken baseline", A_broken_baseline_file_refuses_everything),
+                ("orphaned approvals", static async token =>
+                {
+                    using CliKit kit = CliKit.Open("f17-orphaned");
+                    await kit.WriteAsync("app.agni", "fn main() {}\n", token).ConfigureAwait(false);
+                    await kit.WriteAsync("gone.baseline.json", "{}", token).ConfigureAwait(false);
+                    string[] commands = ["check", "build", "run", "audit"];
+                    foreach (string command in commands)
+                    {
+                        ProcessResult result = await kit.AgniAsync(token, command, "app.agni").ConfigureAwait(false);
+                        Check.Equal(1, result.ExitCode, command);
+                        Check.Contains("AGNI3047", result.Error);
+                        Check.Contains("gone.agni", result.Error);
+                        Check.Contains("gone.baseline.json", result.Error);
+                    }
+                }),
+                ("a promise of an interface in another file can be approved", static async token =>
+                {
+                    using CliKit kit = CliKit.Open("f17-far-interface");
+                    const string rules = "// Has a size.\npub interface Sized {\n    // Gives the size.\n    fn size() -> Int\n        ensures result >= 1\n}\n";
+                    await kit.WriteAsync("rules.agni", rules, token).ConfigureAwait(false);
+                    await kit.WriteAsync("app.agni", "use rules\n\n// A mug.\npub record Mug: rules.Sized {\n    n: Int\n\n    // Gives the size.\n    pub fn size() -> Int {\n        return 1\n    }\n}\n\nfn main() {}\n", token).ConfigureAwait(false);
+                    ProcessResult approval = await kit.AgniAsync(token, "contracts", "app.agni", "--approve").ConfigureAwait(false);
+                    Check.Equal(0, approval.ExitCode, approval.Error);
+                    ProcessResult approved = await kit.AgniAsync(token, "check", "app.agni").ConfigureAwait(false);
+                    Check.Equal(0, approved.ExitCode, approved.Error);
+                    await kit.WriteAsync("rules.agni", rules.Replace(">= 1", ">= 0", StringComparison.Ordinal), token).ConfigureAwait(false);
+                    ProcessResult weaker = await kit.AgniAsync(token, "check", "app.agni").ConfigureAwait(false);
+                    Check.Equal(1, weaker.ExitCode, weaker.Error);
+                    Check.Contains("AGNI3040", weaker.Error);
+                }),
+                ("source symlink", Source_symlink_uses_target_baseline),
+                ("linked entry keeps its modules and build directory", static async token =>
+                {
+                    if (OperatingSystem.IsWindows())
+                    {
+                        return;
+                    }
+
+                    using CliKit kit = CliKit.Open("f17-link-modules");
+                    Directory.CreateDirectory(Path.Combine(kit.Folder, "out"));
+                    Directory.CreateDirectory(Path.Combine(kit.Folder, "target"));
+                    const string prices = "// Gives the price.\npub fn price() -> Int {\n    return 2\n}\n";
+                    await kit.WriteAsync("out/prices.agni", prices, token).ConfigureAwait(false);
+                    await kit.WriteAsync("target/prices.agni", prices.Replace("2", "1", StringComparison.Ordinal), token).ConfigureAwait(false);
+                    await kit.WriteAsync("target/main.agni", "use prices\n\nfn main() {\n    print(\"{prices.price()}\")\n}\n", token).ConfigureAwait(false);
+                    File.CreateSymbolicLink(Path.Combine(kit.Folder, "out/main.agni"), "../target/main.agni");
+
+                    ProcessResult run = await kit.AgniAsync(token, "run", "out/main.agni").ConfigureAwait(false);
+                    Check.Equal(0, run.ExitCode, run.Error);
+                    Check.Equal("2", run.Output.Trim(), "uses the entry directory");
+                    ProcessResult build = await kit.AgniAsync(token, "build", "out/main.agni").ConfigureAwait(false);
+                    Check.Equal(0, build.ExitCode, build.Error);
+                    Check.Contains("Built out/main.agni into out/bin/main.dll.", build.Output);
+                }),
+                ("all linked approvals are checked and updated", static async token =>
+                {
+                    if (OperatingSystem.IsWindows())
+                    {
+                        return;
+                    }
+
+                    using CliKit kit = CliKit.Open("f17-link-approvals");
+                    string[] names = ["app", "hop", "target"];
+                    foreach (string name in names)
+                    {
+                        Directory.CreateDirectory(Path.Combine(kit.Folder, name));
+                        await kit.WriteAsync(name + "/a.agni", "fn cap(n: Int) -> Int\n    ensures result == n\n{\n    return n\n}\n\nfn main() {}\n", token).ConfigureAwait(false);
+                        ProcessResult first = await kit.AgniAsync(token, "contracts", name + "/a.agni", "--approve").ConfigureAwait(false);
+                        Check.Equal(0, first.ExitCode, first.Error);
+                    }
+
+                    for (int index = 0; index < names.Length - 1; index++)
+                    {
+                        string link = Path.Combine(kit.Folder, names[index], "a.agni");
+                        File.Delete(link);
+                        File.CreateSymbolicLink(link, "../" + names[index + 1] + "/a.agni");
+                    }
+
+                    await kit.WriteAsync("target/a.agni", "fn cap(n: Int) -> Int\n    ensures result >= 0\n{\n    return n\n}\n\nfn main() {}\n", token).ConfigureAwait(false);
+                    ProcessResult refused = await kit.AgniAsync(token, "build", "app/a.agni").ConfigureAwait(false);
+                    Check.Equal(1, refused.ExitCode, refused.Error);
+                    Check.Contains("AGNI3040", refused.Error);
+                    foreach (string name in names)
+                    {
+                        Check.Contains(name + "/a.baseline.json", refused.Error);
+                    }
+
+                    ProcessResult approval = await kit.AgniAsync(token, "contracts", "app/a.agni", "--approve").ConfigureAwait(false);
+                    Check.Equal(0, approval.ExitCode, approval.Error);
+                    foreach (string name in names)
+                    {
+                        Check.Contains(name + "/a.baseline.json", approval.Output);
+                        string baseline = await File.ReadAllTextAsync(Path.Combine(kit.Folder, name, "a.baseline.json"), token).ConfigureAwait(false);
+                        using JsonDocument written = JsonDocument.Parse(baseline);
+                        Check.Equal("ensures result >= 0", written.RootElement.GetProperty("functions")[0].GetProperty("promises")[0].GetProperty("text").GetString());
+                    }
+                }),
+                ("damaged new-format and unparseable legacy promises", static async token =>
+                {
+                    using CliKit kit = CliKit.Open("f17-baseline-format");
+                    await kit.WriteAsync("a.agni", "fn cap(n: Int) -> Int\n    ensures result == n\n{\n    return n\n}\n\nfn main() {}\n", token).ConfigureAwait(false);
+                    string legacy = await ApproveAsync(kit, "a", token).ConfigureAwait(false);
+                    ProcessResult approved = await kit.AgniAsync(token, "contracts", "a.agni", "--approve").ConfigureAwait(false);
+                    Check.Equal(0, approved.ExitCode, approved.Error);
+                    string fresh = await File.ReadAllTextAsync(Path.Combine(kit.Folder, "a.baseline.json"), token).ConfigureAwait(false);
+                    string[] markers = ["checksPromiseText", "providerPromises", "text"];
+                    foreach (string marker in markers)
+                    {
+                        JsonObject damaged = JsonNode.Parse(marker == "text" ? legacy : fresh)!.AsObject();
+                        if (marker == "text")
+                        {
+                            damaged["functions"]![0]!["promises"]![0]!["text"] = "ensures result == ";
+                        }
+                        else
+                        {
+                            damaged.Remove(marker);
+                        }
+
+                        await kit.WriteAsync("a.baseline.json", damaged.ToJsonString(), token).ConfigureAwait(false);
+                        ProcessResult check = await kit.AgniAsync(token, "check", "a.agni").ConfigureAwait(false);
+                        Check.Equal(1, check.ExitCode, marker);
+                        Check.Contains("AGNI3046", check.Error);
+                    }
+                }),
+                ("key and text disagree", Promise_key_and_text_must_agree),
                 ("approval in a read-only folder reports not-written", static async rowToken =>
                 {
                     using (CliKit fileKit = CliKit.Open("f17-read-only-baseline"))
@@ -133,6 +283,41 @@ internal static class LockCliTests
                 throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
             }
         }
+    }
+
+    private static async Task Source_symlink_uses_target_baseline(CancellationToken cancellationToken)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using CliKit kit = CliKit.Open("f17-lock-link");
+        const string source = "contracts-shop.agni";
+        string text = await CopySampleAsync(kit, source, cancellationToken).ConfigureAwait(false);
+        await ApproveAsync(kit, "contracts-shop", cancellationToken).ConfigureAwait(false);
+        File.CreateSymbolicLink(Path.Combine(kit.Folder, "alias.agni"), source);
+        await kit.WriteAsync(source, text.Replace("    requires people > 0\n", "", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "check", "alias.agni").ConfigureAwait(false);
+        Check.Equal(1, result.ExitCode, result.Error);
+        Check.Contains("AGNI3042", result.Error);
+    }
+
+    private static async Task Promise_key_and_text_must_agree(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f17-key-text");
+        const string source = "contracts-shop.agni";
+        await CopySampleAsync(kit, source, cancellationToken).ConfigureAwait(false);
+        string saved = await ApproveAsync(kit, "contracts-shop", cancellationToken).ConfigureAwait(false);
+        JsonNode baseline = JsonNode.Parse(saved)!;
+        JsonNode promise = baseline["functions"]!.AsArray()
+            .Single(f => f!["name"]!.GetValue<string>() == "is_adult")!["promises"]![0]!;
+        promise["text"] = "ensures true";
+        await kit.WriteAsync("contracts-shop.baseline.json", baseline.ToJsonString(), cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "check", source).ConfigureAwait(false);
+        Check.Equal(1, result.ExitCode, result.Error);
+        Check.Contains("AGNI3046", result.Error);
+        Check.Contains("is_adult", result.Error);
     }
 
     private static async Task A_broken_baseline_file_refuses_everything(CancellationToken cancellationToken)

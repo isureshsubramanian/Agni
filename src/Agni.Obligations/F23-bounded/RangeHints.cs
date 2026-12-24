@@ -166,7 +166,8 @@ public static class RangeHints
         }
 
         bool needsProofTrust = targets.Any(name => viewed.FindFunction(name) is { } fn
-            && CoreWalk.Statements(fn.Body).OfType<CoreProof>().Any());
+            && (CoreWalk.Statements(fn.Body).OfType<CoreProof>().Any() || KeeperVerdicts.ChecksOf(fn).Any()))
+            || viewed.Functions.Any(f => CoreWalk.MeasureHelpers(f).Any(h => viewed.FindFunction(h) is { } helper && facts.UsesFunctions(helper)));
         var reached = new HashSet<string>(targets, StringComparer.Ordinal);
         var pending = new Stack<string>(targets);
         while (pending.Count > 0)
@@ -180,8 +181,14 @@ public static class RangeHints
             IEnumerable<string> callees = CoreWalk.Expressions(current.Body).OfType<CoreCall>().Select(static c => c.Function)
                 .Concat(CoreWalk.Statements(current.Body).OfType<CoreProof>().SelectMany(static p => p.Lemma is { } lemma ? [lemma] : Array.Empty<string>()))
                 .Concat(CoreWalk.Statements(current.Body).OfType<CoreProof>().SelectMany(ProofSteps.Parts).SelectMany(CoreWalk.Within).OfType<CoreCall>().Select(static c => c.Function));
-            foreach (string callee in callees)
+            foreach (string callee in needsProofTrust ? callees.Concat(facts.Needs(current)) : callees)
             {
+                if (needsProofTrust && CoreWalk.IsPromiseHelper(callee) && reached.Add(callee))
+                {
+                    pending.Push(callee);
+                    continue;
+                }
+
                 if (!reached.Add(callee) || CoreWalk.IsPromiseHelper(callee) || CoreDataNames.IsHelper(callee)
                     || viewed.FindFunction(callee) is not { } found)
                 {

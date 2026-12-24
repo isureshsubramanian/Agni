@@ -17,6 +17,7 @@ internal sealed class OwnershipFlow
     private readonly List<Place> _changing = [];
     private readonly HashSet<TextSpan> _taskHandOvers = [];
     private readonly HashSet<Symbol> _reportedTaskShares = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SyntaxNode, List<(FlowState Before, FlowState? After)>> _silentLoops = new(ReferenceEqualityComparer.Instance);
     private int _silent;
 
     public OwnershipFlow(
@@ -94,11 +95,11 @@ internal sealed class OwnershipFlow
 
                 return null;
             case SyntaxKind.WhileStatement:
-                return Loop(TreeReader.FirstExpression(statement), null, TreeReader.Block(statement), state);
+                return Loop(statement, TreeReader.FirstExpression(statement), null, TreeReader.Block(statement), state);
             case SyntaxKind.ForStatement:
                 state = Value(TreeReader.FirstExpression(statement), state);
                 Symbol? item = _symbols.TryGetValue(statement, out Symbol? loopValue) ? loopValue : null;
-                return Loop(null, item, TreeReader.Block(statement), state);
+                return Loop(statement, null, item, TreeReader.Block(statement), state);
             case SyntaxKind.AssertStatement:
             case SyntaxKind.MutCallStatement:
             case SyntaxKind.ExpressionStatement:
@@ -219,7 +220,7 @@ internal sealed class OwnershipFlow
                 var loop = new ParallelForSyntax(expression);
                 FlowState? afterSource = Value(TreeReader.IsExpression(loop.Source.Kind) ? loop.Source : null, state);
                 Symbol? item = _symbols.TryGetValue(expression, out Symbol? loopValue) ? loopValue : null;
-                return Loop(null, item, loop.Body, afterSource);
+                return Loop(expression, null, item, loop.Body, afterSource);
             }
 
             case SyntaxKind.IfExpression:
@@ -470,13 +471,40 @@ internal sealed class OwnershipFlow
         return FlowState.Join(results);
     }
 
-    private FlowState? Loop(SyntaxNode? condition, Symbol? item, SyntaxNode? body, FlowState? state)
+    private FlowState? Loop(SyntaxNode loop, SyntaxNode? condition, Symbol? item, SyntaxNode? body, FlowState? state)
     {
         if (state is null)
         {
             return null;
         }
 
+        if (_silent == 0)
+        {
+            return Settle(condition, item, body, state);
+        }
+
+        if (!_silentLoops.TryGetValue(loop, out List<(FlowState Before, FlowState? After)>? known))
+        {
+            known = [];
+            _silentLoops.Add(loop, known);
+        }
+
+        foreach ((FlowState before, FlowState? after) in known)
+        {
+            if (before.Matches(state))
+            {
+                return after?.Copy();
+            }
+        }
+
+        FlowState entry = state.Copy();
+        FlowState? settled = Settle(condition, item, body, state);
+        known.Add((entry, settled?.Copy()));
+        return settled;
+    }
+
+    private FlowState? Settle(SyntaxNode? condition, Symbol? item, SyntaxNode? body, FlowState state)
+    {
         FlowState head = state;
         _silent++;
         for (int lap = 0; lap < MaxLaps; lap++)
@@ -496,8 +524,11 @@ internal sealed class OwnershipFlow
         return FlowState.Join([final.Exit, .. final.Breaks]);
     }
 
+    public int Laps { get; private set; }
+
     private LapResult Lap(SyntaxNode? condition, Symbol? item, SyntaxNode? body, FlowState head)
     {
+        Laps++;
         var exits = new LoopExits();
         _loops.Push(exits);
         FlowState? afterCondition = Value(condition, head);
@@ -726,6 +757,9 @@ internal sealed class OwnershipFlow
         public bool SameAs(FlowState other) =>
             Moved.Count == other.Moved.Count && Frozen.Count == other.Frozen.Count
             && Moved.Keys.All(other.Moved.ContainsKey) && Frozen.Keys.All(other.Frozen.ContainsKey);
+
+        public bool Matches(FlowState other) =>
+            Moved.SequenceEqual(other.Moved) && Frozen.SequenceEqual(other.Frozen);
 
         public static FlowState? Join(IEnumerable<FlowState?> states)
         {

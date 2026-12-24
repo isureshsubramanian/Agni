@@ -182,7 +182,7 @@ internal static class CheckerRejectTests
                 DiagnosticCodes.UnknownName,
                 static _ =>
                 {
-                    BodyRejectedWith("let n = 3\nlet m = n.length", DiagnosticCodes.NotYetSupported);
+                    BodyRejectedWith("let n = 3\nlet m = n.length", DiagnosticCodes.UnknownField);
                     RejectedWith("fn f(xs: Map<Int, Int>) -> Int {\n    var t = 0\n    for x in xs {\n        t += x\n    }\n    return t\n}\n", DiagnosticCodes.NotYetSupported);
                     Accepted(CheckText("fn f(xs: Map<Int, Int>) {\n    for (k, v) in xs { print(\"{k} {v}\") }\n}\n"));
                     Accepted(CheckText("fn f(xs: List<Int>) -> Int {\n    return match xs {\n        _ => 1\n    }\n}\n"));

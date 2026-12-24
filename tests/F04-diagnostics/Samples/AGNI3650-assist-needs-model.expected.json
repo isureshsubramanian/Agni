@@ -1,1 +1,1 @@
-{"ok":false,"status":"usage-error","exitCode":2,"problems":["AGNI3650: agni assist needs a model connection: set AGNI_MODEL_A to the program that answers. Nothing was sent."]}
+{"command":"assist","ok":false,"status":"usage-error","exitCode":2,"formatVersion":1,"diagnostics":[],"problems":["AGNI3650: agni assist needs a model connection: set AGNI_MODEL_A to the program that answers. Nothing was sent."]}

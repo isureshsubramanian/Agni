@@ -69,13 +69,22 @@ public sealed class LiftedFunctions
     {
     }
 
-    internal LiftedFunctions(CoreNames names)
+    internal LiftedFunctions(CoreNames names) : this(names, [])
+    {
+    }
+
+    private LiftedFunctions(CoreNames names, Dictionary<string, (CheckedFile File, CoreNames Names)> specializations)
     {
         Names = names;
         Entry = new EntryChecks(Functions, names);
+        Specializations = specializations;
     }
 
     public List<CoreFunction> Functions { get; } = [];
+
+    internal Dictionary<string, (CheckedFile File, CoreNames Names)> Specializations { get; }
+
+    internal LiftedFunctions WithNames(CoreNames names) => new(names, Specializations);
 
     internal CoreNames Names { get; }
 

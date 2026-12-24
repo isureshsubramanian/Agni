@@ -166,6 +166,7 @@ internal static class PropertyAnyTypeTests
         [
             ("unordered types", Is_sorted_refuses_items_without_an_order_and_names_the_allowed_types),
             ("type parameters", Items_of_a_type_parameter_require_a_limit),
+            ("keeper items", Same_items_refuses_keeper_items),
             ("incompatible types", Same_items_refuses_lists_of_different_item_types_and_non_lists),
             ("list type inferred", A_written_list_takes_its_item_type_from_the_other_list),
             ("ordering diagnostic", PropertyTextTests.Lists_without_an_order_are_still_refused),
@@ -204,9 +205,35 @@ internal static class PropertyAnyTypeTests
         Check.Contains("'Equal'", same.Message);
     }
 
+    private static Task Same_items_refuses_keeper_items(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        foreach (string item in new[] { "K", "List<K>", "K?" })
+        {
+            Diagnostic error = RejectedWith(
+                $"keeper K {{ var n: Int }}\nfn f(a: List<{item}>, b: List<{item}>) -> Bool {{ return same_items(a, b) }}\n",
+                DiagnosticCodes.KeeperComparedOrPrinted);
+            Check.Equal("a", Underlined(error), item);
+        }
+
+        return Task.CompletedTask;
+    }
+
     private static async Task Same_items_refuses_lists_of_different_item_types_and_non_lists(CancellationToken cancellationToken)
     {
         await Task.Yield();
+        const string foreign = "foreign \"System.Text.StringBuilder\" {\n    type Builder\n    fn new() -> Builder\n}\n";
+        foreach (string item in new[] { "Builder", "Builder?" })
+        {
+            Diagnostic[] diagnostics = [.. CheckText(foreign + $"fn f(xs: List<{item}>) -> Bool {{ return same_items(xs, xs) }}\n").AllDiagnostics];
+            Check.Equal(2, diagnostics.Length, DiagnosticText.Format(diagnostics));
+            Check.Equal(DiagnosticCodes.ForeignNotCompared.Code, diagnostics.Single(d => d.Severity == Severity.Warning).Code,
+                DiagnosticText.Format(diagnostics));
+            Diagnostic opaque = diagnostics.Single(d => d.Severity == Severity.Error);
+            Check.Equal(DiagnosticCodes.ForeignObjectCompared.Code, opaque.Code, opaque.Message);
+            Check.Contains("opaque .NET objects", opaque.Message);
+        }
+
         Diagnostic mixed = RejectedWith("fn f(a: List<Int>, b: List<Text>) -> Bool {\n    return same_items(a, b)\n}\n", DiagnosticCodes.TypeMismatch);
         Check.Equal("b", Underlined(mixed), "underlined");
         Diagnostic single = RejectedWith("fn f(a: Int) -> Bool {\n    return is_sorted(a)\n}\n", DiagnosticCodes.TypeMismatch);

@@ -15,7 +15,45 @@ internal static class EditRunTests
                 ("function without promises", Add_line_to_a_function_without_lines_moves_the_brace_to_its_own_line),
                 ("decreases", Decreases_goes_after_the_other_lines_of_a_loop_and_of_a_function),
                 ("replace by text or number", Replace_line_finds_a_promise_by_its_text_or_its_number),
+                ("an edit follows a linked folder before applying a parent step", static async rowToken =>
+                {
+                    if (OperatingSystem.IsWindows())
+                    {
+                        return;
+                    }
+
+                    using var kit = Agni.Tests.Tooling.CliKit.Open("f38-linked-parent");
+                    const string source = "fn main() {}\n";
+                    Directory.CreateDirectory(Path.Combine(kit.Folder, "other", "deep"));
+                    string decoy = await kit.WriteAsync("a.agni", source, rowToken).ConfigureAwait(false);
+                    string target = await kit.WriteAsync(Path.Combine("other", "a.agni"), source, rowToken).ConfigureAwait(false);
+                    Directory.CreateSymbolicLink(Path.Combine(kit.Folder, "ld"), Path.Combine("other", "deep"));
+                    File.CreateSymbolicLink(Path.Combine(kit.Folder, "link.agni"), Path.Combine("ld", "..", "a.agni"));
+                    ProcessResult result = await kit.AgniAsync(rowToken, "edit", "link.agni",
+                        "insert-function", "--after", "main", "--text", "fn added() {}").ConfigureAwait(false);
+                    Check.Equal(0, result.ExitCode, result.Error);
+                    Check.Equal(source, await File.ReadAllTextAsync(decoy, rowToken).ConfigureAwait(false), "decoy unchanged");
+                    Check.Contains("fn added() {}", await File.ReadAllTextAsync(target, rowToken).ConfigureAwait(false));
+                }),
+                ("simultaneous edits keep each successful change", Simultaneous_edits_keep_each_change),
             ], cancellationToken);
+
+    private static async Task Simultaneous_edits_keep_each_change(CancellationToken cancellationToken)
+    {
+        using var kit = Agni.Tests.Tooling.CliKit.Open("f38-simultaneous");
+        string path = await kit.WriteAsync("a.agni", "fn main() {}\n", cancellationToken).ConfigureAwait(false);
+        string[] names = ["first", "second", "third", "fourth"];
+        ProcessResult[] results = await Task.WhenAll(names.Select(name => kit.AgniAsync(cancellationToken,
+            "edit", "a.agni", "insert-function", "--after", "main", "--text", $"fn {name}() {{}}"))).ConfigureAwait(false);
+        string final = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+        for (int i = 0; i < names.Length; i++)
+        {
+            Check.Equal(0, results[i].ExitCode, results[i].Error);
+            Check.Contains($"fn {names[i]}() {{}}", final);
+        }
+
+        Check.SameItems(["a.agni"], kit.FileNames(), "edit leaves only the source file");
+    }
 
     private static async Task Add_line_puts_a_stays_true_line_on_the_loop_of_largest(CancellationToken cancellationToken)
     {

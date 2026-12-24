@@ -663,7 +663,7 @@ public sealed partial class Parser
             return new SyntaxNode(SyntaxKind.ReturnType, [Take(), ParseType()]);
         }
 
-        if (Kind == TokenKind.FatArrow && PeekKind(1) is TokenKind.TypeName or TokenKind.Name)
+        if (Kind == TokenKind.FatArrow && LooksLikeReturnTypeAfterFatArrow())
         {
             SyntaxToken fat = Take();
             bool certain = PeekKind(1) == TokenKind.OpenBrace && PeekKind(0) == TokenKind.TypeName;
@@ -681,6 +681,110 @@ public sealed partial class Parser
         }
 
         return null;
+    }
+
+    private bool LooksLikeReturnTypeAfterFatArrow()
+    {
+        TokenKind first = PeekKind(1);
+        if (first is not (TokenKind.TypeName or TokenKind.Name or TokenKind.FnKeyword))
+        {
+            return false;
+        }
+
+        int i = _position + 1;
+        if (first == TokenKind.FnKeyword)
+        {
+            if (TokenAt(i + 1).Kind != TokenKind.OpenParen)
+            {
+                return false;
+            }
+
+            i += 2;
+            int parenDepth = 1;
+            while (parenDepth > 0)
+            {
+                TokenKind kind = TokenAt(i++).Kind;
+                if (kind is TokenKind.EndOfFile or TokenKind.NewLine)
+                {
+                    return false;
+                }
+
+                if (kind == TokenKind.OpenParen)
+                {
+                    parenDepth++;
+                }
+                else if (kind == TokenKind.CloseParen)
+                {
+                    parenDepth--;
+                }
+            }
+
+            if (TokenAt(i).Kind == TokenKind.Arrow)
+            {
+                i++;
+                if (TokenAt(i).Kind is not (TokenKind.TypeName or TokenKind.Name))
+                {
+                    return false;
+                }
+
+                i++;
+            }
+        }
+        else
+        {
+            i++;
+            if (TokenAt(i).Kind == TokenKind.Dot && TokenAt(i + 1).Kind == TokenKind.TypeName)
+            {
+                i += 2;
+            }
+
+            if (TokenAt(i).Kind == TokenKind.Less)
+            {
+                int angleDepth = 1;
+                i++;
+                while (angleDepth > 0)
+                {
+                    TokenKind kind = TokenAt(i++).Kind;
+                    if (kind is TokenKind.EndOfFile or TokenKind.NewLine or TokenKind.OpenBrace or TokenKind.CloseBrace)
+                    {
+                        return false;
+                    }
+
+                    if (kind == TokenKind.Less)
+                    {
+                        angleDepth++;
+                    }
+                    else if (kind == TokenKind.Greater)
+                    {
+                        angleDepth--;
+                    }
+                    else if (kind == TokenKind.GreaterGreater)
+                    {
+                        angleDepth -= 2;
+                    }
+                }
+            }
+
+            if (TokenAt(i).Kind == TokenKind.Question)
+            {
+                i++;
+            }
+        }
+
+        TokenKind after = TokenAt(i).Kind;
+        if (after is TokenKind.OpenBrace or TokenKind.RequiresKeyword or TokenKind.EnsuresKeyword or TokenKind.DecreasesKeyword)
+        {
+            return true;
+        }
+
+        if (after == TokenKind.NewLine && first == TokenKind.TypeName)
+        {
+            TokenKind nextLine = TokenAt(i + 1).Kind;
+            return nextLine is TokenKind.OpenBrace or TokenKind.RequiresKeyword or TokenKind.EnsuresKeyword
+                or TokenKind.DecreasesKeyword or TokenKind.FnKeyword or TokenKind.CloseBrace;
+        }
+
+        return false;
     }
 
     private bool LaterOnLineIs(TokenKind wanted)

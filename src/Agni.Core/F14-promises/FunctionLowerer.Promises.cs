@@ -61,7 +61,7 @@ internal sealed partial class FunctionLowerer
     {
         var prologue = new List<CoreStatement>();
         _promiser = owner;
-        _ownTypeArguments = [.. (ownerParameters ?? function.TypeParameters).Select(Names.TypeOf)];
+        _ownTypeArguments = [.. (ownerParameters ?? function.TypeParameters).Select(Names.ParameterOf)];
         int number = 0;
         foreach (PromiseSyntax promise in PromisesOf(function).Where(p => !p.IsRequires))
         {
@@ -259,7 +259,7 @@ internal sealed partial class FunctionLowerer
 
         if (!promise.IsRequires && oldValue is null)
         {
-            if (function.ReturnType.Kind != TypeKind.Nothing)
+            if (Names.TypeOf(function.ReturnType) != CoreType.Nothing)
             {
                 _resultLocal = HelperParameter("$result", Names.TypeOf(function.ReturnType), promise.Keyword.Span);
                 parameters.Add(_resultLocal);
@@ -285,7 +285,7 @@ internal sealed partial class FunctionLowerer
         return new CoreFunction(name, CoreFunctionKind.Function, IsPublic: false, parameters, kept.Type, [.. _locals], body, promise.Node.Span, promise.Keyword.Span)
         {
             IsPromise = true,
-            TypeParameters = [.. (owner?.TypeParameters ?? function.TypeParameters).Select(Names.TypeOf)],
+            TypeParameters = [.. (owner?.TypeParameters ?? function.TypeParameters).Select(Names.ParameterOf)],
         };
     }
 

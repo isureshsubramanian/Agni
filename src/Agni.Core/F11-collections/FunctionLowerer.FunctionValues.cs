@@ -82,11 +82,14 @@ internal sealed partial class FunctionLowerer
         });
     }
 
-    private CoreFunctionValue NamedFunctionValue(SyntaxNode expression, FunctionSymbol function) =>
-        new(Names.Function(function), null, TypeOf(expression), expression.Span)
+    private CoreFunctionValue NamedFunctionValue(SyntaxNode expression, FunctionSymbol function)
+    {
+        CoreType[] arguments = [.. _file.TypeArgumentsOf(expression).Select(Names.TypeOf)];
+        return new CoreFunctionValue(SpecializeNothing(function, arguments), null, TypeOf(expression), expression.Span)
         {
-            TypeArguments = [.. _file.TypeArgumentsOf(expression).Select(Names.TypeOf)],
+            TypeArguments = arguments,
         };
+    }
 
     private CorePrimitive LowerValueCall(SyntaxNode call, FunctionSymbol function, List<CoreStatement> into)
     {

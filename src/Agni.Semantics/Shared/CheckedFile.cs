@@ -35,6 +35,13 @@ public sealed class CheckedFile
 
     public IReadOnlyList<InterfaceSymbol> Interfaces { get; internal set; } = [];
 
+    internal IReadOnlyDictionary<SyntaxNode, HashSet<GenericTypeRequirement>> GenericTypeRequirements { get; init; } =
+        new Dictionary<SyntaxNode, HashSet<GenericTypeRequirement>>(ReferenceEqualityComparer.Instance);
+
+    internal IReadOnlyCollection<(InterfaceSymbol Interface, AgniType Type)> ParallelProviders { get; init; } = [];
+
+    internal IReadOnlyCollection<(TextSpan Span, AgniType Type)> ParallelInterfaceUses { get; init; } = [];
+
     internal IReadOnlyDictionary<FunctionSymbol, string> Effects { get; init; } = new Dictionary<FunctionSymbol, string>();
 
     internal IReadOnlyDictionary<FunctionSymbol, string> Visits { get; init; } = new Dictionary<FunctionSymbol, string>();
@@ -46,6 +53,8 @@ public sealed class CheckedFile
 
     internal PackageContractModule? PackageContract { get; set; }
 
+    public int OwnershipLaps { get; internal init; }
+
     public SyntaxTree Tree { get; internal set; }
 
     public IReadOnlyList<FunctionSymbol> Functions { get; }
@@ -53,6 +62,8 @@ public sealed class CheckedFile
     public IReadOnlyList<TestSymbol> Tests { get; }
 
     public FunctionSymbol? Main { get; }
+
+    public IReadOnlyList<(string ClrName, string AgniName)> ForeignTypeNames { get; init; } = [];
 
     public IReadOnlyList<ForeignBinding> Bindings { get; init; } = [];
 

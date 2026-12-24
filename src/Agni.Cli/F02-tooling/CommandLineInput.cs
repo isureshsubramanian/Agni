@@ -121,6 +121,11 @@ public sealed record CommandLineInput(
             problems.Add("--seed works only together with --generated.");
         }
 
+        if (command?.Name == "test" && options.ContainsKey(GeneratedTestCommand.SaveOption) && !options.ContainsKey(GeneratedTestCommand.Option))
+        {
+            problems.Add("--save needs --generated, as in 'agni test math.agni --generated --save'.");
+        }
+
         if (version && (commandSeen || help))
         {
             problems.Add("--version cannot be combined with a command or --help.");

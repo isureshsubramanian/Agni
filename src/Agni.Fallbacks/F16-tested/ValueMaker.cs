@@ -694,7 +694,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
         };
     }
 
-    private static string DataSource(CoreDataType data, CoreCase made, string[] fields)
+    internal static string DataSource(CoreDataType data, CoreCase made, string[] fields)
     {
         if (data.Origin is CoreDataOrigin.Option or CoreDataOrigin.Result)
         {

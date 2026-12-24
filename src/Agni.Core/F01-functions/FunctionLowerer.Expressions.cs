@@ -91,6 +91,12 @@ internal sealed partial class FunctionLowerer
                 ? new CoreCall(TextHelperName(value.Type), [value], CoreType.Text, span) { TypeArguments = CoreLowering.ParametersIn(value.Type) }
                 : new CorePrimitive(CoreOperation.TextOf, [value], CoreType.Text, span);
 
+    private CorePrimitive AsInterfaceText(CoreExpression value, TextSpan span)
+    {
+        string aliases = string.Join('\n', _file.ForeignTypeNames.Select(pair => pair.ClrName + "=" + pair.AgniName));
+        return new CorePrimitive(CoreOperation.TextOf, [value, new CoreConstant(CoreType.Text, aliases, span)], CoreType.Text, span);
+    }
+
     private CoreExpression LowerText(SyntaxNode text, List<CoreStatement> into)
     {
         var parts = new List<Lowered>();
@@ -107,7 +113,10 @@ internal sealed partial class FunctionLowerer
             {
                 SyntaxNode inserted = Expression(hole);
                 Lowered part = LowerPart(inserted);
-                parts.Add(new Lowered(part.Prelude, AsText(part.Value, inserted.Span)));
+                CoreExpression shown = CollectionTypes.MayPrintInterface(_file.TypeOf(inserted))
+                    ? AsInterfaceText(part.Value, inserted.Span)
+                    : AsText(part.Value, inserted.Span);
+                parts.Add(new Lowered(part.Prelude, shown));
             }
         }
 
@@ -310,7 +319,9 @@ internal sealed partial class FunctionLowerer
         List<CoreExpression> arguments = Combine(parts, into);
         if (function == BuiltIns.Print)
         {
-            return new CorePrimitive(CoreOperation.Print, arguments, CoreType.Nothing, call.Span);
+            CoreExpression value = arguments.Single();
+            return new CorePrimitive(CoreOperation.Print,
+                [value.Type == CoreType.Text ? value : AsInterfaceText(value, value.Span)], CoreType.Nothing, call.Span);
         }
 
         if (function == BuiltIns.CompareText)
@@ -346,7 +357,7 @@ internal sealed partial class FunctionLowerer
         }
 
         CoreType[] typeArguments = [.. _file.TypeArgumentsOf(call).Select(Names.TypeOf)];
-        string target = Names.Function(function);
+        string target = SpecializeNothing(function, typeArguments);
         arguments = CheckRequires(function, target, arguments, call.Span, into, typeArguments);
         return FinishCall(new CoreCall(target, arguments, type, call.Span) { TypeArguments = typeArguments }, writeBacks, into);
     }

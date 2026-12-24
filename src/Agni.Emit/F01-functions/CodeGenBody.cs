@@ -449,6 +449,15 @@ internal sealed partial class CodeGenBody
             return;
         }
 
+        if (primitive.Operation == CoreOperation.TextOf && primitive.Arguments is [var value, var aliases])
+        {
+            WriteExpression(value);
+            BoxIfValue(value.Type);
+            WriteExpression(aliases);
+            _method.Call(_context.Runtime.Method(ClrType.Runtime("Agni.Runtime", "InterfaceText"), "Format", ObjectType, ClrType.AgniText));
+            return;
+        }
+
         foreach (CoreExpression argument in primitive.Arguments)
         {
             WriteExpression(argument);

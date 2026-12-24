@@ -1,1 +1,1 @@
-{"ok":false,"status":"usage-error","exitCode":2,"problems":["AGNI3640: \u0027agni run\u0027 keeps no proof cache, so --no-cache does not apply. Only agni check, agni verify and agni build use the cache."]}
+{"command":"run","ok":false,"status":"usage-error","exitCode":2,"formatVersion":1,"diagnostics":[],"problems":["AGNI3640: \u0027agni run\u0027 keeps no proof cache, so --no-cache does not apply. Only agni check, agni verify and agni build use the cache."]}

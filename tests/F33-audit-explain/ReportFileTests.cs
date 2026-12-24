@@ -61,10 +61,12 @@ internal static class ReportFileTests
     private static Task Report_file_from_check_verify_and_audit_has_valid_shape_codes_and_positions(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
             [
+                ("write failures", Output_write_failures_use_the_file_error),
                 ("check report shape codes and positions", Check_writes_sarif_report_with_codes_and_positions),
                 ("verify report shape codes and positions", Verify_writes_sarif_report_for_broken_and_unproved_items),
                 ("audit report shape codes and positions", Audit_writes_sarif_report_for_re_review_flags_and_broken_baseline),
                 ("report option usage and json combination", Report_option_handles_nested_paths_json_and_usage_errors),
+                ("protected output paths", Output_leaves_program_inputs_unchanged),
             ],
             cancellationToken);
 
@@ -212,6 +214,64 @@ internal static class ReportFileTests
 
         ProcessResult unsupported = await kit.AgniAsync(cancellationToken, "run", "clean.agni", "--report", "run.sarif").ConfigureAwait(false);
         Check.Equal(2, unsupported.ExitCode, "run does not accept --report");
+    }
+
+    private static async Task Output_leaves_program_inputs_unchanged(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f33-protected-output");
+        const string Entry = "use helper\n\nfn main() {}\n";
+        const string Helper = "fn utility() {}\n";
+        string entry = await kit.WriteAsync("main.agni", Entry, cancellationToken).ConfigureAwait(false);
+        string helper = await kit.WriteAsync("helper.agni", Helper, cancellationToken).ConfigureAwait(false);
+        foreach ((string command, string input, string option, string target) in new[]
+        {
+            ("check", "main.agni", "--report", "./main.agni"),
+            ("check", "helper.agni", "--report", "./main.agni"),
+            ("doc", "helper.agni", "--out", "./main.agni"),
+            ("check", "helper.agni", "--report", "fresh.AGNI"),
+            ("doc", "helper.agni", "--out", "build.AgNiPrOj"),
+            ("check", "helper.agni", "--report", "AGNI.TOML"),
+            ("check", "helper.agni", "--report", "FRESH.BASELINE.JSON"),
+            ("check", "helper.agni", "--report", "AGNI.LOCK"),
+            ("verify", "main.agni", "--report", helper),
+            ("audit", "main.agni", "--report", "main.baseline.json"),
+            ("spec", "main.agni", "--report", "agni.lock"),
+            ("doc", "main.agni", "--out", helper),
+        })
+        {
+            ProcessResult result = await kit.AgniAsync(cancellationToken, command, input, option, target).ConfigureAwait(false);
+            Check.Equal(2, result.ExitCode, command + " must refuse " + target);
+            Check.Contains("Choose a different output file", result.Error);
+            Check.Equal(Entry, await File.ReadAllTextAsync(entry, cancellationToken).ConfigureAwait(false), "entry is unchanged");
+            Check.Equal(Helper, await File.ReadAllTextAsync(helper, cancellationToken).ConfigureAwait(false), "dependency is unchanged");
+            Check.True(!File.Exists(Path.Combine(kit.Folder, "main.baseline.json")), "baseline was not created");
+            Check.True(!File.Exists(Path.Combine(kit.Folder, "agni.lock")), "lock was not created");
+        }
+    }
+
+    private static async Task Output_write_failures_use_the_file_error(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f33-write-failure");
+        await kit.WriteAsync("main.agni", CleanSource, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("blocked", "keep", cancellationToken).ConfigureAwait(false);
+        foreach (string command in new[] { "check", "verify", "audit", "spec", "doc" })
+        {
+            bool docs = command == "doc";
+            string[] args = docs ? [command, "main.agni", "--out", "blocked/out"]
+                : [command, "main.agni", "--report", "blocked/out", "--json"];
+            ProcessResult result = await kit.AgniAsync(cancellationToken, args).ConfigureAwait(false);
+            Check.Equal(2, result.ExitCode, command + " write failure");
+            if (docs)
+            {
+                Check.Contains("AGNI3680", result.Error);
+            }
+            else
+            {
+                using JsonDocument json = JsonDocument.Parse(result.Output);
+                Check.Equal("not-written", json.RootElement.GetProperty("status").GetString(), command + " write status");
+                Check.Equal("AGNI3680", json.RootElement.GetProperty("code").GetString(), command + " write code");
+            }
+        }
     }
 
     internal static void AssertPlainUtf8(byte[] bytes)

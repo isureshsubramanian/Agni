@@ -362,14 +362,15 @@ internal sealed partial class Walker
         }
     }
 
-    private Formula Same(Sym left, Sym right, PathState path, bool identity = false)
+    private Formula Same(Sym left, Sym right, PathState path, bool identity = false, bool twins = false)
     {
         switch (left, right)
         {
             case (IntSym a, IntSym b):
                 return Formula.Equal(a.Term, b.Term);
             case (FloatSym a, FloatSym b):
-                return identity ? Formula.Equal(a.Pattern, b.Pattern) : FloatTerms.Compare(CoreOperation.Equal, a.Pattern, b.Pattern);
+                return twins ? FloatTerms.SameAnswer(a.Pattern, b.Pattern)
+                    : identity ? Formula.Equal(a.Pattern, b.Pattern) : FloatTerms.Compare(CoreOperation.Equal, a.Pattern, b.Pattern);
             case (BoolSym a, BoolSym b):
                 return Formula.Same(a.Formula, b.Formula);
             case (NothingSym, NothingSym):
@@ -389,7 +390,7 @@ internal sealed partial class Walker
                     var fields = new List<Formula>();
                     for (int f = 0; f < a.Fields[c].Count; f++)
                     {
-                        fields.Add(Same(a.Fields[c][f], b.Fields[c][f], path, identity));
+                        fields.Add(Same(a.Fields[c][f], b.Fields[c][f], path, identity, twins));
                     }
 
                     Formula all = Formula.AllOf(fields);
@@ -399,10 +400,10 @@ internal sealed partial class Walker
                 return Formula.AllOf(parts);
             }
 
-            case (OpaqueSym a, OpaqueSym b) when a.Id == b.Id && !ProgramFacts.MayHoldFloat(program, a.Type):
+            case (OpaqueSym a, OpaqueSym b) when a.Id == b.Id && (twins || !ProgramFacts.MayHoldFloat(program, a.Type)):
                 return Formula.True;
             case (ListSym or SetSym, ListSym or SetSym) when string.Equals(left.Key, right.Key, StringComparison.Ordinal)
-                && !ProgramFacts.MayHoldFloat(program, ElementOf(left)):
+                && (twins || !ProgramFacts.MayHoldFloat(program, ElementOf(left))):
                 return Formula.True;
             default:
                 path.Note(left switch
@@ -620,6 +621,8 @@ internal sealed partial class Walker
             return earlier;
         }
 
+        bool neverRuns = (proving || measuring is not null) && !callee.IsLemma;
+        Formula fits = neverRuns ? InputsFit(values, path) : Formula.True;
         Sym result = promise || proving
             ? Fresh(call.Type, callee.Name.Replace('.', '_') + "_result", path, 0)
             : FreshReal(call.Type, callee.ReturnRange, callee.Name.Replace('.', '_') + "_result", path);
@@ -630,22 +633,30 @@ internal sealed partial class Walker
 
         if (proving && !promise && callee.ReturnRange is { } returned && !callee.IsLemma)
         {
-            AssumeRange(returned, result, Formula.True, path);
+            AssumeRange(returned, result, fits, path);
             Trust(callee, path);
         }
-        List<Sym> after = AfterCall(call.Arguments, values, scope, path, callee);
+        List<Sym> after = AfterCall(call.Arguments, values, scope, path, callee.Parameters);
         IReadOnlyList<CorePromise> inherited = callee.Library is { } provider
             ? [.. callee.InheritedPromises.Where(p => p.Kind != CorePromiseKind.Ensures || provider.ProvedEnsures.Contains(p.Text, StringComparer.Ordinal))]
             : callee.InheritedPromises;
-        if (inherited.Count > 0)
+        bool ignored = false;
+        if (promisedInCheck is not null && callee.Promises.Concat(inherited).Any(static p => p.Kind == CorePromiseKind.Ensures))
         {
-            AssumeInterfaceEnsures(inherited, values, after, result, path, promise);
+            promisedInCheck.Add(callee.Name);
+            ignored = ignoresPromises;
+        }
+
+        if (inherited.Count > 0 && !ignored)
+        {
+            AssumeInterfaceEnsures(inherited, values, after, result, path, promise, callee, fits);
         }
 
         bool hasRequires = callee.Promises.Any(static p => p.Kind == CorePromiseKind.Requires);
+        Formula allowed = promise || neverRuns ? Formula.Both(fits, InheritedRequirements(callee, values, path)) : fits;
         List<Sym>? olds = !promise || !hasRequires ? OldValues(callee, values, path) : null;
         KeepersAfterCall(callee, path);
-        if (!promise || !hasRequires)
+        if (!ignored && (!promise || !hasRequires))
         {
             var given = new List<Sym>(after);
             if (result is not NothingSym)
@@ -667,8 +678,8 @@ internal sealed partial class Walker
                     continue;
                 }
 
-                path.Assume(Inline(ensures.Helper, given, path));
-                if (proving)
+                path.Assume(Formula.IfThen(allowed, Inline(ensures.Helper, given, path)));
+                if (proving || measuring is not null)
                 {
                     Trust(callee, path);
                 }
@@ -677,8 +688,14 @@ internal sealed partial class Walker
             checking = outer;
         }
 
-        FollowRecursion(callee, values, result, changes, path);
-        Unfold(callee, values, result, changes, path);
+        CutInterfaceCircle(call);
+        if (neverRuns)
+        {
+            MadeInProof(result, callee, values, fits);
+        }
+
+        FollowRecursion(callee, values, result, changes, fits, path);
+        Unfold(callee, values, result, changes, fits, path);
         if (remember)
         {
             path.Memo = path.Memo.SetItem(key, result);

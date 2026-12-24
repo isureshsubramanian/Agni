@@ -1,1 +1,1 @@
-{"ok":false,"status":"usage-error","exitCode":2,"problems":["AGNI3451: Nothing to explain for \u00271\u0027 in AGNI3451-explain-target-not-found.agni. Goal ids on the nearest lines: line 3: half."]}
+{"command":"explain","ok":false,"status":"usage-error","exitCode":2,"formatVersion":1,"diagnostics":[],"problems":["AGNI3451: Nothing to explain for \u00271\u0027 in AGNI3451-explain-target-not-found.agni. Goal ids on the nearest lines: line 3: half."]}

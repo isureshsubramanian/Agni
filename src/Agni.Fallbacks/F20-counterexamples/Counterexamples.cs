@@ -535,7 +535,7 @@ internal sealed partial class Replay
 
             TwinRun pair = await TwinReplay.CompareAsync(program, function, simple, values, limits, cancellationToken).ConfigureAwait(false);
             shared.Made += 2;
-            CounterexampleInput[] twinInputs = [.. function.Parameters.Select((p, i) => new CounterexampleInput(Shown(function, p), made[i].Text) { Source = made[i].Source })];
+            CounterexampleInput[] twinInputs = [.. function.Parameters.Select((p, i) => new CounterexampleInput(Shown(function, p), made[i].Text) { Source = SavedTest.Source(program, function, made[i]) })];
             return pair.Difference is { } difference
                 ? (new Counterexample(function.Name, twinInputs, difference)
                 {
@@ -905,15 +905,15 @@ internal sealed partial class Replay
         return null;
     }
 
-    private static IEnumerable<CounterexampleInput> Listed(CoreFunction function, ParameterInput input, Generated made)
+    private IEnumerable<CounterexampleInput> Listed(CoreFunction function, ParameterInput input, Generated made)
     {
         string name = Shown(function, input.Parameter);
         if (made.Value is CoreKeeperValue && input.Shape is DataInput { Data: { IsKeeper: true, Cases: [CoreCase fields, ..] } } && fields.Fields.Count == made.Parts.Count)
         {
-            return fields.Fields.Select((field, i) => new CounterexampleInput(name + "." + field.Name, made.Parts[i].Text) { Source = made.Parts[i].Source });
+            return fields.Fields.Select((field, i) => new CounterexampleInput(name + "." + field.Name, made.Parts[i].Text) { Source = SavedTest.Source(program, function, made.Parts[i]) });
         }
 
-        return [new CounterexampleInput(name, made.Text) { Source = made.Source }];
+        return [new CounterexampleInput(name, made.Text) { Source = SavedTest.Source(program, function, made) }];
     }
 
     private static string Shown(CoreFunction function, CoreLocal parameter) =>

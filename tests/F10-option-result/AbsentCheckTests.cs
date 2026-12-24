@@ -7,6 +7,9 @@ namespace Agni.Tests.OptionResult;
 
 internal static class AbsentCheckTests
 {
+    private static readonly string[] UnshowableFailures =
+        ["K", "Builder", "fn(Int) -> Int", "Seq<Int>", "Box<K>", "List<Seq<Int>>", "Box<K>?", "Fault<fn(Int) -> Int>"];
+
     private const string Find = "fn find(name: Text) -> Int? {\n    return None\n}\n\n";
 
     private const string Parse = "fn parse(text: Text) -> Result<Int, Text> {\n    return Ok(1)\n}\n\n";
@@ -124,9 +127,27 @@ internal static class AbsentCheckTests
         CaseRows.RunAsync(
             [
                 ("no enclosing result in main", The_question_mark_in_main_has_nowhere_to_pass_on),
+                ("same type name in different files", The_question_mark_names_both_modules),
                 ("different failure types", The_question_mark_does_not_change_one_failure_type_into_another),
                 ("absence versus failure", The_question_mark_does_not_turn_an_absent_value_into_a_failure),
             ], cancellationToken);
+
+    private static async Task The_question_mark_names_both_modules(CancellationToken cancellationToken)
+    {
+        using var kit = Agni.Tests.Tooling.CliKit.Open("option-failure-modules");
+        await kit.WriteAsync("a.agni", "pub choice Fail { A }\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("b.agni", "pub choice Fail { B }\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("app.agni", "use a\nuse b\nfn f(x: Result<Int, a.Fail>) -> Result<Int, b.Fail> { return Ok(x?) }\n",
+            cancellationToken).ConfigureAwait(false);
+        var result = await kit.AgniAsync(cancellationToken, "check", "app.agni").ConfigureAwait(false);
+        Check.Equal(1, result.ExitCode, result.Output + result.Error);
+        await kit.WriteAsync("option.agni", "use a\nuse b\nfn f(x: Result<Int, a.Fail>) -> b.Fail? {\n    let y = x?\n    return None\n}\n", cancellationToken).ConfigureAwait(false);
+        var option = await kit.AgniAsync(cancellationToken, "check", "option.agni").ConfigureAwait(false);
+        Check.Equal(1, option.ExitCode, option.Output + option.Error);
+        Check.Contains("a.Fail", option.Error);
+        Check.Contains("b.Fail?", option.Error);
+        Check.Contains("a failure of type a.Fail, but 'f' fails with b.Fail", result.Error);
+    }
 
     private static async Task The_question_mark_in_main_has_nowhere_to_pass_on(CancellationToken cancellationToken)
     {
@@ -219,6 +240,36 @@ internal static class AbsentCheckTests
             [
                 ("plain value fix", Unwrap_on_a_plain_value_is_a_mistake_with_a_fix_that_removes_it),
                 ("result allowed", Unwrap_on_a_result_is_allowed),
+                ("unshowable failure types", static _ =>
+                {
+                    foreach (string type in UnshowableFailures)
+                    {
+                        const string declarations = """
+                            keeper K { var n: Int }
+                            foreign "System.Text.StringBuilder" { type Builder }
+                            record Box<T> { item: T }
+                            choice Fault<T> { Item(item: T), Empty }
+
+                            """;
+                        foreach (string body in new[]
+                        {
+                            $"fn take(r: Result<Int, {type}>) -> Int {{ return r.unwrap() }}",
+                            "fn take<T>(r: Result<Int, T>) -> Int { return r.unwrap() }\n"
+                                + $"fn forward(r: Result<Int, {type}>) -> Int {{ return take(r) }}",
+                        })
+                        {
+                            Diagnostic[] errors = [.. CheckText(declarations + "\n" + body).AllDiagnostics
+                                .Where(static diagnostic => diagnostic.Severity == Severity.Error)];
+                            Check.Equal(1, errors.Length, DiagnosticText.Format(errors));
+                            Diagnostic error = errors[0];
+                            Check.Equal(DiagnosticCodes.TypeMismatch.Code, error.Code);
+                            Check.Contains("show the error", error.Message);
+                            Check.Contains("'match'", error.Message);
+                        }
+                    }
+
+                    return Task.CompletedTask;
+                }),
             ], cancellationToken);
 
     private static async Task Unwrap_on_a_plain_value_is_a_mistake_with_a_fix_that_removes_it(CancellationToken cancellationToken)

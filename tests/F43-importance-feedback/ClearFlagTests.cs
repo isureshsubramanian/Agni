@@ -19,7 +19,7 @@ internal static class ClearFlagTests
             ("blank name", "clear-Blank_name", ["--clear", "withdraw", "--by", " "], false, 1, 1),
             ("control character", "clear-Control_name", ["--clear", "withdraw", "--by", "A\nB"], false, 1, 1),
             ("approve refused", "clear-Approve_refused", ["--approve"], false, 1, 1),
-            ("approve and clear", "clear-Separate", ["--clear", "withdraw", "--approve"], false, 1, 1),
+            ("approve and clear", "clear-Separate", ["--clear", "withdraw", "--approve"], false, 2, 1),
             ("JSON", "clear-Json", ["--clear", "withdraw", "--json"], false, 0, 0),
             ("important function needs a name", "clear-Important_name_required", ["--clear", "withdraw"], true, 1, 1),
         ];

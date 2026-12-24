@@ -22,6 +22,8 @@ internal static class ProofCalls
             {
                 called.Add(call.Function);
             }
+
+            called.UnionWith(CoreWalk.MeasureHelpers(function));
         }
 
         var work = new Stack<string>(called);
@@ -30,7 +32,7 @@ internal static class ProofCalls
             string name = work.Pop();
             if (program.FindFunction(name) is { } function)
             {
-                IEnumerable<string> next = CoreWalk.Expressions(function.Body).OfType<CoreCall>().Select(static c => c.Function)
+                IEnumerable<string> next = CoreWalk.Expressions(function.Body).SelectMany(e => CoreWalk.Callees(program, e))
                     .Concat(function.Promises.Select(static p => p.Helper));
                 foreach (string callee in next)
                 {

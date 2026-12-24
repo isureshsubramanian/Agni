@@ -29,6 +29,13 @@ public sealed partial class Parser
     private int _statementIndent;
     private bool _blockEndsAtElse;
     private int _secondStatementLineStart = -1;
+    private readonly int _openBraceCount;
+    private readonly int _closeBraceCount;
+    private readonly List<TextSpan> _suppressedSemicolonRanges = [];
+
+    private bool BracesNeedClose => _openBraceCount > _closeBraceCount;
+
+    private bool BracesNeedOpen => _openBraceCount < _closeBraceCount;
 
     private Parser(SourceFile file, IReadOnlyList<Token> tokens, bool linesFromLexer, CancellationToken cancellationToken)
     {
@@ -41,6 +48,15 @@ public sealed partial class Parser
         {
             cancellationToken.ThrowIfCancellationRequested();
             hasStatementEnds |= token.Kind == TokenKind.NewLine;
+            if (token.Kind == TokenKind.OpenBrace)
+            {
+                _openBraceCount++;
+            }
+            else if (token.Kind == TokenKind.CloseBrace)
+            {
+                _closeBraceCount++;
+            }
+
             _tokens.Add(token);
             if (token.Kind != TokenKind.NewLine)
             {
@@ -82,7 +98,7 @@ public sealed partial class Parser
         ArgumentNullException.ThrowIfNull(lexed);
         var parser = new Parser(lexed.File, lexed.Tokens, linesFromLexer: true, cancellationToken);
         SyntaxNode root = parser.ParseFile();
-        IReadOnlyList<Diagnostic> diagnostics = [.. lexed.Diagnostics, .. parser._diagnostics];
+        IReadOnlyList<Diagnostic> diagnostics = parser.MergeDiagnostics(lexed.Diagnostics);
         return new SyntaxTree(lexed.File, root, ClosingFixCheck.Check(lexed.File, diagnostics, file => ParseDiagnosticsOnly(file, cancellationToken)));
     }
 
@@ -91,7 +107,22 @@ public sealed partial class Parser
         LexedFile lexed = Lexer.Lex(file, cancellationToken);
         var parser = new Parser(lexed.File, lexed.Tokens, linesFromLexer: true, cancellationToken);
         parser.ParseFile();
-        return [.. lexed.Diagnostics, .. parser._diagnostics];
+        return parser.MergeDiagnostics(lexed.Diagnostics);
+    }
+
+    private IReadOnlyList<Diagnostic> MergeDiagnostics(IReadOnlyList<Diagnostic> lexedDiagnostics)
+    {
+        if (_suppressedSemicolonRanges.Count == 0)
+        {
+            return [.. lexedDiagnostics, .. _diagnostics];
+        }
+
+        return
+        [
+            .. lexedDiagnostics.Where(d => d.Code != DiagnosticCodes.SemicolonNotUsed.Code
+                || !_suppressedSemicolonRanges.Exists(range => d.Location.Span.Start >= range.Start && d.Location.Span.End <= range.End)),
+            .. _diagnostics,
+        ];
     }
 
     public static SyntaxTree Parse(SourceFile file, IReadOnlyList<Token> tokens)
@@ -195,13 +226,16 @@ public sealed partial class Parser
             IReadOnlyList<RelatedLocation>? related = opening is null || opening.IsMissing
                 ? null
                 : [new RelatedLocation(new SourceLocation(_file, opening.Span), $"'{TokenFacts.FixedText(opening.Kind)}' opened here")];
-            var fix = new SuggestedFix($"Add '{text}'", [new TextEdit(new SourceLocation(_file, at), text)], kind != TokenKind.CloseBrace);
+            SuggestedFix? fix = kind == TokenKind.CloseBrace && !BracesNeedClose
+                ? null
+                : new SuggestedFix($"Add '{text}'", [new TextEdit(new SourceLocation(_file, at), text)], kind != TokenKind.CloseBrace);
             Report(DiagnosticCodes.MissingClosingBracket, at, message, related, fix);
         }
         else
         {
             string? fixedText = TokenFacts.FixedText(kind);
-            SuggestedFix? addFix = fixedText is null ? null : AddTokenFix(fixedText, position);
+            bool suppressBraceFix = kind == TokenKind.OpenBrace && !BracesNeedOpen;
+            SuggestedFix? addFix = fixedText is null || suppressBraceFix ? null : AddTokenFix(fixedText, position);
             Report(DiagnosticCodes.MissingToken, at, message, fix: addFix);
         }
 
@@ -419,6 +453,17 @@ public sealed partial class Parser
         return Skip(skipped, code, message, firstIndex)!;
     }
 
+    private SyntaxNode? TakeSameLineRemainder()
+    {
+        if (AtEndOfStatement || NextTokenOnNewLine() || IsClosing(Kind) || Kind == TokenKind.OpenBrace)
+        {
+            return null;
+        }
+
+        List<SyntaxElement> skipped = TakeBalanced(stopAtOpenBrace: true);
+        return skipped.Count == 0 ? null : new SyntaxNode(SyntaxKind.SkippedTokens, skipped);
+    }
+
     private string TextOf(Token token) => _file.Text.Substring(token.Span.Start, token.Span.Length);
 
     private static string Describe(TokenKind kind) => kind switch
@@ -532,13 +577,15 @@ public sealed partial class Parser
 
     private void LeaveNesting() => _depth--;
 
-    private SyntaxElement ParseCondition()
+    private SyntaxElement ParseCondition(bool allowSemicolonBeforeBlock = false)
     {
         bool outer = _inCondition;
         _inCondition = true;
         SyntaxElement condition = ParseExpression();
         _inCondition = outer;
-        if (Kind is not (TokenKind.OpenBrace or TokenKind.NewLine or TokenKind.EndOfFile) && KindLaterOnLine(kind => kind == TokenKind.OpenBrace))
+        if (Kind is not (TokenKind.OpenBrace or TokenKind.NewLine or TokenKind.EndOfFile)
+            && !(allowSemicolonBeforeBlock && IsSemicolon(Current) && PeekKind(1) == TokenKind.OpenBrace)
+            && KindLaterOnLine(kind => kind == TokenKind.OpenBrace))
         {
             if (Kind == TokenKind.Equal)
             {

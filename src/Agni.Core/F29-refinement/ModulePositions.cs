@@ -2,12 +2,12 @@ using Agni.Diagnostics;
 
 namespace Agni.Core;
 
-internal sealed class ModulePositions(int offset)
+internal sealed class ModulePositions(int offset, TextSpan? place = null)
 {
     private readonly Dictionary<CoreLocal, CoreLocal> locals = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<CoreExpression, CoreExpression> expressions = new(ReferenceEqualityComparer.Instance);
 
-    public TextSpan At(TextSpan span) => new(span.Start + offset, span.Length);
+    public TextSpan At(TextSpan span) => place ?? new(span.Start + offset, span.Length);
 
     public CoreFunction Function(CoreFunction function) => function with
     {
@@ -26,6 +26,11 @@ internal sealed class ModulePositions(int offset)
 
     private CoreLocal Local(CoreLocal local)
     {
+        if (place is not null)
+        {
+            return local;
+        }
+
         if (!locals.TryGetValue(local, out CoreLocal? moved))
         {
             moved = local with { Span = At(local.Span) };
@@ -43,7 +48,7 @@ internal sealed class ModulePositions(int offset)
 
     private CoreExpression[] Expressions(IEnumerable<CoreExpression> items) => [.. items.Select(Expression)];
 
-    private CoreStatement[] Statements(IEnumerable<CoreStatement> items) => [.. items.Select(Statement)];
+    public CoreStatement[] Statements(IEnumerable<CoreStatement> items) => [.. items.Select(Statement)];
 
     private CoreStatement Statement(CoreStatement statement)
     {
@@ -99,7 +104,7 @@ internal sealed class ModulePositions(int offset)
         Body = Expression(loop.Body),
     };
 
-    private CoreExpression Expression(CoreExpression expression)
+    public CoreExpression Expression(CoreExpression expression)
     {
         if (!expressions.TryGetValue(expression, out CoreExpression? moved))
         {

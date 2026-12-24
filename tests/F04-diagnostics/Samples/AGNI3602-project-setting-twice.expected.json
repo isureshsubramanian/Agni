@@ -1,1 +1,1 @@
-{"ok":false,"status":"usage-error","exitCode":2,"problems":["AGNI3602: agni.toml:2:1: \u0027name\u0027 is already set on line 1. Keep one of the two lines."]}
+{"command":"check","ok":false,"status":"usage-error","exitCode":2,"formatVersion":1,"diagnostics":[],"problems":["AGNI3602: agni.toml:2:1: \u0027name\u0027 is already set on line 1. Keep one of the two lines."]}

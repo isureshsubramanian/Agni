@@ -56,6 +56,55 @@ internal static class CliFormatTests
                     File.SetAttributes(path, original);
                 }
             }),
+            ("fmt follows a linked folder before applying a parent step", static async cancellationToken =>
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    return;
+                }
+
+                using CliKit kit = CliKit.Open("fmt-linked-parent");
+                const string source = "fn  main() {}\n";
+                string decoy = await kit.WriteAsync("a.agni", source, cancellationToken).ConfigureAwait(false);
+                string other = Path.Combine(kit.Folder, "other");
+                Directory.CreateDirectory(Path.Combine(other, "deep"));
+                string target = await kit.WriteAsync(Path.Combine("other", "a.agni"), source, cancellationToken).ConfigureAwait(false);
+                Directory.CreateSymbolicLink(Path.Combine(kit.Folder, "ld"), Path.Combine("other", "deep"));
+                File.CreateSymbolicLink(Path.Combine(kit.Folder, "link.agni"), Path.Combine("ld", "..", "a.agni"));
+
+                ProcessResult result = await kit.AgniAsync(cancellationToken, "fmt", "link.agni").ConfigureAwait(false);
+                Check.Equal(0, result.ExitCode, result.Error);
+                Check.Equal(source, await File.ReadAllTextAsync(decoy, cancellationToken).ConfigureAwait(false), "decoy unchanged");
+                Check.Equal("fn main() {}\n", await File.ReadAllTextAsync(target, cancellationToken).ConfigureAwait(false), "target formatted");
+            }),
+            ("fmt keeps working in a folder missing read or write access", static async cancellationToken =>
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    return;
+                }
+
+                using CliKit kit = CliKit.Open("fmt-folder-permissions");
+                string folder = Path.Combine(kit.Folder, "nested");
+                Directory.CreateDirectory(folder);
+                string relative = Path.Combine("nested", "a.agni");
+                foreach (UnixFileMode missing in new[] { UnixFileMode.UserRead, UnixFileMode.UserWrite })
+                {
+                    string target = await kit.WriteAsync(relative, "fn  main() {}\n", cancellationToken).ConfigureAwait(false);
+                    UnixFileMode original = File.GetUnixFileMode(folder);
+                    try
+                    {
+                        File.SetUnixFileMode(folder, (UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute) & ~missing);
+                        ProcessResult result = await kit.AgniAsync(cancellationToken, "fmt", relative).ConfigureAwait(false);
+                        Check.Equal(0, result.ExitCode, result.Error);
+                        Check.Equal("fn main() {}\n", await File.ReadAllTextAsync(target, cancellationToken).ConfigureAwait(false), "target formatted");
+                    }
+                    finally
+                    {
+                        File.SetUnixFileMode(folder, original);
+                    }
+                }
+            }),
             ("fmt check quotes a file name with spaces", static async cancellationToken =>
             {
                 using CliKit kit = CliKit.Open("fmt-space");

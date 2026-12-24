@@ -1,5 +1,6 @@
 using System.Text;
 using Agni.Diagnostics;
+using Agni.Semantics;
 using Agni.Syntax;
 
 namespace Agni.Cli;
@@ -20,14 +21,18 @@ internal static class ExplainProgram
             return [];
         }
 
-        var used = new HashSet<string>(files.SelectMany(static pair => pair.Value.Uses.Where(name => name != pair.Key)), StringComparer.Ordinal);
-        string[] roots = [.. files.Keys.Where(name => !used.Contains(name)).Order(StringComparer.Ordinal)];
-        if (reaching is null)
-        {
-            return [.. roots.Select(name => files[name].Path)];
-        }
+        string[] programs = [.. files.Keys.Where(name => !ProofCode.IsProofFile(files[name].Path))];
+        string[] roots = Roots(reaching is null ? files.Keys : programs);
+        string[] executableRoots = [.. roots.Where(static path => !ProofCode.IsProofFile(path))];
+        return executableRoots.Length > 0 ? executableRoots : roots.Length > 0 ? roots : Roots(files.Keys);
 
-        return [.. roots.Where(root => root != reaching && Reaches(files, root, reaching)).Select(name => files[name].Path)];
+        string[] Roots(IEnumerable<string> candidates)
+        {
+            string[] names = [.. candidates];
+            var used = new HashSet<string>(names.SelectMany(name => files[name].Uses.Where(use => use != name)), StringComparer.Ordinal);
+            return [.. names.Where(name => !used.Contains(name) && (reaching is null || Reaches(files, name, reaching)))
+                .Order(StringComparer.Ordinal).Select(name => files[name].Path)];
+        }
     }
 
     private static bool Reaches(Dictionary<string, (string Path, HashSet<string> Uses)> files, string root, string target)
@@ -38,7 +43,7 @@ internal static class ExplainProgram
         {
             foreach (string next in files[pending.Pop()].Uses)
             {
-                if (next == target)
+                if (next == target && root != target)
                 {
                     return true;
                 }

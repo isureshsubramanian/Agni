@@ -136,7 +136,31 @@ internal sealed partial class FunctionLowerer
             DescribeInterface(Names.FileOf(line.Interface!) ?? _file, line.Interface!, line.Member, Names).Select(promise => promise with
             {
                 Text = promise.Text + " (from " + line.Interface!.Name + ")",
+                Span = DeclaredElsewhere(line.Interface!) is null ? promise.Span : function.NameSpan,
             }))];
+
+    private CheckedFile? DeclaredElsewhere(InterfaceSymbol iface) =>
+        Names.FileOf(iface) is { } file && !ReferenceEquals(file, _file) ? file : null;
+
+    private CoreExpression LowerOldFrom(CheckedFile source, SyntaxNode old, TextSpan place, List<CoreStatement> prologue)
+    {
+        CheckedFile own = _file;
+        var lowered = new List<CoreStatement>();
+        CoreExpression value;
+        try
+        {
+            _file = source;
+            value = LowerValue(Expression(old), lowered);
+        }
+        finally
+        {
+            _file = own;
+        }
+
+        var moved = new ModulePositions(0, place);
+        prologue.AddRange(moved.Statements(lowered));
+        return moved.Expression(value);
+    }
 
     internal static IEnumerable<SyntaxNode> OldNodes(PromiseSyntax promise) =>
         promise.Condition!.DescendantNodesAndSelf().Where(node => node.Kind == SyntaxKind.OldExpression);
@@ -160,18 +184,21 @@ internal sealed partial class FunctionLowerer
                     continue;
                 }
 
+                CheckedFile? elsewhere = DeclaredElsewhere(inherited.Interface!);
+                TextSpan? place = elsewhere is null ? null : function.NameSpan;
                 var oldValues = new List<CoreLocal>();
                 foreach (SyntaxNode old in OldNodes(promise))
                 {
-                    CoreExpression value = LowerValue(Expression(old), prologue);
-                    CoreLocal kept = Temporary(value.Type, old.Span);
-                    prologue.Add(Set(kept, value, old.Span));
+                    TextSpan at = place ?? old.Span;
+                    CoreExpression value = elsewhere is null ? LowerValue(Expression(old), prologue) : LowerOldFrom(elsewhere, old, at, prologue);
+                    CoreLocal kept = Temporary(value.Type, at);
+                    prologue.Add(Set(kept, value, at));
                     oldValues.Add(kept);
                 }
 
                 string helper = HelperName(Names.Interface(inherited.Interface!) + "." + member.Name, ensures: true, ++number);
                 string text = PromiseText(Names.FileOf(inherited.Interface!) ?? _file, promise) + " (from " + inherited.Interface!.Name + ")";
-                _ensuresLines.Add(new EnsuresLine(helper, text, promise.Keyword.Span, oldValues));
+                _ensuresLines.Add(new EnsuresLine(helper, text, place ?? promise.Keyword.Span, oldValues));
             }
         }
     }

@@ -70,12 +70,14 @@ internal sealed partial class FileChecker
                 bool mutating = TreeReader.Has(node, TokenKind.MutKeyword);
                 if (iface.IsPublic)
                 {
-                    foreach (ParameterSymbol parameter in parameters)
-                    {
-                        ReportCrossingType(parameter.Declaration?.ChildNode(SyntaxKind.TypeReference), parameter.Type, "a public interface's parameter");
-                    }
-
-                    ReportCrossingType(returnNode?.ChildNode(SyntaxKind.TypeReference), result, "a public interface's result");
+                    CheckPublicSignature(
+                        node,
+                        returnNode,
+                        parameters,
+                        result,
+                        "a public interface's member",
+                        "a public interface's parameter",
+                        "a public interface's result");
                 }
 
                 if (returnNode is not null && result == AgniType.Nothing)

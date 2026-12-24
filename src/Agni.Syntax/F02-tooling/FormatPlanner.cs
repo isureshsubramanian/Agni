@@ -35,6 +35,25 @@ internal sealed partial class FormatPlanner
         || (node.Kind == SyntaxKind.NotYetSupported
             && node.FirstToken.Kind is TokenKind.RequiresKeyword or TokenKind.EnsuresKeyword or TokenKind.InvariantKeyword or TokenKind.DecreasesKeyword);
 
+    private static IEnumerable<SyntaxNode> OutsideNestedTextHoles(SyntaxNode root)
+    {
+        yield return root;
+        var pending = new Stack<SyntaxNode>(root.ChildNodes());
+        while (pending.TryPop(out SyntaxNode? node))
+        {
+            if (node.Kind == SyntaxKind.TextHole)
+            {
+                continue;
+            }
+
+            yield return node;
+            foreach (SyntaxNode child in node.ChildNodes())
+            {
+                pending.Push(child);
+            }
+        }
+    }
+
     private void Walk(SyntaxNode root)
     {
         var stack = new Stack<(SyntaxElement Element, SyntaxNode? Parent, bool IsArmValue, bool InInline, int PromiseDepth)>();
@@ -55,6 +74,9 @@ internal sealed partial class FormatPlanner
             }
 
             if (node.Kind == SyntaxKind.NotYetSupported
+                || (root.Kind == SyntaxKind.File && node.Kind == SyntaxKind.TextHole
+                    && OutsideNestedTextHoles(node).Any(static inner => inner.Kind is SyntaxKind.MatchBody
+                        or SyntaxKind.WhileStatement or SyntaxKind.ForStatement))
                 || node.Kind == SyntaxKind.ForeignDeclaration && node.FirstToken.Kind == TokenKind.PubKeyword)
             {
                 AddVerbatim(node, promiseDepth);
@@ -62,13 +84,13 @@ internal sealed partial class FormatPlanner
             }
 
             Annotate(node, parent, isArmValue, inInline);
-            bool childInline = inInline || (node.Kind == SyntaxKind.Block && _inlineBlocks.Contains(node.FirstToken.Span.Start));
+            bool childInline = inInline || node.Kind == SyntaxKind.TextHole || (node.Kind == SyntaxKind.Block && _inlineBlocks.Contains(node.FirstToken.Span.Start));
             bool childIsArmValue = node.Kind == SyntaxKind.ExpressionStatement
                 && (parent?.Kind == SyntaxKind.MatchArm || isArmValue);
             SyntaxNode? elseTail = node.Kind == SyntaxKind.Block && parent?.Kind == SyntaxKind.ElseClause
                 ? node.ChildNodes().LastOrDefault()
                 : null;
-            if (elseTail is not null && (HasLineBreak(elseTail.Span.Start, elseTail.Span.End) || !IsValueIf(elseTail)))
+            if (elseTail is not null && (HasLineBreak(elseTail.Span.Start, elseTail.Span.End) || !IsValueIf(elseTail) || SpansLines(elseTail)))
             {
                 elseTail = null;
             }
@@ -216,8 +238,20 @@ internal sealed partial class FormatPlanner
 
                 break;
             case SyntaxKind.KeeperDeclaration:
-            case SyntaxKind.WithExpression:
                 AnnotateKeeperSyntax(node);
+                break;
+            case SyntaxKind.WithExpression:
+            case SyntaxKind.WithStatement:
+                foreach (SyntaxToken comma in node.ChildTokens().Where(static t => t.Kind == TokenKind.Comma && IsReal(t)))
+                {
+                    Flag(comma, ItemFlags.WithHeaderComma);
+                }
+
+                if (node.Kind == SyntaxKind.WithExpression || inInline)
+                {
+                    AnnotateKeeperSyntax(node);
+                }
+
                 break;
             default:
                 AnnotateData(node);
@@ -276,14 +310,21 @@ internal sealed partial class FormatPlanner
             return;
         }
 
-        List<SyntaxNode> statements = [.. block.ChildNodes()];
-        if (statements.Count > 1 || (statements.Count == 1 && statements[0].Kind is SyntaxKind.WhileStatement or SyntaxKind.ForStatement))
+        if (SpansLines(block))
         {
             return;
         }
 
         _inlineBlocks.Add(open.Span.Start);
     }
+
+    private static bool SpansLines(SyntaxNode node) =>
+        OutsideNestedTextHoles(node).Any(static inner => inner.Kind switch
+        {
+            SyntaxKind.WhileStatement or SyntaxKind.ForStatement or SyntaxKind.MatchBody => true,
+            SyntaxKind.Block => inner.ChildNodes().Skip(1).Any(),
+            _ => false,
+        });
 
     private static bool IsValueIf(SyntaxNode statement)
     {
@@ -330,7 +371,7 @@ internal sealed partial class FormatPlanner
 
         bool empty = children.Count == 2
             || (node.Kind == SyntaxKind.MapExpression && children.Count == 3 && children[1] is SyntaxToken { Kind: TokenKind.Colon });
-        bool multi = !empty && HasBreakBetweenChildren(children);
+        bool multi = empty ? HasCommentBetweenChildren(children) : HasBreakBetweenChildren(children);
         Role(open, multi ? ItemRole.MultiOpen : ItemRole.PlainOpen);
         Role(close, multi ? ItemRole.MultiClose : ItemRole.PlainClose);
         if (node.Kind is SyntaxKind.ArgumentList or SyntaxKind.ParameterList)
@@ -351,6 +392,20 @@ internal sealed partial class FormatPlanner
             SyntaxToken before = children[i].LastToken;
             SyntaxToken after = children[i + 1].FirstToken;
             if (IsReal(before) && IsReal(after) && HasLineBreak(before.Span.End, after.Span.Start))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool HasCommentBetweenChildren(IReadOnlyList<SyntaxElement> children)
+    {
+        for (int i = 0; i + 1 < children.Count; i++)
+        {
+            int start = children[i].LastToken.Span.End;
+            if (!string.IsNullOrWhiteSpace(_text[start..children[i + 1].FirstToken.Span.Start]))
             {
                 return true;
             }

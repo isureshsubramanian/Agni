@@ -1,3 +1,4 @@
+using Agni.Core;
 using Agni.Diagnostics;
 using Agni.Semantics;
 using Agni.TestRunner;
@@ -19,6 +20,27 @@ internal static class RecordsCheckTests
             Accepted(CheckText(await RecordsKit.SampleAsync(name, cancellationToken).ConfigureAwait(false)));
         }
     }
+
+    private static Task Repeated_type_arguments_share_the_same_lowered_type(CancellationToken cancellationToken) =>
+        CaseRows.RunAsync(
+            [
+                ("parameter", static _ =>
+                {
+                    const string source = """
+                        record Pair<A, B> {
+                            a: A
+                            b: B
+                        }
+
+                        fn take(p: Pair<Pair<Int, Int>, Pair<Int, Int>>) {}
+                        """;
+                    CheckedFile file = CheckText(source);
+                    Accepted(file);
+                    CoreType type = CoreLowering.Lower(file).Functions.Single(f => f.Name == "take").Parameters[0].Type;
+                    Check.True(ReferenceEquals(type.Arguments[0], type.Arguments[1]), "repeated types should be lowered once");
+                    return Task.CompletedTask;
+                }),
+            ], cancellationToken);
 
     [Test(Smoke = true)]
     private static async Task Matches_report_missing_and_unreachable_arms(CancellationToken cancellationToken)
@@ -282,5 +304,6 @@ internal static class RecordsCheckTests
         await Task.Yield();
         Accepted(CheckText("record Box<T> {\n    item: T\n}\n"));
         Accepted(CheckText("record Counter {\n    count: Int\n\n    mut fn bump() {\n        count += 1\n    }\n}\n"));
+        await Repeated_type_arguments_share_the_same_lowered_type(cancellationToken).ConfigureAwait(false);
     }
 }

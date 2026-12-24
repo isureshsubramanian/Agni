@@ -20,6 +20,8 @@ public sealed record BaselinePromise(string Kind, string Text, Verdict Verdict)
 
     public int? Bound { get; init; }
 
+    public bool FromInterface { get; init; }
+
     public string? Key { get; init; }
 
     public IReadOnlyList<BaselineHelper> Helpers { get; init; } = [];
@@ -38,6 +40,8 @@ public sealed record BaselineTypeFact(string Name, string Text)
 
 public sealed record BaselineFunction(string Name, IReadOnlyList<BaselinePromise> Promises)
 {
+    public string? ApprovedIntent { get; init; }
+
     public string Header { get; init; } = string.Empty;
 }
 
@@ -47,6 +51,10 @@ public sealed record Baseline(
     int AssumptionCount)
 {
     public string? Refines { get; init; }
+
+    public bool ExamplesOnly { get; init; }
+
+    public IReadOnlyDictionary<string, string> ApprovedExamples { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
 
     public JsonElement? RejectedExamples { get; init; }
 
@@ -72,12 +80,78 @@ public sealed record Baseline(
 
     public IReadOnlyDictionary<string, QualityRecord> Quality { get; init; } = new Dictionary<string, QualityRecord>(StringComparer.Ordinal);
 
+    public bool ProviderPromises { get; init; }
+
+    public bool ChecksPromiseText { get; init; }
+
     public const string Extension = ".baseline.json";
 
     public static string PathFor(string sourcePath)
     {
+        IReadOnlyList<string> paths = PathsFor(sourcePath);
+        return paths.FirstOrDefault(ApprovalLock.BaselineMayExist) ?? paths[^1];
+    }
+
+    public static IReadOnlyList<string> PathsFor(string sourcePath)
+    {
         ArgumentNullException.ThrowIfNull(sourcePath);
-        return Path.ChangeExtension(sourcePath, null) + Extension;
+        string full = Path.GetFullPath(sourcePath);
+        int links = 0;
+        var hops = new List<string>();
+        string resolved = Resolve(full, sourceLeaf: true);
+        if (hops.Count == 0)
+        {
+            return [Sidecar(sourcePath)];
+        }
+
+        StringComparer comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        return [.. hops.Append(resolved).Select(Sidecar).DistinctBy(Path.GetFullPath, comparer)];
+
+        static string Sidecar(string path) => Path.ChangeExtension(path, null) + Extension;
+
+        string Resolve(string path, bool sourceLeaf)
+        {
+            string root = Path.GetPathRoot(path)!;
+            string current = root;
+            string[] parts = path[root.Length..].Split(
+                [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+            for (int index = 0; index < parts.Length; index++)
+            {
+                string part = parts[index];
+                if (part == ".")
+                {
+                    continue;
+                }
+
+                if (part == "..")
+                {
+                    current = Path.GetDirectoryName(current) ?? current;
+                    continue;
+                }
+
+                string candidate = Path.Combine(current, part);
+                if (new FileInfo(candidate).LinkTarget is not { } target)
+                {
+                    current = candidate;
+                    continue;
+                }
+
+                if (++links > 40)
+                {
+                    throw new IOException("The source path contains too many symbolic links.");
+                }
+
+                bool atSource = sourceLeaf && index == parts.Length - 1;
+                if (atSource)
+                {
+                    hops.Add(hops.Count == 0 ? sourcePath : candidate);
+                }
+
+                current = Resolve(Path.IsPathRooted(target) ? target : Path.Combine(current, target), atSource);
+            }
+
+            return current;
+        }
     }
 
     public static Task WriteTextAtomicallyAsync(string path, string text, string? readText, CancellationToken cancellationToken) =>
@@ -130,6 +204,31 @@ public sealed record Baseline(
         }
     }
 
+    internal static bool IsUnrelated(string text)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = int.MaxValue });
+            JsonElement root = document.RootElement;
+            return root.ValueKind switch
+            {
+                JsonValueKind.Object => root.EnumerateObject().Any() && !root.EnumerateObject().Any(static property =>
+                    property.Name is "sheetVersion" or "functions" or "interfaces" or "foreign" or "assumptionCount"
+                        or "refines" or "providerPromises" or "checksPromiseText" or "typeFacts" or "declaredTypeRules"
+                        or "keeperRules" or "proofHoles" or "libraryAssumptions" or "important" or "reReview"
+                        or "assistReview" or "approvals" or "quality" or "rejectedExamples" or "approvedExamples" or "examplesOnly"),
+                JsonValueKind.Array => root.GetArrayLength() > 0,
+                JsonValueKind.String => root.GetString()!.Length > 0,
+                JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False => true,
+                _ => false,
+            };
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     public static (Baseline? Baseline, IReadOnlyList<string> Problems) Read(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
@@ -166,8 +265,22 @@ public sealed record Baseline(
             problems.Add("its \"refines\" must name a module");
         }
 
-        List<BaselineFunction> functions = ReadFunctions(root, problems);
-        List<BaselineFunction> interfaceMembers = ReadInterfaceMembers(root, problems);
+        bool providerPromises = HasFlag(root, "providerPromises");
+        bool checksPromiseText = HasFlag(root, "checksPromiseText");
+        if (root.TryGetProperty("checksPromiseText", out _) || root.TryGetProperty("providerPromises", out _))
+        {
+            if (!checksPromiseText)
+            {
+                problems.Add("its \"checksPromiseText\" must be true");
+            }
+
+            if (!providerPromises)
+            {
+                problems.Add("its \"providerPromises\" must be true");
+            }
+        }
+        List<BaselineFunction> functions = ReadFunctions(root, problems, checksPromiseText);
+        List<BaselineFunction> interfaceMembers = ReadInterfaceMembers(root, problems, checksPromiseText);
         List<string> foreign = ReadForeign(root, problems);
         List<BaselineTypeFact>? typeFacts = ReadTypeFacts(root, "typeFacts", problems);
         List<BaselineTypeFact>? declaredTypeRules = ReadTypeFacts(root, "declaredTypeRules", problems);
@@ -220,9 +333,37 @@ public sealed record Baseline(
                 }
             }
         }
+        var approvedExamples = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (root.TryGetProperty("approvedExamples", out JsonElement examples))
+        {
+            if (examples.ValueKind != JsonValueKind.Object)
+            {
+                problems.Add("approvedExamples must list the approved tests by name");
+            }
+            else
+            {
+                foreach (JsonProperty test in examples.EnumerateObject())
+                {
+                    if (test.Name.Length == 0 || test.Value.ValueKind != JsonValueKind.String
+                        || !approvedExamples.TryAdd(test.Name, test.Value.GetString()!))
+                    {
+                        problems.Add("each approved example must have a unique test name and test text");
+                    }
+                }
+            }
+        }
+
+        bool examplesOnly = HasFlag(root, "examplesOnly");
+        if (root.TryGetProperty("examplesOnly", out _) && (!examplesOnly || functions.Count > 0
+            || count != 0 || interfaceMembers.Count > 0 || typeFacts?.Count > 0 || declaredTypeRules?.Count > 0
+            || keeperRules.Count > 0 || refines is not null))
+        {
+            problems.Add("an examples-only baseline cannot contain approved contracts");
+        }
+
         return problems.Count > 0
             ? (null, problems)
-            : (new Baseline(functions, foreign, count) { Refines = refines, LibraryAssumptions = libraries, InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, KeeperRules = keeperRules, Important = important, Flags = flags, AssistReview = assistReview, Approvals = approvals, Quality = quality, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
+            : (new Baseline(functions, foreign, count) { ExamplesOnly = examplesOnly, ApprovedExamples = approvedExamples, ProviderPromises = providerPromises, ChecksPromiseText = checksPromiseText, Refines = refines, LibraryAssumptions = libraries, InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, KeeperRules = keeperRules, Important = important, Flags = flags, AssistReview = assistReview, Approvals = approvals, Quality = quality, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
     }
 
     private static List<AssistReviewItem> ReadAssistReview(JsonElement root, List<string> problems)
@@ -286,7 +427,7 @@ public sealed record Baseline(
         return [.. assumptions];
     }
 
-    private static List<BaselineFunction> ReadFunctions(JsonElement root, List<string> problems)
+    private static List<BaselineFunction> ReadFunctions(JsonElement root, List<string> problems, bool checksPromiseText)
     {
         if (!root.TryGetProperty("functions", out JsonElement list) || list.ValueKind != JsonValueKind.Array)
         {
@@ -294,10 +435,10 @@ public sealed record Baseline(
             return [];
         }
 
-        return ReadEntries(list, null, problems);
+        return ReadEntries(list, null, problems, checksPromiseText);
     }
 
-    private static List<BaselineFunction> ReadInterfaceMembers(JsonElement root, List<string> problems)
+    private static List<BaselineFunction> ReadInterfaceMembers(JsonElement root, List<string> problems, bool checksPromiseText)
     {
         var members = new List<BaselineFunction>();
         if (!root.TryGetProperty("interfaces", out JsonElement list))
@@ -331,13 +472,13 @@ public sealed record Baseline(
                 continue;
             }
 
-            members.AddRange(ReadEntries(entries, name, problems));
+            members.AddRange(ReadEntries(entries, name, problems, checksPromiseText));
         }
 
         return members;
     }
 
-    private static List<BaselineFunction> ReadEntries(JsonElement list, string? iface, List<string> problems)
+    private static List<BaselineFunction> ReadEntries(JsonElement list, string? iface, List<string> problems, bool checksPromiseText)
     {
         var entries = new List<BaselineFunction>();
         string declaration = iface is null ? "function" : "interface member";
@@ -399,14 +540,46 @@ public sealed record Baseline(
                 int? bound = verdict == Verdict.Bounded && promise.TryGetProperty("bound", out JsonElement limit) && limit.ValueKind == JsonValueKind.Number
                     && limit.TryGetInt32(out int n) && n >= 1 ? n : null;
                 string? key = StringOf(promise, "key");
-                promises.Add(new BaselinePromise(kind, text, verdict) { InheritedFrom = StringOf(promise, "inheritedFrom"), AcceptedLower = acceptedLower, Bound = bound, Key = key, Helpers = ReadHelpers(promise, $"the promise '{text}' of {name}", problems) });
+                string? origin = StringOf(promise, "inheritedFrom");
+                string? expected = PromiseTextKey.FromLegacyText(text, origin, requireContextFree: true,
+                    canHaveFields: iface is null && name.Contains('.', StringComparison.Ordinal), out bool readable);
+                bool hasTextKey = promise.TryGetProperty("textKey", out _);
+                if (!readable)
+                {
+                    problems.Add($"the promise '{text}' of {name} could not be read");
+                }
+                else if (hasTextKey && !checksPromiseText)
+                {
+                    problems.Add($"the promise '{text}' of {name} has a text key but \"checksPromiseText\" is missing or false");
+                }
+                else if (checksPromiseText
+                    ? key is not null && StringOf(promise, "textKey") != PromiseTextKey.Bind(key, text)
+                        || key is null && (promise.TryGetProperty("key", out _) || hasTextKey)
+                    : key is not null && expected is not null && key != expected)
+                {
+                    problems.Add(PromiseTextMismatch(name, text));
+                }
+
+                promises.Add(new BaselinePromise(kind, text, verdict) { FromInterface = HasFlag(promise, "fromInterface"), InheritedFrom = origin, AcceptedLower = acceptedLower, Bound = bound, Key = key, Helpers = ReadHelpers(promise, $"the promise '{text}' of {name}", problems) });
             }
 
-            entries.Add(new BaselineFunction(name, promises) { Header = header });
+            string? intent = StringOf(item, "approvedIntent");
+            if (item.TryGetProperty("approvedIntent", out _) && intent is null)
+            {
+                problems.Add($"the approved description of {name} must be text");
+            }
+
+            entries.Add(new BaselineFunction(name, promises) { Header = header, ApprovedIntent = intent });
         }
 
         return entries;
     }
+
+    internal static string PromiseTextMismatch(string name, string text) =>
+        $"the key and text of the promise '{text}' of {name} do not agree";
+
+    private static bool HasFlag(JsonElement element, string field) =>
+        element.TryGetProperty(field, out JsonElement flag) && flag.ValueKind == JsonValueKind.True;
 
     private static List<string> ReadForeign(JsonElement root, List<string> problems)
     {

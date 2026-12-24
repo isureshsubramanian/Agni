@@ -157,7 +157,7 @@ public static class SheetOutput
             text.Append(indent).Append(PlainReading.KeepsPromiseOf(member)).Append('\n');
         }
 
-        foreach (SheetPromise promise in function.Promises)
+        foreach (SheetPromise promise in function.Promises.Concat(function.InheritedPromises))
         {
             string margin = indent + "    ";
             text.Append(margin).Append(promise.DisplayText?.Replace("\n", "\n" + margin, StringComparison.Ordinal) ?? promise.Text).Append('\n');
@@ -226,6 +226,11 @@ public static class SheetOutput
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(sheet);
         writer.WriteNumber("sheetVersion", ContractSheet.SheetVersion);
+        if (forBaseline)
+        {
+            writer.WriteBoolean("providerPromises", true);
+            writer.WriteBoolean("checksPromiseText", true);
+        }
         if (sheet.Refinement is { } refinement)
         {
             writer.WriteString("refines", refinement.Target);
@@ -234,7 +239,7 @@ public static class SheetOutput
         writer.WriteStartArray("functions");
         foreach (SheetFunction function in sheet.Functions)
         {
-            WriteEntry(writer, function, sheet.Path);
+            WriteEntry(writer, function, sheet.Path, forBaseline);
         }
 
         writer.WriteEndArray();
@@ -247,7 +252,7 @@ public static class SheetOutput
             writer.WriteStartArray("members");
             foreach (SheetFunction member in iface.Members)
             {
-                WriteEntry(writer, member, sheet.Path);
+                WriteEntry(writer, member, sheet.Path, forBaseline);
             }
 
             writer.WriteEndArray();
@@ -297,7 +302,7 @@ public static class SheetOutput
         writer.WriteNumber("assumptionCount", sheet.AssumptionCount - guarded.Length);
     }
 
-    private static void WriteEntry(Utf8JsonWriter writer, SheetFunction function, string path)
+    private static void WriteEntry(Utf8JsonWriter writer, SheetFunction function, string path, bool forBaseline)
     {
         writer.WriteStartObject();
         writer.WriteString("name", function.Name);
@@ -309,6 +314,11 @@ public static class SheetOutput
         }
 
         writer.WriteEndArray();
+        if (forBaseline && function.ApprovalIntent is { } intentText)
+        {
+            writer.WriteString("approvedIntent", intentText);
+        }
+
         writer.WriteString("header", function.Header);
         if (function.KeepsPromisesOf.Count > 0)
         {
@@ -322,7 +332,7 @@ public static class SheetOutput
         }
 
         writer.WriteStartArray("promises");
-        foreach (SheetPromise promise in function.Promises)
+        foreach (SheetPromise promise in forBaseline ? function.Promises.Concat(function.ProviderPromises) : function.Promises)
         {
             writer.WriteStartObject();
             writer.WriteString("kind", promise.Kind);
@@ -339,6 +349,11 @@ public static class SheetOutput
                 writer.WriteString("inheritedFrom", origin);
             }
 
+            if (promise.FromInterface)
+            {
+                writer.WriteBoolean("fromInterface", true);
+            }
+
             if (promise.AcceptedLower)
             {
                 writer.WriteBoolean("acceptedLower", true);
@@ -352,6 +367,11 @@ public static class SheetOutput
             if (promise.Key is { } key)
             {
                 writer.WriteString("key", key);
+                if (forBaseline)
+                {
+                    writer.WriteString("textKey", PromiseTextKey.Bind(key, promise.Text));
+                }
+
                 Helpers(writer, promise.Helpers);
             }
 
@@ -359,6 +379,11 @@ public static class SheetOutput
         }
 
         writer.WriteEndArray();
+        if (!forBaseline && function.InheritedPromises.Count > 0)
+        {
+            WriteInherited(writer, function.InheritedPromises);
+        }
+
         if (function.Twin is { } twin)
         {
             writer.WriteStartObject("twin");
@@ -392,6 +417,33 @@ public static class SheetOutput
             : string.Join(". ", function.KeepsPromisesOf.Select(PlainReading.KeepsPromiseOf)) + ". " + function.Reading;
         writer.WriteString("reading", reading);
         writer.WriteEndObject();
+    }
+
+    private static void WriteInherited(Utf8JsonWriter writer, IReadOnlyList<SheetPromise> promises)
+    {
+        writer.WriteStartArray("inheritedPromises");
+        foreach (SheetPromise promise in promises)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("kind", promise.Kind);
+            writer.WriteString("text", promise.Text);
+            writer.WriteString("verdict", Verdicts.Name(promise.Verdict));
+            if (promise.Verdict == Verdict.Bounded && promise.Bound is { } bound)
+            {
+                writer.WriteNumber("bound", bound);
+            }
+
+            writer.WriteString("reading", promise.Reading);
+            writer.WriteString("inheritedFrom", promise.InheritedFrom);
+            if (promise.Broken is { } broken)
+            {
+                writer.WriteString("broken", broken);
+            }
+
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
     }
 
     private static void WriteTypeFacts(Utf8JsonWriter writer, string field, IReadOnlyList<SheetTypeFact> facts, string path, bool withUses)

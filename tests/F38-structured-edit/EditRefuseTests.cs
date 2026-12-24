@@ -188,6 +188,8 @@ internal static class EditRefuseTests
             ("needs an instruction after the file", []),
             ("--instruction needs one JSON object", ["--instruction", "[1]"]),
             ("\"colour\" is not a field of an edit instruction", ["--instruction", """{"edit":"remove-line","fn":"clamp","line":1,"colour":"red"}"""]),
+            ("takes only the .agni file, but 'add-line' came after it", ["add-line", "--instruction", """{"fn":"clamp"}"""]),
+            ("takes only the .agni file, but 'add-line' came after it", ["add-line", "--instruction", "text"]),
             ("cannot be given as well", ["--instruction", """{"edit":"remove-line","fn":"clamp","line":1}""", "--fn", "clamp"]),
         ];
         foreach ((string word, string[] args) in cases)
@@ -195,8 +197,15 @@ internal static class EditRefuseTests
             EditRun run = await EditTextAsync("usage", Clamp, cancellationToken, args).ConfigureAwait(false);
             Check.Equal(ExitCodes.Usage, run.Code, word + ": " + run.Error);
             Check.Contains(word, run.Error);
+            Check.Equal(1, run.Error.TrimEnd().Split('\n').Length, "one message: " + run.Error);
             run.Unchanged();
         }
+
+        const string Marked = "\uFEFF" + Clamp;
+        string path = await WriteAsync(Folder("byte-order-mark"), Marked, cancellationToken).ConfigureAwait(false);
+        EditRun marked = await EditAsync(path, cancellationToken, "add-line", "--fn", "clamp", "--text", "requires x > 0").ConfigureAwait(false);
+        Check.Equal(ExitCodes.Success, marked.Code, marked.Error);
+        Check.True((await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false)).AsSpan().StartsWith("fn"u8), "the byte order mark is removed");
     }
 
     [Test]

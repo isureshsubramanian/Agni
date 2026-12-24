@@ -18,6 +18,18 @@ internal static class AssistCommandTests
     private static Task Assist_text_json_and_exit_codes(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
             [
+                ("MCP drains requests at end of input", static async token =>
+                {
+                    using AssistKit kit = await OpenAsync("mcp-eof", token, DoubleFnWithTypeError).ConfigureAwait(false);
+                    string request = JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 1, method = "tools/call",
+                        @params = new { name = "check", arguments = new { file = kit.Path } } });
+                    using var input = new StringReader(request);
+                    using var output = new StringWriter();
+                    using var error = new StringWriter();
+                    Check.Equal(0, await McpServer.RunAsync(input, output, error, token).ConfigureAwait(false));
+                    Check.Contains("\"id\":1", output.ToString().Replace(" ", "", StringComparison.Ordinal));
+                    Check.Contains("\"result\"", output.ToString());
+                }),
                 ("text: a line per round and a final line", Text_output),
                 ("json: the same as one object", Json_output),
                 ("exit codes: usage errors send nothing, a model program is asked", Exit_codes),

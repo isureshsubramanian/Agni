@@ -32,9 +32,11 @@ public static class SheetBuilder
                     IEnumerable<SyntaxNode> members = item.ChildNodes().SelectMany(n => n.ChildNodes());
                     foreach (SyntaxNode member in members.Where(n => n.Kind == SyntaxKind.FunctionDeclaration && !new FunctionSyntax(n).IsLemma))
                     {
+                        ProvidedMember[] providers = provided.GetValueOrDefault(member) ?? [];
                         functions.Add(Function(tree, member, owner, verdict, bound, checkedFile, program) with
                         {
-                            KeepsPromisesOf = provided.TryGetValue(member, out string[]? names) ? names : [],
+                            KeepsPromisesOf = [.. providers.Select(p => p.Interface.Name + "." + p.Member.Name)],
+                            ProviderPromises = [.. providers.SelectMany(p => ProviderPromises(p, checkedFile!, program))],
                         });
                         used.Add(member);
                     }
@@ -47,7 +49,7 @@ public static class SheetBuilder
                     foreach (InterfaceMemberSyntax member in iface.Body.Members)
                     {
                         headers.Add(Entry(tree, member.Node, name, member.Name,
-                            Promises(tree, member.Promises, _ => Verdict.Guarded, _ => null, checkedFile, program)));
+                            Promises(tree, member.Promises, _ => Verdict.Guarded, _ => null, checkedFile, program), iface.IsPublic));
                         used.Add(member.Node);
                     }
 
@@ -145,11 +147,34 @@ public static class SheetBuilder
         return Entry(tree, node, owner, function.Name, promises);
     }
 
-    private static Dictionary<SyntaxNode, string[]> ProvidedMembers(CheckedFile? file) =>
+    private static Dictionary<SyntaxNode, ProvidedMember[]> ProvidedMembers(CheckedFile? file) =>
         (file?.DataTypes ?? []).SelectMany(data => data.Conformances)
             .SelectMany(conformance => conformance.Members)
             .GroupBy<ProvidedMember, SyntaxNode>(member => member.Implementation.Declaration, ReferenceEqualityComparer.Instance)
-            .ToDictionary(group => group.Key, group => group.Select(member => member.Interface.Name + "." + member.Member.Name).ToArray());
+            .ToDictionary(group => group.Key, group => group.ToArray());
+
+    private static IEnumerable<SheetPromise> ProviderPromises(ProvidedMember provider, CheckedFile file, CheckedProgram? program)
+    {
+        SyntaxNode declaration = provider.Member.Declaration!;
+        CheckedFile declaring = program?.FileOf(declaration) ?? file;
+        if (program is null && !file.Tree.Root.DescendantNodesAndSelf().Contains(declaration))
+        {
+            return [];
+        }
+
+        string label = provider.Interface.Name;
+        string origin = ReferenceEquals(declaring, file) ? label : declaring.ModuleName + "." + label;
+        string suffix = " (from " + label + ")";
+        return Promises(declaring.Tree, new InterfaceMemberSyntax(declaration).Promises, _ => Verdict.Guarded, _ => null, declaring, program)
+            .Select(promise => promise with
+            {
+                Text = promise.Text + suffix,
+                Reading = promise.Reading + suffix,
+                Span = provider.Implementation.Function.NameSpan,
+                InheritedFrom = origin,
+                FromInterface = true,
+            });
+    }
 
     private static List<SheetPromise> Promises(SyntaxTree tree, IEnumerable<PromiseSyntax> lines, Func<SyntaxNode, Verdict> verdict, Func<SyntaxNode, int?> bound, CheckedFile? checkedFile, CheckedProgram? program)
     {
@@ -180,7 +205,7 @@ public static class SheetBuilder
         return promises;
     }
 
-    private static SheetFunction Entry(SyntaxTree tree, SyntaxNode node, string? owner, SyntaxToken nameToken, IReadOnlyList<SheetPromise> promises)
+    private static SheetFunction Entry(SyntaxTree tree, SyntaxNode node, string? owner, SyntaxToken nameToken, IReadOnlyList<SheetPromise> promises, bool publicInterfaceMember = false)
     {
         string name = tree.TextOf(nameToken);
         string reading = PlainReading.Function(promises);
@@ -191,13 +216,20 @@ public static class SheetBuilder
             reading += " It gives the items one at a time.";
         }
 
+        List<string> intent = Intent(tree, node);
         return new SheetFunction(
             owner is null ? name : owner + "." + name,
             Header(tree, node),
-            Intent(tree, node),
+            intent,
             promises,
             reading,
-            nameToken.Span);
+            nameToken.Span)
+        {
+            ApprovalIntent = publicInterfaceMember || node.Kind == SyntaxKind.FunctionDeclaration && new FunctionSyntax(node).IsPublic
+                ? string.Join(' ', intent.SelectMany(static line => line[CommentStart.Length..]
+                    .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))
+                : null,
+        };
     }
 
     private static SheetForeign Foreign(SyntaxTree tree, string typeName, SyntaxNode binding)

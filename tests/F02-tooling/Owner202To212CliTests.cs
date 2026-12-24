@@ -155,7 +155,16 @@ internal static class Owner202To212CliTests
         using CliKit kit = CliKit.Open("d203-internal-error-json");
         await kit.WriteAsync("hello.agni", "fn main() {\n    print(\"hi\")\n}\n", cancellationToken).ConfigureAwait(false);
         var environment = new Dictionary<string, string>(StringComparer.Ordinal) { [HookVariable] = "1" };
-        (int code, byte[] output, byte[] error) = await RawAsync(kit.Folder, environment, cancellationToken, "build", "hello.agni", "--json").ConfigureAwait(false);
+        foreach (string[] command in new string[][] { ["build", "hello.agni"], ["mcp"] })
+        {
+            await CheckJsonInternalErrorAsync(kit.Folder, environment, command, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task CheckJsonInternalErrorAsync(string folder, Dictionary<string, string> environment,
+        string[] command, CancellationToken cancellationToken)
+    {
+        (int code, byte[] output, byte[] error) = await RawAsync(folder, environment, cancellationToken, [.. command, "--json"]).ConfigureAwait(false);
         Check.Equal(70, code, "exit code (D-203)");
         Check.Equal(0, error.Length, "nothing on standard error: " + Encoding.UTF8.GetString(error));
         IsPlainUtf8(output, "the JSON answer");
@@ -163,7 +172,7 @@ internal static class Owner202To212CliTests
         Check.True(text.EndsWith('\n') && text.IndexOf('\n', StringComparison.Ordinal) == text.Length - 1, "one line of JSON: " + text);
         using JsonDocument document = JsonDocument.Parse(text);
         JsonElement root = document.RootElement;
-        Check.Equal("build", root.GetProperty("command").GetString(), "command");
+        Check.Equal(command[0], root.GetProperty("command").GetString(), "command");
         Check.Equal(false, root.GetProperty("ok").GetBoolean(), "ok");
         Check.Equal("internal-error", root.GetProperty("status").GetString(), "status");
         Check.Equal(70, root.GetProperty("exitCode").GetInt32(), "exitCode");

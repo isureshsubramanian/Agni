@@ -329,7 +329,17 @@ public sealed partial class Parser
         {
             if (Kind == TokenKind.CloseBrace)
             {
-                children.Add(Take());
+                if (!open.IsMissing || BracesNeedOpen)
+                {
+                    children.Add(Take());
+                }
+
+                break;
+            }
+
+            if (open.IsMissing && !LooksLikeMatchArm()
+                && !(BracesNeedOpen && Kind == TokenKind.NewLine && PeekKind(1) == TokenKind.CloseBrace))
+            {
                 break;
             }
 
@@ -348,7 +358,15 @@ public sealed partial class Parser
             OwnStatement(() =>
             {
                 children.Add(ParseArm());
-                EndArm(children);
+                if (open.IsMissing && Kind == TokenKind.Comma && TokenFacts.ClosesTextHole(PeekKind(1)))
+                {
+                    children.Add(new SyntaxNode(SyntaxKind.SkippedTokens, [Take()]));
+                }
+
+                if (!open.IsMissing || !TokenFacts.ClosesTextHole(Kind))
+                {
+                    EndArm(children);
+                }
             });
         }
 
@@ -379,7 +397,7 @@ public sealed partial class Parser
                 return true;
             }
 
-            if (!IsPatternStart(token.Kind) && token.Kind is not (TokenKind.OpenParen or TokenKind.CloseParen or TokenKind.Comma))
+            if (!IsPatternStart(token.Kind) && token.Kind is not (TokenKind.OpenParen or TokenKind.CloseParen or TokenKind.Comma or TokenKind.Dot))
             {
                 return false;
             }
@@ -458,6 +476,29 @@ public sealed partial class Parser
     {
         switch (Kind)
         {
+            case TokenKind.Name when PeekKind(1) == TokenKind.Dot && PeekKind(2) == TokenKind.TypeName:
+            {
+                var prefix = new List<SyntaxElement> { Take(), Take() };
+                if (PeekKind(1) == TokenKind.Dot && PeekKind(2) == TokenKind.TypeName)
+                {
+                    prefix.Add(Take());
+                    prefix.Add(Take());
+                }
+
+                var prefixSpan = TextSpan.FromBounds(prefix[0].Span.Start, prefix[^1].Span.End);
+                string caseName = TextOf(Current);
+                string qualifier = _file.Text.Substring(prefixSpan.Start, prefixSpan.Length);
+                Report(
+                    DiagnosticCodes.UnexpectedToken,
+                    prefixSpan,
+                    $"A case in a 'match' pattern is written by its bare name, '{caseName}', without '{qualifier}'.",
+                    fix: new SuggestedFix(
+                        $"Remove '{qualifier}'",
+                        [new TextEdit(new SourceLocation(_file, prefixSpan), string.Empty)],
+                        isMachineSafe: false));
+                SyntaxNode bareCase = ParseCasePattern();
+                return new SyntaxNode(SyntaxKind.Pattern, [new SyntaxNode(SyntaxKind.SkippedTokens, prefix), .. bareCase.Children]);
+            }
             case TokenKind.Underscore:
             case TokenKind.Name:
             case TokenKind.TextLiteral:

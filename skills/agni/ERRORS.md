@@ -16,15 +16,28 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
   Ctrl+C. `agni run` gives the program's own exit code, and `70` when Agni stopped it.
 - If `agni` itself has a bug, it prints one line, `agni has a bug (internal error): <reason>.
   Please report it.`, plus the file where the details were saved, and exits with `70`.
+  With `--json`, including `agni mcp --json`, an internal error before the server starts
+  has status `"internal-error"`.
 - Add `--json` to any command for one machine-readable answer. Its `"status"` tells what happened:
   - `check`: `checked` or `errors`
+  - `build`: `built` or `errors`
   - `run`: `ran` (the program's printed lines are in `"output"` and `"error"`), or `not-built`
     when the file has mistakes and nothing ran
-  - `test`: `passed`, `failed`, `timed-out`, `no-tests`, `no-match` (the name filter matched nothing), or `not-built`
+  - `test`: `passed`, `failed`, `timed-out`, `no-tests`, `no-match` (the name filter matched nothing), or `not-built`;
+    with `--generated` also `nothing-tested` (no function could be tested; each has a `"reason"`, exit code `0`)
   - `fmt`: `formatted`, `unchanged` or `not-formatted`; with `--check`: `unchanged`,
     `needs-formatting` or `not-formatted`
-  - `contracts`: `listed` (the sheet, written over several lines), or `errors`; with `--examples`:
-    `examples`, `flagged` (an answer was no, or an approved example fails) or `errors`
+  - `contracts`: `listed` (the sheet, written over several lines), or `errors`; with `--approve`:
+    `approved`; with `--clear`: `cleared`; `waiting` when a re-review flag is in the way; with `--examples`:
+    `examples`, `flagged` (an answer was no, or an approved example fails) or `errors`; for a package: `package`
+  - `spec`: `checked`, `findings` or `errors`
+  - `audit`: `no-baseline`, `clear`, `waiting` (a promise waits for re-review), `library-assumptions-changed`,
+    `fragile` (with `--stability`) or `errors`
+  - `explain`: `explained` or `errors`
+  - `doc`: `listed` or `errors`
+  - `new`: `created` or `not-created`
+  - `add`: `added` or `already-listed`
+  - `assist`: `done`, `rounds-used-up`, `lock-refused`, `model-failed` or `file-changed`; with `--tasks`: `measured`
   - `verify`: `verified` (each promise with `"verdict"` and, when Broken, a `"counterexample"` with the inputs and the stop), or `errors`.
     A top-level `"allProved"` is `true` only when everything is `Proved`. Every entry with a
     `"function"` (readable text, such as `the function value made on line 12`) also has an `"id"`
@@ -40,12 +53,20 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
     `PROOF-MESSAGES.md`.
   - `edit`: `edited`, `unchanged`, `dry-run` (the change is in `"diff"`), or `refused` (the
     reason is in `"reason"`; the file was not changed)
+  - a command that was used wrongly: `usage-error` (exit code `2`; the reasons are in `"problems"`, and
+    `"command"` is `null` when the command is not known). Contracts treats `--examples` with
+    `--answer`, and `--approve` with `--clear`, as usage errors.
   - a command that is not built yet: `not-available`
   - any command, when `agni` itself has a bug: `internal-error` (exit code `70`)
   - a command that could not write its output (a read-only folder, or a file another program is
-    using): `not-written` with `"code": "AGNI3680"` (exit code `2`). This includes `fmt` write
-    failures and `contracts --approve` when it cannot write the baseline. The `"message"` gives the
-    reason.
+    using): `not-written` with `"code": "AGNI3680"` (exit code `2`). This includes failures writing
+    formatted or edited source, a SARIF report, or an approval baseline. The `"message"` gives the
+    reason. `doc` uses the same error code for file writes and writes its reference to standard
+    output in JSON mode.
+
+The statuses `not-available`, `internal-error`, `not-written` and `not-created` include
+`"command"`, `"formatVersion"` and an empty `"diagnostics"` array. The command is `null`
+when it could not be identified.
 
 A folder passed where a source file is expected is a usage error. For example,
 `agni run .` reports `'.' is a folder, not a file. 'agni run' takes one .agni file.`
@@ -54,7 +75,7 @@ A folder passed where a source file is expected is a usage error. For example,
 
 | Code | Mistake | What to do |
 |---|---|---|
-| `AGNI1002` | `;` at the end of a line | delete it |
+| `AGNI1002` | `;` at the end of a line or immediately before a `for` body | delete it |
 | `AGNI1110` | two statements on one line | one statement per line |
 | `AGNI1107` | `a < b < c` | `a < b and b < c` |
 | `AGNI1108` | a feature that is not available yet | rewrite with what is available |
@@ -65,7 +86,7 @@ A folder passed where a source file is expected is a usage error. For example,
 | `AGNI2005` | a value of the wrong type | make the types agree |
 | `AGNI2006` | Int and Float mixed | `.to_float()` or `.round()` |
 | `AGNI2007` | operator does not fit the type, such as `+` or `<` on text | insert values into text; order texts with `compare_text(a, b)` |
-| `AGNI2008` | changing a `let` value or a parameter | declare it with `var` |
+| `AGNI2008` | changing a `let` value, a parameter or a built-in property such as `.length` | use `var` for a local value you reassign. For `.length`, change the collection or use a new collection or text value. |
 | `AGNI2011` | a function with `-> Type` can end without `return` | end with `return` |
 | `AGNI2025` | a line after `return`, `break` or `continue`, which can never run | delete it, or move it above |
 | `AGNI2012` | a result is not used | use it, or write `let _ = ` |
@@ -75,22 +96,23 @@ A folder passed where a source file is expected is a usage error. For example,
 | `AGNI2018` | `-> Nothing` written | remove it |
 | `AGNI2022` | using the result of something that gives nothing | call it on its own line |
 | `AGNI2023` | `let _ = ` in front of something that gives nothing | remove `let _ = ` |
-| `AGNI2024` | a parameter, `let` or `var` declared as `Nothing` | give it a real type, or remove it |
-| `AGNI2110` | a function named like a function of a record in the same file | rename one of them |
+| `AGNI2024` | a value slot or a record or choice type argument is `Nothing`, or a generic call would use `Nothing` where it needs a value | supply a value type or change the code that needs the value. A generic call points to the line that needs it. |
+| `AGNI2110` | a function named like a function of a record or keeper in the same file | rename one of them |
 | `AGNI2100` | a field name that the record does not have, such as `book.title` | use one of the fields the message lists; check the spelling |
 | `AGNI2111` | a record that holds itself in a field | remove the field, or make it optional (`next: Node?`) |
-| `AGNI1109` | brackets, blocks or patterns nested inside each other more than about 100 levels (long sums and `else if` chains are fine) | move the inner part into a `let` or a helper function |
+| `AGNI1109` | brackets, blocks or patterns nested inside each other more than about 100 levels; a block inside an `if`, `while` or `for` counts as two, so about 50 of those fit (long sums and `else if` chains are fine) | move the inner part into a `let` or a helper function |
 | `AGNI1104` | `x++`, `x--`, `&&`, `\|\|` | `x += 1`, `x -= 1`, `and`, `or` |
 | `AGNI1102` | `result`, `value`, `old`, `true` or `false` used as a name | choose another name, such as `outcome` or `amount` |
-| `AGNI2300` | a number written for a Byte is outside 0 to 255 | write a number from 0 to 255 |
+| `AGNI2300` | a number written for a Byte, including the value given by a `with` block, is outside 0 to 255 | write a number from 0 to 255 |
 | `AGNI2400` | a value that may be absent (`T?`) used as a plain value | `match`, `?` or `.unwrap()` |
 | `AGNI2401` | a value that may be a failure (`Result`) used as a plain value | `match`, or `?` |
 | `AGNI2402` | a `Result` left unused | handle it, or write `let _ = ` |
-| `AGNI2403` | `?` where the function cannot give that absent value or failure back | `match` instead |
+| `AGNI2403` | `?` where the function cannot give that absent value or failure back. Imported types in the passed value or failure and in the function return type are shown with their module names | `match` instead |
 | `AGNI2404` | `?` on a value that is never absent and cannot fail | remove the `?` |
-| `AGNI2405` | `None`, `Ok` or `Err` where its type is not known | write the type: `let x: Int? = None` |
+| `AGNI2405` | `None`, `Ok` or `Err` where its type is not known | write the type, as in `let x: Int? = None` or `Box<Int?>(item: None)`. For `Some(None)`, give the inner `None` a type in its own binding. |
 | `AGNI2406` | `Result` without two types, or with a `Nothing` failure | `Result<Int, Text>` |
 | `AGNI2407` | a type absent twice, `Int??` | one `?`, or a choice saying why it is missing |
+| `AGNI2005` | `.unwrap()` cannot show the error of a `Result` when it stops. Keepers, opaque .NET objects, functions and sequences have no text form, even inside another value or when supplied for a type parameter. | use `match` to handle the error |
 | `AGNI2600` | `mut` missing at a call that changes a value | write `mut` in front of the value, or of the `mut fn` call |
 | `AGNI2601` | `owned` missing at a call that takes a value over | write `owned` in front of the value |
 | `AGNI2602` | `mut` or `owned` where the function does not ask for it | remove it, or write the one it asks for |
@@ -112,7 +134,7 @@ A folder passed where a source file is expected is a usage error. For example,
 | `AGNI2804` | `requires` on `main` | `assert` at the start of `main` |
 | `AGNI2805` | a `requires` line after an `ensures` line | move it up |
 | `AGNI2806` | a promise on a `foreign` line | put it on an Agni function that calls the binding |
-| `AGNI2900` | `[]` or `[:]` where its type is not known | write the type: `var names: List<Text> = []` |
+| `AGNI2900` | `[]` or `[:]` where its type is not known | write the type, as in `var names: List<Text> = []` or `Box<List<Int>>(item: [])` |
 | `AGNI2901` | the wrong types in `< >`: `Map<Text>`, `List`, `Int<Text>` | `List<Item>`, `Map<Key, Value>` |
 | `AGNI2902` | a call of a generic function where no argument tells a type parameter | pass an argument whose type names it |
 | `AGNI2903` | a note, not an error: this line copies a list, set or map that was shared | change it before sharing it, if the copy matters |
@@ -123,9 +145,11 @@ A folder passed where a source file is expected is a usage error. For example,
 | `AGNI3001` | a `foreign` line that gives back a range type | bind it with the plain type |
 | `AGNI3002` | `Quantity(5)` on a range type | give the plain value, or `Quantity.from(5)` |
 | `AGNI3003` | a function of a range type other than `from` | `Quantity.from(n)` |
-| `AGNI3004` | a written value that breaks a range type's rule, such as `copies: 1001` for `Copies` | write a value that keeps the rule, or `Copies.from(n)` and handle the `Err` |
+| `AGNI3004` | a written value that breaks a range type's rule, such as `copies: 1001` for `Copies` | write a value that keeps the rule, or `Copies.from(n)` and handle the `Err`. In a match pattern, remove the case that can never match. |
 | `AGNI3010` | a range rule that no value meets, such as `value > 5 and value < 3` | correct the rule |
-| `AGNI3046` | a `.baseline.json` file that cannot be read, written or parsed. A refused `--approve` leaves the file as it was, except that AGNI3441 records acknowledgements | fix its permissions or restore the reviewed baseline |
+| `AGNI3046` | a `.baseline.json` file that cannot be read, written or parsed, has missing or invalid format markers, or contains unreadable promise text or a key that disagrees with its promise text. A refused `--approve` leaves the file as it was, except that AGNI3441 records acknowledgements | fix its permissions or restore the reviewed baseline. If another tool owns the exact path Agni needs to write, move that file first |
+| `AGNI3047` | an approval file whose source is gone | rename the approval file along with the source, or remove the approval file |
+| `AGNI3048` | a person answered no to an example. This is a warning in `check` and an open item in `audit` | run `contracts --examples` and answer yes if the result is correct, or ask a person to approve again once the example changes or no longer runs |
 | `AGNI3081` | an `--answer` id for an example that changed since it was shown, or a source file that changed or could not be written while saving `yes` | run `--examples` again; a person answers the new ids |
 | `AGNI3140` | `forall` or `exists` outside a promise | write a loop, or move it into a promise |
 | `AGNI3141` | `forall` or `exists` over something that is not a list, a set or a range | go through a range `0..n` or a list |
@@ -139,7 +163,7 @@ A folder passed where a source file is expected is a usage error. For example,
 | `AGNI3404` | a `with`, or a call of a function that visits a keeper, inside a `with` or a keeper's function | name every keeper in one `with a, b { ... }` |
 | `AGNI3405` | a promise or loop `invariant` that reads a keeper | keep the value in a `let` inside the function and check it with `assert` |
 | `AGNI3406` | an inline function that visits a keeper, or a visiting function passed as a value | call the function directly |
-| `AGNI3407` | `==`, printing, inserting in a text or `.contains()` on a keeper or a value holding one | compare or print its fields inside `with` |
+| `AGNI3407` | `==`, printing, inserting in a text or item comparisons with `.contains()` or `same_items()` on a keeper or a value holding one | compare or print its fields inside `with` |
 | `AGNI3408` | a keeper given a new keeper with `=` | change its fields inside `with`, or keep the new keeper in a new `let` |
 | `AGNI3420` | `parallel` without `await` in front | write `await parallel { ... }` |
 | `AGNI3421` | a `parallel` block with fewer than two items | call the one item directly |
@@ -183,7 +207,7 @@ promise ...` or `... broke its promise ...`, see Promises in `PROOFS.md`), and f
 failed`, `a .NET method gave back no value` and `number too big for .NET`, and `a value does not
 fit ...` (a range type's rule, see Range types in `PROOFS.md`), a keeper's broken rule (`a new stock
 broke its promise invariant ...` when it is made, `a visit to stock broke its promise invariant ...`
-at the end of a `with`), `the caller gave null for the keeper ...` and `the caller gave null for <parameter><path> of <function>` (a `pub fn` given null by C#), `the caller gave a value that contains itself for ...`, `the caller gave a map with two keys that are the same Text after repairing lone surrogates for ...` (likewise a set), `a .NET class ... was given as <Interface>; in Agni 1.0 only Agni records can implement an Agni interface`, `... a function value cannot cross between Agni and .NET ...` (likewise a sequence, reaching Agni through a type parameter), `a .NET object cannot be turned into text` (printing an interface value that holds a C# object), `a value contains itself` (printing a value C# made circular), and `a value is nested too deeply` (a value nested so deeply that walking it by a named property would overflow the stack; the depth depends on the machine's stack size; comparing, hashing and printing work at any depth), `out of stack: calls nested too deep in <function>` (a function that calls itself, directly or through others, went so deep that the program ran out of stack; the place is the function's name; the depth depends on the machine's stack size, so a `--all-proved` program can still stop this way: use a loop when the depth can be large), and `a list would grow past 2,147,483,587 items, the largest list Agni can hold` (likewise a map's keys and a set's items, from `push`, `set`, `add` or `.to_list()`; a text built with `"{...}"` stops past 1,073,741,791 UTF-16 code units, about a billion characters).
+at the end of a `with`), `the caller gave null for the keeper ...` and `the caller gave null for <parameter><path> of <function>` (a `pub fn` given null by C#), `the caller gave a value that contains itself for ...`, `the caller gave a map with two keys that are the same Text after repairing lone surrogates for ...` (likewise a set), `a .NET class ... was given as <Interface>; in Agni 1.0 only Agni records can implement an Agni interface`, `... a function value cannot cross between Agni and .NET ...` (likewise a sequence, reaching Agni through a type parameter), `a .NET object cannot be turned into text` (printing an interface value that holds a C# object), `a value contains itself` (printing a value C# made circular), and `a value is nested too deeply` (a value nested so deeply that walking it by a named property would overflow the stack; the depth depends on the machine's stack size; comparing, hashing and printing work at any depth), `out of stack: calls nested too deep in <function>` (a function that calls itself, directly or through others, went so deep that the program ran out of stack; the place is the function's name, or `a call through <Interface>` at that call when the circle runs through a package; the depth depends on the machine's stack size, so a `--all-proved` program can still stop this way: use a loop when the depth can be large), and `a list would grow past 2,147,483,587 items, the largest list Agni can hold` (likewise a map's keys and a set's items, from `push`, `set`, `add` or `.to_list()`; a text built with `"{...}"` stops past 1,073,741,791 UTF-16 code units, about a billion characters).
 When an item of a `parallel` block stops, the program stops once, with that item's message. A Float divided by zero does not stop:
 `1.0 / 0.0` is `Infinity`.
 
@@ -243,9 +267,24 @@ These codes appear in the SARIF report from `agni verify --report`.
 | `AGNI3448` | The second-opinion review found a problem. Read the comparison or reply problem in the finding. |
 | `AGNI3449` | The review skipped a function or reported a general specification finding. Read the accompanying reason. |
 | `AGNI3450` | The explain subject is invalid. Use `file.agni:12` or `file.agni:<id>` with the goal id from `agni verify --json`. |
-| `AGNI3451` | No goal matches the line or id (`type ... where` and `keeper` `invariant` declaration lines have no goal of their own; goals sit on checked lines in functions). Use the nearby goal ids or consult `agni verify --json`. |
+| `AGNI3451` | No goal matches the line or id (`type ... where` and `keeper` `invariant` declaration lines have no goal of their own; goals sit on checked lines in functions). Use the nearby goal ids or consult `agni verify --json`. If several programs use the named file, give the verification entry file with the id, such as `app.agni:lib.total`. |
 
 Codes `AGNI3442` through `AGNI3449` appear in the SARIF report from `agni spec --report`.
+
+For a line subject, `agni explain` displays each different verdict at the goal's location.
+If a goal has no caller in its own file, a verdict from a program that calls it takes its place.
+A `Verification entry` line in text or an `entryFile` field in JSON names the program
+whose verification supplied an imported goal. Package contract locations use `sourceFile`
+in JSON so the `file` and `id` pair can name the entry program and the goal to explain.
+
+For an id subject, `agni explain` uses the verdict from the named file when it has that id.
+An imported id can also be looked up from the dependency file when its importing programs
+agree. If their verdicts differ, use the entry file with the id, such as `app.agni:lib.total`.
+Executable entries take precedence over neighboring `.proof.agni` files for importer lookups.
+A counterexample can name a caller with no goals of its own. Explaining that caller's id
+succeeds and says it has no goals. JSON gives an empty `goals` array and a `message`.
+
+Text and list bounds goals name the index or slice, for example `the text index in t[i]`.
 
 ## Interfaces and limits
 
@@ -258,6 +297,19 @@ Codes `AGNI3442` through `AGNI3449` appear in the SARIF report from `agni spec -
 | `AGNI3504` | Remove the repeated interface name from the record's list. |
 | `AGNI3505` | Give the type parameter the limit the operation needs, such as `<T: Ordered>` for `<`, or change the operation. |
 | `AGNI3506` | Pass an argument whose type provides the required interface or supports the required built-in limit. When forwarding a type parameter, give it a compatible limit. |
+
+When a type argument makes a generic operation invalid, the error points to the call or to the
+place where the function becomes a function value. The message names the type, the function and
+the line that requires the rule, even when another generic function forwards the argument.
+The error also suggests how to change the operation. Converting a record to an interface
+or passing it for an interface limit checks the requirements of its interface methods.
+Printing uses `AGNI3407` for keepers, `AGNI1108` for function values, `AGNI3527` for sequences
+and `AGNI3611` for opaque .NET objects. Replacing a keeper uses `AGNI3408`. Passing a keeper or
+a value holding one to a parameter limited by `Equal` uses `AGNI3506`. Sharing an opaque .NET
+value with parallel work uses `AGNI3613`. This includes an interface value when a record
+with an opaque .NET object is converted to that interface in the checked program.
+Interface values can be printed regardless of which records they hold. These print errors
+apply to types known directly, including concrete generic type arguments.
 
 ## Modules and refinements
 
@@ -273,7 +325,7 @@ Codes `AGNI3442` through `AGNI3449` appear in the SARIF report from `agni spec -
 | `AGNI3561` | Remove a dependency in the reported module circle. |
 | `AGNI3562` | Rename the local declaration that shares a name with an imported module. |
 | `AGNI3563` | Use a public item, or mark the declaration `pub` if it should be shared. |
-| `AGNI3564` | Use public types in a public function’s signature and public range types in a public record’s fields, or make the declaration private. |
+| `AGNI3564` | Use public types in a public function’s signature, public record’s fields, public choice’s cases, public interface’s members, public range type bases and public type-parameter limits, or make the declaration private. |
 | `AGNI3565` | Keep function values and `Seq` inside Agni: no `fn` type or `Seq` in a `pub` signature, `pub` record field, `pub` choice case, `pub` interface member or .NET binding. Make it private, or use a `List`. |
 
 When a baseline exists, a changed refinement (`AGNI3040`), a new refinement
@@ -291,7 +343,7 @@ problem: the code, then `agni.toml:line:column`, then the message.
 | `AGNI3602` | Keep one line for each setting and package, and one `[packages]` section. |
 | `AGNI3603` | Put the value in double quotes with nothing after it; move a comment to its own line. |
 | `AGNI3604` | Use `[packages]`, the only section. |
-| `AGNI3605` | Start the name with an English letter; use letters, digits and underscores, at most 64 characters. |
+| `AGNI3605` | Start the name with an English letter; use letters, digits and underscores, at most 64 characters. A library also may not be named like a word of Agni (`test`, `use`) or a .NET library (`System`), nor `main`, and is written lower_case_with_underscores (`shop_tools`). |
 | `AGNI3606` | Write the version as three whole numbers, as in `"1.0.0"`. |
 | `AGNI3607` | Use a supported target; the message lists them (today `net11.0`). Under `dotnet build`, fix an evaluated `TargetFramework` that differs from the SDK target (`net11.0`) or an evaluated nonempty `TargetFrameworks`: the target comes from `agni.toml`. |
 | `AGNI3608` | Write `kind = "program"` or `kind = "library"`, or leave the line out for a program. |
@@ -301,7 +353,7 @@ problem: the code, then `agni.toml:line:column`, then the message.
 
 | Code | Fix |
 |---|---|
-| `AGNI3610` | Compare a plain value obtained from a binding. |
+| `AGNI3610` | Compare a plain value obtained from a binding. This also applies to `same_items` on a list whose items contain opaque .NET objects. |
 | `AGNI3611` | Print a plain value obtained from a binding. |
 | `AGNI3612` | Keep opaque .NET objects out of promises. |
 | `AGNI3613` | Keep opaque .NET objects local to the task that uses them. |
@@ -320,6 +372,18 @@ With `--msbuild`, Agni resolves each diagnostic source path relative to Agni's w
 | `AGNI3619` | Place `agni.toml` beside the `.agniproj` and fix the reported build failure or missing output. A library needs exactly one entry file, the `.agni` file no other file there uses. After Agni's own errors, one `AGNI3619` line on the `.agniproj` says the project was not built: fix the errors above it. |
 
 ## Writing files
+
+SARIF reports and Markdown references need a separate output path. Agni refuses a destination
+ending in `.agni`, `.agniproj` or `.baseline.json`, or named `agni.toml` or `agni.lock`, in
+any letter case, even through a symbolic link. Agni also checks for hard links to the inputs
+of the program being checked. Choose a different destination. An existing report can be replaced.
+
+Concurrent `agni edit` commands take turns. An edit waits up to three seconds, then reads the
+current source. If it cannot take its turn, it stops with `AGNI3680` and asks you to run the
+command again when the other write finishes. Edits, formatting and accepted assist changes
+compare the current source bytes with the bytes they originally read before writing. If those
+bytes changed, Agni leaves the other program's changes in place. When a writable source cannot
+be replaced, Agni writes it in place while holding the lock.
 
 A command that cannot write its output stops with `AGNI3680` and exit code `2`, including
 `agni contracts --approve` when the baseline cannot be written. For example,
@@ -366,9 +430,9 @@ The reference interpreter reports the same size-limit stops as compiled code whe
 When compiled test confirmation cannot read a runtime asset or write its files,
 `test --generated` and `verify --compiled` keep the interpreter's failing verdict and report the
 confirmation problem. `verify --save` also requests compiled confirmation. If confirmation is
-unavailable or the source cannot be written, the failing test is not saved. Source updates are
-staged beside the source before replacement. Just before replacing the file in one step, Agni
-compares its bytes, including a byte order mark, with what it read. If another program changed the
+unavailable or the source cannot be written, the failing test is not saved. Agni normally stages
+source updates beside the source and replaces it in one step. Just before writing, Agni compares
+the source bytes, including a byte order mark, with what it read. If another program changed the
 file during the run, Agni leaves it as it is and says so (`the file was changed by another program
 while agni was running, so agni left it as it is; run the command again`); run the command again.
 
@@ -421,7 +485,7 @@ Broken verdicts originating in a `test` block never block a library build or `--
 | `AGNI3655` | The approval lock refused the proposal. The file was not changed; the proposal is in `file.agni.assist`. Review the proposal before applying it and approving the updated promises. |
 | `AGNI3656` | The model program did not answer, failed, or took more than 120 seconds. Nothing more was sent. |
 | `AGNI3657` | The kit's `SKILL.md` was not found next to `agni` or above it. Nothing was sent. |
-| `AGNI3658` | The assist file, task folder or results file could not be read or written, or the file changed on disk while `agni assist` ran (the proposal is in `file.agni.assist`). |
+| `AGNI3658` | The assist file, task folder or results file could not be read or written, or the file changed on disk while `agni assist` ran (the proposal is in `file.agni.assist`). If another Agni command holds the source write lock, assist reports `AGNI3680`. |
 
 ## Packages
 
@@ -457,7 +521,7 @@ Restore errors can include the message from the .NET SDK.
 | `AGNI1006` | A text interpolation is missing its closing brace. Close the inserted expression. |
 | `AGNI1007` | A whole-number literal is outside the Int range. Use a value that fits. |
 | `AGNI1010` | A number has an underscore in the wrong place. Use underscores only between digits. |
-| `AGNI1101` | The parser found an unexpected token. Follow the expected syntax in the diagnostic. |
+| `AGNI1101` | The parser found an unexpected token. In a match pattern, write the bare case name, such as `Red` for `prices.Color.Red`. |
 | `AGNI1105` | The parser expected a statement. Write a valid statement at the reported position. |
 | `AGNI1106` | The parser expected a declaration. Move executable statements into a function or test. |
 | `AGNI1111` | A range expression chains range operators. Write one range with a start and an end. |
@@ -473,7 +537,7 @@ Restore errors can include the message from the .NET SDK.
 | `AGNI1170` | A foreign binding lacks its .NET type name. Supply the qualified .NET type name. |
 | `AGNI1171` | A foreign block contains an unsupported declaration. Keep only `type` and `fn` binding lines in the block. |
 | `AGNI1172` | A foreign function binding has a body. Keep only its signature. |
-| `AGNI2002` | A type name cannot be resolved. Correct the spelling or bring the type into scope. |
+| `AGNI2002` | A type name cannot be resolved. Correct the spelling or bring the type into scope. For bare `Array`, choose a list item type, for example `List<Int>`. |
 | `AGNI2003` | Two functions use the same name. Rename or remove one. |
 | `AGNI2014` | A `break` or `continue` is outside a loop. Move it into the intended loop or use different control flow. |
 | `AGNI2019` | A test name is not fixed text. Use a text literal without interpolation. |
@@ -500,15 +564,19 @@ Restore errors can include the message from the .NET SDK.
 | `AGNI3006` | A range rule depends on its own type. Express the rule using the underlying value and independent predicates. |
 | `AGNI3007` | Range type rules depend on one another in a cycle. Break the dependency between them. |
 | `AGNI3009` | A range rule calls a function that could stop. Use a total operation or helper in the rule. |
+| `AGNI3040` | An approved promise, example test, or description of a public function or public interface member changed. Restore a changed example test or ask a person to approve the file again with `contracts --approve`. |
+| `AGNI3042` | An approved promise or example test is gone. Restore the test or ask a person to approve the file again with `contracts --approve`. |
 | `AGNI3043` | A verdict is weaker than the approved baseline. Restore the proof or have the change reviewed for approval. |
 | `AGNI3044` | The baseline does not approve the foreign binding. Review its signature and obtain approval. |
 | `AGNI3045` | The program takes more on trust than the baseline permits. Remove the new assumptions or have them reviewed for approval. |
-| `AGNI3046` | The approved baseline cannot be read or written. Restore a valid baseline file, or make it and its folder writable, and retry. |
+| `AGNI3046` | The approved baseline cannot be read, written or validated. Restore a valid baseline file, or make it and its folder writable, and retry. If another tool owns the approved file path, move that tool’s file first. |
+| `AGNI3047` | The approval file names a source that is gone. Rename or remove the approval file too. |
+| `AGNI3048` | A person answered no to an example. The answer stays open until a person accepts the result or approves again after the example changes or no longer runs. A no replaces a yes for the same example and removes its unchanged generated test. |
 | `AGNI3080` | A public function lacks an intent line. Describe what it does in the comment above its declaration. |
 | `AGNI3100` | An important function needs two named approvals. With zero names it says `A first person approves with --approve --by <name>.` With one name it says `A second person approves with --approve --by <name>.` |
 | `AGNI3101` | A configured important function cannot be found. Correct the configured name or restore the declaration. |
 | `AGNI3102` | A `--by` name is not valid, or an approval or flag-clearing command for an important function has no `--by`. Supply a valid name with `--by`. |
-| `AGNI3103` | A re-review flag is still open, or `--clear` cannot run: the function is unknown, has no flag, there is no usable baseline, or `--approve` was given too. A person clears a flag with `--clear <function>` (adding `--by <name>` for an important function, which needs two different names). |
+| `AGNI3103` | A re-review flag is still open, or `--clear` cannot run because the function is unknown, has no flag or there is no usable baseline. A person clears a flag with `--clear <function>` (adding `--by <name>` for an important function, which needs two different names). |
 | `AGNI3180` | A lemma call is used as part of another expression. Invoke it as a standalone proof step. |
 | `AGNI3181` | A lemma body contains ordinary executable code. Use proof steps only. |
 | `AGNI3182` | A lemma header is malformed. Use a function-style lemma signature. |

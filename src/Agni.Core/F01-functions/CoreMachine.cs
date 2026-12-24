@@ -413,8 +413,8 @@ internal sealed partial class CoreMachine
                 return (long)(byte)a[0]!;
             case CoreOperation.TextOf:
                 CoreType textType = primitive.Arguments[0].Type;
-                return textType.Kind is CoreTypeKind.Interface or CoreTypeKind.TypeParameter
-                    ? FormatInterfaceValue(a[0])
+                return a.Length == 2 || textType.Kind is CoreTypeKind.Interface or CoreTypeKind.TypeParameter
+                    ? FormatInterfaceValue(a[0], a.Length == 2 ? (string)a[1]! : string.Empty)
                     : CoreText.Of(a[0]!, textType);
             case CoreOperation.Concat:
                 if (a.Length > 1 && a.Sum(static piece => (long)((string)piece!).Length) > SizeLimit.LargestText)

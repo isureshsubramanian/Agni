@@ -98,6 +98,9 @@ internal static class CoreWalk
             _ => [],
         });
 
+    public static IEnumerable<string> MeasureHelpers(CoreFunction function) =>
+        LoopPromises(function.Body).Append(function.Decreases).OfType<CoreLoopPromise>().Where(static p => !p.IsInvariant).Select(static p => p.Helper);
+
     public static HashSet<int> Changed(CoreLoop loop)
     {
         var changed = new HashSet<int>();
@@ -121,6 +124,20 @@ internal static class CoreWalk
         return changed;
     }
 
+    public static IEnumerable<string> Callees(CoreProgram program, CoreExpression expression) => expression switch
+    {
+        CoreCall call => ThroughInterfaces(program, call).Prepend(call.Function),
+        _ => ThroughInterfaces(program, expression),
+    };
+
+    public static IEnumerable<string> ThroughInterfaces(CoreProgram program, CoreExpression expression) => expression is CoreInterfaceCall call
+        ? Providers(program, call).Concat(PackageCallbacks.Of(program).From(call))
+        : PackageCallbacks.Of(program).From(expression);
+
+    private static IEnumerable<string> Providers(CoreProgram program, CoreInterfaceCall call) =>
+        program.InterfaceImplementations.Where(pair => string.Equals(pair.Key.Interface, call.Interface, StringComparison.Ordinal)
+            && string.Equals(pair.Key.Member, call.Member, StringComparison.Ordinal)).Select(static pair => pair.Value);
+
     public static bool IsPromiseHelper(string name) =>
         name.Contains("$requires$", StringComparison.Ordinal) || name.Contains("$ensures$", StringComparison.Ordinal)
         || name.Contains("$invariant$", StringComparison.Ordinal) || name.Contains("$decreases$", StringComparison.Ordinal);
@@ -132,7 +149,17 @@ internal sealed class ProgramFacts
 
     private readonly Dictionary<string, HashSet<string>> calls = new(StringComparer.Ordinal);
 
+    private readonly Dictionary<string, HashSet<string>> throughInterfaces = new(StringComparer.Ordinal);
+
+    private readonly Lazy<HashSet<string>> interfaceCircles;
+
+    private readonly Dictionary<string, bool> usesFunctions = new(StringComparer.Ordinal);
+
     private readonly HashSet<string> unsteady = new(StringComparer.Ordinal);
+
+    private readonly HashSet<string> valueCallers = new(StringComparer.Ordinal);
+
+    private HashSet<string>? valueTargets;
 
     private readonly HashSet<string> twinSafety = new(StringComparer.Ordinal);
 
@@ -143,10 +170,12 @@ internal sealed class ProgramFacts
     {
         this.program = program;
         CancellationToken = cancellationToken;
+        interfaceCircles = new Lazy<HashSet<string>>(FindInterfaceCircles);
         foreach (CoreFunction function in program.Functions)
         {
             CancellationToken.ThrowIfCancellationRequested();
             var called = new HashSet<string>(StringComparer.Ordinal);
+            var provided = new HashSet<string>(StringComparer.Ordinal);
             bool steady = function.Library is null && !function.IsAsync && !function.IsSequence
                 && !CoreWalk.Statements(function.Body).Any(static s => s is CoreSequenceLoop);
             foreach (CoreExpression expression in CoreWalk.Expressions(function.Body))
@@ -156,13 +185,18 @@ internal sealed class ProgramFacts
                 {
                     case CoreCall call:
                         called.Add(call.Function);
+                        provided.UnionWith(CoreWalk.ThroughInterfaces(program, call));
                         break;
                     case CoreFunctionValue value:
                         called.Add(value.Function);
                         break;
                     case CorePrimitive { Operation: CoreOperation.CallValue or CoreOperation.SequenceToList or CoreOperation.KeeperMake
                         or CoreOperation.KeeperGet or CoreOperation.KeeperSet or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave }:
-                    case CoreForeignCall or CoreAwait or CoreInterfaceCall:
+                    case CoreForeignCall or CoreAwait:
+                        steady = false;
+                        break;
+                    case CoreInterfaceCall through:
+                        provided.UnionWith(CoreWalk.ThroughInterfaces(program, through));
                         steady = false;
                         break;
                     default:
@@ -171,6 +205,11 @@ internal sealed class ProgramFacts
             }
 
             calls[function.Name] = called;
+            if (provided.Count > 0)
+            {
+                throughInterfaces[function.Name] = provided;
+            }
+
             if (!steady)
             {
                 unsteady.Add(function.Name);
@@ -219,6 +258,94 @@ internal sealed class ProgramFacts
         }
     }
 
+    public bool UsesFunctions(CoreFunction lemma)
+    {
+        if (usesFunctions.TryGetValue(lemma.Name, out bool known))
+        {
+            return known;
+        }
+
+        var rules = program.RangeTypes.Select(static r => r.Helper).ToHashSet(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<string>([lemma.Name]);
+        bool uses = false;
+        while (!uses && pending.TryPop(out string? name))
+        {
+            CancellationToken.ThrowIfCancellationRequested();
+            if (!seen.Add(name) || CoreDataNames.IsHelper(name) || name.StartsWith(CoreCollectionNames.ContainsPrefix, StringComparison.Ordinal)
+                || Find(name) is not { } function)
+            {
+                continue;
+            }
+
+            uses = !function.IsLemma && !CoreWalk.IsPromiseHelper(name) && !rules.Contains(name);
+            HashSet<string> apart = RulesApartFromInputs(function, rules);
+            foreach (string next in Needs(function).Where(n => !apart.Contains(n)))
+            {
+                pending.Push(next);
+            }
+        }
+
+        usesFunctions[lemma.Name] = uses;
+        return uses;
+    }
+
+    private static HashSet<string> RulesApartFromInputs(CoreFunction function, HashSet<string> rules)
+    {
+        var calls = CoreWalk.Expressions(function.Body).OfType<CoreCall>().Where(c => rules.Contains(c.Function)).ToList();
+        var apart = calls.Select(static c => c.Function).ToHashSet(StringComparer.Ordinal);
+        if (apart.Count == 0)
+        {
+            return apart;
+        }
+
+        var fromInputs = function.Parameters.Select(static p => p.Index).ToHashSet();
+        var sets = CoreWalk.Statements(function.Body).OfType<CoreSet>().ToList();
+        while (sets.Any(s => ReadsInputs(s.Value) && fromInputs.Add(s.Local.Index)))
+        {
+        }
+
+        apart.ExceptWith(calls.Where(ReadsInputs).Select(static c => c.Function));
+        return apart;
+
+        bool ReadsInputs(CoreExpression value) => CoreWalk.Within(value).Any(part => part switch
+        {
+            CoreConstant or CorePrimitive or CoreCall or CoreChoose or CoreConstruct or CoreIsCase or CoreGetField => false,
+            CoreRead read => fromInputs.Contains(read.Local.Index),
+            _ => true,
+        });
+    }
+
+    public IEnumerable<string> Needs(CoreFunction function) =>
+        (calls.GetValueOrDefault(function.Name) ?? [])
+            .Concat(function.Promises.Concat(function.InheritedPromises).Select(static p => p.Helper))
+            .Concat(CoreWalk.LoopPromises(function.Body).Select(static p => p.Helper))
+            .Concat(function.Decreases is { } decreases ? [decreases.Helper] : []);
+
+    public bool Needs(string function, string other)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<string>([function]);
+        while (pending.TryPop(out string? name))
+        {
+            CancellationToken.ThrowIfCancellationRequested();
+            if (string.Equals(name, other, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (seen.Add(name) && Find(name) is { } found)
+            {
+                foreach (string next in Needs(found).Concat(throughInterfaces.GetValueOrDefault(name) ?? []))
+                {
+                    pending.Push(next);
+                }
+            }
+        }
+
+        return false;
+    }
+
     public bool ChecksTwinSafety(string function) => twinSafety.Contains(function);
 
     public bool IsSteady(string function) => !unsteady.Contains(function);
@@ -230,10 +357,167 @@ internal sealed class ProgramFacts
     public IEnumerable<string> Circle(string function) =>
         calls.Keys.Where(other => !string.Equals(other, function, StringComparison.Ordinal) && InCircle(function, other));
 
+    private string? HelperInCircle(string function)
+    {
+        var others = OrdinaryReach(function).Where(name => !string.Equals(name, function, StringComparison.Ordinal)
+            && OrdinaryReach(name).Contains(function)).ToList();
+        if (others.Count > 0 && others.Append(function).Any(name => !IsWalkedTask(name) && Find(name) is not { Decreases: not null }))
+        {
+            return null;
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal) { function };
+        var pending = new Queue<string>([function]);
+        while (pending.TryDequeue(out string? name))
+        {
+            CancellationToken.ThrowIfCancellationRequested();
+            foreach (string next in Next(name).Where(seen.Add))
+            {
+                if (HasNoDecreases(next) && Reaches(next, function))
+                {
+                    return next;
+                }
+
+                pending.Enqueue(next);
+            }
+        }
+
+        return null;
+    }
+
+    private HashSet<string> OrdinaryReach(string function)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<string>(Next(function));
+        while (pending.TryPop(out string? name))
+        {
+            CancellationToken.ThrowIfCancellationRequested();
+            if (!HasNoDecreases(name) && seen.Add(name))
+            {
+                foreach (string callee in Next(name))
+                {
+                    pending.Push(callee);
+                }
+            }
+        }
+
+        return seen;
+    }
+
+    private bool HasNoDecreases(string name) =>
+        CoreWalk.IsPromiseHelper(name) || (name.StartsWith(LiftedFunctions.Prefix, StringComparison.Ordinal) && !IsWalkedTask(name));
+
+    public bool IsWalkedTask(string name) => ParallelTasks.Of(program, CancellationToken).IsInlined(name);
+
+    public bool ComesBackThroughValue(string function)
+    {
+        valueTargets ??= FindValueTargets();
+        return valueTargets.Any(v => string.Equals(v, function, StringComparison.Ordinal) || Reaches(v, function))
+            && calls.Keys.Any(name => (string.Equals(name, function, StringComparison.Ordinal) || Reaches(function, name)) && valueCallers.Contains(name));
+    }
+
+    private HashSet<string> FindValueTargets()
+    {
+        var tasks = new HashSet<CoreFunctionValue>(ReferenceEqualityComparer.Instance);
+        var found = new HashSet<string>(StringComparer.Ordinal);
+        foreach (CoreFunction function in program.Functions.Concat(program.Tests))
+        {
+            CancellationToken.ThrowIfCancellationRequested();
+            var expressions = CoreWalk.Expressions(function.Body).ToList();
+            if (expressions.Any(static e => e is CorePrimitive { Operation: CoreOperation.CallValue }))
+            {
+                valueCallers.Add(function.Name);
+            }
+
+            tasks.UnionWith(expressions.OfType<CorePrimitive>().Where(static p => p.Operation == CoreOperation.TaskStart)
+                .SelectMany(static p => p.Arguments).OfType<CoreFunctionValue>());
+            found.UnionWith(expressions.OfType<CoreFunctionValue>().Where(v => !tasks.Contains(v)).Select(static v => v.Function));
+        }
+
+        return found;
+    }
+
+    public string? ThroughHelper(string function)
+    {
+        if (HelperInCircle(function) is not { } helper)
+        {
+            return null;
+        }
+
+        string shown = program.ShownName(function);
+        if (!CoreWalk.IsPromiseHelper(helper))
+        {
+            if (Find(helper) is { IsParallelTask: true } task)
+            {
+                return "the calls come back to " + shown + " through the parallel task on line "
+                    + program.Locate(task.Span).Line.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + ", which is too long for the prover to follow; write that task as one plain call, and work out its arguments before the parallel block";
+            }
+
+            return Find(helper) is { } inline
+                ? "the calls come back to " + shown + " through the inline function on line "
+                    + program.Locate(inline.Span).Line.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + ", and an inline function cannot have a decreases line; call a named function with a decreases line instead"
+                : null;
+        }
+
+        if (PromiseOf(helper) is not { } promise)
+        {
+            return null;
+        }
+
+        bool own = string.Equals(promise.Owner.Name, function, StringComparison.Ordinal);
+        string name = program.ShownName(promise.Owner.Name);
+        return "the calls come back to " + shown + " through " + (own ? "its own '" + promise.Text + "'" : "'" + promise.Text + "' of " + name)
+            + ", and a decreases line does not cover the calls a promise makes; write that promise without a call that leads back to " + shown
+            + (own ? string.Empty : ", or do without the call of " + name);
+    }
+
+    private (CoreFunction Owner, string Text)? PromiseOf(string helper)
+    {
+        foreach (CoreFunction owner in program.Functions)
+        {
+            string? text = owner.Promises.Concat(owner.InheritedPromises).Where(p => string.Equals(p.Helper, helper, StringComparison.Ordinal))
+                .Select(static p => p.DisplayText ?? p.Text)
+                .Concat(CoreWalk.LoopPromises(owner.Body).Where(p => string.Equals(p.Helper, helper, StringComparison.Ordinal)).Select(static p => p.Text))
+                .FirstOrDefault();
+            if (text is not null)
+            {
+                return (owner, string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
+            }
+        }
+
+        return null;
+    }
+
+    public bool InInterfaceCircle(string function) => interfaceCircles.Value.Contains(function);
+
+    private HashSet<string> FindInterfaceCircles()
+    {
+        var circles = new HashSet<string>(StringComparer.Ordinal);
+        foreach ((string caller, HashSet<string> providers) in throughInterfaces)
+        {
+            CancellationToken.ThrowIfCancellationRequested();
+            if (!circles.Contains(caller) && providers.Any(provider => string.Equals(provider, caller, StringComparison.Ordinal) || Reaches(provider, caller)))
+            {
+                circles.Add(caller);
+                circles.UnionWith(Circle(caller));
+            }
+        }
+
+        return circles;
+    }
+
+    private IEnumerable<string> Next(string function)
+    {
+        IEnumerable<string> direct = calls.GetValueOrDefault(function) ?? [];
+        return throughInterfaces.TryGetValue(function, out HashSet<string>? providers) ? direct.Concat(providers) : direct;
+    }
+
     private bool Reaches(string from, string to)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var stack = new Stack<string>(calls.GetValueOrDefault(from) ?? []);
+        var stack = new Stack<string>(Next(from));
         while (stack.Count > 0)
         {
             CancellationToken.ThrowIfCancellationRequested();
@@ -243,9 +527,9 @@ internal sealed class ProgramFacts
                 return true;
             }
 
-            if (seen.Add(next) && calls.TryGetValue(next, out HashSet<string>? more))
+            if (seen.Add(next))
             {
-                foreach (string callee in more)
+                foreach (string callee in Next(next))
                 {
                     stack.Push(callee);
                 }
@@ -259,6 +543,12 @@ internal sealed class ProgramFacts
 
     public string DescribeCall(string caller, string callee)
     {
+        if (CoreWalk.IsPromiseHelper(callee) && PromiseOf(callee) is { } promise)
+        {
+            string text = "'" + promise.Text + "'";
+            return string.Equals(promise.Owner.Name, caller, StringComparison.Ordinal) ? "its own " + text : text + " of " + program.ShownName(promise.Owner.Name);
+        }
+
         string name = program.ShownName(callee);
         if (!callee.StartsWith(CoreCollectionNames.ContainsPrefix, StringComparison.Ordinal))
         {
@@ -298,7 +588,7 @@ internal sealed class ProgramFacts
     public bool CallsItselfThroughOthers(string function)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        var stack = new Stack<string>((calls.GetValueOrDefault(function) ?? []).Where(c => !string.Equals(c, function, StringComparison.Ordinal)));
+        var stack = new Stack<string>(Next(function).Where(c => !string.Equals(c, function, StringComparison.Ordinal)));
         while (stack.Count > 0)
         {
             CancellationToken.ThrowIfCancellationRequested();
@@ -308,9 +598,9 @@ internal sealed class ProgramFacts
                 return true;
             }
 
-            if (seen.Add(next) && calls.TryGetValue(next, out HashSet<string>? more))
+            if (seen.Add(next))
             {
-                foreach (string callee in more)
+                foreach (string callee in Next(next))
                 {
                     stack.Push(callee);
                 }
@@ -339,6 +629,32 @@ internal sealed class ProgramFacts
             }
 
             foreach (string more in calls.GetValueOrDefault(next) ?? [])
+            {
+                stack.Push(more);
+            }
+        }
+
+        return throughInterfaces.Count == 0 ? null : ReachedCircle(function);
+    }
+
+    private string? ReachedCircle(string function)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal) { function };
+        var stack = new Stack<string>(Next(function));
+        while (stack.TryPop(out string? next))
+        {
+            CancellationToken.ThrowIfCancellationRequested();
+            if (!seen.Add(next))
+            {
+                continue;
+            }
+
+            if (InInterfaceCircle(next) && !CoreWalk.IsPromiseHelper(next) && !CoreDataNames.IsHelper(next))
+            {
+                return next;
+            }
+
+            foreach (string more in Next(next))
             {
                 stack.Push(more);
             }

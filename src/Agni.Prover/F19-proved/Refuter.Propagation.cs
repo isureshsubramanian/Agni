@@ -8,7 +8,11 @@ internal sealed partial class Refuter
 
     private const int MostAtoms = 8;
 
+    private readonly Dictionary<RefutationKey, (bool Found, long Work)> refutations = [];
+
     private int propagationChecks;
+
+    public int Searches { get; private set; }
 
     private bool Propagate(Branch branch, Queue<(int Step, Formula Fact)> queue)
     {
@@ -82,19 +86,38 @@ internal sealed partial class Refuter
         }
 
         propagationChecks++;
-        var scratch = new CertificateWriter(int.MaxValue, Math.Max(writer.Remaining, 1), writer.CancellationToken);
+        return Contradicts(Nearby(branch, atoms).Concat(atoms.Select(static a => (0, a))));
+    }
+
+    private bool Contradicts(IEnumerable<(int Step, Formula Fact)> literals)
+    {
+        List<(int Step, Formula Fact)> facts = [.. literals.Where(static literal => LinearForm.IsLiteral(literal.Fact))];
+        var key = new RefutationKey([.. facts.Select(static fact => fact.Fact)], products.Count);
+        long allowance = Math.Max(writer.Remaining, 1);
+        if (refutations.TryGetValue(key, out (bool Found, long Work) known) && known.Work <= allowance)
+        {
+            writer.Spend(known.Work);
+            return known.Found;
+        }
+
+        Searches++;
+        var scratch = new CertificateWriter(int.MaxValue, allowance, writer.CancellationToken);
+        bool found;
         try
         {
-            return new Elimination(scratch, products).Refute(Nearby(branch, atoms).Concat(atoms.Select(static a => (0, a)))) is not null;
+            found = new Elimination(scratch, products).Refute(facts) is not null;
         }
         catch (OutOfBudget)
         {
-            return false;
+            found = false;
         }
         finally
         {
             writer.Spend(scratch.Work);
         }
+
+        refutations[key] = (found, scratch.Work);
+        return found;
     }
 
     private int? Excluded(Branch branch, Formula side)

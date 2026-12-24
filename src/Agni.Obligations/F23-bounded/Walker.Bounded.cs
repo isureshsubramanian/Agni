@@ -153,7 +153,7 @@ internal sealed partial class Walker
         CompareTwin(value, path);
     }
 
-    private void FollowRecursion(CoreFunction callee, List<Sym> arguments, Sym result, bool changes, PathState path)
+    private void FollowRecursion(CoreFunction callee, List<Sym> arguments, Sym result, bool changes, Formula fits, PathState path)
     {
         if (Mode.Bound == 0 || !facts.CallsItself(callee.Name))
         {
@@ -222,7 +222,7 @@ internal sealed partial class Walker
             any = Formula.Either(any, Formula.AllOf(parts));
         }
 
-        path.Assume(any);
+        path.Assume(Formula.IfThen(fits, any));
     }
 
     private void CheckHintsAtEntry(CoreLoop loop, PathState path)

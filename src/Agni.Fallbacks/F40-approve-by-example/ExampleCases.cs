@@ -15,6 +15,8 @@ public sealed record ExampleCase(
     string Call,
     string Result)
 {
+    public string TestResult { get; init; } = Result;
+
     public string Reading
     {
         get
@@ -36,7 +38,7 @@ public sealed record ExampleCase(
                 body.Append("    ").Append(line).Append('\n');
             }
 
-            body.Append("    assert ").Append(Call).Append(" == ").Append(Result).Append('\n');
+            body.Append("    assert ").Append(Call).Append(" == ").Append(TestResult).Append('\n');
             return body.ToString();
         }
     }
@@ -77,7 +79,85 @@ public static class ExampleCases
         return functions;
     }
 
-    internal static async Task<ExampleFunction> ForAsync(CoreProgram program, CoreFunction function, ForeignReach reach, WrongVersionRun? runInput, List<WrongVersionInput>? selected, CancellationToken cancellationToken)
+    public static async Task<string?> RejectionResolvedAsync(
+        CoreProgram program, string name, IReadOnlyList<string> inputs, string previous, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(inputs);
+        CoreFunction? function = program.Functions.FirstOrDefault(f => f.Kind == CoreFunctionKind.Function
+            && program.SourceAt(f.Span) == program.Source && program.NameInFile(f) == name);
+        if (function is null)
+        {
+            return "the function is gone";
+        }
+
+        if (function.Parameters.Count != inputs.Count)
+        {
+            return "the function takes a different number of inputs";
+        }
+
+        ExampleFunction replay = await ForAsync(program, function, new ForeignReach(program), null, null,
+            cancellationToken, inputs).ConfigureAwait(false);
+        if (replay.Cases.Count == 0)
+        {
+            return replay.Reason.Length == 0 ? null : replay.Reason;
+        }
+
+        string current = replay.Cases[0].Result;
+        return current == previous ? null : $"the result is now {current}";
+    }
+
+    public static async Task<string?> FailedSavedResultAsync(CoreProgram program, string name, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        CoreFunction? test = program.Tests.FirstOrDefault(t => t.Name == name && program.SourceAt(t.Span) == program.Source);
+        if (test is null || new ForeignReach(program).ReachesFromTest(test))
+        {
+            return null;
+        }
+
+        var limits = new CoreRunLimits { StepBudget = GeneratedTestOptions.DefaultStepBudget };
+        CoreRunResult run = await CoreInterpreter.RunTestAsync(program, test.Name, TextWriter.Null, limits, cancellationToken)
+            .ConfigureAwait(false);
+        if (run.Outcome is CoreRunOutcome.Finished)
+        {
+            return null;
+        }
+
+        CoreCheck? check = test.Body.OfType<CoreCheck>().LastOrDefault(static c => c.Kind == CoreCheckKind.Assert);
+        IReadOnlyList<CoreExpression>? operands = check?.Condition switch
+        {
+            CorePrimitive { Operation: CoreOperation.Equal } equal => equal.Arguments,
+            CoreCall call when call.Function.StartsWith(CoreDataNames.EqualsPrefix, StringComparison.Ordinal) => call.Arguments,
+            _ => null,
+        };
+        if (check is null || operands is not [var actual, var expectedValue])
+        {
+            return "the test stopped";
+        }
+
+        string expected = program.SourceAt(check.Span).Text.Substring(
+            program.LocalOffset(expectedValue.Span.Start, check.Span), expectedValue.Span.Length);
+        CoreFunction observation = test with
+        {
+            ReturnType = actual.Type,
+            Body = [.. test.Body.TakeWhile(statement => !ReferenceEquals(statement, check)),
+                new CoreJump(CoreJumpKind.Return, null, actual, check.Span)],
+        };
+        CoreProgram observed = program with { Tests = [.. program.Tests.Select(t => t == test ? observation : t)] };
+        CoreRunResult result = await CoreInterpreter.RunTestAsync(observed, name, TextWriter.Null, limits, cancellationToken)
+            .ConfigureAwait(false);
+        if (result.Outcome != CoreRunOutcome.Finished)
+        {
+            return $"approved result {expected}, now the call stopped";
+        }
+
+        string? value = Source(result.Value, actual.Type, program);
+        return value is null ? $"approved result {expected}, new result could not be shown"
+            : $"approved result {expected}, now {value}";
+    }
+
+    internal static async Task<ExampleFunction> ForAsync(CoreProgram program, CoreFunction function, ForeignReach reach, WrongVersionRun? runInput, List<WrongVersionInput>? selected, CancellationToken cancellationToken, IReadOnlyList<string>? replayInputs = null)
     {
         string name = program.NameInFile(function);
         CoreFunction sourceFunction = function with { Name = name };
@@ -87,7 +167,7 @@ public static class ExampleCases
 
         if (Unsupported(program, function, reach) is { } why)
         {
-            return None(why);
+            return None(replayInputs is null ? why : string.Empty);
         }
 
         var random = new SplitMix(unchecked(Seed ^ NameSeed(name)));
@@ -97,9 +177,10 @@ public static class ExampleCases
             .Where(static p => p.Kind == CorePromiseKind.Requires)
             .Select(p => (program.FindFunction(p.Helper)!, function.InheritedPromises.Contains(p)))];
         var cases = new List<ExampleCase>();
+        int maxCases = replayInputs is null ? PerFunction : 1;
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var results = new HashSet<string>(StringComparer.Ordinal);
-        for (int attempt = 0; attempt < MostAttempts && cases.Count < PerFunction; attempt++)
+        for (int attempt = 0; attempt < MostAttempts && cases.Count < maxCases; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             int size = 1 + (attempt % LargestSize);
@@ -110,10 +191,11 @@ public static class ExampleCases
             }
             catch (CannotGenerateException cannot)
             {
-                return None(cannot.Message);
+                return None(replayInputs is null ? cannot.Message : string.Empty);
             }
 
-            if (inputs.Any(static i => i.Text.Length > LongestValue))
+            if (inputs.Any(static i => i.Text.Length > LongestValue)
+                || replayInputs is not null && !inputs.Select(static i => i.Text).SequenceEqual(replayInputs, StringComparer.Ordinal))
             {
                 continue;
             }
@@ -129,6 +211,11 @@ public static class ExampleCases
                 || !await KeeperInputs.MeetAsync(program, values, limits, cancellationToken).ConfigureAwait(false)
                 || !await MeetsAsync(program, requires, values, limits, runInput, cancellationToken).ConfigureAwait(false))
             {
+                if (replayInputs is not null)
+                {
+                    return None("the input no longer meets the requirements");
+                }
+
                 continue;
             }
 
@@ -137,8 +224,13 @@ public static class ExampleCases
                 : await CoreInterpreter
                 .CallAsync(program, function.Name, KeeperInputs.CopyAll(values), TextWriter.Null, limits, cancellationToken)
                 .ConfigureAwait(false);
-            if (run.Outcome != CoreRunOutcome.Finished || Source(run.Value, function.ReturnType, program) is not { } result || result.Length > LongestValue)
+            if (run.Outcome != CoreRunOutcome.Finished || Source(run.Value, function.ReturnType, program) is not { } result || replayInputs is null && result.Length > LongestValue)
             {
+                if (replayInputs is not null)
+                {
+                    return None(run.Outcome == CoreRunOutcome.Stopped ? "the call now stops on that input" : string.Empty);
+                }
+
                 continue;
             }
 
@@ -151,12 +243,15 @@ public static class ExampleCases
             string fingerprint = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
                 contractIdentity + "\n" + string.Join(", ", shown.Select(static i => i.Name + " = " + i.Text)) + "\n" + result)))[..4];
             string id = name + "-" + (cases.Count + 1).ToString(CultureInfo.InvariantCulture) + "-" + fingerprint;
-            cases.Add(new ExampleCase(id, name, shown, setup, call, result));
+            cases.Add(new ExampleCase(id, name, shown, setup, call, result)
+            {
+                TestResult = Source(run.Value, function.ReturnType, program, program.ModuleAt(function.Span)?.Name) ?? result,
+            });
             selected?.Add(new WrongVersionInput(values, shown));
         }
 
         return cases.Count == 0
-            ? None("no short input that meets its requires lines gave a result that can be shown")
+            ? None(replayInputs is null ? "no short input that meets its requires lines gave a result that can be shown" : string.Empty)
             : new ExampleFunction(name, promises, cases, string.Empty);
     }
 
@@ -227,7 +322,10 @@ public static class ExampleCases
         return true;
     }
 
-    public static string? Source(object? value, CoreType type, CoreProgram program)
+    public static string? Source(object? value, CoreType type, CoreProgram program) =>
+        Source(value, type, program, null);
+
+    private static string? Source(object? value, CoreType type, CoreProgram program, string? module)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(program);
@@ -238,22 +336,22 @@ public static class ExampleCases
             CoreTypeKind.Bool when value is bool flag => AgniText.OfBool(flag),
             CoreTypeKind.Byte when value is byte small => AgniText.OfByte(small),
             CoreTypeKind.Text when value is string text => DataText.Quote(text),
-            CoreTypeKind.List when value is ImmutableList<object?> items => ListSource(items, type.Arguments[0], program),
-            CoreTypeKind.Set when CoreValues.SetItems(value) is { } members && ListSource(members, type.Arguments[0], program) is { } list
+            CoreTypeKind.List when value is ImmutableList<object?> items => ListSource(items, type.Arguments[0], program, module),
+            CoreTypeKind.Set when CoreValues.SetItems(value) is { } members && ListSource(members, type.Arguments[0], program, module) is { } list
                 => "Set(" + list + ")",
-            CoreTypeKind.Map when CoreValues.MapEntries(value) is { } entries => MapSource(entries, type, program),
-            CoreTypeKind.Record or CoreTypeKind.Choice when value is CoreDataValue data => DataSource(data, type, program),
+            CoreTypeKind.Map when CoreValues.MapEntries(value) is { } entries => MapSource(entries, type, program, module),
+            CoreTypeKind.Record or CoreTypeKind.Choice when value is CoreDataValue data => DataSource(data, type, program, module),
             _ => null,
         };
     }
 
-    private static string? MapSource(IReadOnlyList<KeyValuePair<object, object?>> entries, CoreType type, CoreProgram program)
+    private static string? MapSource(IReadOnlyList<KeyValuePair<object, object?>> entries, CoreType type, CoreProgram program, string? module)
     {
         var parts = new List<string>();
         foreach (KeyValuePair<object, object?> entry in entries)
         {
-            if (Source(entry.Key, type.Arguments[0], program) is not { } key
-                || Source(entry.Value, type.Arguments[1], program) is not { } value)
+            if (Source(entry.Key, type.Arguments[0], program, module) is not { } key
+                || Source(entry.Value, type.Arguments[1], program, module) is not { } value)
             {
                 return null;
             }
@@ -264,12 +362,12 @@ public static class ExampleCases
         return parts.Count == 0 ? "[:]" : "[" + string.Join(", ", parts) + "]";
     }
 
-    private static string? ListSource(IReadOnlyList<object?> items, CoreType item, CoreProgram program)
+    private static string? ListSource(IReadOnlyList<object?> items, CoreType item, CoreProgram program, string? module)
     {
         var parts = new List<string>(items.Count);
         foreach (object? value in items)
         {
-            if (Source(value, item, program) is not { } text)
+            if (Source(value, item, program, module) is not { } text)
             {
                 return null;
             }
@@ -280,7 +378,7 @@ public static class ExampleCases
         return "[" + string.Join(", ", parts) + "]";
     }
 
-    private static string? DataSource(CoreDataValue value, CoreType type, CoreProgram program)
+    private static string? DataSource(CoreDataValue value, CoreType type, CoreProgram program, string? module)
     {
         if (program.FindDataType(type.Name) is not { } data || data.Origin == CoreDataOrigin.ForeignError || data.FindCase(value.Case) is not { } made)
         {
@@ -290,7 +388,7 @@ public static class ExampleCases
         var fields = new List<string>(made.Fields.Count);
         for (int i = 0; i < made.Fields.Count; i++)
         {
-            if (Source(value.Fields[i], made.Fields[i].Type, program) is not { } text)
+            if (Source(value.Fields[i], made.Fields[i].Type, program, module) is not { } text)
             {
                 return null;
             }
@@ -298,7 +396,8 @@ public static class ExampleCases
             fields.Add(data.Origin is CoreDataOrigin.Option or CoreDataOrigin.Result ? text : made.Fields[i].Name + ": " + text);
         }
 
-        return fields.Count == 0 && (data.IsChoice || data.Origin != CoreDataOrigin.Declared) ? made.Name : made.Name + "(" + string.Join(", ", fields) + ")";
+        string name = module is null ? made.Name : SavedTest.CaseName(data, made, module);
+        return fields.Count == 0 && (data.IsChoice || data.Origin != CoreDataOrigin.Declared) ? name : name + "(" + string.Join(", ", fields) + ")";
     }
 
     internal static string ShownName(CoreFunction function, CoreLocal parameter) =>

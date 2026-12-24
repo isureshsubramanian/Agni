@@ -355,6 +355,23 @@ internal static class LibraryCallerTests
         .Replace("p.price(q: Qty)", "p.price(1)", StringComparison.Ordinal)
         + "pub type Qty = Int where value >= 1 and value <= 10\n";
 
+    private static readonly string FarInterfaceLibrary = string.Concat(Enumerable.Range(10, 20).Select(static n => "pub interface Filler" + n + " {\n    " + new string('/', 2) + " Gives a number.\n    fn number_of_the_filler(given: Int) -> Int\n        ensures result == given\n}\n\n"))
+        + InterfaceLibrary + "\npub interface Turned {\n    " + new string('/', 2) + " Turns.\n    mut fn turn(n: Int)\n        ensures n == old(n)\n}\n\npub interface Asked {\n    " + new string('/', 2) + " Asks.\n    fn ask(n: Int) -> Int\n        requires n >= 0\n}\n";
+
+    private const string FarMeter = """
+        use package "Shop"
+
+        record Tap: shop.Turned {
+            at: Int
+
+            mut fn turn(n: Int) {
+                at = n
+            }
+        }
+
+        fn main() {}
+        """;
+
     private const string DependencyInterfaceMiddle = """
         use package "Shop"
 
@@ -401,6 +418,62 @@ internal static class LibraryCallerTests
 
         fn main() {
             print("{f(shop.tea(2))}")
+        }
+
+        """;
+
+    private static readonly string CallbackLibrary = InterfaceLibrary.Replace("return p.price()", "let _ = p.price()\n    return 0", StringComparison.Ordinal) + """
+        pub interface Named {
+            INTENT Gives a label.
+            fn label() -> Int
+        }
+
+        INTENT Reads the label of anything named.
+        pub fn label_of(n: Named) -> Int
+            ensures result >= 0
+        {
+            let _ = n.label()
+            return 0
+        }
+
+        """.Replace("INTENT", new string('/', 2), StringComparison.Ordinal);
+
+    private const string PackageCircle = """
+        use package "Shop"
+
+        record Provider: shop.Priced {
+            next: shop.Priced
+
+            fn price() -> Int {
+                let _ = shop.cost(next)
+                return 7
+            }
+        }
+
+        record Plain: shop.Priced {
+            fn price() -> Int {
+                return 1
+            }
+        }
+
+        fn ask(p: shop.Priced) -> Int {
+            return p.price()
+        }
+
+        """;
+
+    private const string EndlessCircle = """
+        use package "Shop"
+
+        record Provider: shop.Priced {
+            fn price() -> Int {
+                let _ = shop.cost(Provider)
+                return 7
+            }
+        }
+
+        fn main() {
+            print("{Provider.price()}")
         }
 
         """;
@@ -473,7 +546,14 @@ internal static class LibraryCallerTests
             ("a direct record call lists an unproved inherited promise", ThroughInterface.Replace("p: shop.Priced", "p: shop.Cup", StringComparison.Ordinal).Replace("shop.tea(2)", "shop.Cup(cents: 2)", StringComparison.Ordinal), true, "contracts", 0, "shop 1.0.0, Cup.price, ensures result >= 0 (from Priced) (Guarded)"),
             ("a dependency interface uses its own Qty", "use package \"middle\"\nuse package \"Shop\"\nfn amount(p: shop.Priced) -> Int { return p.price(2) }\nfn main() { print(\"{amount(middle.Cup(cents: 3))}\") }\n", false, "run", 0, "2\n"),
             ("a dependency qualifier does not capture a parameter in another file", "use package \"middle\"\nfn main() { print(\"{middle.count(middle.Cart(qty: 3))} {middle.keep(2)}\") }\n", false, "run", 0, "3 2\n"),
+            ("a circle through a package is not proved", PackageCircle, true, "verify", 0, "not sure  main.Provider.price  ensures result >= 0 (from Priced) the promise holds whenever the function finishes, but that it always finishes is not proved: it may call itself through an interface"),
+            ("a circle through a package is only bounded", PackageCircle, true, "verify --bounded 2", 0, "Bounded 2   main.Provider.price  ensures result >= 0 (from Priced)"),
+            ("an endless circle through a package stops", EndlessCircle, false, "run", 70, "Agni stopped the program: out of stack: calls nested too deep in "),
+            ("a package call given another record is no circle", PackageCircle.Replace("shop.cost(next)", "shop.cost(Plain)", StringComparison.Ordinal), true, "verify", 0, "Proved    main.Provider.price  ensures result >= 0 (from Priced)"),
+            ("a package call that cannot receive the record is no circle", PackageCircle.Replace("next: shop.Priced", "next: shop.Named", StringComparison.Ordinal).Replace("shop.cost(next)", "shop.label_of(next)", StringComparison.Ordinal), true, "verify", 0, "Proved    main.Provider.price  ensures result >= 0 (from Priced)"),
             ("proved without source", Caller, true, "verify", 0, "Proved    main.answer  ensures result == 4"),
+            ("compiled confirmation keeps a broken package caller", "use package \"Shop\"\nfn f(x: shop.Qty) -> Int\n    ensures false\n{ return x }\n", false, "verify --compiled", 1, "Broken    main.f  ensures false"),
+            ("saved confirmation keeps a broken caller using two packages", "use package \"Shop\"\nuse package \"middle\"\nfn f(x: shop.Qty) -> Int\n    ensures false\n{ return x }\n", false, "verify --save", 1, "Broken    main.f  ensures false"),
             ("caller breaks requires", Caller.Replace("keep(4)", "keep(-1)", StringComparison.Ordinal), false, "verify", 1, "Broken    shop.keep  requires n >= 0"),
             ("plain runtime call and public data", Caller.Replace("print(\"{answer()}\")", "print(\"{shop.ticket(answer()).amount}\")\n    print(\"{shop.Ticket(amount: 7).amount}\")\n    print(\"{shop.Large(amount: 9)}\")", StringComparison.Ordinal), false, "run", 0, "4\n7\n"),
             ("range and list signatures run", RangeCaller, true, "run", 0, "4\n1\n1\n1\n"),
@@ -503,6 +583,11 @@ internal static class LibraryCallerTests
             ("a library uses another package's types", OtherPackageCaller, true, "run", 0, "8 2 3\n"),
             ("another package's range rule holds through a library", OtherPackageCaller.Replace("middle.twice(4)", "middle.twice(0)", StringComparison.Ordinal), true, "check", 1, "The value 0 does not fit Qty"),
             ("a user record breaking a package interface promise is Broken", BrokenMug, true, "verify", 1, "Broken    main.Mug.price  ensures result >= 0 (from Priced)"),
+            ("a far interface: a wrong user record is Broken", BrokenMug, true, "verify", 1, "Broken    main.Mug.price  ensures result >= 0 (from Priced)"),
+            ("a far interface: a wrong user record is not all proved", BrokenMug, true, "verify --all-proved", 1, "Broken    main.Mug.price  ensures result >= 0 (from Priced)"),
+            ("a far interface: a user record nobody calls gets a verdict", FarMeter, true, "verify --all-proved", 0, "Proved    main.Tap.turn  ensures n == old(n) (from Turned)"),
+            ("a far interface: a requires nobody calls does not count", "use package \"Shop\"\nfn main() {}\n", true, "verify --all-proved", 0, "0 of 0 promises proved"),
+            ("a far interface: a requires that a call breaks is named", "use package \"Shop\"\nfn ask(a: shop.Asked) -> Int { return a.ask(-1) }\nfn main() {}\n", true, "verify --all-proved", 1, "not sure  shop.Asked.ask  requires n >= 0"),
             ("a user record breaking a package interface promise stops", BrokenMug, true, "run", 70, "main.Mug.price broke its promise ensures result >= 0 (from Priced)"),
             ("a user record may not add a requires to a package interface member", BrokenMug.Replace("fn price() -> Int {", "fn price() -> Int\n        requires size > 0\n    {", StringComparison.Ordinal), true, "check", 1, "AGNI3502"),
             ("a broken requires names the package function", Caller.Replace("keep(4)", "keep(-1)", StringComparison.Ordinal), true, "run", 70, "the caller broke the promise requires n >= 0 of shop.keep at main.agni:"),
@@ -526,6 +611,8 @@ internal static class LibraryCallerTests
                     "a direct record call cannot assume an unproved inherited promise" or "a direct record call lists an unproved inherited promise" => PublicUnsureInterfaceLibrary,
                     "a private provider returned by a public factory blocks interface proof"
                         or "a wrapper cannot publish an unproved dispatch assumption" => PrivateInterfaceLibrary,
+                    _ when row.Source.Contains("record Provider: shop.Priced", StringComparison.Ordinal) => CallbackLibrary,
+                    _ when row.Name.StartsWith("a far interface", StringComparison.Ordinal) => FarInterfaceLibrary,
                     "a dependency interface uses its own Qty" => DependencyInterfaceLibrary,
                     "a dependency qualifier does not capture a parameter in another file" => RangeLibrary,
                     _ when row.Source.Contains("shop.Line(amount:", StringComparison.Ordinal) => RecordLibrary,
@@ -596,6 +683,11 @@ internal static class LibraryCallerTests
                 string[] words = row.Command.Split(' ');
                 ProcessResult result = await kit.AgniAsync(ct, [words[0], "main.agni", .. words[1..]]).ConfigureAwait(false);
                 Check.Equal(row.Exit, result.ExitCode, result.Output + result.Error);
+                if (row.Command == "verify --save")
+                {
+                    Check.Contains("verify failing input", await File.ReadAllTextAsync(Path.Combine(kit.Folder, "main.agni"), ct).ConfigureAwait(false));
+                }
+
                 if (row.Name == "re-verify a library with a failing call in a test")
                 {
                     Check.DoesNotContain("AGNI3628", result.Output + result.Error);

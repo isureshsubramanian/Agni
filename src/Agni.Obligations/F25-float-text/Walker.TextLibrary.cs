@@ -82,7 +82,12 @@ internal sealed partial class Walker
 
     private void TextGuard(CorePrimitive primitive, Formula inside, Term[] indexes, PathState path, bool promise)
     {
-        if (promise || Proving(path) || primitive.Span.Length == 0)
+        if (ShownInProof(primitive, inside, path, promise, Limits.PlaceInProof))
+        {
+            return;
+        }
+
+        if (promise || primitive.Span.Length == 0)
         {
             Guard(inside, path, promise);
             return;

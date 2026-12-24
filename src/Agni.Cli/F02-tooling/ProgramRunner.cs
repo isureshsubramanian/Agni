@@ -58,6 +58,16 @@ internal static class ProgramRunner
             start.Environment[variable.Key] = variable.Value;
         }
 
+        string hook = typeof(Agni.Runtime.AgniText).Assembly.Location;
+        start.Environment.TryGetValue("DOTNET_STARTUP_HOOKS", out string? hooks);
+        start.Environment["DOTNET_STARTUP_HOOKS"] = hooks is null ? hook : hook + Path.PathSeparator + hooks;
+
+        using Process command = Process.GetCurrentProcess();
+        long started = command.StartTime.ToUniversalTime().Ticks;
+        start.Environment.TryGetValue("AGNI_COMMAND_PROCESS", out string? original);
+        string identity = FormattableString.Invariant($"{command.Id}:{started}");
+        start.Environment["AGNI_COMMAND_PROCESS"] = original is null ? identity : identity + ":" + original;
+
         using var process = new Process { StartInfo = start };
         process.Start();
         if (closeInput)
@@ -67,8 +77,10 @@ internal static class ProgramRunner
 
         void StopOnExit(object? sender, EventArgs e) => Stop(process);
         AppDomain.CurrentDomain.ProcessExit += StopOnExit;
-        using PosixSignalRegistration onTerminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, _ => Stop(process));
-        using PosixSignalRegistration onHangUp = PosixSignalRegistration.Create(PosixSignal.SIGHUP, _ => Stop(process));
+        using PosixSignalRegistration? onTerminate = OperatingSystem.IsWindows() ? null
+            : PosixSignalRegistration.Create(PosixSignal.SIGTERM, _ => Stop(process));
+        using PosixSignalRegistration? onHangUp = OperatingSystem.IsWindows() ? null
+            : PosixSignalRegistration.Create(PosixSignal.SIGHUP, _ => Stop(process));
         try
         {
             Task pumpOutput = PumpAsync(process.StandardOutput, output, CancellationToken.None);

@@ -30,6 +30,10 @@ public sealed record CoreFunction(
     TextSpan Span,
     TextSpan NameSpan)
 {
+    internal string? DeclaringModule { get; init; }
+
+    public string? SpecializedFrom { get; init; }
+
     public CoreLibraryFunction? Library { get; init; }
 
     public bool IsRecordFunction { get; init; }
@@ -55,6 +59,8 @@ public sealed record CoreFunction(
     public bool IsLemma { get; init; }
 
     public bool IsPromise { get; init; }
+
+    public bool IsParallelTask { get; init; }
 
     public IReadOnlyList<CoreStatement> EntryChecks { get; init; } = [];
 }
@@ -156,7 +162,7 @@ public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> 
         if (function.StartsWith(LiftedFunctions.Prefix, StringComparison.Ordinal))
         {
             return FindFunction(function) is { } lifted
-                ? "the function value made on line " + PositionAt(lifted.Span.Start, lifted.Span).Line.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                ? (lifted.IsParallelTask ? "the parallel task on line " : "the function value made on line ") + PositionAt(lifted.Span.Start, lifted.Span).Line.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 : "a function value";
         }
 

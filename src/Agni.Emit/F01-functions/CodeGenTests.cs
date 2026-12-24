@@ -78,7 +78,18 @@ public static class CodeGenTests
             return Outcome.Failed<ProgramWriter>(string.Join(" ", wrappers.Problems));
         }
 
-        string RuntimePath(SourceFile source) => source.TypedPath ?? ShownPaths.FromEntry(program.Source.Path, source.Path);
+        var shownPaths = new Dictionary<string, string>(StringComparer.Ordinal);
+        string RuntimePath(SourceFile source)
+        {
+            if (!shownPaths.TryGetValue(source.Path, out string? shown))
+            {
+                shown = CoreProgram.ShownPath(source);
+                shownPaths.Add(source.Path, shown);
+            }
+
+            return shown;
+        }
+
         var context = new CodeGenContext(program, type.Document!, library.Value, methods, RuntimePath) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog, Runtime = runtime, Entries = entries };
         InterfaceWriter.Define(writer, context);
         CodeGenBody.WriteFunctions(context, entries, imports.Value);

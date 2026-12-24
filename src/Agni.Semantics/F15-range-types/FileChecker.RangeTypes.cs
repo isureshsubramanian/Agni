@@ -144,6 +144,11 @@ internal sealed partial class FileChecker
             return;
         }
 
+        if (view.IsPublic && parent is { IsPublic: false })
+        {
+            ReportPrivateSymbol(baseNode, parent, "a public range type's base");
+        }
+
         if (!ClaimTypeName(name, nameToken.Span))
         {
             return;
@@ -314,12 +319,44 @@ internal sealed partial class FileChecker
         {
             _rangeCheckedAbove[value] = actual.Range!;
         }
-        else if (actual.Kind != TypeKind.Range && RuleEvaluator.WrittenValue(value) is { } written)
+        else if (actual.Kind != TypeKind.Range)
         {
-            _writtenValues[value] = (target, written);
+            CheckWrittenRangeValues(value, target);
         }
 
         return true;
+    }
+
+    private void CheckWrittenRangeValues(SyntaxNode value, RangeTypeSymbol target)
+    {
+        if (RuleEvaluator.WrittenValue(value) is { } written)
+        {
+            _writtenValues[value] = (target, written);
+            return;
+        }
+
+        SyntaxNode expression = TreeReader.Unwrap(value);
+        IEnumerable<SyntaxNode?> branches = expression.Kind switch
+        {
+            SyntaxKind.IfExpression => BranchBlocks(expression),
+            SyntaxKind.MatchExpression => MatchArms(expression).Select(ArmBody),
+            SyntaxKind.WithExpression or SyntaxKind.WithStatement => [TreeReader.Block(expression)],
+            _ => [],
+        };
+        foreach (SyntaxNode? branch in branches)
+        {
+            SyntaxNode? tail = branch?.Kind == SyntaxKind.Block ? TreeReader.Statements(branch).LastOrDefault() : branch;
+            SyntaxNode? result = tail?.Kind switch
+            {
+                SyntaxKind.ExpressionStatement => TreeReader.FirstExpression(tail),
+                SyntaxKind.WithStatement => tail,
+                _ => null,
+            };
+            if (result is not null && TypeOfRecorded(result)?.Kind != TypeKind.Range)
+            {
+                CheckWrittenRangeValues(result, target);
+            }
+        }
     }
 
     private void ResolveWrittenValues()
@@ -344,7 +381,9 @@ internal sealed partial class FileChecker
                         DiagnosticCodes.WrittenValueBreaksRule,
                         node.Span,
                         $"The value {ShownValue(written)} does not fit {range.Name} where {range.RuleText}. "
-                        + $"Write a value that keeps the rule, or use '{range.Name}.{RangeTypeSymbol.ConversionName}(...)', which gives a Result.",
+                        + (node.Kind == SyntaxKind.Pattern
+                            ? "This case can never match and can be removed."
+                            : $"Write a value that keeps the rule, or use '{range.Name}.{RangeTypeSymbol.ConversionName}(...)', which gives a Result."),
                         [Related(range, $"the rule of {range.Name} is here")]);
                     _rangeChecks.Remove(node);
                     undecided = false;

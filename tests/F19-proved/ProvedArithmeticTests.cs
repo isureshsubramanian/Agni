@@ -1,3 +1,4 @@
+using System.Globalization;
 using Agni.Core;
 using Agni.Kernel;
 using Agni.Kernel.Second;
@@ -19,6 +20,7 @@ internal static class ProvedArithmeticTests
                 ("signed division and remainder", Signed_quotients_and_remainders_follow_runtime_rules),
                 ("installments without a quotient assertion", Installments_prove_without_a_quotient_assertion),
                 ("quotient probe leaves the proof its budget", A_quotient_probe_never_uses_up_the_proof_budget),
+                ("same question asked once", The_same_question_is_searched_once_and_charged_each_time),
                 ("Boolean search", True_and_false_values_are_proved_by_search),
             ],
             cancellationToken);
@@ -149,6 +151,22 @@ internal static class ProvedArithmeticTests
         Check.True(ProofKernel.Check(goal, assumptions, certificate).IsAccepted, "the primary kernel accepts the quotient proof");
         Check.True(SecondChecker.Check(goal, assumptions, certificate, SecondChecker.DefaultStepBudget).Accepted,
             "the second kernel accepts the quotient proof");
+    }
+
+    private static async Task The_same_question_is_searched_once_and_charged_each_time(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        Term[] items = [.. Enumerable.Range(0, 4).Select(static i => Term.Name("x" + i.ToString(CultureInfo.InvariantCulture)))];
+        Formula goal = Formula.Below(Term.Apply("f", [items[0]]), Term.Apply("f", [items[1]]));
+        Formula[] assumptions =
+        [
+            .. items.Zip(items.Skip(1), static (a, b) => Formula.AtMost(Term.Apply("f", [a]), Term.Apply("f", [b]))),
+            .. Enumerable.Range(0, 5).Select(static i => Formula.Or(Formula.Name("p" + i.ToString(CultureInfo.InvariantCulture)), Formula.Name("q" + i.ToString(CultureInfo.InvariantCulture)))),
+        ];
+        ProofAttempt attempt = AutoProver.Prove(goal, assumptions, AutoProver.DefaultStepBudget, AutoProver.DefaultWorkBudget, cancellationToken);
+        Check.True(!attempt.Found, "nothing makes f(x0) smaller than f(x1)");
+        Check.Equal(688L, attempt.Work, "the charged work");
+        Check.Equal(12, attempt.Searches, "searches really done");
     }
 
     private static async Task A_quotient_probe_never_uses_up_the_proof_budget(CancellationToken cancellationToken)

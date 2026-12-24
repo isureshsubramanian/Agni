@@ -1,7 +1,9 @@
 using Agni.Diagnostics;
+using Agni.Metadata;
 using Agni.Semantics;
 using Agni.Syntax;
 using Agni.TestRunner;
+using Agni.Tests.Foreign;
 using static Agni.Tests.Functions.CheckerKit;
 
 namespace Agni.Tests.Parallel;
@@ -36,18 +38,20 @@ internal static class ParallelCheckTests
         return text;
     }
 
-    private static Task RowsAsync((string Label, string Source, Action<CheckedFile> Verify)[] rows, CancellationToken cancellationToken) =>
-        RowsAsync([.. rows.Select(row => (row.Label, (Func<string>)(() => row.Source), row.Verify))], cancellationToken);
+    private static Task RowsAsync((string Label, string Source, Action<CheckedFile> Verify)[] rows, CancellationToken cancellationToken, ReferenceSet? references = null) =>
+        RowsAsync([.. rows.Select(row => (row.Label, (Func<string>)(() => row.Source), row.Verify))], cancellationToken, references);
 
-    private static async Task RowsAsync((string Label, Func<string> Source, Action<CheckedFile> Verify)[] rows, CancellationToken cancellationToken)
+    private static async Task RowsAsync((string Label, Func<string> Source, Action<CheckedFile> Verify)[] rows, CancellationToken cancellationToken, ReferenceSet? references = null)
     {
         foreach (var row in rows)
         {
             await TestRows.RunAsync(
                 row.Label,
-                _ =>
+                token =>
                 {
-                    row.Verify(CheckText(row.Source()));
+                    token.ThrowIfCancellationRequested();
+                    string source = row.Source();
+                    row.Verify(references is null ? CheckText(source) : Checker.Check(Parser.Parse(new SourceFile("test.agni", source)), references));
                     return Task.CompletedTask;
                 },
                 cancellationToken).ConfigureAwait(false);
@@ -79,8 +83,10 @@ internal static class ParallelCheckTests
             cancellationToken);
 
     [Test]
-    private static Task Shared_changeable_data_is_refused(CancellationToken cancellationToken) =>
-        RowsAsync(
+    private static async Task Shared_changeable_data_is_refused(CancellationToken cancellationToken)
+    {
+        ReferenceSet references = await ReferencePack.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await RowsAsync(
             [
                 ("a mut argument",
                     Run("var order = Order(total: limit, note: \"\")", "order.total += 1", "let (a, _) = await parallel { load(1), add_line(mut order, 2) }", "return a"),
@@ -90,6 +96,104 @@ internal static class ParallelCheckTests
                         Check.Equal("order", Underlined(refused), "underlined");
                         Check.Contains("two tasks could change the same value at once; put it in a keeper", refused.Message.ToLowerInvariant());
                     }),
+                ("a generic capture checks the concrete type", """
+                    foreign "System.Text.StringBuilder" {
+                        type Builder
+                    }
+                    fn count<T>(x: T) -> Int { return 1 }
+                    async fn both<T>(x: T) {
+                        let (_, _) = await parallel { count(x), count(x) }
+                    }
+                    async fn forward<U>(xs: List<U>) {
+                        await both(xs)
+                    }
+                    async fn use_it(x: Builder) {
+                        await forward([x])
+                    }
+                    """, static file =>
+                    {
+                        Diagnostic refused = Only(file, DiagnosticCodes.ForeignObjectInParallel);
+                        Check.Equal("forward", Underlined(refused));
+                        Check.Contains("both", refused.Message);
+                        Check.Contains("Builder", refused.Message);
+                    }),
+                ("opaque handle behind an interface capture", """
+                    foreign "System.Text.StringBuilder" {
+                        type Builder
+                        fn new() -> Builder
+                        fn Append(b: Builder, t: Text) -> Builder
+                        fn Length(b: Builder) -> Int
+                    }
+                    interface Add {
+                        fn add() -> Int
+                    }
+                    record R: Add {
+                        b: Builder
+                        fn add() -> Int {
+                            let _ = Append(b, "x")
+                            return Length(b)
+                        }
+                    }
+                    async fn go(s: Add) -> Int {
+                        let (a, b) = await parallel { s.add(), s.add() }
+                        return a + b
+                    }
+                    async fn main() {
+                        print("{await go(R(b: new()))}")
+                    }
+                    """,
+                    static file => Check.Contains("Keep opaque .NET objects local", Only(file, DiagnosticCodes.ForeignObjectInParallel).Message)),
+                ("opaque handle behind an interface loop item", """
+                    foreign "System.Text.StringBuilder" {
+                        type Builder
+                        fn new() -> Builder
+                        fn Append(b: Builder, t: Text) -> Builder
+                        fn Length(b: Builder) -> Int
+                    }
+                    interface Add {
+                        fn add() -> Int
+                    }
+                    record R: Add {
+                        b: Builder
+                        fn add() -> Int {
+                            return Length(b)
+                        }
+                    }
+                    fn one<T: Add>(x: T) -> Int {
+                        return x.add()
+                    }
+                    async fn go<T>(xs: List<T>, f: fn(T) -> Int) -> List<Int> {
+                        return await parallel for x in xs { f(x) }
+                    }
+                    async fn main() {
+                        let r: Add = R(b: new())
+                        let xs: List<Add> = [r, r]
+                        let ys = await go(xs, fn(a: Add) -> Int { a.add() })
+                        print("{ys}")
+                    }
+                    """,
+                    static file => Check.Contains("Keep opaque .NET objects local", Only(file, DiagnosticCodes.ForeignObjectInParallel).Message)),
+                ("parallel interface with a shareable provider", """
+                    interface Add {
+                        fn add() -> Int
+                    }
+                    record R: Add {
+                        b: Int
+                        fn add() -> Int {
+                            return b
+                        }
+                    }
+                    async fn go(s: Add) -> Int {
+                        let (a, b) = await parallel { s.add(), s.add() }
+                        return a + b
+                    }
+                    async fn main() {
+                        print("{await go(R(b: 1))}")
+                    }
+                    """, Accepted),
+                ("the record's own function in an inline function",
+                    "record W {\n    id: Int\n\n    fn tax(n: Int) -> Int {\n        return n + id\n    }\n\n    fn all() -> Int {\n        let f = fn(x: Int) -> Int { tax(x) }\n        return f(1)\n    }\n}\n",
+                    static file => Check.Contains("Calling the record's own function 'tax' inside an inline function", Only(file, DiagnosticCodes.NotYetSupported).Message)),
                 ("an owned parameter of the function around the block",
                     Prelude + "async fn keep(owned order: Order) -> Int {\n    let (a, b) = await parallel { price(order), load(1) }\n    return a + b\n}\n",
                     static file =>
@@ -108,7 +212,8 @@ internal static class ParallelCheckTests
                         Check.Equal("total", Underlined(file.AllDiagnostics.Single(d => d.Code == DiagnosticCodes.TasksShareChangeable.Code)), "underlined");
                     }),
             ],
-            cancellationToken);
+            cancellationToken, references).ConfigureAwait(false);
+    }
 
     [Test]
     private static Task Use_after_handing_to_a_task_is_refused(CancellationToken cancellationToken) =>

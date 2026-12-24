@@ -1,4 +1,5 @@
 using Agni.Core;
+using Agni.Obligations;
 
 namespace Agni.Emit;
 
@@ -60,9 +61,10 @@ internal static class CheckedReach
         var edges = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var uses = program.Functions.ToDictionary(static f => f.Name, Collect, StringComparer.Ordinal);
         var allValues = new HashSet<string>(uses.Values.SelectMany(static u => u.Values), StringComparer.Ordinal);
+        var producers = new HashSet<string>(program.Functions.Where(static f => f.IsSequence).Select(static f => f.Name), StringComparer.Ordinal);
         foreach ((string name, Uses found) in uses)
         {
-            IEnumerable<string> next = found.Calls.Concat(found.Values);
+            IEnumerable<string> next = found.Calls.Concat(found.Values).Concat(found.NamedCalls.SelectMany(call => PackageCallbacks.Of(program).From(call)));
             if (found.CallsValue)
             {
                 next = next.Concat(allValues);
@@ -71,6 +73,11 @@ internal static class CheckedReach
             if (found.CallsInterface)
             {
                 next = next.Concat(program.InterfaceImplementations.Values);
+            }
+
+            if (found.Sequences.Any(s => s is not CoreCall call || !producers.Contains(call.Function)))
+            {
+                next = next.Concat(producers);
             }
 
             edges[name] = [.. next.Where(uses.ContainsKey).Distinct(StringComparer.Ordinal)];
@@ -150,7 +157,7 @@ internal static class CheckedReach
             || data.Cases.SelectMany(static c => c.Fields).Any(f => MayChangeAfterEntry(f.Type, program, seen));
     }
 
-    private sealed record Uses(HashSet<string> Calls, HashSet<string> Values, bool CallsValue, bool CallsInterface);
+    private sealed record Uses(HashSet<string> Calls, HashSet<string> Values, bool CallsValue, bool CallsInterface, List<CoreExpression> Sequences, List<CoreCall> NamedCalls);
 
     private static Uses Collect(CoreFunction function)
     {
@@ -169,9 +176,11 @@ internal static class CheckedReach
         }
 
         var expressions = new List<CoreExpression>();
-        Statements(function.EntryChecks, expressions, calls);
-        Statements(function.SequenceEntryChecks, expressions, calls);
-        Statements(function.Body, expressions, calls);
+        var sequences = new List<CoreExpression>();
+        var namedCalls = new List<CoreCall>();
+        Statements(function.EntryChecks, expressions, calls, sequences);
+        Statements(function.SequenceEntryChecks, expressions, calls, sequences);
+        Statements(function.Body, expressions, calls, sequences);
         var pending = new Stack<CoreExpression>(expressions);
         while (pending.Count > 0)
         {
@@ -181,6 +190,7 @@ internal static class CheckedReach
             {
                 case CoreCall call:
                     calls.Add(call.Function);
+                    namedCalls.Add(call);
                     parts = call.Arguments;
                     break;
                 case CoreInterfaceCall dispatch:
@@ -194,6 +204,11 @@ internal static class CheckedReach
                 case CorePrimitive primitive:
                     callsValue |= primitive.Operation == CoreOperation.CallValue;
                     parts = primitive.Arguments;
+                    if (primitive.Operation == CoreOperation.SequenceToList)
+                    {
+                        sequences.Add(primitive.Arguments[0]);
+                    }
+
                     break;
                 case CoreChoose choose:
                     parts = [choose.Condition, choose.WhenTrue, choose.WhenFalse];
@@ -223,10 +238,10 @@ internal static class CheckedReach
             }
         }
 
-        return new Uses(calls, values, callsValue, callsInterface);
+        return new Uses(calls, values, callsValue, callsInterface, sequences, namedCalls);
     }
 
-    private static void Statements(IEnumerable<CoreStatement> statements, List<CoreExpression> expressions, HashSet<string> calls)
+    private static void Statements(IEnumerable<CoreStatement> statements, List<CoreExpression> expressions, HashSet<string> calls, List<CoreExpression> sequences)
     {
         foreach (CoreStatement statement in statements)
         {
@@ -246,22 +261,23 @@ internal static class CheckedReach
                     break;
                 case CoreIf choice:
                     expressions.Add(choice.Condition);
-                    Statements(choice.Then, expressions, calls);
-                    Statements(choice.Else, expressions, calls);
+                    Statements(choice.Then, expressions, calls, sequences);
+                    Statements(choice.Else, expressions, calls, sequences);
                     break;
                 case CoreYield item:
                     expressions.Add(item.Value);
                     break;
                 case CoreSequenceLoop loop:
                     expressions.Add(loop.Source);
-                    Statements(loop.Before, expressions, calls);
-                    Statements(loop.Body, expressions, calls);
+                    sequences.Add(loop.Source);
+                    Statements(loop.Before, expressions, calls, sequences);
+                    Statements(loop.Body, expressions, calls, sequences);
                     break;
                 case CoreLoop loop:
                     expressions.Add(loop.Condition);
-                    Statements(loop.Before, expressions, calls);
-                    Statements(loop.Body, expressions, calls);
-                    Statements(loop.Next, expressions, calls);
+                    Statements(loop.Before, expressions, calls, sequences);
+                    Statements(loop.Body, expressions, calls, sequences);
+                    Statements(loop.Next, expressions, calls, sequences);
                     foreach (CoreLoopPromise promise in loop.Promises)
                     {
                         calls.Add(promise.Helper);
@@ -270,7 +286,7 @@ internal static class CheckedReach
 
                     if (loop.Quantifier is { } quantifier)
                     {
-                        Statements(quantifier.BodyPrelude, expressions, calls);
+                        Statements(quantifier.BodyPrelude, expressions, calls, sequences);
                         expressions.Add(quantifier.Body);
                     }
 

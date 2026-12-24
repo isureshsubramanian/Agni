@@ -38,6 +38,20 @@ internal static class RecordsSyntaxTests
                     Check.Equal(1, fixedText.AppliedFixes, "one fix applied");
                     Check.True(fixedText.Text.Contains("print(\"a\")\n", StringComparison.Ordinal), "comma removed");
                 }),
+            ("match arms without an opening brace",
+                "    match true\n        true => print(\"yes\")\n        false => print(\"no\")",
+                static source =>
+                {
+                    Diagnostic error = Only(CheckBody(source), DiagnosticCodes.MissingToken);
+                    Check.Contains("'{' is missing", error.Message);
+                }),
+            ("match arm without an opening brace in a text hole",
+                """    print("{match true true => 1}")""",
+                static source =>
+                {
+                    Diagnostic error = Only(CheckBody(source), DiagnosticCodes.MissingToken);
+                    Check.Contains("'{' is missing", error.Message);
+                }),
             ("decimal pattern",
                 "    let x = 1.5\n    match x {\n        1.5 => print(\"a\")\n        else => print(\"b\")\n    }",
                 static source =>

@@ -7,7 +7,7 @@ internal sealed class ForeignReach
     private readonly Dictionary<string, CoreFunction> _functions;
 
     private readonly CoreProgram _program;
-    private readonly Dictionary<string, (bool Direct, List<string> Calls)> _direct = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Uses> _direct = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _known = new(StringComparer.Ordinal);
 
     public ForeignReach(CoreProgram program)
@@ -26,14 +26,19 @@ internal sealed class ForeignReach
         var seen = new HashSet<string>(StringComparer.Ordinal) { name };
         var waiting = new Stack<string>();
         waiting.Push(name);
-        bool reaches = false;
-        while (waiting.Count > 0 && !reaches)
+        bool reaches = Follow(waiting, seen, new Uses());
+        _known[name] = reaches;
+        return reaches;
+    }
+
+    private bool Follow(Stack<string> waiting, HashSet<string> seen, Uses values)
+    {
+        while (waiting.Count > 0)
         {
             string next = waiting.Pop();
-            if (_known.TryGetValue(next, out bool settled))
+            if (_known.TryGetValue(next, out bool settled) && settled)
             {
-                reaches = settled;
-                continue;
+                return true;
             }
 
             if (!_functions.TryGetValue(next, out CoreFunction? function))
@@ -41,56 +46,107 @@ internal sealed class ForeignReach
                 continue;
             }
 
-            (bool direct, List<string> calls) = Direct(function);
-            reaches = direct;
-            foreach (string call in calls.Where(seen.Add))
+            Uses uses = Direct(function);
+            if (uses.Foreign)
+            {
+                return true;
+            }
+
+            values.CallsValue |= uses.CallsValue;
+            values.Values.AddRange(uses.Values);
+            foreach (string call in uses.Calls.Where(seen.Add))
             {
                 waiting.Push(call);
             }
+
+            if (values.CallsValue)
+            {
+                foreach (string made in values.Values.Where(seen.Add))
+                {
+                    waiting.Push(made);
+                }
+
+                values.Values.Clear();
+            }
         }
 
-        _known[name] = reaches;
-        return reaches;
+        return false;
     }
 
     public bool ReachesFromTest(CoreFunction test)
     {
-        var calls = new List<string>();
-        return Walk(test.Body, calls) || calls.Any(Reaches);
+        Uses uses = Walk(test.Body);
+        if (uses.Foreign)
+        {
+            return true;
+        }
+
+        var seen = new HashSet<string>(uses.Calls.Concat(uses.CallsValue ? uses.Values : []), StringComparer.Ordinal);
+        return Follow(new Stack<string>(seen), seen, uses);
     }
 
-    private (bool Direct, List<string> Calls) Direct(CoreFunction function)
+    private Uses Direct(CoreFunction function)
     {
-        if (!_direct.TryGetValue(function.Name, out (bool Direct, List<string> Calls) found))
+        if (!_direct.TryGetValue(function.Name, out Uses? found))
         {
-            var calls = new List<string>();
-            bool direct = Walk(function.EntryChecks.Concat(function.Body), calls);
-            found = (direct, calls);
+            found = Walk(function.EntryChecks.Concat(function.Body));
             _direct[function.Name] = found;
         }
 
         return found;
     }
 
-    private bool Walk(IEnumerable<CoreStatement> statements, List<string> calls)
+    private Uses Walk(IEnumerable<CoreStatement> statements)
     {
+        var uses = new Uses();
         var waiting = new Stack<object>();
         PushAll(waiting, statements);
         while (waiting.Count > 0)
         {
             bool reaches = waiting.Pop() switch
             {
-                CoreStatement statement => Statement(statement, waiting),
-                CoreExpression expression => Expression(expression, waiting, calls),
+                CoreStatement statement => Statement(statement, waiting, uses),
+                CoreExpression expression => Expression(expression, waiting, uses),
                 _ => true,
             };
             if (reaches)
             {
-                return true;
+                uses.Foreign = true;
+                break;
             }
         }
 
-        return false;
+        foreach (CoreExpression target in uses.ValueCalls)
+        {
+            if (BoundValue(target, uses) is CoreFunctionValue made)
+            {
+                uses.Calls.Add(made.Function);
+            }
+            else
+            {
+                uses.CallsValue = true;
+            }
+        }
+
+        foreach (CoreLocal read in uses.Reads)
+        {
+            if (uses.Bindings.GetValueOrDefault(read) is CoreFunctionValue made)
+            {
+                uses.Values.Add(made.Function);
+            }
+        }
+
+        return uses;
+    }
+
+    private static CoreExpression BoundValue(CoreExpression value, Uses uses)
+    {
+        while (value is CoreRead read && uses.Bindings.TryGetValue(read.Local, out CoreExpression? bound))
+        {
+            value = bound;
+        }
+
+        return value;
     }
 
     private static void PushAll(Stack<object> waiting, IEnumerable<object> items)
@@ -101,10 +157,25 @@ internal sealed class ForeignReach
         }
     }
 
-    private static bool Statement(CoreStatement statement, Stack<object> waiting)
+    private static bool Statement(CoreStatement statement, Stack<object> waiting, Uses uses)
     {
         switch (statement)
         {
+            case CoreSet { Local.Kind: CoreLocalKind.Let, Value.Type.Kind: CoreTypeKind.Function } binding:
+                uses.Bindings.Add(binding.Local, binding.Value);
+                if (binding.Value is CoreFunctionValue made)
+                {
+                    if (made.Captures is { } captures)
+                    {
+                        waiting.Push(captures);
+                    }
+                }
+                else
+                {
+                    waiting.Push(binding.Value);
+                }
+
+                return false;
             case CoreSet set:
                 waiting.Push(set.Value);
                 return false;
@@ -147,20 +218,20 @@ internal sealed class ForeignReach
         }
     }
 
-    private bool Expression(CoreExpression expression, Stack<object> waiting, List<string> calls)
+    private bool Expression(CoreExpression expression, Stack<object> waiting, Uses uses)
     {
         switch (expression)
         {
             case CoreForeignCall:
                 return true;
             case CoreInterfaceCall dispatch:
-                calls.AddRange(_program.InterfaceImplementations.Where(pair =>
+                uses.Calls.AddRange(_program.InterfaceImplementations.Where(pair =>
                     pair.Key.Interface == dispatch.Interface && pair.Key.Member == dispatch.Member).Select(pair => pair.Value));
                 waiting.Push(dispatch.Target);
                 PushAll(waiting, dispatch.Arguments);
                 return false;
             case CoreCall call:
-                calls.Add(call.Function);
+                uses.Calls.Add(call.Function);
                 PushAll(waiting, call.Arguments);
                 return false;
             case CorePrimitive
@@ -168,8 +239,8 @@ internal sealed class ForeignReach
                 Operation: CoreOperation.ListSameItems,
                 Arguments: [var first, var second, CoreFunctionValue { Captures: null } hash, CoreFunctionValue { Captures: null } equal],
             }:
-                calls.Add(hash.Function);
-                calls.Add(equal.Function);
+                uses.Calls.Add(hash.Function);
+                uses.Calls.Add(equal.Function);
                 waiting.Push(first);
                 waiting.Push(second);
                 return false;
@@ -178,12 +249,24 @@ internal sealed class ForeignReach
                 Operation: CoreOperation.TaskStart,
                 Arguments: [CoreFunctionValue task],
             }:
-                calls.Add(task.Function);
+                uses.Calls.Add(task.Function);
                 if (task.Captures is { } captures)
                 {
                     waiting.Push(captures);
                 }
 
+                return false;
+            case CoreFunctionValue made:
+                uses.Values.Add(made.Function);
+                if (made.Captures is { } around)
+                {
+                    waiting.Push(around);
+                }
+
+                return false;
+            case CorePrimitive { Operation: CoreOperation.CallValue, Arguments: [var target, ..] } indirect:
+                uses.ValueCalls.Add(target);
+                PushAll(waiting, indirect.Arguments);
                 return false;
             case CorePrimitive primitive:
                 PushAll(waiting, primitive.Arguments);
@@ -205,10 +288,33 @@ internal sealed class ForeignReach
             case CoreGetField read:
                 waiting.Push(read.Value);
                 return false;
-            case CoreConstant or CoreRead or CoreRef:
+            case CoreRead read:
+                uses.Reads.Add(read.Local);
+                return false;
+            case CoreRef reference:
+                uses.Reads.Add(reference.Local);
+                return false;
+            case CoreConstant:
                 return false;
             default:
                 return true;
         }
+    }
+
+    private sealed class Uses
+    {
+        public bool Foreign { get; set; }
+
+        public bool CallsValue { get; set; }
+
+        public List<string> Calls { get; } = [];
+
+        public List<string> Values { get; } = [];
+
+        public Dictionary<CoreLocal, CoreExpression> Bindings { get; } = new(ReferenceEqualityComparer.Instance);
+
+        public HashSet<CoreLocal> Reads { get; } = new(ReferenceEqualityComparer.Instance);
+
+        public List<CoreExpression> ValueCalls { get; } = [];
     }
 }

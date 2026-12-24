@@ -10,6 +10,7 @@ internal sealed partial class FormatPlanner
                 AnnotateKeeperMembers(node);
                 break;
             case SyntaxKind.WithExpression:
+            case SyntaxKind.WithStatement:
                 if (node.ChildNode(SyntaxKind.Block) is { } body)
                 {
                     DecideInline(body, allowInline: true);

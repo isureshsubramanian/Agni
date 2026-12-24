@@ -18,7 +18,22 @@ internal static class OwnershipCheckTests
             [
                 ("restrictions after handover", Handing_over_a_value_limits_later_uses),
                 ("first use only", Only_the_first_use_after_handing_over_is_reported),
+                ("loops inside loops", Loops_inside_loops_are_walked_in_step_with_their_depth),
             ], cancellationToken);
+
+    private static async Task Loops_inside_loops_are_walked_in_step_with_their_depth(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        const int Depth = 14;
+        string open = string.Concat(Enumerable.Repeat("while order.total > 0 {\n", Depth));
+        string close = string.Concat(Enumerable.Repeat("}\n", Depth));
+        CheckedFile quiet = CheckText(WithMain("    var order = Order(total: 1, note: \"\")\n" + open + "order.total = 0\n" + close));
+        Accepted(quiet);
+        Check.True(quiet.OwnershipLaps <= 4 * Depth, $"{Depth} loops inside each other took {quiet.OwnershipLaps} laps");
+        CheckedFile moved = CheckText(WithMain("    var order = Order(total: 1, note: \"\")\n" + open + "archive(owned order)\n" + close));
+        Check.Equal(1, moved.Diagnostics.Count(static d => d.Code == DiagnosticCodes.UsedAfterHandedOver.Code), "one report for the first use after the handover");
+        Check.True(moved.OwnershipLaps <= 8 * Depth, $"{Depth} loops with a handover inside took {moved.OwnershipLaps} laps");
+    }
 
     private static async Task Handing_over_a_value_limits_later_uses(CancellationToken cancellationToken)
     {

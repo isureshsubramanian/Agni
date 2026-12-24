@@ -54,10 +54,36 @@ internal sealed partial class Walker
 
             var rules = new List<(Formula Rule, string What)>();
             TypeRules(parameter.Type, values[i], given, Formula.True, 0, path, rules);
+            ItemRules(parameter.RangeShape, values[i], given, Formula.True, path, rules);
             foreach ((Formula rule, string what) in rules)
             {
                 Found.Add(new Obligation(function.Name, ObligationKind.ProofStep, null, null, call.Span, rule, path.Facts, what + Never));
             }
+
+            if (facts.UsesFunctions(lemma) && InputFits(values[i], path) is { Kind: not FormulaKind.True } fits)
+            {
+                Found.Add(new Obligation(function.Name, ObligationKind.ProofStep, null, null, call.Span, fits, path.Facts, given + Limits.NumberInProof));
+            }
+        }
+    }
+
+    private void ItemRules(CoreRangeShape? shape, Sym value, string where, Formula when, PathState path, List<(Formula Rule, string What)> rules)
+    {
+        ListSym? list = value as ListSym ?? (value as SetSym)?.Items;
+        if (shape?.Argument(0) is not { } item || list?.MadeItems is not { } items)
+        {
+            return;
+        }
+
+        foreach (Sym made in items)
+        {
+            string place = "an item of " + where;
+            if (item.Range is { } rangeType)
+            {
+                rules.Add((Formula.IfThen(when, RuleOf(rangeType, made, path) ?? Formula.False), place + " may break the rule of its type " + rangeType));
+            }
+
+            ItemRules(item, made, place, when, path, rules);
         }
     }
 
@@ -100,12 +126,13 @@ internal sealed partial class Walker
                 }
 
                 TypeRules(field.Type, inner, place, inCase, depth + 1, path, rules);
+                ItemRules(field.RangeShape, inner, place, inCase, path, rules);
             }
         }
     }
 
     private bool HasFieldRules(CoreDataType data, int depth) =>
-        depth < 4 && data.Cases.SelectMany(static c => c.Fields).Any(f => f.RangeType is not null || f.Type.Kind == CoreTypeKind.Byte
+        depth < 4 && data.Cases.SelectMany(static c => c.Fields).Any(f => f.RangeType is not null || (f.Type.Kind is CoreTypeKind.List or CoreTypeKind.Set && f.RangeShape is not null) || f.Type.Kind == CoreTypeKind.Byte
             || (f.Type.Kind is CoreTypeKind.Record or CoreTypeKind.Choice && program.FindDataType(f.Type.Name) is { } inner && HasFieldRules(inner, depth + 1)));
 
     private void AssumeRange(string? rangeType, Sym value, Formula when, PathState path)

@@ -64,6 +64,12 @@ public sealed record Obligation(
 
     internal IReadOnlyList<StepFacts> StepFacts { get; init; } = [];
 
+    internal IReadOnlyList<string> Trusting { get; init; } = [];
+
+    internal IReadOnlyList<string> Promised { get; init; } = [];
+
+    internal (Formula Goal, IReadOnlyList<Formula> Assumptions)? Unpromised { get; init; }
+
     internal Obligation WithoutSteps(IReadOnlyCollection<CoreProof> steps)
     {
         var removed = new HashSet<Formula>(ReferenceEqualityComparer.Instance);
@@ -141,6 +147,12 @@ public static class Limits
     public const string FloatRoundFits = "that the decimal always fits in an Int after '.round()' is not proved, so '.round()' keeps its run-time check";
 
     public const string TextOfNumber = DecimalsAndText + ": here a number is written as text (such as \"{x}\"), and the prover does not follow how a number is written";
+
+    public const string PlaceInProof = "that the index or slice in proof code is always inside the text or list is not proved; proof code never runs, so it must be shown there";
+
+    public const string RangeInProof = "a value given to a range type in proof code may break its rule; proof code never runs, so the 'where' rule must be shown there: ";
+
+    public const string NumberInProof = " may be a number that does not fit in 64 bits; the lemma uses functions, whose promises hold only for numbers that fit, so each call must show that its numbers fit";
 
     public const string TextInRange = "that the text index or slice is always inside the text is not proved, so it keeps its run-time check";
 
@@ -246,6 +258,8 @@ public static class Limits
 
     public const string MayNotFinishOthers = "the promise holds whenever the function finishes, but that it always finishes is not proved: it calls itself through another function, and every function in that circle needs a decreases line that gets smaller at each call around the circle";
 
+    public const string MayNotFinishInterface = "the promise holds whenever the function finishes, but that it always finishes is not proved: it may call itself through an interface, because such a call can reach every record that provides the interface, and the prover does not follow a decreases line around that circle";
+
     public const string Finishing = "the promise holds whenever the function finishes, but that it always finishes is not proved: ";
 
     public const string Quantifier = "the prover cannot describe how the condition of a 'forall' or 'exists' is evaluated";
@@ -273,6 +287,8 @@ public static class Limits
     public const string DivisionOverflow = "that it never divides the smallest whole number by -1 is not proved, so the division keeps its run-time check";
 
     public const string UncheckedCaller = "it is called from a promise or through a function value, and those calls are not checked against it yet";
+
+    public const string LemmaUses = "the lemma uses ";
 
     public const string CalleeMayNotFinish = "calls a function that may not finish";
 

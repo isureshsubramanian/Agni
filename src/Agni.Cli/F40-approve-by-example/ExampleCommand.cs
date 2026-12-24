@@ -7,6 +7,8 @@ using System.Text.Json.Nodes;
 using Agni.Diagnostics;
 using Agni.Fallbacks;
 using Agni.Semantics;
+using Agni.SpecQuality;
+using Agni.Syntax;
 
 namespace Agni.Cli;
 
@@ -64,33 +66,37 @@ internal static class ExampleCommand
 
         string baselinePath = Baseline.PathFor(source.Path);
         JsonNode? baselineNode = null;
-        string? baselineText = null;
-        if (ApprovalLock.BaselineMayExist(baselinePath))
+        (Baseline? parsedBaseline, string? baselineText, Diagnostic? baselineError) = await ApprovalLock.ReadAsync(
+            checkedProgram.EntryFile.Tree.File, baselinePath, Path.GetFileName(baselinePath), cancellationToken).ConfigureAwait(false);
+        if (parsedBaseline is null && baselineText is not null && answers.Count > 0 && baselineError is null)
         {
-            string stored;
-            try
-            {
-                stored = baselineText = await File.ReadAllTextAsync(baselinePath, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                string readMessage = $"The baseline {Path.GetFileName(baselinePath)} could not be read ({exception.Message}), so the approved contract sheet cannot be checked.";
-                return await ReportContractDiagnosticsAsync(source, [.. diagnostics, MakeDiagnostic(source, DiagnosticCodes.BaselineUnreadable.Code, readMessage)],
-                    extraMessage: null, writeSummary: true, input.Json, output, error, cancellationToken).ConfigureAwait(false);
-            }
+            string message = $"Move {Path.GetFileName(baselinePath)} to another name before answering. It contains data from another tool.";
+            baselineError = MakeDiagnostic(source, DiagnosticCodes.BaselineUnreadable.Code, message);
+        }
 
-            (Baseline? parsedBaseline, IReadOnlyList<string> baselineProblems) = Baseline.Read(stored);
-            if (parsedBaseline is null)
-            {
-                string parseMessage = $"The baseline {Path.GetFileName(baselinePath)} cannot be used: {string.Join("; ", baselineProblems)}.";
-                return await ReportContractDiagnosticsAsync(source, [.. diagnostics, MakeDiagnostic(source, DiagnosticCodes.BaselineUnreadable.Code, parseMessage)],
-                    extraMessage: null, writeSummary: true, input.Json, output, error, cancellationToken).ConfigureAwait(false);
-            }
+        if (baselineError is not null)
+        {
+            return await ReportContractDiagnosticsAsync(source, [.. diagnostics, baselineError],
+                extraMessage: null, writeSummary: true, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
 
-            baselineNode = JsonNode.Parse(stored);
+        if (parsedBaseline is not null)
+        {
+            baselineNode = JsonNode.Parse(baselineText!);
         }
 
         CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<Diagnostic>? checkedLock = null;
+        if (answers.ContainsValue(false) && parsedBaseline?.ApprovedExamples.Count > 0)
+        {
+            checkedLock = await ProgramCommands.LockAsync(checkedProgram, program, null, cancellationToken).ConfigureAwait(false);
+            if (checkedLock.Any(static d => d.Severity == Severity.Error))
+            {
+                return await ReportContractDiagnosticsAsync(source, [.. diagnostics, .. checkedLock],
+                    extraMessage: null, writeSummary: true, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
         IReadOnlyList<ExampleFunction> functions = WithoutApprovedInputs(
             await ExampleCases.MakeAsync(program, cancellationToken).ConfigureAwait(false),
             await SavedTestBodies.ApprovedAsync(source.Path, source.Text.ReplaceLineEndings("\n"), cancellationToken).ConfigureAwait(false));
@@ -115,7 +121,7 @@ internal static class ExampleCommand
 
         if (answers.Count > 0)
         {
-            IReadOnlyList<Diagnostic> lockDiagnostics = await ProgramCommands.LockAsync(checkedProgram, program, null, cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<Diagnostic> lockDiagnostics = checkedLock ?? await ProgramCommands.LockAsync(checkedProgram, program, null, cancellationToken).ConfigureAwait(false);
             if (lockDiagnostics.Any(static d => d.Severity == Severity.Error))
             {
                 return await ReportContractDiagnosticsAsync(source, [.. diagnostics, .. lockDiagnostics],
@@ -326,7 +332,7 @@ internal static class ExampleCommand
     private static bool HasOtherApprovedResult(ExampleCase example, HashSet<(string Function, string Body, string Fingerprint)> approved)
     {
         string block = SavedTestBodies.Block(example.TestBody);
-        string ending = example.Result + "\n}";
+        string ending = example.TestResult + "\n}";
         if (!block.EndsWith(ending, StringComparison.Ordinal))
         {
             return false;
@@ -340,10 +346,22 @@ internal static class ExampleCommand
             && a.Body.IndexOf('\n', prefix.Length) == a.Body.Length - 2);
     }
 
+    private static bool IsSameResult(JsonNode? entry, ExampleCase example)
+    {
+        if (entry?["function"]?.GetValue<string>() != example.Function)
+        {
+            return false;
+        }
+
+        return entry["reading"]?.GetValue<string>() == example.Reading
+            || entry["result"] is JsonValue result && result.TryGetValue(out string? value) && value == example.Result
+            && entry["inputs"] is JsonArray inputs
+            && inputs.Select(static input => (input as JsonObject)?["text"] is JsonValue text && text.TryGetValue(out string? stored) ? stored : null)
+                .SequenceEqual(example.Inputs.Select(static input => input.Text), StringComparer.Ordinal);
+    }
+
     private static bool IsRejectedCase(JsonNode? entry, ExampleCase example) =>
-        entry?["function"]?.GetValue<string>() == example.Function
-        && entry?["reading"]?.GetValue<string>() == example.Reading
-        && entry?["fingerprint"]?.GetValue<string>() == example.Id[^4..];
+        IsSameResult(entry, example) && entry?["fingerprint"]?.GetValue<string>() == example.Id[^4..];
 
     private static async Task<(Dictionary<string, CaseReport>? Reports, Diagnostic? Error)> AnswerAsync(
         SingleFileCommands.SourceInput source,
@@ -361,6 +379,8 @@ internal static class ExampleCommand
         string original = text;
         HashSet<(string Function, string Body, string Fingerprint)> existing = await SavedTestBodies.ApprovedAsync(source.Path, text, cancellationToken).ConfigureAwait(false);
         JsonArray rejected = baseline?["rejectedExamples"] as JsonArray ?? new JsonArray();
+        JsonObject approvedTests = baseline?["approvedExamples"] as JsonObject ?? new JsonObject();
+        var retire = new HashSet<string>(StringComparer.Ordinal);
         var savedCases = new List<ExampleCase>();
         bool changed = false;
         foreach (ExampleCase example in functions.SelectMany(static f => f.Cases))
@@ -376,13 +396,23 @@ internal static class ExampleCommand
 
             if (!yes)
             {
+                SyntaxTree tree = Parser.Parse(new SourceFile(source.Path, original));
+                SyntaxTree generated = Parser.Parse(new SourceFile(source.Path, SavedTestBodies.AppendApproved(
+                    string.Empty, ExampleCases.TestName(example.Function, 1), example.TestBody, fingerprint)));
+                string contract = SavedTestBodies.ApprovedTests(generated).Single().Contract;
+                foreach (var test in SavedTestBodies.ApprovedTests(tree).Where(t => t.Function == example.Function && t.Contract == contract))
+                {
+                    retire.Add(test.Name);
+                    changed |= approvedTests.Remove(test.Name);
+                }
+
                 if (!rejected.Any(r => IsRejectedCase(r, example)))
                 {
                     rejected.Add(new JsonObject { ["function"] = example.Function, ["reading"] = example.Reading, ["inputs"] = JsonSerializer.SerializeToNode(example.Inputs.Select(static i => new { name = i.Name, text = i.Text })), ["result"] = example.Result, ["fingerprint"] = fingerprint });
                     changed = true;
                 }
 
-                reports[example.Id] = new CaseReport(example, CaseState.Flagged, baseline is null ? "\n      This no is not remembered until the file is approved." : string.Empty);
+                reports[example.Id] = new CaseReport(example, CaseState.Flagged, string.Empty);
                 continue;
             }
 
@@ -408,31 +438,111 @@ internal static class ExampleCommand
             reports[example.Id] = new CaseReport(example, CaseState.Saved, name);
         }
 
-        if (!string.Equals(text, original, StringComparison.Ordinal))
+        byte[]? retiredBytes = null;
+        if (retire.Count > 0)
         {
-            Diagnostic? sourceWriteError = await WriteSavedExamplesAsync(source, original, text, savedCases, reports, cancellationToken).ConfigureAwait(false);
+            foreach (string linkedPath in Baseline.PathsFor(source.Path).Where(path => path != baselinePath))
+            {
+                var file = new SourceFile(source.Path, source.Text);
+                (Baseline? linked, _, Diagnostic? error) = await ApprovalLock.ReadAsync(
+                    file, linkedPath, ApprovalLock.BaselineName(linkedPath, linked: true), cancellationToken).ConfigureAwait(false);
+                if (error is not null)
+                {
+                    return (null, error);
+                }
+
+                if (linked is not null && retire.Any(linked.ApprovedExamples.ContainsKey))
+                {
+                    return (null, MakeDiagnostic(source, DiagnosticCodes.PromiseChangedSinceApproval.Code,
+                        "A linked approval file still records this test. A person must remove the test and approve the file again with contracts --approve."));
+                }
+            }
+
+            string written = SavedTestBodies.Written(source.Text, original, text);
+            text = SavedTestBodies.RemoveApproved(Parser.Parse(new SourceFile(source.Path, written)), retire);
+            retiredBytes = SourceBytes(source, text);
+        }
+
+        if (retiredBytes is not null || !string.Equals(text, original, StringComparison.Ordinal))
+        {
+            Diagnostic? sourceWriteError = await WriteSavedExamplesAsync(source, original, text, savedCases, reports, retiredBytes, cancellationToken).ConfigureAwait(false);
             if (sourceWriteError is not null)
             {
                 return (null, sourceWriteError);
             }
         }
 
-        if (changed && baseline is not null)
+        if (answers.ContainsValue(true))
         {
+            string savedText = await File.ReadAllTextAsync(source.Path, cancellationToken).ConfigureAwait(false);
+            var tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(source.Path, savedText)), cancellationToken).ConfigureAwait(false);
+            foreach (CaseReport report in reports.Values.Where(r => answers.GetValueOrDefault(r.Case.Id)
+                && r.State is CaseState.Saved or CaseState.Approved))
+            {
+                ExampleCase example = report.Case;
+                var test = SavedTestBodies.ApprovedTests(tree).FirstOrDefault(t => t.Function == example.Function
+                    && t.Body == SavedTestBodies.Block(example.TestBody) && t.Fingerprint == example.Id[^4..]);
+                if (test.Name is null)
+                {
+                    return (null, MakeDiagnostic(source, DiagnosticCodes.ExampleChanged.Code,
+                        "The saved example changed while Agni was recording it. Run the command again."));
+                }
+
+                if (!approvedTests.ContainsKey(test.Name))
+                {
+                    approvedTests.Add(test.Name, test.Contract);
+                    changed = true;
+                }
+
+                foreach (JsonNode? rejection in rejected.Where(r => IsSameResult(r, example)).ToArray())
+                {
+                    rejected.Remove(rejection);
+                    changed = true;
+                }
+            }
+        }
+
+        if (changed)
+        {
+            baseline ??= new JsonObject
+            {
+                ["sheetVersion"] = ContractSheet.SheetVersion,
+                ["examplesOnly"] = true,
+                ["functions"] = new JsonArray(),
+                ["foreign"] = new JsonArray(),
+                ["assumptionCount"] = 0,
+            };
             baseline["rejectedExamples"] = rejected.DeepClone();
+            baseline["approvedExamples"] = approvedTests.DeepClone();
             try
             {
-                await Baseline.WriteTextAtomicallyAsync(baselinePath, baseline.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n", baselineText, cancellationToken).ConfigureAwait(false);
+                await Baseline.WriteTextAtomicallyAsync(baselinePath, baseline.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n",
+                    baselineText, retiredBytes is null ? cancellationToken : CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                return (null, MakeDiagnostic(source, DiagnosticCodes.BaselineUnreadable.Code,
-                    $"The baseline {Path.GetFileName(baselinePath)} could not be written ({exception.Message}), so the rejected example could not be recorded."));
+                string message = $"The baseline {Path.GetFileName(baselinePath)} could not be written ({exception.Message}), so the example answer could not be recorded.";
+                if (retiredBytes is not null)
+                {
+                    try
+                    {
+                        await SavedTestBodies.ReplaceAsync(source.Path, retiredBytes, source.Bytes, CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception restoreError) when (restoreError is IOException or UnauthorizedAccessException)
+                    {
+                        message += $" Restore the approved test in {Path.GetFileName(source.Path)} before trying again ({restoreError.Message}).";
+                    }
+                }
+
+                return (null, MakeDiagnostic(source, DiagnosticCodes.BaselineUnreadable.Code, message));
             }
         }
 
         return (reports, null);
     }
+
+    private static byte[] SourceBytes(SingleFileCommands.SourceInput source, string text) =>
+        source.HasByteOrderMark ? [0xEF, 0xBB, 0xBF, .. Utf8NoMark.GetBytes(text)] : Utf8NoMark.GetBytes(text);
 
     private static async Task<Diagnostic?> WriteSavedExamplesAsync(
         SingleFileCommands.SourceInput source,
@@ -440,6 +550,7 @@ internal static class ExampleCommand
         string appendedText,
         List<ExampleCase> savedCases,
         Dictionary<string, CaseReport> reports,
+        byte[]? retiredBytes,
         CancellationToken cancellationToken)
     {
         try
@@ -449,13 +560,16 @@ internal static class ExampleCommand
             byte[] basedOn;
             if (nowBytes.AsSpan().SequenceEqual(source.Bytes))
             {
-                byte[] mark = source.HasByteOrderMark ? [0xEF, 0xBB, 0xBF] : [];
-                string written = SavedTestBodies.Written(source.Text, original, appendedText);
-                targetBytes = [.. mark, .. Utf8NoMark.GetBytes(written)];
+                targetBytes = retiredBytes ?? SourceBytes(source, SavedTestBodies.Written(source.Text, original, appendedText));
                 basedOn = source.Bytes;
             }
             else
             {
+                if (retiredBytes is not null)
+                {
+                    throw new SavedTestBodies.SourceChangedException(source.Path);
+                }
+
                 (byte[]? mergedBytes, string? mergedFrom, Diagnostic? mergeError) = await MergeConcurrentEditAsync(source, nowBytes, savedCases, reports, cancellationToken).ConfigureAwait(false);
                 if (mergeError is not null)
                 {
@@ -580,6 +694,12 @@ internal static class ExampleCommand
         CheckedProgram checkedProgram = await ProgramCommands.LoadAsync(path, text, cancellationToken).ConfigureAwait(false);
         if (checkedProgram.HasErrors)
         {
+            string[] uses = GeneratedTestCommand.MissingTestUses(checkedProgram);
+            if (uses.Length > 0)
+            {
+                return GeneratedTestCommand.MissingTestUsesMessage(uses);
+            }
+
             Diagnostic first = checkedProgram.AllDiagnostics.First(static d => d.Severity == Severity.Error);
             return "the test Agni wrote for it does not compile (" + first.Code + "), so it was not saved; this is a bug in agni, please report it";
         }
