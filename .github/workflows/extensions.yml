@@ -1,0 +1,126 @@
+name: extensions
+
+on:
+  push:
+    tags: ['extensions-*']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the tag
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" clone --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
+
+      - name: The tag, the versions and the notes agree
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#extensions-}"
+          code=$(jq -r .version integrations/vscode/package.json)
+          studio=$(sed -n 's/.*<Identity .*Version="\([^"]*\)".*/\1/p' integrations/visualstudio/extension/source.extension.vsixmanifest)
+          if [ "$version" != "$code" ] || [ "$version" != "$studio" ]; then
+            echo "The tag says $version, the VS Code extension $code and the Visual Studio extension $studio."
+            exit 1
+          fi
+          if ! grep -qxF "## $version" integrations/vscode/CHANGELOG.md; then
+            echo "integrations/vscode/CHANGELOG.md has no notes for $version."
+            exit 1
+          fi
+          if ! grep -qxF "### $version" integrations/visualstudio/extension/overview.md; then
+            echo "integrations/visualstudio/extension/overview.md has no notes for $version."
+            exit 1
+          fi
+
+  vscode:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out the tag
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" clone --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Pack
+        shell: bash
+        working-directory: integrations/vscode
+        run: |
+          npm ci --ignore-scripts --no-fund --no-audit
+          npm run package
+
+      - name: Publish (Trusted Publishing)
+        shell: bash
+        working-directory: integrations/vscode
+        run: ./node_modules/.bin/vsce publish --oidc --packagePath dist/agni.vsix
+
+  visualstudio:
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out the tag
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c core.autocrlf=false -c http.extraheader="AUTHORIZATION: basic $auth" clone --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Pack
+        shell: powershell
+        working-directory: integrations/visualstudio
+        run: |
+          dotnet build extension -c Release
+          exit $LASTEXITCODE
+
+      - name: Get Microsoft's upload tool
+        shell: powershell
+        env:
+          TOOL_VERSION: 18.13.1091
+          TOOL_SHA256: f6c274341770a5b1ae8ab12122157c37b6df5d6e03cc44e28e9efdb7aa737207
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $file = Join-Path $env:RUNNER_TEMP 'buildtools.zip'
+          Invoke-WebRequest -UseBasicParsing -OutFile $file "https://api.nuget.org/v3-flatcontainer/microsoft.vssdk.buildtools/$env:TOOL_VERSION/microsoft.vssdk.buildtools.$env:TOOL_VERSION.nupkg"
+          if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $env:TOOL_SHA256) {
+            Write-Output 'The downloaded upload tool is not the expected file.'
+            exit 1
+          }
+          Expand-Archive $file (Join-Path $env:RUNNER_TEMP 'buildtools')
+
+      - name: Publish (Trusted Publishing)
+        shell: powershell
+        working-directory: integrations/visualstudio/extension
+        run: |
+          & "$env:RUNNER_TEMP\buildtools\tools\vssdk\bin\VsixPublisher.exe" publish -payload bin\Release\net472\Agni.VisualStudio.vsix -publishManifest publishManifest.json -oidc
+          exit $LASTEXITCODE
