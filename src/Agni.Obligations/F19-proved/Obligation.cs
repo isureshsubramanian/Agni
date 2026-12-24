@@ -280,6 +280,9 @@ public static class Limits
 
     public const string MayNotFinishValue = "the promise holds whenever the function finishes, but that it always finishes is not proved: it calls a function value, which may not finish";
 
+    public static string PackageMayNotFinish(string callee) =>
+        "it calls " + callee + ", and its package does not show that it always finishes: a package function counts as finishing only when one of its ensures lines is Proved";
+
     public const string MayComeBack = "it calls a function value that may come back to it, and such a call is not checked to get smaller; call the function by its name and give it a decreases line";
 
     public const string SelfInlined = "a promise there refers to itself through the functions it calls, which the prover does not follow";

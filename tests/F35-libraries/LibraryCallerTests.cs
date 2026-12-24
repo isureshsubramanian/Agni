@@ -543,6 +543,7 @@ internal static class LibraryCallerTests
             ("an unproved interface promise is listed", ThroughInterface, true, "contracts", 0, "shop 1.0.0, Priced.price, ensures result >= 0 (Guarded)"),
             ("a wrapper cannot publish an unproved dispatch assumption", ThroughInterface.Replace("return p.price()", "return shop.cost(p)", StringComparison.Ordinal), true, "verify", 0, "not sure  main.f  ensures result >= 0"),
             ("a direct record call cannot assume an unproved inherited promise", ThroughInterface.Replace("p: shop.Priced", "p: shop.Cup", StringComparison.Ordinal).Replace("shop.tea(2)", "shop.Cup(cents: 2)", StringComparison.Ordinal), true, "verify", 0, "not sure  main.f  ensures result >= 0"),
+            ("a direct record call uses a proved inherited promise", ThroughInterface.Replace("p: shop.Priced", "p: shop.Tea", StringComparison.Ordinal), true, "verify", 0, "Proved    main.f  ensures result >= 0"),
             ("a direct record call lists an unproved inherited promise", ThroughInterface.Replace("p: shop.Priced", "p: shop.Cup", StringComparison.Ordinal).Replace("shop.tea(2)", "shop.Cup(cents: 2)", StringComparison.Ordinal), true, "contracts", 0, "shop 1.0.0, Cup.price, ensures result >= 0 (from Priced) (Guarded)"),
             ("a dependency interface uses its own Qty", "use package \"middle\"\nuse package \"Shop\"\nfn amount(p: shop.Priced) -> Int { return p.price(2) }\nfn main() { print(\"{amount(middle.Cup(cents: 3))}\") }\n", false, "run", 0, "2\n"),
             ("a dependency qualifier does not capture a parameter in another file", "use package \"middle\"\nfn main() { print(\"{middle.count(middle.Cart(qty: 3))} {middle.keep(2)}\") }\n", false, "run", 0, "3 2\n"),
@@ -586,6 +587,9 @@ internal static class LibraryCallerTests
             ("a far interface: a wrong user record is Broken", BrokenMug, true, "verify", 1, "Broken    main.Mug.price  ensures result >= 0 (from Priced)"),
             ("a far interface: a wrong user record is not all proved", BrokenMug, true, "verify --all-proved", 1, "Broken    main.Mug.price  ensures result >= 0 (from Priced)"),
             ("a far interface: a user record nobody calls gets a verdict", FarMeter, true, "verify --all-proved", 0, "Proved    main.Tap.turn  ensures n == old(n) (from Turned)"),
+            ("a package function with a Proved ensures finishes", Caller, true, "verify --all-proved", 0, "Proved    main.answer  ensures result == 4"),
+            ("a package function without a promise may not finish", "use package \"Shop\"\nfn f() -> Int { return shop.count(4) }\nfn g() -> Int { return f() }\nfn main() {}\n", false, "verify --all-proved", 1, "not sure  main.f  always finishes at main.agni, line 2, column 4 it calls shop.count, and its package does not show that it always finishes"),
+            ("a far interface: a member without a promise may not finish", "use package \"Shop\"\nfn f(a: shop.Asked) -> Int { return a.ask(1) }\nfn main() {}\n", true, "verify --all-proved", 1, "not sure  main.f  always finishes at main.agni, line 2, column 4 it calls shop.Asked.ask, and its package does not show that it always finishes"),
             ("a far interface: a requires nobody calls does not count", "use package \"Shop\"\nfn main() {}\n", true, "verify --all-proved", 0, "0 of 0 promises proved"),
             ("a far interface: a requires that a call breaks is named", "use package \"Shop\"\nfn ask(a: shop.Asked) -> Int { return a.ask(-1) }\nfn main() {}\n", true, "verify --all-proved", 1, "not sure  shop.Asked.ask  requires n >= 0"),
             ("a user record breaking a package interface promise stops", BrokenMug, true, "run", 70, "main.Mug.price broke its promise ensures result >= 0 (from Priced)"),
@@ -603,6 +607,8 @@ internal static class LibraryCallerTests
                 {
                     "re-verify a library with a failing call in a test" => Library
                         + "fn valid_call() -> Int { return keep(1) }\ntest \"requires\" { print(\"{keep(-1)}\") }\n",
+                    "a package function without a promise may not finish" => Library
+                        + new string('/', 2) + " Counts up to n.\npub fn count(n: Int) -> Int {\n    var i = 0\n    while i != n {\n        i = i + 1\n    }\n    return i\n}\n",
                     "package helper fits stay in the package" => RangeLibrary
                         + new string('/', 2) + " Returns the supplied count.\npub fn guarded(n: Int) -> Int\n    requires n >= 1 and n <= 10\n    ensures result == keep_qty(n)\n{ return n }\n",
                     "unproved ensures are ignored" or "an unproved package promise gives no limit" => Library.Replace("    return n\n", "    var total = 0\n    while total < n {\n        total = total + 1\n    }\n    return total\n", StringComparison.Ordinal),
@@ -613,6 +619,7 @@ internal static class LibraryCallerTests
                         or "a wrapper cannot publish an unproved dispatch assumption" => PrivateInterfaceLibrary,
                     _ when row.Source.Contains("record Provider: shop.Priced", StringComparison.Ordinal) => CallbackLibrary,
                     _ when row.Name.StartsWith("a far interface", StringComparison.Ordinal) => FarInterfaceLibrary,
+                    "a direct record call uses a proved inherited promise" => InterfaceLibrary.Replace("    fn price() -> Int\n        ensures result >= 0\n    {", "    pub fn price() -> Int {", StringComparison.Ordinal),
                     "a dependency interface uses its own Qty" => DependencyInterfaceLibrary,
                     "a dependency qualifier does not capture a parameter in another file" => RangeLibrary,
                     _ when row.Source.Contains("shop.Line(amount:", StringComparison.Ordinal) => RecordLibrary,

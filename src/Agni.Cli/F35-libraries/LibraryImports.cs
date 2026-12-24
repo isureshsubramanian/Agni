@@ -439,12 +439,14 @@ internal static class LibraryImports
                         .Where(static p => p.Kind == "ensures" && p.Verdict == Verdict.Proved && p.Broken is null)
                         .Select(static p => p.Text), StringComparer.Ordinal);
                     providers.Add(new PackageInterfaceProvider(dot < 0 ? alias + "." + provided : provided, memberName, proved));
-                    if (functions.ContainsKey(key))
+                    string[] inherited = [.. proved.Order(StringComparer.Ordinal).Select(t => t + " (from " + simple + ")")];
+                    if (functions.TryGetValue(key, out PackageContractFunction? known))
                     {
+                        functions[key] = known with { ProvedEnsures = [.. known.ProvedEnsures.Union(inherited, StringComparer.Ordinal)] };
                         continue;
                     }
 
-                    functions.Add(key, new PackageContractFunction(interfaceAssembly, owner, [.. proved.Order(StringComparer.Ordinal).Select(t => t + " (from " + simple + ")")], key)
+                    functions.Add(key, new PackageContractFunction(interfaceAssembly, owner, inherited, key)
                     {
                         ThroughInterface = true,
                     });
