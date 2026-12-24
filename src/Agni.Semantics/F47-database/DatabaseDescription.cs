@@ -2,7 +2,10 @@ namespace Agni.Semantics;
 
 public sealed record DescribedColumn(string Name, string Type, bool MayBeEmpty);
 
-public sealed record DescribedCommand(string Written, SqlUse Use, IReadOnlyList<string> Values, IReadOnlyList<DescribedColumn> Columns);
+public sealed record DescribedCommand(string Written, SqlUse Use, IReadOnlyList<string> Values, IReadOnlyList<DescribedColumn> Columns)
+{
+    public string Sent { get; init; } = string.Empty;
+}
 
 public sealed record DatabaseField(string Name, string Type);
 

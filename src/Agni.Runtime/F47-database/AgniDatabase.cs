@@ -105,6 +105,10 @@ public sealed class AgniDatabase
 
     public static Task EndTest() => throw new NotSupportedException();
 
+    public AgniDatabase ForUser(string user) => throw new NotSupportedException();
+
+    public AgniDatabase WithLimit(long seconds) => throw new NotSupportedException();
+
     public Task<DatabaseAnswer> Read(DatabaseCommand command, DatabaseValues values, long most) => throw new NotSupportedException();
 
     public Task<DatabaseAnswer> Change(DatabaseCommand command, DatabaseValues values, long most) => throw new NotSupportedException();
