@@ -42,3 +42,25 @@ The workflow then:
 It runs no tests. Run the release tests on your own machines before tagging.
 
 A version can be published only once on nuget.org. If a release fails part-way, fix the cause and release under a new version (for example `v1.0.1`).
+
+## The VS Code extension
+
+`.github/workflows/vscode-extension.yml` builds the VS Code extension and publishes it to the Visual Studio Marketplace through Trusted Publishing, so no token is stored. It runs only when a tag starting with `extension-vscode-` is pushed.
+
+**One-time setup.** On https://marketplace.visualstudio.com/manage open the publisher, choose **Trusted Publishing → Create** and enter:
+
+- Policy name: `VS Code extension`
+- Repository owner: `isureshsubramanian`
+- Repository: `Agni`
+- Workflow: `vscode-extension.yml`
+- Environment: leave empty
+
+**Each version:**
+
+1. set the new version in `integrations/vscode/package.json` and `package-lock.json`, and add a `## <version>` part to `integrations/vscode/CHANGELOG.md`;
+2. run the extension's own tests on your machine; the workflow runs none;
+3. merge to `main`, then push the tag from there, for example `git tag extension-vscode-0.1.3` and `git push origin extension-vscode-0.1.3`.
+
+The workflow stops before publishing if the tag does not match the version in `package.json` or the changelog has no notes for it. A version can be published only once.
+
+The Visual Studio extension is still uploaded by hand.
