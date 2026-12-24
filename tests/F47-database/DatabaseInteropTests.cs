@@ -30,6 +30,8 @@ internal static class DatabaseInteropTests
             ("IBM.Data.DB2", true),
             ("DuckDB.NET", true),
             ("ServiceStack.OrmLite.Sqlite", true),
+            ("Microsoft.Data.SqlClient.SqlConnection", true),
+            ("Microsoft.Data.Analysis", false),
             ("NpgsqlOther", false),
             ("Microsoft.Database", false),
             ("System.Database.Tools", false),

@@ -8,7 +8,7 @@ internal static class DatabaseInterop
 
     private static readonly string[] LibraryNames =
     [
-        "Microsoft.Data.", "System.Data.", "Npgsql", "SQLitePCL", "MySql.", "MySqlConnector",
+        "Microsoft.Data.Sqlite", "Microsoft.Data.SqlClient", "System.Data.", "Npgsql", "SQLitePCL", "MySql.", "MySqlConnector",
         "Oracle.", "Dapper", "Microsoft.EntityFrameworkCore", "LinqToDB", "NHibernate",
         "FirebirdSql.", "IBM.Data.", "DuckDB.", "ServiceStack.OrmLite",
     ];

@@ -134,7 +134,7 @@ public sealed partial class AgniDatabase
             bool testing = ForTests;
             string variable = testing ? "DATABASE_TEST_URL" : "DATABASE_URL";
             string? address = Environment.GetEnvironmentVariable(variable);
-            if (testing && !string.IsNullOrWhiteSpace(address) && address.Equals(Environment.GetEnvironmentVariable("DATABASE_URL"), StringComparison.Ordinal))
+            if (testing && !string.IsNullOrWhiteSpace(address) && DatabaseDriver.SameDatabase(engine, address, Environment.GetEnvironmentVariable("DATABASE_URL")))
             {
                 return new(null, new("NoAddress", "DATABASE_TEST_URL names the same database as DATABASE_URL. Set it to a separate test database."));
             }

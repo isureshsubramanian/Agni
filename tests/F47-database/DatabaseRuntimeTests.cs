@@ -102,6 +102,16 @@ internal static class DatabaseRuntimeTests
             Check.Equal<long?>(null, packed[1]);
             Check.Equal(100L, (long)calls[1].Values[2]!);
             Check.True(ReferenceEquals(calls[0].Transaction, calls[1].Transaction), "The change and its record must share a transaction.");
+
+            provider.Commands.Clear();
+            provider.Read = static _ => PretendDatabase.Rows(["text", "enabled", "price", "id"], [null, true, 1d, 2L]);
+            AgniDatabase bound = (await database.Begin().ConfigureAwait(false)).Database;
+            Check.Equal("", (await bound.Read(Select, new DatabaseValues().AddInt(3), 1).ConfigureAwait(false)).FailureKind);
+            var read = provider.Commands.Select(static call => call.Text).ToArray();
+            Check.Contains("transaction_read_only = on", read[0]);
+            Check.Contains("rollback to savepoint", read[^1]);
+            Check.Equal(3L, (long)provider.Commands.ElementAt(1).Values[0]!);
+            Check.Equal("", (await bound.Undo().ConfigureAwait(false)).FailureKind);
         }
         finally
         {
@@ -123,7 +133,7 @@ internal static class DatabaseRuntimeTests
         {
             AgniDatabase.ForTests = true;
             Environment.SetEnvironmentVariable("DATABASE_URL", "sqlite:production.db");
-            foreach (string? denied in new[] { null, "sqlite:production.db" })
+            foreach (string? denied in new[] { null, "sqlite:production.db", "sqlite:./other/../production.db" })
             {
                 Environment.SetEnvironmentVariable("DATABASE_TEST_URL", denied);
                 Check.Equal("NoAddress", (await AgniDatabase.Open("sqlite", Description("sqlite")).ConfigureAwait(false)).FailureKind);

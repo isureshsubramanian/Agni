@@ -53,6 +53,7 @@ internal static partial class SqlCommandTests
             (SqlUse.Read, "select dropped, created, updates from item", null),
             (SqlUse.Read, "select \"drop\" from item", null),
             (SqlUse.Read, "select id from item where name = 'drop table item'", null),
+            (SqlUse.Read, "select next value for counter as id", "next"),
             (SqlUse.Read, "select $2", "$2"),
             (SqlUse.Read, "select $0", "$0"),
             (SqlUse.Read, "select $1 or $1", null),

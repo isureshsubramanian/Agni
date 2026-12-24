@@ -158,17 +158,16 @@ internal static class OutputFiles
         string current = pending;
         try
         {
-            IEnumerable<string> records = Directory.EnumerateFiles(pending, Written, SearchOption.AllDirectories)
-                .Concat(Directory.EnumerateFiles(pending, Deleted, SearchOption.AllDirectories));
-            foreach (string record in records)
+            string[] entries = [.. Directory.EnumerateDirectories(pending, "*", SearchOption.AllDirectories)
+                .Where(static folder => !Directory.EnumerateDirectories(folder).Any())];
+            foreach (string entry in entries)
             {
-                string entry = Path.GetDirectoryName(record)!;
                 string name = Path.GetRelativePath(pending, entry);
                 string next = Path.Combine(staging, name);
                 string output = Path.Combine(outputFolder, name);
                 current = output;
                 string previous = Path.Combine(entry, Previous);
-                if (string.Equals(Path.GetFileName(record), Written, StringComparison.Ordinal) && !File.Exists(next))
+                if (!File.Exists(Path.Combine(entry, Deleted)) && !File.Exists(next))
                 {
                     try
                     {

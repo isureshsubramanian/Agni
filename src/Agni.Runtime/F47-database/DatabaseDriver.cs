@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
@@ -144,6 +145,50 @@ public sealed partial class DatabaseDriver
             ("Connect Retry Count", 0), ("Max Pool Size", 20));
     }
 
+    internal static bool SameDatabase(string engine, string address, string? other)
+    {
+        if (other is null)
+        {
+            return false;
+        }
+
+        if (address.Equals(other, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (engine == "sqlite")
+        {
+            StringComparison names = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+            return address.StartsWith("sqlite:", StringComparison.Ordinal) && other.StartsWith("sqlite:", StringComparison.Ordinal)
+                && RealFile(address[7..]).Equals(RealFile(other[7..]), names);
+        }
+
+        if (!Uri.TryCreate(address, UriKind.Absolute, out Uri? one) || !Uri.TryCreate(other, UriKind.Absolute, out Uri? two))
+        {
+            return false;
+        }
+
+        int port = engine == "postgresql" ? 5432 : 1433;
+        return (one.IsLoopback && two.IsLoopback || one.IdnHost.Equals(two.IdnHost, StringComparison.OrdinalIgnoreCase))
+            && (one.Port > 0 ? one.Port : port) == (two.Port > 0 ? two.Port : port)
+            && Uri.UnescapeDataString(one.AbsolutePath).Trim('/').Equals(Uri.UnescapeDataString(two.AbsolutePath).Trim('/'),
+                engine == "postgresql" ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string RealFile(string path)
+    {
+        try
+        {
+            string full = Path.GetFullPath(path);
+            return File.Exists(full) ? File.ResolveLinkTarget(full, returnFinalTarget: true)?.FullName ?? full : full;
+        }
+        catch (Exception error) when (error is IOException or ArgumentException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return path;
+        }
+    }
+
     private string Text(params (string Key, object Value)[] parts)
     {
         DbConnectionStringBuilder builder = Factory.CreateConnectionStringBuilder() ?? new();
@@ -198,6 +243,12 @@ public sealed partial class DatabaseDriver
         {
             parameter.DbType = DbType.String;
             parameter.Size = text.Length <= 4000 ? 4000 : -1;
+        }
+
+        if (Engine == "postgresql" && value is long whole && parameter.GetType().GetProperty("NpgsqlDbType") is { } kind)
+        {
+            value = whole.ToString(CultureInfo.InvariantCulture);
+            kind.SetValue(parameter, Enum.Parse(kind.PropertyType, "Unknown"));
         }
 
         parameter.Value = value ?? DBNull.Value;

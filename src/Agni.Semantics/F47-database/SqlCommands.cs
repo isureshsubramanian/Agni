@@ -98,6 +98,11 @@ public static partial class SqlCommands
                 return At(token, $"'{token.Text}' is not allowed here. {allowed}");
             }
 
+            if (use == SqlUse.Read && IsWord(token, "next") && i + 2 < tokens.Count && IsWord(tokens[i + 1], "value") && IsWord(tokens[i + 2], "for"))
+            {
+                return At(token, "A read cannot take the next number of a sequence, because that changes the sequence. Take it inside an insert.");
+            }
+
             if (engine == DatabaseEngine.SqlServer && (IsWord(token, "nolock") || IsWord(token, "readuncommitted")))
             {
                 return At(token, "Remove the hint that reads unsaved changes. Use READ_COMMITTED_SNAPSHOT in the database instead.");

@@ -215,7 +215,17 @@ public sealed partial class AgniDatabase
         try
         {
             using var interrupt = session.Driver.Interrupt(lease.Connection, seconds, stop);
+            bool guarded = !changes && Engine == "postgresql";
+            if (guarded)
+            {
+                await Send(lease, "savepoint agni_look; set local transaction_read_only = on", stop).ConfigureAwait(false);
+            }
+
             answer = await Execute(lease.Connection, lease.Transaction, command, values, most, reads, changes, many, stop).ConfigureAwait(false);
+            if (guarded)
+            {
+                await Send(lease, "rollback to savepoint agni_look; release savepoint agni_look", stop).ConfigureAwait(false);
+            }
         }
         catch (Exception error) when (DatabaseErrors.Known(error))
         {
@@ -234,6 +244,12 @@ public sealed partial class AgniDatabase
         }
 
         return answer;
+    }
+
+    private async Task Send(Lease lease, string text, CancellationToken stop)
+    {
+        await using DbCommand command = Prepare(lease.Connection, lease.Transaction, text);
+        await command.ExecuteNonQueryAsync(stop).ConfigureAwait(false);
     }
 
     private sealed class Session(DatabaseDriver driver, string writeAddress, string readAddress, DbConnection? testConnection, DbTransaction? outer)

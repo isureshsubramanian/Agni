@@ -17,7 +17,8 @@ public sealed partial class AgniDatabase
             }
 
             if (connection.GetType().Assembly.GetType("Microsoft.Data.SqlClient.SqlBulkCopy") is { } copy
-                && copy.GetProperty("RowsCopied64") is { } count)
+                && copy.GetProperty("RowsCopied64") is { } count
+                && !await FillsIdentity(connection, transaction, table, command.InsertColumns, stop).ConfigureAwait(false))
             {
                 return await LoadServer(connection, transaction, table, command.InsertColumns, rows, copy, count, stop).ConfigureAwait(false);
             }
@@ -43,6 +44,14 @@ public sealed partial class AgniDatabase
         }
 
         return changed;
+    }
+
+    private async Task<bool> FillsIdentity(DbConnection connection, DbTransaction transaction, string table, IReadOnlyList<string> columns, CancellationToken stop)
+    {
+        await using DbCommand ask = Prepare(connection, transaction, "select name from sys.identity_columns where object_id = object_id(@p1)");
+        ask.Parameters.Add(session.Driver.Parameter("@p1", table));
+        return await ask.ExecuteScalarAsync(stop).ConfigureAwait(false) is string identity
+            && columns.Any(column => column.Trim('[', ']', '"').Equals(identity, StringComparison.OrdinalIgnoreCase));
     }
 
     private static bool CanLoad(IReadOnlyList<object?[]> rows, int columns)
