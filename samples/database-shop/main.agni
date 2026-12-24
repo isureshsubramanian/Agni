@@ -1,0 +1,40 @@
+record Item { id: Int, name: Text, price: Int }
+
+record OrderLine { name: Text, quantity: Int, price: Int }
+
+async fn find_items(db: Database, word: Text) -> Result<List<Item>, DbError> {
+    return await db.read(sql"select id, name, price from item where name = $1 order by id", word, most: 100)
+}
+
+async fn add_order(db: Database, order_id: Int, customer: Text, items: List<Item>) -> Result<Nothing, DbError> {
+    await transaction db {
+        await db.change(sql"insert into shop_order (id, customer) values ($1, $2)", order_id, customer, most: 1)?
+        for item in items {
+            await db.change(sql"insert into order_line (order_id, item_id, quantity) values ($1, $2, $3)", order_id, item.id, 1, most: 1)?
+        }
+    }?
+    return Ok()
+}
+
+async fn list_order(db: Database, order_id: Int) -> Result<List<OrderLine>, DbError> {
+    return await db.read(sql"select item.name as name, order_line.quantity as quantity, item.price as price from order_line join item on item.id = order_line.item_id where order_line.order_id = $1 order by item.id", order_id, most: 100)
+}
+
+async fn shop() -> Result<Nothing, DbError> {
+    let db = await open_database()?
+    let items = await find_items(db, "Tea")?
+    let order_id = 101
+    await add_order(db, order_id, "Sam", items)?
+    let lines = await list_order(db, order_id)?
+    for line in lines {
+        print("{line.quantity} x {line.name} at {line.price} cents")
+    }
+    return Ok()
+}
+
+async fn main() {
+    match await shop() {
+        Ok() => print("Order listed")
+        Err(problem) => print("Shop failed: {problem}")
+    }
+}

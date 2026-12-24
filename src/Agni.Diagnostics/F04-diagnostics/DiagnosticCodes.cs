@@ -1781,6 +1781,21 @@ public static class DiagnosticCodes
         "Invalid generic .NET binding",
         "Match the .NET generic signature and use supported type arguments.");
 
+    public static readonly DiagnosticCodeInfo DatabaseForeignBlock = new(
+        "AGNI3770",
+        "Database library in a foreign block",
+        "Use open_database() and db to access the database.");
+
+    public static readonly DiagnosticCodeInfo DatabasePackageUse = new(
+        "AGNI3771",
+        "Database library in a package use",
+        "Use open_database() and db to access the database.");
+
+    public static readonly DiagnosticCodeInfo DatabaseForeignSignature = new(
+        "AGNI3772",
+        "Database library in a foreign signature",
+        "Use open_database() and db to access the database.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -2066,6 +2081,9 @@ public static class DiagnosticCodes
         FileNotWritten,
         RuntimeVersionMixed,
         ForeignGenericBinding,
+        DatabaseForeignBlock,
+        DatabasePackageUse,
+        DatabaseForeignSignature,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

@@ -79,9 +79,15 @@ internal sealed partial class FileChecker
                 var exact = matches.Where(m => m.Narrowed == best).Take(2).ToArray();
                 if (exact.Length == 1)
                 {
-                    return exact[0].Method;
+                    ComparedMethod selected = exact[0].Method;
+                    return RefuseDatabaseSignature(nameToken, selected.Generic!.Member, []) ? null : selected;
                 }
             }
+        }
+
+        if (RefuseDatabaseSignature(nameToken, null, found.Members))
+        {
+            return null;
         }
 
         Report(DiagnosticCodes.ForeignGenericBinding, nameToken.Span,

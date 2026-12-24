@@ -23,6 +23,11 @@ internal sealed partial class FileChecker
         foreach (SyntaxNode block in blocks)
         {
             var syntax = new ForeignSyntax(block);
+            if (RefuseDatabaseForeignBlock(syntax))
+            {
+                continue;
+            }
+
             SyntaxNode[] declarations = [.. syntax.Body?.ChildNodes().Where(n => n.Kind == SyntaxKind.ForeignObjectDeclaration) ?? []];
             if (declarations.Length == 0)
             {
@@ -165,6 +170,11 @@ internal sealed partial class FileChecker
         {
             Report(DiagnosticCodes.ForeignNoMatchingOverload, parameterList?.Span ?? header.Span,
                 $"More than one .NET overload of '{TextOf(nameToken)}' matches this binding's delegate signature.");
+            return null;
+        }
+
+        if (RefuseDatabaseSignature(nameToken, match, candidates))
+        {
             return null;
         }
 

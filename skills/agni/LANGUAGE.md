@@ -209,6 +209,16 @@ async fn main() {
 - A .NET method whose last parameter is an optional `CancellationToken` is bound without it; Agni passes "no cancelling": `async fn ReadAllTextAsync(path: Text) -> Result<Text, ForeignError>` in `foreign "System.IO.File"`.
 - Network calls are possible through bound .NET objects, such as awaiting `HttpClient.GetStringAsync`.
 
+## Database access
+
+In an `async fn`, use `await open_database()` and handle its `Result<Database, DbError>`.
+Use `await` with `db.read`, `db.read_one`, `db.change` and `db.change_read`. Give each
+call a `sql"..."` literal and pass values for `$1`, `$2` and later parameters
+as separate arguments. Write `most:` for all four calls except `read_one`.
+Use `await transaction db { ... }?` to save several changes together and
+pass a failure back. Set up the project and have a person approve the checked
+commands as described in the [database guide](DATABASE.md).
+
 ## Absent values and failures: `T?` and `Result`
 
 Agni has no `null` and no exceptions. A value that may be missing has type `T?`: it is `Some(x)` or `None`. Something that can fail gives back `Result<T, E>`: `Ok(x)` or `Err(e)`. Neither can be used as a plain value; handle it first:

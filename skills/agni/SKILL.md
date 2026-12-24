@@ -6,7 +6,7 @@ description: Write, check, run, test and format programs in Agni, a new programm
 # Writing Agni
 
 Agni is a new language for .NET. You have not seen it before, so do not guess: write only what
-this file, `LANGUAGE.md`, `PROOFS.md`, `PROOF-MESSAGES.md`, `ERRORS.md`, `grammar.ebnf` and the programs in `examples/` show. If something is not here, it is
+this file, `LANGUAGE.md`, `DATABASE.md`, `PROOFS.md`, `PROOF-MESSAGES.md`, `ERRORS.md`, `grammar.ebnf` and the programs in `examples/` show. If something is not here, it is
 not available today, even if another language has it. Agni is kept small on purpose: there is
 one way to write each thing.
 
@@ -15,7 +15,7 @@ yet; they are listed under "Not available yet" in `ERRORS.md`. The compiler refu
 
 ## Where to read more
 
-This file holds the rules for ordinary code, the commands and the verdict words. Four more files
+This file holds the rules for ordinary code, the commands and the verdict words. The guides
 in this folder hold the rest. Before you use `foreign`, `async`, `T?` or `Result`, records,
 choices, lists, maps, sequences, function values or `mut`, read `LANGUAGE.md`. Before you write a promise
 (`requires`, `ensures`, `invariant`), a lemma or a `type ... where` line, read `PROOFS.md`. When
@@ -28,6 +28,7 @@ message about a proof (a `not sure` reason, a Broken line, `NOT TESTED`), find i
 | [Programs of several files](LANGUAGE.md#programs-of-several-files) and [Refinement and twins](LANGUAGE.md#refinement-and-twins) | you use a neighboring module or write a twin |
 | [Calling .NET: `foreign`](LANGUAGE.md#calling-net-foreign) in `LANGUAGE.md` | you call a .NET method |
 | [Waiting: `async` and `await`](LANGUAGE.md#waiting-async-and-await) in `LANGUAGE.md` | a function waits for something slow |
+| [Database access](DATABASE.md) | you open a database or write a SQL command |
 | [Absent values and failures](LANGUAGE.md#absent-values-and-failures-t-and-result) in `LANGUAGE.md` | you use `T?`, `Result`, `?` or `.unwrap()` |
 | [Records, choices and `match`](LANGUAGE.md#records-choices-and-match) in `LANGUAGE.md` | you write a `record`, a `choice` or a `match` |
 | [Lists, maps and generic functions](LANGUAGE.md#lists-maps-and-generic-functions) in `LANGUAGE.md` | you use a list, a map, a set or `fn name<T>` |
