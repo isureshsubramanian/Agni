@@ -23,11 +23,29 @@ the address and credentials out of the project and the source. For SQLite, use
 include the `agni_changes` table in the database setup. The repository sample
 at `samples/database-shop/structure.sql` shows the SQLite table and its protections.
 
-Run `agni database check` to check the commands against the database structure.
-The resulting `agni.database.json` beside `agni.toml` describes the commands,
-parameters and result columns. It contains no data, address or password. Have a
-person review and approve the checked commands before using them. When a command
-changes, check it again and have a person review the change.
+Then, from the project's folder:
+
+| Step | Command |
+|---|---|
+| Check the commands against the database structure | `agni database check main.agni` |
+| A person reads the commands and approves them | `agni contracts main.agni --approve` |
+| Run the program | `agni run main.agni` |
+
+The check writes `agni.database.json` beside `agni.toml`. It describes the
+commands, parameters and result columns, and contains no data, address or
+password. Until it is there, `agni check` reports `AGNI3711` for the first
+command.
+
+Only a person approves; never approve for them. `agni build`, `agni run` and
+`agni test` refuse a command that no person approved (`AGNI3755`). An approval
+counts for all programs in the same folder. When a command is new or changed,
+check it again and ask a person to approve it.
+
+`agni.database.json` serves all programs in the folder. A check keeps the saved
+commands of the others that the database still accepts.
+
+On SQL Server the account that checks commands needs one more permission. A
+person gives it once with `grant showplan to agni_app`. Running needs no more.
 
 ## Open the database and call it
 
@@ -36,6 +54,9 @@ Call the database from an `async fn` and write `await` on each call.
 `match` or pass them back with `?` in a function that returns a compatible
 `Result`. Agni creates `DbError`. Its `kind` and `message` fields are
 `Text`, and inserting the error into text shows its message.
+
+A function takes a `Database` as a parameter. It cannot return a bare
+`Database`; return `Result<Database, DbError>` instead (`AGNI3714`).
 
 ```agni
 record Item { id: Int, name: Text, price: Int }
@@ -53,11 +74,21 @@ Use a `sql"..."` literal. Write `$1`, `$2` and so on for values and pass them
 after the command in that order. Keep values out of the command text. Text
 values containing a null character are refused.
 
+A value of type `Int?`, `Float?`, `Bool?` or `Text?` stores `null` when it is
+`None`. A bare `None` is not a value for a command: give it a type first, as in
+`let note: Text? = None`, and pass `note`, or write `null` in the command.
+
 Use `read` for a list of rows and write `most:` with the largest number of rows
 the call should accept. Use `read_one` when at most one row should match. Its
 success is `None` for zero rows or `Some(row)` for one. Write the type if it is
 not known from the function's result: `let items: List<Item> = await db.read(...)?`. Match the selected columns
 to the fields of the result record.
+
+A field may have a type with a rule, such as `type Price = Int where value >= 0`.
+A row that does not fit gives a `DbError` whose `kind` is `BadRow` and whose
+message names the place: `row 40, column price: the value does not fit Price
+where value >= 0`. After `change_read`, or inside a transaction, nothing is
+saved then.
 
 A list can fill one parameter in `in ($1)`. For example, pass `ids: List<Int>`
 to the command below. An empty list matches no rows.
@@ -105,6 +136,9 @@ for changes through `mine`. A command has 30 seconds; `let slow = db.with_limit(
 gives the calls through `slow` 120 seconds. Use both before a transaction, not
 inside: `await transaction mine { ... }?`.
 
+A row count that is not needed is thrown away with `let _ = ` in front of the
+call; without it the compiler reports `AGNI2012`.
+
 Use one transaction for changes that must be saved together. Propagate a failed
 call with `?` so the transaction undoes the changes. Let the block reach its
 end to save. Inside the block only calls on its own `db` can wait, so read web
@@ -114,8 +148,8 @@ transaction, and leaving the block with `break` or `continue` are refused.
 ```agni
 async fn save_order(db: Database, id: Int, customer: Text, item_id: Int) -> Result<Nothing, DbError> {
     await transaction db {
-        await db.change(sql"insert into orders (id, customer) values ($1, $2)", id, customer, most: 1)?
-        await db.change(sql"insert into order_line (order_id, item_id) values ($1, $2)", id, item_id, most: 1)?
+        let _ = await db.change(sql"insert into orders (id, customer) values ($1, $2)", id, customer, most: 1)?
+        let _ = await db.change(sql"insert into order_line (order_id, item_id) values ($1, $2)", id, item_id, most: 1)?
     }?
     return Ok()
 }
@@ -162,8 +196,12 @@ select id, cast(due as text) as name, cast(amount * 100 as bigint) as price from
 
 ```sql
 insert into bills (id, amount, due) values ($1, cast(cast($2 as bigint) as decimal(14, 2)) / 100, cast(cast($3 as nvarchar(10)) as date))
-select id, convert(nvarchar(10), due, 23) as name, cast(amount * 100 as bigint) as price from bills where id = $1
+select id, isnull(convert(nvarchar(10), due, 23), '') as name, isnull(cast(amount * 100 as bigint), 0) as price from bills where id = $1
 ```
+
+SQL Server says that a converted or calculated column may be empty, also when
+the table's column may not. `isnull` with a value for the empty case lets it go
+into a field that is never empty.
 
 ## Tests and proofs
 

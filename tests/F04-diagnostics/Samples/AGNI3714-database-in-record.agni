@@ -1,0 +1,5 @@
+record Shop { name: Text, db: Database }
+
+fn main() {
+    print("hi")
+}

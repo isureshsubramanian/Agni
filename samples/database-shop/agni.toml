@@ -1,4 +1,4 @@
-name = "database-shop"
+name = "database_shop"
 
 [database]
 kind = "sqlite"

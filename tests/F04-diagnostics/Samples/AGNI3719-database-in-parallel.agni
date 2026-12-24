@@ -1,0 +1,13 @@
+record Item { id: Int, name: Text }
+
+async fn find_items(db: Database) -> Result<List<Item>, DbError> {
+    return await db.read(sql"select id, name from item", most: 100)
+}
+
+async fn find_twice(db: Database) {
+    let (_, _) = await parallel { find_items(db), find_items(db) }
+}
+
+fn main() {
+    print("hi")
+}

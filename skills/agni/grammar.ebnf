@@ -13,6 +13,7 @@
    and let (a, b) = ... for their results, and keepers: keeper Stock { var on_hand: Int  invariant on_hand >= 0 },
    reached only inside a visit, with stock { ... }. Sequences use Seq<T> and yield to produce items for
    a for loop or .to_list().
+   A database is used with open_database(), sql"..." commands and await transaction db { ... }.
    Everything else in the language is designed but not built yet; see the list at the end.
 
    How to read this file
@@ -102,6 +103,9 @@
      inside a keeper's own functions, which are not async; a fn of a keeper only reads its fields and a
      mut fn changes them; a promise reads no keeper, except that a keeper's invariant lines and the
      promises of its own functions read its fields by name; an invariant is a Bool with no side effect;
+     a sql"..." stands only as the first argument of a function of a Database, and most: is written last;
+     Database, DbError and open_database are built-in names; a transaction block holds no return, no
+     other transaction, no break or continue that leaves it, and await only on calls of its own database;
      a function value never visits a keeper and a visiting function is not passed as a value; a keeper
      is never compared, printed, inserted in a text or given a new keeper with =; a pub fn uses only pub keepers.
      The rule of a range type follows the same rules as a promise; in it, value is the value being
@@ -119,7 +123,7 @@
 
 (* ---------- Tokens: characters ---------- *)
 
-TOKEN          = RESERVED | SETTER_NAME | NAME | TYPENAME | FLOAT | INT | TEXT | SYMBOL | "_" ;
+TOKEN          = SQL | RESERVED | SETTER_NAME | NAME | TYPENAME | FLOAT | INT | TEXT | SYMBOL | "_" ;
 
 SPACE          = " " | ? tab ? ;
 LINE_BREAK     = ? carriage return ? ? line feed ? | ? line feed ? | ? carriage return ? ;
@@ -170,6 +174,11 @@ TEXT_CHARACTER = ? any character ? - ( '"' | "\" | "{" | LINE_BREAK ) ;
 ESCAPE         = "\" ( '"' | "\" | "n" | "t" | "{" | "}" | "u{" HEX_DIGIT [ HEX_DIGIT [ HEX_DIGIT
                  [ HEX_DIGIT [ HEX_DIGIT [ HEX_DIGIT ] ] ] ] ] "}" ) ;
 INSERT         = "{" ? expr ? "}" ;
+
+(* A database command: sql right in front of the quote. It has no {inserted values}; $1, $2 mark
+   where the values belong. sql on its own is an ordinary NAME. *)
+SQL            = 'sql"' { SQL_CHARACTER | ESCAPE } '"' ;
+SQL_CHARACTER  = ? any character ? - ( '"' | "\" | "{" | "}" | LINE_BREAK ) ;
 
 SYMBOL         = "->" | "=>" | "==" | "!=" | "<=" | ">=" | "<<" | ">>" | ".."
                | "+=" | "-=" | "*=" | "/=" | "%="
@@ -324,10 +333,14 @@ access        = "." ( NAME | TYPENAME ) [ "(" [ arguments ] ")" ] ;
 
 (* await waits for the call right after it; a ? after the call applies to the waited value:
    await read(path)? is (await read(path))? . *)
-awaited       = "await" primary { access } { "?" { access } } ;
-primary       = INT | FLOAT | TEXT | "true" | "false" | call | NAME | TYPENAME | "(" expr ")" | if | match
+awaited       = "await" ( primary | transaction ) { access } { "?" { access } } ;
+primary       = INT | FLOAT | TEXT | SQL | "true" | "false" | call | NAME | TYPENAME | "(" expr ")" | if | match
               | map | list | "result" | "old" "(" expr ")" | "value" | fn_value | quantifier
               | parallel | parallel_for | with ;
+
+(* await transaction db { ... }? saves every change of its block together, or none of them. db is a
+   local or a parameter of type Database. transaction is not reserved: elsewhere it is a NAME. *)
+transaction   = "transaction" NAME block ;
 
 (* with stock, ledger { ... } visits the keepers it names: it waits until no one else is inside
    them, takes them in one fixed order, and lets the next visitor in at the end. Like if, its block's

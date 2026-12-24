@@ -35,7 +35,7 @@ internal sealed partial class FileChecker
 
         int reported = _diagnostics.Count;
         AgniType type = CheckAwait(expression, op, operand);
-        if (_diagnostics.Count > reported || IsCallInTransaction(target, _transactions.Peek()))
+        if (_diagnostics.Count > reported || _transactions.Peek().Database is null || IsCallInTransaction(target, _transactions.Peek()))
         {
             return type;
         }

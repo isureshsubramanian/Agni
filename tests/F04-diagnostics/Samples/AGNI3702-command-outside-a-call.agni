@@ -1,0 +1,4 @@
+fn main() {
+    let command = sql"select 1"
+    print("hi")
+}

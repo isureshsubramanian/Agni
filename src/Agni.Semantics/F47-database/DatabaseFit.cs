@@ -55,7 +55,7 @@ public static class DatabaseFit
 
             if (column.MayBeEmpty && !field.Type.EndsWith('?'))
             {
-                return $"The column {column.Name} may be empty, but its field cannot be. Add ? to the field type, as in {field.Type}?.";
+                return $"The column {column.Name} may be empty, but its field cannot be. Add ? to the field type, as in {field.Type}?, or give a value for the empty case in the command, as in {(engine == DatabaseEngine.SqlServer ? "isnull" : "coalesce")}(..., {(field.Type == "Text" ? "''" : "0")}).";
             }
         }
 

@@ -1,0 +1,26 @@
+{
+  "kind": "sqlite",
+  "changeRecord": true,
+  "commands": [
+    {
+      "use": "read",
+      "command": "select id, name from item where id = $1",
+      "sent": "select id , name from item where id = @p1",
+      "values": [
+        ""
+      ],
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "mayBeEmpty": false
+        },
+        {
+          "name": "name",
+          "type": "TEXT",
+          "mayBeEmpty": false
+        }
+      ]
+    }
+  ]
+}

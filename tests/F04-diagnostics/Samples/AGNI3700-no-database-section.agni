@@ -1,0 +1,6 @@
+async fn main() {
+    match await open_database() {
+        Ok(_) => print("open")
+        Err(problem) => print("{problem}")
+    }
+}

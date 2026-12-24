@@ -1,0 +1,8 @@
+// Removes one item.
+async fn remove_item(db: Database, id: Int) -> Result<Int, DbError> {
+    return await db.change(sql"delete from item where id = $1", id, most: 1)
+}
+
+fn main() {
+    print("hi")
+}

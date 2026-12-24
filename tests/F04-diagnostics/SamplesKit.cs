@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Agni.Cli;
 using Agni.Diagnostics;
 using Agni.Semantics;
 using Agni.Syntax;
@@ -10,7 +11,7 @@ namespace Agni.Tests.Diagnostics;
 
 internal static class SamplesKit
 {
-    public static readonly string[] NotProducibleYet = ["AGNI0001", "AGNI2207", "AGNI3045", "AGNI3187", "AGNI3623", "AGNI3672", "AGNI3673", "AGNI3674", "AGNI3675", "AGNI3677", "AGNI3680", "AGNI3681", "AGNI3755"];
+    public static readonly string[] NotProducibleYet = ["AGNI0001", "AGNI2207", "AGNI3045", "AGNI3187", "AGNI3623", "AGNI3672", "AGNI3673", "AGNI3674", "AGNI3675", "AGNI3677", "AGNI3680", "AGNI3681", "AGNI3741", "AGNI3742", "AGNI3743", "AGNI3744", "AGNI3772"];
 
     public static readonly IReadOnlyDictionary<string, (int? Line, int? Column, string? Text)> DocumentedPositions = new Dictionary<string, (int? Line, int? Column, string? Text)>(StringComparer.Ordinal)
     {
@@ -251,6 +252,38 @@ internal static class SamplesKit
         ["AGNI3670"] = (1, 13, "\"Humanizer\""),
         ["AGNI3671"] = (1, 13, "\"Humanizer\""),
         ["AGNI3630"] = (4, 5, "ensures result == n + 2"),
+        ["AGNI3700"] = (2, 17, "open_database()"),
+        ["AGNI3701"] = (4, 26, "\"select id, name from item where name = $1\""),
+        ["AGNI3702"] = (2, 19, "sql\"select 1\""),
+        ["AGNI3703"] = (4, 69, "{"),
+        ["AGNI3704"] = (2, 32, "delete"),
+        ["AGNI3705"] = (4, 25, "(sql\"select id, name from item where name = $1\", most: 100)"),
+        ["AGNI3706"] = (4, 65, "item"),
+        ["AGNI3707"] = (4, 21, "read"),
+        ["AGNI3708"] = (4, 23, "db.read(sql\"select id, name from item\", most: 100)"),
+        ["AGNI3709"] = (4, 18, "db.read(sql\"select id, name from item\", most: 100)"),
+        ["AGNI3710"] = (2, 21, "change"),
+        ["AGNI3711"] = (4, 26, "sql\"select id, name from item\""),
+        ["AGNI3712"] = (4, 26, "sql\"select id, name from item\""),
+        ["AGNI3713"] = (2, 28, "sql\"delete from item where id = $1\""),
+        ["AGNI3714"] = (1, 31, "Database"),
+        ["AGNI3715"] = (2, 13, "db"),
+        ["AGNI3716"] = (4, 32, "0"),
+        ["AGNI3717"] = (6, 33, "db.read_one"),
+        ["AGNI3718"] = (4, 64, "200_000"),
+        ["AGNI3719"] = (8, 35, "find_items(db)"),
+        ["AGNI3730"] = (2, 23, "number"),
+        ["AGNI3731"] = (2, 5, "transaction"),
+        ["AGNI3732"] = (4, 11, "transaction"),
+        ["AGNI3733"] = (3, 15, "transaction"),
+        ["AGNI3734"] = (4, 9, "return"),
+        ["AGNI3735"] = (7, 17, "await"),
+        ["AGNI3736"] = (10, 28, "?"),
+        ["AGNI3737"] = (3, 20, "db.for_user(\"ann\")"),
+        ["AGNI3740"] = (1, 1, ""),
+        ["AGNI3755"] = (3, 28, "sql\"delete from item where id = $1\""),
+        ["AGNI3770"] = (1, 9, "\"System.Data.Common.DbProviderFactories\""),
+        ["AGNI3771"] = (1, 13, "\"Npgsql\""),
     };
 
     public static readonly IReadOnlyDictionary<string, string[]> EditArguments = new Dictionary<string, string[]>(StringComparer.Ordinal)
@@ -281,16 +314,18 @@ internal static class SamplesKit
         ["AGNI3622"] = ["--pack"],
         ["AGNI3630"] = ["--pack"],
         ["AGNI3631"] = ["--pack"],
+        ["AGNI3755"] = [],
     };
 
-    public static readonly string[] BuildDiagnosticCodes = ["AGNI3630"];
+    public static readonly string[] BuildDiagnosticCodes = ["AGNI3630", "AGNI3755"];
 
     public static readonly string[] ProducedOnlyWithAModel = ["AGNI3651", "AGNI3652", "AGNI3653", "AGNI3654", "AGNI3655", "AGNI3656", "AGNI3657", "AGNI3658"];
 
-    public static readonly string[] NoteCodes = ["AGNI2903", "AGNI3048", "AGNI3184"];
+    public static readonly string[] NoteCodes = ["AGNI2903", "AGNI3048", "AGNI3184", "AGNI3717", "AGNI3718"];
 
     public static readonly string[] ProjectFileCodes =
-        ["AGNI3600", "AGNI3601", "AGNI3602", "AGNI3603", "AGNI3604", "AGNI3605", "AGNI3606", "AGNI3607", "AGNI3608", "AGNI3609", "AGNI3676"];
+        ["AGNI3600", "AGNI3601", "AGNI3602", "AGNI3603", "AGNI3604", "AGNI3605", "AGNI3606", "AGNI3607", "AGNI3608", "AGNI3609", "AGNI3676",
+        "AGNI3764", "AGNI3765", "AGNI3766", "AGNI3767", "AGNI3768", "AGNI3769"];
 
     public static bool IsUsageCode(string code) => code == "AGNI3640" || ExplainSubjects.ContainsKey(code) || AssistTasks.ContainsKey(code) || (BuildArguments.ContainsKey(code) && !BuildDiagnosticCodes.Contains(code, StringComparer.Ordinal))
         || ProjectFileCodes.Contains(code, StringComparer.Ordinal);
@@ -335,7 +370,15 @@ internal static class SamplesKit
                 await moduleKit.WriteAsync("agni.lock", locked, cancellationToken).ConfigureAwait(false);
             }
 
-            string[] command = BuildArguments.TryGetValue(CodeOf(sampleName), out string[]? build) ? ["build", sampleName, .. build, .. options] : ["check", sampleName, .. options];
+            string descriptionFile = Path.Combine(dependencies, DatabaseDescription.FileName);
+            if (File.Exists(descriptionFile))
+            {
+                string description = await File.ReadAllTextAsync(descriptionFile, cancellationToken).ConfigureAwait(false);
+                await moduleKit.WriteAsync(DatabaseDescription.FileName, description, cancellationToken).ConfigureAwait(false);
+            }
+
+            string[] command = CodeOf(sampleName) == "AGNI3740" ? ["database", "check", sampleName, .. options]
+                : BuildArguments.TryGetValue(CodeOf(sampleName), out string[]? build) ? ["build", sampleName, .. build, .. options] : ["check", sampleName, .. options];
             ProcessResult result = await moduleKit.AgniAsync(cancellationToken, command).ConfigureAwait(false);
             string prefix = JsonEncodedText.Encode(moduleKit.Folder + Path.DirectorySeparatorChar).ToString();
             string resolvedPrefix = JsonEncodedText.Encode("/private" + moduleKit.Folder + Path.DirectorySeparatorChar).ToString();
@@ -395,12 +438,33 @@ internal static class SamplesKit
         if (Directory.Exists(dependencies))
         {
             string path = Path.Combine(dependencies, sampleName);
-            CheckedProgram program = await ProgramLoader.LoadAsync(path, text, cancellationToken).ConfigureAwait(false);
+            CheckedProgram program = await ProgramLoader.LoadAsync(path, text, cancellationToken, database: await DatabaseOfAsync(dependencies, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
             return FixApplier.Apply(program.EntryFile.Tree.File, program.AllDiagnostics);
         }
 
         SyntaxTree tree = Parser.Parse(new SourceFile(sampleName, text));
         CheckedFile file = Checker.Check(tree);
         return FixApplier.Apply(tree.File, file.AllDiagnostics);
+    }
+
+    private static async Task<DatabaseSettings?> DatabaseOfAsync(string folder, CancellationToken cancellationToken)
+    {
+        string path = Path.Combine(folder, "agni.toml");
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        string text = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
+        if (ProjectFileReader.Read(path, text).Project?.Database is not { } database)
+        {
+            return null;
+        }
+
+        string descriptionPath = Path.Combine(folder, DatabaseDescription.FileName);
+        DatabaseDescription? description = File.Exists(descriptionPath)
+            ? DatabaseDescription.Read(await File.ReadAllTextAsync(descriptionPath, cancellationToken).ConfigureAwait(false)).Description
+            : null;
+        return new DatabaseSettings(database.Engine, database.Changes, description);
     }
 }

@@ -84,7 +84,7 @@ internal static class DatabaseErrors
         }
     }
 
-    private static string CodeOf(Exception error) => error switch
+    internal static string CodeOf(Exception error) => error switch
     {
         DbException { SqlState: { Length: > 0 } state } when error.GetType().Namespace == "Npgsql" => $" Database code {state}.",
         DbException when Code(error, "SqliteExtendedErrorCode") is >= 0 and int lite => $" Database code {lite}.",
@@ -92,7 +92,7 @@ internal static class DatabaseErrors
         _ => string.Empty,
     };
 
-    private static int Code(Exception error, string property) =>
+    internal static int Code(Exception error, string property) =>
         error.GetType().GetProperty(property)?.GetValue(error) is int code ? code : -1;
 
     private static string Postgres(string state) => state switch

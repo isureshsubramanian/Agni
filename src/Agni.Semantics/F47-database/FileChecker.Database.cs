@@ -7,7 +7,6 @@ namespace Agni.Semantics;
 internal sealed partial class FileChecker
 {
     private const ulong ManyRows = 100_000;
-    private const string CheckCommand = "agni database check name.agni";
 
     private readonly Dictionary<SyntaxNode, DatabaseCall> _databaseCalls = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SyntaxNode, DatabaseCommandUse> _databaseCommands = new(ReferenceEqualityComparer.Instance);
@@ -17,6 +16,8 @@ internal sealed partial class FileChecker
     private bool _changeRecordReported;
 
     internal DatabaseSettings? Database { get; init; }
+
+    private string RunDatabaseCheck => _functions.Any(static f => f.Name == MainName) ? $"'agni database check {Path.GetFileName(_tree.File.Path)}'" : "'agni database check' with the main file of this program";
 
     private static bool IsDatabaseTypeName(string name) => name is DatabaseTypes.DatabaseName or DatabaseTypes.ErrorName;
 
@@ -106,7 +107,7 @@ internal sealed partial class FileChecker
         _symbols[call] = method;
         if (InParallelTask)
         {
-            CheckArgumentsQuietly(arguments.Where(static a => TreeReader.FirstExpression(a) is { } value && TreeReader.Unwrap(value).Kind != SyntaxKind.SqlExpression));
+            CheckArgumentsQuietly(arguments);
             return AgniType.Error;
         }
 
@@ -540,8 +541,8 @@ internal sealed partial class FileChecker
                     DiagnosticCodes.DatabaseCommandNotDescribed,
                     command.Span,
                     settings.Description is null
-                        ? $"The commands of this program were not checked against the database yet. Run '{CheckCommand}'; it saves the answer in {DatabaseDescription.FileName}."
-                        : $"{DatabaseDescription.FileName} was made for another kind of database than agni.toml names. Run '{CheckCommand}' again.");
+                        ? $"The commands of this program were not checked against the database yet. Run {RunDatabaseCheck}; it saves the answer in {DatabaseDescription.FileName}."
+                        : $"{DatabaseDescription.FileName} was made for another kind of database than agni.toml names. Run {RunDatabaseCheck} again.");
             }
 
             return;
@@ -553,7 +554,7 @@ internal sealed partial class FileChecker
             Report(
                 DiagnosticCodes.DatabaseChangeRecordMissing,
                 command.Span,
-                $"The database has no table for the record of changes, so this program may not change data yet. Run '{CheckCommand}'; it shows the command that creates the table.");
+                $"The database has no table for the record of changes, so this program may not change data yet. Run {RunDatabaseCheck}; it shows the command that creates the table.");
         }
 
         if (description.Find(written, use) is not { } described)
@@ -561,7 +562,7 @@ internal sealed partial class FileChecker
             Report(
                 DiagnosticCodes.DatabaseCommandNotDescribed,
                 command.Span,
-                $"This command is new or changed, and it was not checked against the database yet. Run '{CheckCommand}'.");
+                $"This command is new or changed, and it was not checked against the database yet. Run {RunDatabaseCheck}.");
             return;
         }
 

@@ -903,7 +903,7 @@ internal sealed partial class FileChecker
     {
         foreach (SyntaxNode argument in arguments)
         {
-            if (TreeReader.FirstExpression(argument) is { } value)
+            if (TreeReader.FirstExpression(argument) is { } value && TreeReader.Unwrap(value).Kind != SyntaxKind.SqlExpression)
             {
                 CheckValue(value, AgniType.Error);
             }

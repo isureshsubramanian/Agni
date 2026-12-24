@@ -214,7 +214,7 @@ public sealed partial class AgniDatabase
             foreach (SavedCommand command in saved.Commands)
             {
                 (DatabaseShape? shape, DatabaseFailure? problem) = await DatabaseStructure.Describe(
-                    connection, driver.Engine, command.Sent, command.IsChange, command.Values.Length, stop).ConfigureAwait(false);
+                    connection, driver.Engine, command.Sent, command.IsChange, command.Values.Length, alreadyChecked: true, stop).ConfigureAwait(false);
                 if (problem is not null || shape is null || !command.Matches(shape))
                 {
                     return false;

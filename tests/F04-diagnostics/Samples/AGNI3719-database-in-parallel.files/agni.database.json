@@ -1,0 +1,24 @@
+{
+  "kind": "sqlite",
+  "changeRecord": true,
+  "commands": [
+    {
+      "use": "read",
+      "command": "select id, name from item",
+      "sent": "select id , name from item",
+      "values": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "mayBeEmpty": false
+        },
+        {
+          "name": "name",
+          "type": "TEXT",
+          "mayBeEmpty": false
+        }
+      ]
+    }
+  ]
+}

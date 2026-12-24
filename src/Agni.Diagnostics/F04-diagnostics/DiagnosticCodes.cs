@@ -1925,27 +1925,27 @@ public static class DiagnosticCodes
     public static readonly DiagnosticCodeInfo DatabaseProjectRequired = new(
         "AGNI3740",
         "Add a [database] section to agni.toml",
-        "Add a [database] section to agni.toml.");
+        "'agni database check' works for a program whose agni.toml has a [database] section. Add [database] and a line such as kind = \"sqlite\" below it.");
 
     public static readonly DiagnosticCodeInfo DatabaseCheckConnection = new(
         "AGNI3741",
         "Check DATABASE_URL and make sure the database is available",
-        "Check DATABASE_URL and make sure the database is available.");
+        "'agni database check' opens the real database. The machine setting DATABASE_URL holds its address and password; they never stand in the code or in agni.toml. Set it, make sure the database is running, and try again.");
 
     public static readonly DiagnosticCodeInfo DatabaseCommandMismatch = new(
         "AGNI3742",
         "Check the command and its types against the database",
-        "Check the command and its types against the database.");
+        "The database was asked about this command and does not accept it, or its values or columns do not fit the Agni types. Correct the command, the values or the record, and check again.");
 
     public static readonly DiagnosticCodeInfo DatabaseChangeRecordRequired = new(
         "AGNI3743",
         "Ask the database owner to set up agni_changes",
-        "Ask the database owner to set up agni_changes.");
+        "Every change is recorded in the table agni_changes in the same transaction. The commands that create it are shown. A person who owns the database runs them once; Agni never changes the structure of a database.");
 
     public static readonly DiagnosticCodeInfo DatabaseDescriptionNotWritten = new(
         "AGNI3744",
         "Check that Agni can write agni.database.json",
-        "Check that Agni can write agni.database.json.");
+        "The answers of the database are saved in agni.database.json next to agni.toml. Make sure this file and its folder can be written, and run the check again.");
 
     public static readonly DiagnosticCodeInfo DatabaseCommandNotApproved = new(
         "AGNI3755",
@@ -1962,27 +1962,27 @@ public static class DiagnosticCodes
     public static readonly DiagnosticCodeInfo ProjectDatabaseUnknownKey = new(
         "AGNI3765",
         "Use kind or changes under [database]",
-        "Use kind or changes under [database].");
+        "The [database] section has two settings: kind, the kind of database, and changes, whether the program may change data.");
 
     public static readonly DiagnosticCodeInfo ProjectDatabaseKindInvalid = new(
         "AGNI3766",
         "Set kind to \"sqlite\", \"postgresql\" or \"sqlserver\" under [database]",
-        "Set kind to \"sqlite\", \"postgresql\" or \"sqlserver\" under [database].");
+        "kind says which database the program uses: \"sqlite\", \"postgresql\" or \"sqlserver\".");
 
     public static readonly DiagnosticCodeInfo ProjectDatabaseChangesInvalid = new(
         "AGNI3767",
         "Write changes = true or changes = false",
-        "Write changes = true or changes = false.");
+        "changes = true lets the program change data. Without this line, or with false, it may only read.");
 
     public static readonly DiagnosticCodeInfo ProjectDatabaseSectionRepeated = new(
         "AGNI3768",
         "Keep one [database] section",
-        "Keep one [database] section.");
+        "A program uses one kind of database, so agni.toml has one [database] section with each setting once.");
 
     public static readonly DiagnosticCodeInfo ProjectDatabaseCredentials = new(
         "AGNI3769",
         "Put the connection address in DATABASE_URL",
-        "Put the connection address in DATABASE_URL.");
+        "An address often holds a password, and agni.toml is shared with others. Set the machine setting DATABASE_URL instead and remove this line.");
 
     public static readonly DiagnosticCodeInfo DatabaseForeignBlock = new(
         "AGNI3770",

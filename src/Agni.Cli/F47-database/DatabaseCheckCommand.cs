@@ -1,4 +1,6 @@
 using System.Data.Common;
+using System.Reflection;
+using System.Text.Json.Nodes;
 using Agni.Diagnostics;
 using Agni.Runtime;
 using Agni.Semantics;
@@ -9,11 +11,18 @@ namespace Agni.Cli;
 
 internal static class DatabaseCheckCommand
 {
+    private const string CultureSwitch = "System.Globalization.Invariant";
+
     private sealed record CommandProblem(Diagnostic Diagnostic, string Written);
 
     public static async Task<int> RunAsync(SingleFileCommands.SourceInput source, bool json, TextWriter output, TextWriter error, CancellationToken stop)
     {
         ProjectPackages? project = ProjectTarget.Project;
+        if (project?.Project.Database is { Engine: DatabaseEngine.SqlServer } && WithoutCultures)
+        {
+            return await RunWithCulturesAsync(output, error, stop).ConfigureAwait(false);
+        }
+
         SourceFile entry = new(source.Path, source.Text);
         List<Diagnostic> diagnostics = [];
         List<CommandProblem> problems = [];
@@ -58,6 +67,7 @@ internal static class DatabaseCheckCommand
                                 }
                             }
 
+                            await KeepOtherProgramsAsync(connection, engine, database.Engine, project.FullPath, described, stop).ConfigureAwait(false);
                             if (database.Changes && !await HasChangeRecordAsync(connection, engine, stop).ConfigureAwait(false))
                             {
                                 diagnostics.Add(At(DiagnosticCodes.DatabaseChangeRecordRequired, entry));
@@ -182,19 +192,46 @@ internal static class DatabaseCheckCommand
             }
 
             (DatabaseShape? shape, DatabaseFailure? failure) = await DatabaseStructure.Describe(
-                connection, engine, scalar.Sent, use.Use == SqlUse.Change, scalar.Values, stop).ConfigureAwait(false);
+                connection, engine, scalar.Sent, use.Use == SqlUse.Change, scalar.Values, alreadyChecked: false, stop).ConfigureAwait(false);
             if (shape is null)
             {
                 return failure?.Message ?? "Check the SQL command against the database.";
             }
 
-            command = new DescribedCommand(use.Written, use.Use, shape.Values,
-                [.. shape.Columns.Select(static column => new DescribedColumn(column.Name, column.Type, column.MayBeEmpty))]) { Sent = scalar.Sent };
+            command = Saved(use.Written, use.Use, scalar, shape);
             described.Add(key, command);
         }
 
         return DatabaseFit.Problem(command, kind, types, use.Fields);
     }
+
+    private static async Task KeepOtherProgramsAsync(DbConnection connection, string engine, DatabaseEngine kind, string projectPath,
+        Dictionary<(SqlUse, string), DescribedCommand> described, CancellationToken stop)
+    {
+        string path = ProjectDatabaseSettings.PathFor(projectPath);
+        if (!File.Exists(path) || DatabaseDescription.Read(await File.ReadAllTextAsync(path, stop).ConfigureAwait(false)).Description is not { } saved || saved.Engine != kind)
+        {
+            return;
+        }
+
+        foreach (DescribedCommand old in saved.Commands.Where(command => !described.ContainsKey((command.Use, command.Written))))
+        {
+            if (SqlCommands.Check(old.Written, old.Use, kind).Command is not { } scalar)
+            {
+                continue;
+            }
+
+            (DatabaseShape? shape, _) = await DatabaseStructure.Describe(
+                connection, engine, scalar.Sent, old.Use == SqlUse.Change, scalar.Values, alreadyChecked: false, stop).ConfigureAwait(false);
+            if (shape is not null)
+            {
+                described.Add((old.Use, old.Written), Saved(old.Written, old.Use, scalar, shape));
+            }
+        }
+    }
+
+    private static DescribedCommand Saved(string written, SqlUse use, SqlCommandText scalar, DatabaseShape shape) =>
+        new(written, use, shape.Values, [.. shape.Columns.Select(static column => new DescribedColumn(column.Name, column.Type, column.MayBeEmpty))]) { Sent = scalar.Sent };
 
     private static async Task<bool> HasChangeRecordAsync(DbConnection connection, string engine, CancellationToken stop)
     {
@@ -218,7 +255,7 @@ internal static class DatabaseCheckCommand
             "sqlite" => [create,
                 "create trigger agni_changes_keep before delete on agni_changes begin select raise(abort, 'kept'); end",
                 "create trigger agni_changes_same before update on agni_changes begin select raise(abort, 'kept'); end"],
-            "sqlserver" => [create, "create user agni_app for login agni_app", grant],
+            "sqlserver" => [create, "create user agni_app for login agni_app", grant, "grant showplan to agni_app"],
             _ => [create, grant],
         };
     }
@@ -261,6 +298,30 @@ internal static class DatabaseCheckCommand
         finally
         {
             File.Delete(temporary);
+        }
+    }
+
+    private static bool WithoutCultures =>
+        AppContext.TryGetSwitch(CultureSwitch, out bool invariant) && invariant
+        && Assembly.GetEntryAssembly() == typeof(DatabaseCheckCommand).Assembly;
+
+    private static async Task<int> RunWithCulturesAsync(TextWriter output, TextWriter error, CancellationToken stop)
+    {
+        string tool = typeof(DatabaseCheckCommand).Assembly.Location;
+        JsonNode settings = JsonNode.Parse(await File.ReadAllTextAsync(Path.ChangeExtension(tool, ".runtimeconfig.json"), stop).ConfigureAwait(false))!;
+        settings["runtimeOptions"]!["configProperties"]![CultureSwitch] = false;
+        DirectoryInfo folder = Directory.CreateTempSubdirectory("agni-database-");
+        try
+        {
+            string path = Path.Combine(folder.FullName, "agni.runtimeconfig.json");
+            await File.WriteAllTextAsync(path, settings.ToJsonString(), stop).ConfigureAwait(false);
+            return await ProgramRunner.RunAsync(DotnetHost.Executable(DotnetHost.Root()), "exec",
+                ["--runtimeconfig", path, tool, .. Environment.GetCommandLineArgs().Skip(1)],
+                new Dictionary<string, string>(), output, error, stop).ConfigureAwait(false);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
         }
     }
 

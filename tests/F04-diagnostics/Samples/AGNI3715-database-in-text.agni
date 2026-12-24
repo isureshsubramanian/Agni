@@ -1,0 +1,7 @@
+fn show(db: Database) {
+    print("{db}")
+}
+
+fn main() {
+    print("hi")
+}

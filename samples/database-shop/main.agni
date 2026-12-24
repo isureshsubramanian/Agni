@@ -1,6 +1,14 @@
-record Item { id: Int, name: Text, price: Int }
+record Item {
+    id: Int
+    name: Text
+    price: Int
+}
 
-record OrderLine { name: Text, quantity: Int, price: Int }
+record OrderLine {
+    name: Text
+    quantity: Int
+    price: Int
+}
 
 async fn find_items(db: Database, word: Text) -> Result<List<Item>, DbError> {
     return await db.read(sql"select id, name, price from item where name = $1 order by id", word, most: 100)
@@ -8,9 +16,9 @@ async fn find_items(db: Database, word: Text) -> Result<List<Item>, DbError> {
 
 async fn add_order(db: Database, order_id: Int, customer: Text, items: List<Item>) -> Result<Nothing, DbError> {
     await transaction db {
-        await db.change(sql"insert into shop_order (id, customer) values ($1, $2)", order_id, customer, most: 1)?
+        let _ = await db.change(sql"insert into shop_order (id, customer) values ($1, $2)", order_id, customer, most: 1)?
         for item in items {
-            await db.change(sql"insert into order_line (order_id, item_id, quantity) values ($1, $2, $3)", order_id, item.id, 1, most: 1)?
+            let _ = await db.change(sql"insert into order_line (order_id, item_id, quantity) values ($1, $2, $3)", order_id, item.id, 1, most: 1)?
         }
     }?
     return Ok()

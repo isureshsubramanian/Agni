@@ -1,0 +1,9 @@
+record Item { id: Text, name: Text }
+
+async fn find_items(db: Database) -> Result<List<Item>, DbError> {
+    return await db.read(sql"select id, name from item", most: 100)
+}
+
+fn main() {
+    print("hi")
+}

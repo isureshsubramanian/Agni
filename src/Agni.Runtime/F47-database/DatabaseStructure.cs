@@ -14,7 +14,7 @@ public sealed record DatabaseShape(IReadOnlyList<string> Values, IReadOnlyList<D
 public static partial class DatabaseStructure
 {
     public static async Task<(DatabaseShape? Shape, DatabaseFailure? Failure)> Describe(
-        DbConnection connection, string engine, string sent, bool isChange, int values, CancellationToken cancellationToken)
+        DbConnection connection, string engine, string sent, bool isChange, int values, bool alreadyChecked, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(sent);
@@ -33,7 +33,7 @@ public static partial class DatabaseStructure
                 case "postgresql":
                     return (await Postgres(connection, sent, isChange, cancellationToken).ConfigureAwait(false), null);
                 case "sqlserver":
-                    return await Server(connection, sent, isChange, values, cancellationToken).ConfigureAwait(false);
+                    return await Server(connection, sent, isChange, values, alreadyChecked, cancellationToken).ConfigureAwait(false);
                 case "sqlite":
                     return (await Lite(connection, sent, isChange, values, cancellationToken).ConfigureAwait(false), null);
                 default:
@@ -43,7 +43,9 @@ public static partial class DatabaseStructure
         catch (Exception exception) when (exception is DbException or InvalidOperationException or NotSupportedException or XmlException)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return (null, new DatabaseFailure("StructureChanged", "Check that the command and its tables match the database."));
+            return (null, engine == "sqlserver" && DatabaseErrors.Code(exception, "Number") == 262
+                ? new DatabaseFailure("NotAllowed", "The account in DATABASE_URL may not look at command plans, and Agni needs them to check commands. Ask a person to run 'grant showplan to' with the name of this account in the database. A program that only runs does not need this.")
+                : new DatabaseFailure("StructureChanged", $"The database does not accept this command. Check the names of its tables and columns, and what this account may use.{DatabaseErrors.CodeOf(exception)}"));
         }
     }
 
@@ -94,7 +96,7 @@ public static partial class DatabaseStructure
     }
 
     private static async Task<(DatabaseShape? Shape, DatabaseFailure? Failure)> Server(
-        DbConnection connection, string sent, bool isChange, int count, CancellationToken stop)
+        DbConnection connection, string sent, bool isChange, int count, bool alreadyChecked, CancellationToken stop)
     {
         string[] values = [.. Enumerable.Repeat("unknown", count)];
         if (count > 0)
@@ -120,7 +122,7 @@ public static partial class DatabaseStructure
         }
 
         string declared = string.Join(", ", values.Select(static (type, i) => $"@p{i + 1} {(type == "unknown" ? "bigint" : type)}"));
-        if (!await OnlyOneStatement(connection, sent, declared, isChange, stop).ConfigureAwait(false))
+        if (!alreadyChecked && !await OnlyOneStatement(connection, sent, declared, isChange, stop).ConfigureAwait(false))
         {
             return (null, new DatabaseFailure("NotAllowed", "Write one select, insert, update or delete command."));
         }
@@ -162,7 +164,7 @@ public static partial class DatabaseStructure
             }
             while (await reader.NextResultAsync(stop).ConfigureAwait(false));
 
-            return isChange ? kinds is ["INSERT" or "UPDATE" or "DELETE"] : kinds is ["SELECT"];
+            return isChange ? kinds is ["INSERT" or "UPDATE" or "DELETE"] : kinds is ["SELECT" or "SELECT WITHOUT QUERY"];
         }
         finally
         {

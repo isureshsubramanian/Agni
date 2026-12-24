@@ -429,10 +429,8 @@ public static partial class ProjectFileReader
 
         if (name != PackagesSection)
         {
-            string nearest = CommandCatalog.EditDistance(name, DatabaseSection) < CommandCatalog.EditDistance(name, PackagesSection)
-                ? DatabaseSection : PackagesSection;
             state.Add(DiagnosticCodes.ProjectFileUnknownSection, first, last,
-                $"Use [{nearest}] for this section. The sections are [packages] and [database].");
+                $"'[{name}]' is not a section of agni.toml. The sections are [packages] and [database].");
             return;
         }
 

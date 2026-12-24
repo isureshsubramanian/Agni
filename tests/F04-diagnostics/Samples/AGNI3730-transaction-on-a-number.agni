@@ -1,0 +1,10 @@
+async fn remove_item(number: Int, db: Database, id: Int) -> Result<Nothing, DbError> {
+    await transaction number {
+        print("removing {id}")
+    }?
+    return Ok()
+}
+
+fn main() {
+    print("hi")
+}

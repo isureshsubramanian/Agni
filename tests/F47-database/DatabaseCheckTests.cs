@@ -70,7 +70,7 @@ internal static class DatabaseCheckTests
         {
             var factory = new MetadataFactory();
             await using DbConnection connection = factory.CreateConnection();
-            (DatabaseShape? shape, DatabaseFailure? failure) = await DatabaseStructure.Describe(connection, "sqlite", row.Sql, true, 0, stop).ConfigureAwait(false);
+            (DatabaseShape? shape, DatabaseFailure? failure) = await DatabaseStructure.Describe(connection, "sqlite", row.Sql, true, 0, alreadyChecked: false, stop).ConfigureAwait(false);
             Check.Equal<string?>(null, failure?.Message);
             Check.Equal(row.Projection is null ? 0 : 1, shape!.Columns.Count);
             Check.Equal("explain " + row.Sql, factory.Statements[0]);

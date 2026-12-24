@@ -1,0 +1,7 @@
+async fn clear_items(db: Database) -> Result<Int, DbError> {
+    return await db.change(sql"delete from item", most: 100)
+}
+
+fn main() {
+    print("hi")
+}
