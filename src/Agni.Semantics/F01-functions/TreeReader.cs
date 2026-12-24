@@ -5,7 +5,7 @@ namespace Agni.Semantics;
 internal static class TreeReader
 {
     public static bool IsExpression(SyntaxKind kind) => kind is
-        SyntaxKind.LiteralExpression or SyntaxKind.TextExpression or SyntaxKind.NameExpression
+        SyntaxKind.LiteralExpression or SyntaxKind.TextExpression or SyntaxKind.SqlExpression or SyntaxKind.NameExpression
         or SyntaxKind.ParenthesizedExpression or SyntaxKind.ListExpression or SyntaxKind.MapExpression
         or SyntaxKind.BinaryExpression or SyntaxKind.UnaryExpression or SyntaxKind.CallExpression
         or SyntaxKind.FieldAccessExpression or SyntaxKind.IndexExpression or SyntaxKind.TryExpression
@@ -54,5 +54,5 @@ internal static class TreeReader
     public static bool IsSimpleOperand(SyntaxNode expression) => expression.Kind is
         SyntaxKind.NameExpression or SyntaxKind.CallExpression or SyntaxKind.ParenthesizedExpression
         or SyntaxKind.FieldAccessExpression or SyntaxKind.IndexExpression or SyntaxKind.TextExpression
-        or SyntaxKind.LiteralExpression;
+        or SyntaxKind.LiteralExpression or SyntaxKind.SqlExpression;
 }

@@ -21,6 +21,10 @@ public enum DatabaseCallKind
     ChangeRead,
 
     ChangeMany,
+
+    ForUser,
+
+    WithLimit,
 }
 
 public sealed record DatabaseCall(DatabaseCallKind Kind, SqlCommandText? Command, SyntaxNode? Database, IReadOnlyList<SyntaxNode> Values, SyntaxNode? Most, AgniType? Row)

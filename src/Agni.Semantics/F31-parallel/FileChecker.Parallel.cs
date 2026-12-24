@@ -91,7 +91,7 @@ internal sealed partial class FileChecker
             DiagnosticCodes.WaitingInsideTask,
             call.Span,
             $"'{function.Name}' is an 'async' function, and inside an item of a 'parallel' block only the item itself may be such a call: the block waits for it. Make '{TextOf(call)}' an item of its own, or wait for it before the block.",
-            [Related(function, "the 'async' function is declared here")]);
+            AsyncDeclaredAt(function));
         return true;
     }
 

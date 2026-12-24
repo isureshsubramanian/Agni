@@ -26,6 +26,8 @@ public static class BuiltInTypes
 
     public static AgniType ForeignError { get; } = MakeForeignError();
 
+    public static AgniType DatabaseError { get; } = MakeDatabaseError();
+
     public static bool IsCaseName(string name) =>
         name is Some or None or Ok or Err;
 
@@ -102,6 +104,17 @@ public static class BuiltInTypes
         var err = new CaseSymbol(Err, data, 1, null, default);
         err.Add(new FieldSymbol(ErrorField, failure, err, 0, null, default));
         data.Add(err);
+        return type;
+    }
+
+    private static AgniType MakeDatabaseError()
+    {
+        AgniType type = AgniType.ForData(TypeKind.Record, DatabaseTypes.ErrorName);
+        var data = new DataTypeSymbol(DatabaseTypes.ErrorName, type, isPublic: true, declaration: null, default);
+        var made = new CaseSymbol(DatabaseTypes.ErrorName, data, 0, null, default);
+        made.Add(new FieldSymbol(DatabaseTypes.KindField, AgniType.Text, made, 0, null, default));
+        made.Add(new FieldSymbol(DatabaseTypes.MessageField, AgniType.Text, made, 1, null, default));
+        data.Add(made);
         return type;
     }
 

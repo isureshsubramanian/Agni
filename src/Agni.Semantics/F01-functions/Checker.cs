@@ -19,24 +19,30 @@ public static class Checker
         return CheckAndValidateFixes(tree, references, CancellationToken.None);
     }
 
+    public static CheckedFile Check(SyntaxTree tree, ReferenceSet? references, DatabaseSettings? database)
+    {
+        ArgumentNullException.ThrowIfNull(tree);
+        return CheckAndValidateFixes(tree, references, CancellationToken.None, database);
+    }
+
     private const int RepairBudget = 20;
 
-    internal static CheckedFile CheckAndValidateFixes(SyntaxTree tree, ReferenceSet? references, CancellationToken cancellationToken)
+    internal static CheckedFile CheckAndValidateFixes(SyntaxTree tree, ReferenceSet? references, CancellationToken cancellationToken, DatabaseSettings? database = null)
     {
-        CheckedFile file = Run(tree, references, cancellationToken: cancellationToken);
+        CheckedFile file = Run(tree, references, cancellationToken: cancellationToken, database: database);
         int budget = RepairBudget;
-        Diagnostic[] syntax = [.. tree.Diagnostics.Select(d => ValidateSyntaxFix(d, file, references, ref budget, cancellationToken))];
+        Diagnostic[] syntax = [.. tree.Diagnostics.Select(d => ValidateSyntaxFix(d, file, references, database, ref budget, cancellationToken))];
         if (!syntax.SequenceEqual(tree.Diagnostics))
         {
             file.Tree = new SyntaxTree(tree.File, tree.Root, syntax);
         }
 
-        file.Diagnostics = [.. file.Diagnostics.Select(d => RecheckSemanticFixes(d, file, references, ref budget, cancellationToken))];
+        file.Diagnostics = [.. file.Diagnostics.Select(d => RecheckSemanticFixes(d, file, references, database, ref budget, cancellationToken))];
 
         return file;
     }
 
-    private static Diagnostic ValidateSyntaxFix(Diagnostic diagnostic, CheckedFile file, ReferenceSet? references, ref int budget, CancellationToken cancellationToken)
+    private static Diagnostic ValidateSyntaxFix(Diagnostic diagnostic, CheckedFile file, ReferenceSet? references, DatabaseSettings? database, ref int budget, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         bool quote = diagnostic.Code == DiagnosticCodes.TextNotClosed.Code;
@@ -59,7 +65,7 @@ public static class Checker
             }
 
             var candidate = new SuggestedFix(fix.Title, [edit], isMachineSafe: true);
-            if (!RepairChecks(diagnostic, candidate, file, references, ref budget, cancellationToken))
+            if (!RepairChecks(diagnostic, candidate, file, references, database, ref budget, cancellationToken))
             {
                 continue;
             }
@@ -81,7 +87,7 @@ public static class Checker
         return new Diagnostic(diagnostic.Code, diagnostic.Severity, message, location, diagnostic.Related, [chosen, .. diagnostic.Fixes.Skip(1)]);
     }
 
-    private static Diagnostic RecheckSemanticFixes(Diagnostic diagnostic, CheckedFile file, ReferenceSet? references, ref int budget, CancellationToken cancellationToken)
+    private static Diagnostic RecheckSemanticFixes(Diagnostic diagnostic, CheckedFile file, ReferenceSet? references, DatabaseSettings? database, ref int budget, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (diagnostic.Severity != Severity.Error || !diagnostic.Fixes.Any(f => f.IsMachineSafe)
@@ -94,14 +100,14 @@ public static class Checker
         var fixes = new List<SuggestedFix>();
         foreach (SuggestedFix fix in diagnostic.Fixes)
         {
-            fixes.Add(!fix.IsMachineSafe || RepairChecks(diagnostic, fix, file, references, ref budget, cancellationToken)
+            fixes.Add(!fix.IsMachineSafe || RepairChecks(diagnostic, fix, file, references, database, ref budget, cancellationToken)
                 ? fix : new SuggestedFix(fix.Title, fix.Edits, false));
         }
 
         return new Diagnostic(diagnostic.Code, diagnostic.Severity, diagnostic.Message, diagnostic.Location, diagnostic.Related, fixes);
     }
 
-    private static bool RepairChecks(Diagnostic diagnostic, SuggestedFix fix, CheckedFile file, ReferenceSet? references, ref int budget, CancellationToken cancellationToken)
+    private static bool RepairChecks(Diagnostic diagnostic, SuggestedFix fix, CheckedFile file, ReferenceSet? references, DatabaseSettings? database, ref int budget, CancellationToken cancellationToken)
     {
         if (budget == 0)
         {
@@ -132,7 +138,7 @@ public static class Checker
             return false;
         }
 
-        return Run(repaired, references, cancellationToken: cancellationToken).AllDiagnostics.All(d =>
+        return Run(repaired, references, cancellationToken: cancellationToken, database: database).AllDiagnostics.All(d =>
             d.Severity != Severity.Error || known.Remove((d.Code, d.Message, d.Location.Span)));
     }
 
@@ -155,12 +161,12 @@ public static class Checker
         return new TextSpan(span.Start + delta, span.Length);
     }
 
-    internal static CheckedFile Run(SyntaxTree tree, ReferenceSet? references, ModuleScope? modules = null, CancellationToken cancellationToken = default)
+    internal static CheckedFile Run(SyntaxTree tree, ReferenceSet? references, ModuleScope? modules = null, DatabaseSettings? database = null, CancellationToken cancellationToken = default)
     {
         var plain = new HashSet<SyntaxNode>(ReferenceEqualityComparer.Instance);
         while (true)
         {
-            var checker = new FileChecker(tree, modules, cancellationToken) { References = references, PlainVars = plain };
+            var checker = new FileChecker(tree, modules, cancellationToken) { References = references, PlainVars = plain, Database = database };
             CheckedFile file = checker.Run();
             if (checker.RangeVarsNotKept.Count == 0)
             {

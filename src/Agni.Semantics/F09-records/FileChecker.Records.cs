@@ -198,7 +198,7 @@ internal sealed partial class FileChecker
     private bool ClaimTypeName(string name, TextSpan span)
     {
         string? builtIn = AgniType.FromName(name) is not null || LaterFeatureTypes.Contains(name) || TypeParameterLimit.IsBuiltInName(name)
-            || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal)
+            || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal) || IsDatabaseTypeName(name)
             ? "the built-in type"
             : BuiltInCaseNames.Contains(name) ? "a built-in case" : null;
         if (builtIn is not null)

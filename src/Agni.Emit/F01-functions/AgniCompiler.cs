@@ -128,8 +128,7 @@ public static class AgniCompiler
         PackageLibrarySet libraries, CancellationToken cancellationToken, IReadOnlyList<PackageContractModule>? contracts = null,
         IReadOnlyDictionary<string, string>? sources = null, DatabaseSettings? databaseSettings = null)
     {
-        _ = databaseSettings;
-        CheckedProgram program = await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, contracts: contracts, sources: sources).ConfigureAwait(false);
+        CheckedProgram program = await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, contracts: contracts, sources: sources, database: databaseSettings).ConfigureAwait(false);
         if (!program.Files.Values.Any(file => ForeignCheck.HasBindings(file.Tree)))
         {
             return program;
@@ -142,7 +141,7 @@ public static class AgniCompiler
         }
 
         using ReferenceSet references = await PackageLibraries.OpenReferencesAsync(folder.Value, libraries, cancellationToken).ConfigureAwait(false);
-        return await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, references, contracts, sources).ConfigureAwait(false);
+        return await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, references, contracts, sources, databaseSettings).ConfigureAwait(false);
     }
 
     public static async Task<IReadOnlyList<string>> CheckLibraryLinksAsync(

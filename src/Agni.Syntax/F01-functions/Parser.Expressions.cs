@@ -11,7 +11,7 @@ public sealed partial class Parser
     private const int ProductLevel = 10;
 
     private static bool IsExpressionStart(TokenKind kind) => kind is
-        TokenKind.IntegerLiteral or TokenKind.FloatLiteral or TokenKind.TextLiteral or TokenKind.TextStart
+        TokenKind.IntegerLiteral or TokenKind.FloatLiteral or TokenKind.TextLiteral or TokenKind.TextStart or TokenKind.SqlLiteral
         or TokenKind.Name or TokenKind.TypeName
         or TokenKind.TrueKeyword or TokenKind.FalseKeyword or TokenKind.ResultKeyword or TokenKind.ValueKeyword or TokenKind.OldKeyword
         or TokenKind.OpenParen or TokenKind.OpenBracket
@@ -365,6 +365,8 @@ public sealed partial class Parser
                 return new SyntaxNode(SyntaxKind.LiteralExpression, [Take()]);
             case TokenKind.TextStart:
                 return ParseText();
+            case TokenKind.SqlLiteral:
+                return new SyntaxNode(SyntaxKind.SqlExpression, [Take()]);
             case TokenKind.ResultKeyword or TokenKind.ValueKeyword when _reservedDeclared.Contains(TextOf(Current)):
                 return new SyntaxNode(SyntaxKind.SkippedTokens, [Take()]);
             case TokenKind.Name:
