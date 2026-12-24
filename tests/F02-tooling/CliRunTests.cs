@@ -16,6 +16,7 @@ internal static class CliRunTests
                 ("Diagnostics and stops", Run_reports_diagnostics_and_program_stops),
                 ("Forced CLI exit ends the program", Forced_exit_ends_the_program),
                 ("A program stops when nobody reads its output", Program_stops_when_its_output_is_closed),
+                ("A program runs to its end when its output was never open", Program_runs_without_an_output),
                 ("A long output keeps every emoji whole", Long_output_keeps_characters_whole),
                 ("A dotnet wrapper can launch a program", Dotnet_wrapper_launches_program),
                 ("The program receives the original environment", Program_receives_original_environment),
@@ -51,6 +52,39 @@ internal static class CliRunTests
             Check.True(await Task.WhenAny(ended, Task.Delay(TimeSpan.FromSeconds(10), cancellationToken)).ConfigureAwait(false) == ended,
                 "The program was still running ten seconds after its output was closed.");
             Check.Equal(141, command.ExitCode, "exit code");
+            Check.Equal(string.Empty, await error.ConfigureAwait(false), "no message");
+        }
+        finally
+        {
+            if (!command.HasExited)
+            {
+                command.Kill(entireProcessTree: true);
+            }
+        }
+    }
+
+    private static async Task Program_runs_without_an_output(CancellationToken cancellationToken)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using CliKit kit = CliKit.Open("no-output");
+        string source = await kit.WriteAsync("main.agni", "fn main() -> Int {\n    for i in 0..60000 {\n        print(\"line {i}\")\n    }\n    return 7\n}\n", cancellationToken).ConfigureAwait(false);
+        var start = new ProcessStartInfo("/bin/sh") { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardError = true };
+        foreach (string argument in new[] { "-c", "exec \"$@\" >&-", "sh", ProcessRun.DotnetPath(), Agni.Program, "run", source })
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using Process command = Process.Start(start)!;
+        try
+        {
+            Task<string> error = command.StandardError.ReadToEndAsync(cancellationToken);
+            Task ended = command.WaitForExitAsync(cancellationToken);
+            Check.True(await Task.WhenAny(ended, Task.Delay(TimeSpan.FromSeconds(15), cancellationToken)).ConfigureAwait(false) == ended, "The program was still running after 15 seconds.");
+            Check.Equal(7, command.ExitCode, "exit code");
             Check.Equal(string.Empty, await error.ConfigureAwait(false), "no message");
         }
         finally
