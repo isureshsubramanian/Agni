@@ -17,6 +17,11 @@ internal sealed partial class FunctionLowerer
             return LowerDatabaseCall(expression, Unwrap(operand), database, into);
         }
 
+        if (Unwrap(operand) is { Kind: SyntaxKind.TransactionExpression } transaction)
+        {
+            return LowerTransaction(transaction, into);
+        }
+
         CoreExpression call = Compute(operand, into);
         if (call is not (CoreCall or CoreForeignCall))
         {

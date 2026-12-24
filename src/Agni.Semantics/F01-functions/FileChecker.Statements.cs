@@ -263,6 +263,11 @@ internal sealed partial class FileChecker
     {
         _cancellationToken.ThrowIfCancellationRequested();
         ReportLeavingTask(statement);
+        if (ReportLeavingTransaction(statement))
+        {
+            return;
+        }
+
         switch (statement.Kind)
         {
             case SyntaxKind.LetStatement:
@@ -449,6 +454,7 @@ internal sealed partial class FileChecker
 
     private bool CanBeReturned(AgniType type) =>
         _body is { IsTest: false } body
+        && !InTransaction
         && !body.ReturnType.IsError
         && body.ReturnType.Kind != TypeKind.Nothing
         && type == body.ReturnType;
@@ -674,7 +680,7 @@ internal sealed partial class FileChecker
 
     private void ReportCannotChange(SyntaxNode place, Symbol symbol)
     {
-        if (ReportChangeFromInline(place, symbol))
+        if (ReportChangeFromInline(place, symbol) || ReportTransactionDatabaseChanged(place, symbol))
         {
             return;
         }

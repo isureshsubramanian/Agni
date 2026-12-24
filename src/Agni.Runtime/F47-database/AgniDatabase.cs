@@ -256,6 +256,12 @@ public sealed partial class AgniDatabase
 
     public AgniDatabase WithLimit(long seconds) => new(session, binding, user, (int)Math.Clamp(seconds, 1, int.MaxValue / 1000));
 
+    public AgniDatabase Fail(string kind, string message)
+    {
+        binding?.Lease.MarkFailed(new(kind, message));
+        return this;
+    }
+
     public Task<DatabaseAnswer> Read(DatabaseCommand command, DatabaseValues values, long most) =>
         Run(command, values, most, reads: true, changes: false, many: false);
 

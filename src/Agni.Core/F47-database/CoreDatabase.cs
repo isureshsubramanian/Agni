@@ -51,6 +51,8 @@ public enum CoreDatabasePart
     ForUser,
 
     WithLimit,
+
+    Fail,
 }
 
 public sealed record CoreDatabaseCall(CoreDatabaseAction Action, SqlCommandText? Command, CoreExpression? Database, CoreExpression? Values, CoreExpression? Most, CoreType Type, TextSpan Span)

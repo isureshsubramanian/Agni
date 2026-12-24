@@ -16,15 +16,15 @@ internal sealed partial class FunctionLowerer
         TextSpan mark = expression.LastToken.Span;
         CoreRead held = Hold(LowerValue(operand, into), operand.Span, into);
         CoreExpression passed = absent
-            ? new CoreConstruct(_returnType, BuiltInTypes.None, [], mark)
+            ? new CoreConstruct(PassedOnType, BuiltInTypes.None, [], mark)
             : new CoreConstruct(
-                _returnType,
+                PassedOnType,
                 BuiltInTypes.Err,
                 [new CoreGetField(held, BuiltInTypes.Err, 0, Names.TypeOf(type.Failure!), mark)],
                 mark);
         into.Add(new CoreIf(
             new CoreIsCase(held, absent ? BuiltInTypes.None : BuiltInTypes.Err, mark),
-            [new CoreJump(CoreJumpKind.Return, null, passed, mark)],
+            PassOn(passed, mark),
             [],
             mark));
         AgniType kept = type.Element!;

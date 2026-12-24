@@ -10,9 +10,10 @@ internal sealed partial class FileChecker
     private SyntaxNode? _statementCall;
 
     private bool IsChangeable(Symbol symbol) =>
-        symbol.IsAssignable
-        || IsVisitedKeeper(symbol)
-        || (symbol.Kind == SymbolKind.Field && _body?.Owner is not null && TreeReader.Has(_body.Declaration, TokenKind.MutKeyword));
+        !IsTransactionDatabase(symbol)
+        && (symbol.IsAssignable
+            || IsVisitedKeeper(symbol)
+            || (symbol.Kind == SymbolKind.Field && _body?.Owner is not null && TreeReader.Has(_body.Declaration, TokenKind.MutKeyword)));
 
     private void ReportMutFunctionOutsideRecord(SyntaxToken mutKeyword)
     {

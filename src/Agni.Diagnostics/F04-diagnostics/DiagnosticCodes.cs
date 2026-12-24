@@ -1882,6 +1882,46 @@ public static class DiagnosticCodes
         "A task of a parallel block cannot use the database, not even through a function it calls. Read from the database "
         + "first, then calculate in parallel.");
 
+    public static readonly DiagnosticCodeInfo TransactionNeedsDatabase = new(
+        "AGNI3730",
+        "Transaction without a database",
+        "Write a local or a parameter of type Database after 'transaction', as in 'await transaction db { ... }?'.");
+
+    public static readonly DiagnosticCodeInfo TransactionWithoutAwait = new(
+        "AGNI3731",
+        "Transaction without await",
+        "A transaction waits for the database, so write 'await transaction db { ... }?'.");
+
+    public static readonly DiagnosticCodeInfo TransactionNeedsChanges = new(
+        "AGNI3732",
+        "Transaction in a program that may not change data",
+        "Write 'changes = true' under [database] in agni.toml if this program may change data.");
+
+    public static readonly DiagnosticCodeInfo TransactionInsideTransaction = new(
+        "AGNI3733",
+        "Transaction inside another transaction",
+        "Put the work into one transaction, or write the second one after the first.");
+
+    public static readonly DiagnosticCodeInfo LeavingTransaction = new(
+        "AGNI3734",
+        "Leaving a transaction block early",
+        "'return', 'break' and 'continue' cannot leave a transaction block. Decide after the block, or use '?' on a database call to undo everything.");
+
+    public static readonly DiagnosticCodeInfo TransactionWait = new(
+        "AGNI3735",
+        "Waiting for something else inside a transaction",
+        "Inside a transaction block only calls on its own database may wait. Do the other waiting before or after the block.");
+
+    public static readonly DiagnosticCodeInfo TransactionFailureType = new(
+        "AGNI3736",
+        "Wrong failure type inside a transaction",
+        "'?' inside a transaction block passes on only a DbError. Handle other failures and absent values with 'match'.");
+
+    public static readonly DiagnosticCodeInfo TransactionDatabaseView = new(
+        "AGNI3737",
+        "Database settings changed inside a transaction",
+        "Use 'for_user' and 'with_limit' before the block, then write 'transaction' with the database they give.");
+
     public static readonly DiagnosticCodeInfo DatabaseProjectRequired = new(
         "AGNI3740",
         "Add a [database] section to agni.toml",
@@ -2264,6 +2304,14 @@ public static class DiagnosticCodes
         DatabaseReadInLoop,
         DatabaseMostVeryLarge,
         DatabaseInParallel,
+        TransactionNeedsDatabase,
+        TransactionWithoutAwait,
+        TransactionNeedsChanges,
+        TransactionInsideTransaction,
+        LeavingTransaction,
+        TransactionWait,
+        TransactionFailureType,
+        TransactionDatabaseView,
         DatabaseProjectRequired,
         DatabaseCheckConnection,
         DatabaseCommandMismatch,

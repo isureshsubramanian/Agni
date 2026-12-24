@@ -77,7 +77,7 @@ internal sealed partial class FileChecker
                 NoteWantedRows(expression, expected);
                 return CheckUnary(expression, expected);
             case SyntaxKind.CallExpression:
-                return CheckCall(expression, expected);
+                return CheckedInTransaction(expression, CheckCall(expression, expected));
             case SyntaxKind.IfExpression:
                 return CheckIfValue(expression, expected);
             case SyntaxKind.ListExpression:
@@ -106,6 +106,8 @@ internal sealed partial class FileChecker
                 return CheckParallelFor(expression);
             case SyntaxKind.WithExpression:
                 return CheckWithValue(expression, expected);
+            case SyntaxKind.TransactionExpression:
+                return CheckTransaction(expression);
             default:
                 return AgniType.Error;
         }
@@ -321,7 +323,7 @@ internal sealed partial class FileChecker
 
         if (op.Kind == TokenKind.AwaitKeyword)
         {
-            return CheckAwait(expression, op, operand);
+            return CheckAwaitOrTransaction(expression, op, operand);
         }
 
         AgniType type = CheckValue(operand).Plain;

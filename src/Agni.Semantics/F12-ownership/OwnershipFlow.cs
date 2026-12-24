@@ -12,6 +12,7 @@ internal sealed class OwnershipFlow
     private readonly SourceFile _file;
     private readonly Action<DiagnosticCodeInfo, TextSpan, string, IReadOnlyList<RelatedLocation>?> _report;
     private readonly Stack<LoopExits> _loops = new();
+    private readonly Stack<List<FlowState?>> _transactions = new();
     private readonly HashSet<Symbol> _reportedMoved = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Symbol> _reportedFrozen = new(ReferenceEqualityComparer.Instance);
     private readonly List<Place> _changing = [];
@@ -229,6 +230,10 @@ internal sealed class OwnershipFlow
                 return Match(expression, state);
             case SyntaxKind.WithExpression:
                 return Visit(expression, state);
+            case SyntaxKind.TransactionExpression:
+                return Transaction(expression, state);
+            case SyntaxKind.TryExpression:
+                return Try(expression, state);
             case SyntaxKind.FunctionExpression:
                 foreach (SyntaxNode name in expression.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.NameExpression))
                 {
@@ -251,6 +256,29 @@ internal sealed class OwnershipFlow
 
                 return state;
         }
+    }
+
+    private FlowState? Transaction(SyntaxNode transaction, FlowState state)
+    {
+        var syntax = new TransactionSyntax(transaction);
+        var failures = new List<FlowState?>();
+        FlowState? before = Value(syntax.Database, state);
+        failures.Add(before?.Copy());
+        _transactions.Push(failures);
+        FlowState? end = Block(syntax.Body, before);
+        _transactions.Pop();
+        return FlowState.Join([end, .. failures]);
+    }
+
+    private FlowState? Try(SyntaxNode expression, FlowState state)
+    {
+        FlowState? after = Value(TreeReader.FirstExpression(expression), state);
+        if (_transactions.Count > 0)
+        {
+            _transactions.Peek().Add(after?.Copy());
+        }
+
+        return after;
     }
 
     private FlowState? Call(SyntaxNode call, FlowState state)

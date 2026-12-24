@@ -140,6 +140,9 @@ internal sealed partial class CodeGenBody
             case CoreDatabasePart.ForUser or CoreDatabasePart.WithLimit:
                 _method.Call(runtime.Method(owner, value.Part.ToString(), CodeGenerator.ClrTypeOf(value.Arguments[1].Type)));
                 break;
+            case CoreDatabasePart.Fail:
+                _method.Call(runtime.Method(owner, "Fail", ClrType.AgniText, ClrType.AgniText));
+                break;
             default:
                 _method.Call(runtime.Method(owner, value.Part switch
                 {
