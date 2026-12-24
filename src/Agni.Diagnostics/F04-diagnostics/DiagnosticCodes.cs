@@ -409,6 +409,12 @@ public static class DiagnosticCodes
         + "Divide by a number other than 0. To test what happens on a division by zero, hold the divisor in a 'let' or a "
         + "parameter.");
 
+    public static readonly DiagnosticCodeInfo EmptyTextToFind = new(
+        "AGNI2052",
+        "Empty text to look for",
+        "'.split(\"\")' and '.replace(\"\", ...)' look for an empty text, which has no clear meaning, so the line would always "
+        + "stop the program when it runs. Write the text to look for. To read a text one character at a time, use t[i].");
+
     public static readonly DiagnosticCodeInfo UnknownField = new(
         "AGNI2100",
         "Unknown field",
@@ -1839,6 +1845,7 @@ public static class DiagnosticCodes
         LineNeverRuns,
         WrittenNumbersOverflow,
         WrittenDivisionByZero,
+        EmptyTextToFind,
         UnknownField,
         MissingCase,
         TypeDeclaredTwice,

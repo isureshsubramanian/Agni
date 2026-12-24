@@ -314,10 +314,25 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
     internal static IEnumerable<CoreConstant> Constants(CoreExpression expression) => expression switch
     {
         CoreConstant constant => [constant],
-        CorePrimitive primitive => primitive.Arguments.SelectMany(Constants),
+        CorePrimitive primitive => WrittenParts(primitive).SelectMany(Constants),
         CoreChoose choice => Constants(choice.Condition).Concat(Constants(choice.WhenTrue)).Concat(Constants(choice.WhenFalse)),
         _ => [],
     };
+
+    internal static IEnumerable<CoreExpression> WrittenParts(CorePrimitive primitive)
+    {
+        if (primitive.Operation is not (CoreOperation.TextSplit or CoreOperation.TextReplace))
+        {
+            return primitive.Arguments;
+        }
+
+        string part = primitive.Arguments[1] is CoreConstant { Value: string { Length: > 0 } written } ? written : "a";
+        return primitive.Arguments.SkipLast(1).Concat(
+        [
+            new CoreConstant(CoreType.Text, "abc" + part + "abc", primitive.Span),
+            new CoreConstant(CoreType.Text, "a" + part + "a" + part + "a", primitive.Span),
+        ]);
+    }
 
     private Generated Make(CoreType type, int size, int depth, CoreRangeShape? shape = null, Func<string, object, bool>? fits = null)
     {

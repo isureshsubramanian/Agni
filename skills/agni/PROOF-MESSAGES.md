@@ -191,10 +191,12 @@ index or slice stays inside the list.
 | `the prover cannot describe how the condition of a 'forall' or 'exists' is evaluated` | simplify the condition |
 | `the prover cannot use facts established separately for each item of a 'forall' or 'exists'` | simplify the condition |
 | `that the index or slice in proof code is always inside the text or list is not proved; proof code never runs, so it must be shown there` | in a `lemma`, a `calc` or a lemma argument, add a `requires` on the length (such as `requires xs.length > 0`) or put the line inside an `if` that checks it |
+| `that the text to look for in proof code is never empty is not proved; proof code never runs, so it must be shown there` | in a `lemma`, a `calc` or a lemma argument, add `requires by != ""` or put the line inside an `if` that checks it |
 | `a value given to a range type in proof code may break its rule; proof code never runs, so the 'where' rule must be shown there: Small` | in a `lemma`, a `calc` or a lemma argument, add a `requires` that keeps the value in the rule, or put the line inside an `if` that checks it |
 | `the value given for 'n' may be a number that does not fit in 64 bits; the lemma uses functions, whose promises hold only for numbers that fit, so each call must show that its numbers fit` | add a `requires` that limits the number, such as `requires n <= 1000` |
 | `that the list index or slice is always inside the list is not proved, so it keeps its run-time check` | guard the index or add a `requires` on the length |
 | `that the text index or slice is always inside the text is not proved, so it keeps its run-time check` | guard the index |
+| `that the text to look for is never empty is not proved, so it keeps its run-time check` | guard it with `if by.length > 0`, or add `requires by != ""` |
 
 ### Calls, function values and .NET
 

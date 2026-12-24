@@ -73,6 +73,7 @@ F04-diagnostics/Samples/AGNI2024-nothing-is-not-a-value-type.agni => AGNI2024:Er
 F04-diagnostics/Samples/AGNI2025-line-never-runs.agni => AGNI2025:Error@3:5
 F04-diagnostics/Samples/AGNI2050-written-numbers-overflow.agni => AGNI2050:Error@2:20
 F04-diagnostics/Samples/AGNI2051-written-division-by-zero.agni => AGNI2051:Error@2:12
+F04-diagnostics/Samples/AGNI2052-empty-text-to-look-for.agni => AGNI2052:Error@2:23
 F04-diagnostics/Samples/AGNI2100-unknown-field.agni => AGNI2100:Error@8:15
 F04-diagnostics/Samples/AGNI2101-missing-case.agni => AGNI2101:Error@7:12
 F04-diagnostics/Samples/AGNI2102-type-declared-twice.agni => AGNI2102:Error@5:8

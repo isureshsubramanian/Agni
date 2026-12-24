@@ -1,59 +1,8 @@
-// Small text helpers that work by position. Every position a helper gives back is promised to
-// stay inside the text, so the callers' t[i] and t[a..b] reads can be proved safe.
-
-// True for a space or a tab.
-fn is_space(c: Text) -> Bool {
-    return c == " " or c == "\t"
-}
+// Small text helpers whose promises bound their results, so callers can prove their own.
 
 // True for any character that separates words.
 fn is_blank(c: Text) -> Bool {
     return c == " " or c == "\t" or c == "\n" or c == "\u{D}"
-}
-
-// Gives the first position at or after start that is not a space or a tab.
-pub fn skip_spaces(line: Text, start: Int) -> Int
-    requires start >= 0 and start <= line.length
-    ensures result >= start and result <= line.length
-{
-    var i = start
-    while i < line.length and is_space(line[i])
-        invariant i >= start and i <= line.length
-        decreases line.length - i
-    {
-        i += 1
-    }
-    return i
-}
-
-// Gives the end of line[start..stop] once spaces and tabs at its end are left out.
-pub fn trim_end(line: Text, start: Int, stop: Int) -> Int
-    requires start >= 0 and start <= stop and stop <= line.length
-    ensures result >= start and result <= stop
-{
-    var j = stop
-    while j > start and is_space(line[j - 1])
-        invariant j >= start and j <= stop
-        decreases j - start
-    {
-        j -= 1
-    }
-    return j
-}
-
-// Gives the first position at or after start that holds mark, or the length when there is none.
-pub fn find_char(line: Text, mark: Text, start: Int) -> Int
-    requires start >= 0 and start <= line.length
-    ensures result >= start and result <= line.length
-{
-    var i = start
-    while i < line.length and line[i] != mark
-        invariant i >= start and i <= line.length
-        decreases line.length - i
-    {
-        i += 1
-    }
-    return i
 }
 
 // Leaves out one carriage return at the end, so Windows line endings read like Unix ones.
@@ -111,15 +60,6 @@ pub fn word_count(text: Text) -> Int
         i += 1
     }
     return count
-}
-
-test "skip_spaces and trim_end find the words" {
-    assert skip_spaces("  key", 0) == 2
-    assert skip_spaces("no", 2) == 2
-    assert trim_end("ab  ", 0, 4) == 2
-    assert trim_end("   ", 1, 3) == 1
-    assert find_char("a=b", "=", 0) == 1
-    assert find_char("xy", "=", 0) == 2
 }
 
 test "split_lines keeps empty lines and drops carriage returns" {

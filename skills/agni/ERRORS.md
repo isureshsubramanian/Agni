@@ -204,7 +204,7 @@ Agni stopped the program: assert failed in n % 2 == 0 at stopped.agni:3:5
 
 The reasons are: `whole-number overflow`, `division by zero` (Int only), `shift count out of
 range`, `decimal does not fit in a whole number` (from `.round()`), `list index out of range`
-(from `xs[i]` and `xs[a..b]`), `text index out of range` (from `t[i]` and `t[a..b]`), `assert failed` and
+(from `xs[i]` and `xs[a..b]`), `text index out of range` (from `t[i]` and `t[a..b]`), `the text to look for is empty` (from `t.split(separator)` and `t.replace(part, ...)`), `assert failed` and
 `exit code out of range` (from `fn main() -> Int`), a broken promise (`the caller broke the
 promise ...` or `... broke its promise ...`, see Promises in `PROOFS.md`), and for `foreign` calls `a .NET method
 failed`, `a .NET method gave back no value` and `number too big for .NET`, and `a value does not
@@ -230,13 +230,14 @@ same program gives the same bytes on Windows, macOS and Linux.
 |---|---|
 | `AGNI1005` | Use a Unicode scalar escape. For an emoji, write one escape such as `\u{1F600}`. |
 | `AGNI1008` | Use a decimal literal within the Float range. The largest finite magnitude is about `1.8e308`. |
-| `AGNI1108` | Use a supported Text operation such as `contains`, or bind a .NET routine through `foreign`. |
-| `AGNI2005` | Use Int positions and slice ends, Text arguments for the matching methods, and Float receivers for `.is_nan()` and `.is_finite()`. |
-| `AGNI2009` | Pass one argument to `contains`, `starts_with`, or `ends_with`. Pass zero to `.is_nan()` and `.is_finite()`. |
+| `AGNI1108` | Use a supported Text operation such as `trim`, or bind a .NET routine through `foreign`. |
+| `AGNI2005` | Use Int positions and slice ends, Text arguments for the matching and searching methods, a `List<Text>` for `.join(...)`, and Float receivers for `.is_nan()` and `.is_finite()`. |
+| `AGNI2009` | Pass one argument to `contains`, `starts_with`, `ends_with`, `find`, `split`, or `join`, and two to `replace`. Pass zero to `trim`, `lines`, `to_upper`, `to_lower`, `to_int`, `to_float`, `is_nan`, and `is_finite`. |
 | `AGNI2010` | Read the property with `t.length`. |
-| `AGNI2015` | Use `part`, `prefix`, or `suffix` for `contains`, `starts_with`, or `ends_with`, respectively. |
+| `AGNI2015` | Use `part` for `contains` and `find`, `prefix` for `starts_with`, `suffix` for `ends_with`, `separator` for `split` and `join`, and `part` and `replacement` for `replace`. |
+| `AGNI2052` | Write the text to look for in `.split(...)` or `.replace(...)`. To read a text one character at a time, use `t[i]`. |
 | `AGNI2100` | Check the member spelling and call the matching methods with parentheses. |
-| `AGNI3008` | Replace Text indexing in a range rule with a total predicate such as `starts_with`, `ends_with`, or `contains`. |
+| `AGNI3008` | Replace Text indexing in a range rule with a total predicate such as `starts_with`, `ends_with`, or `contains`. For `split` and `replace`, write the text to look for in quotes or check it first: `value != "" and ...`. |
 
 ## Verification reports
 
@@ -615,7 +616,6 @@ These are designed and will come, but the compiler refuses them today. Do not wr
 - `requires` on `main`, `decreases` on a `for` loop, `forall` / `exists` over a map, `value` outside a type's rule, promises on
   `foreign` lines
 - the function value limits listed under [Function values](LANGUAGE.md#function-values) in `LANGUAGE.md`
-- text functions such as `find`, `split`, `trim`, and `to_upper`
 
 ## Habits to drop
 

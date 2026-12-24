@@ -1166,7 +1166,7 @@ internal sealed partial class FileChecker
             }
 
             if ((known.Plain == AgniType.IntType && string.Equals(name, "to_byte", StringComparison.Ordinal))
-                || (TextMethods.IsText(known) && name is "find" or "split" or "trim" or "trim_start" or "trim_end" or "to_upper" or "to_lower" or "replace"))
+                || (TextMethods.IsText(known) && name is "trim_start" or "trim_end"))
             {
                 CheckArgumentsQuietly(arguments);
                 ReportNotYetSupported(callee.Span, $"Calling '.{name}()' on a value is");

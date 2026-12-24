@@ -274,7 +274,7 @@ A range loop's index may be used in its invariant: in `for i in 0..xs.length`, `
   (`flags | (1 << i)`) checks at run time that the count is 0 to 63; `requires i >= 0 and i < 8`
   makes that check Proved, so it is left out like a Proved arithmetic check. A count that may be -1 is
   Broken (`n = -1`). A count with only a few values (`requires n >= 1 and n <= 3`) is tried value by value.
-- **List and text indexes.** Each `xs[i]`, `xs[a..b]`, `mut xs.set(i, v)`, `t[i]` and `t[a..b]` written in a body gets its own check that it stays inside, also on a list field of a record and in loops; indexes Agni adds itself get none.
+- **List and text indexes.** Each `xs[i]`, `xs[a..b]`, `mut xs.set(i, v)`, `t[i]` and `t[a..b]` written in a body gets its own check that it stays inside, also on a list field of a record and in loops; indexes Agni adds itself get none. `t.split(by)` and `t.replace(part, ...)` get a check that the text to look for is never empty; guard it with `if by.length > 0` or `requires by != ""`.
   `mut xs.set(2, 0)` is Proved under `requires xs.length >= 3`; without it, Broken with `xs = []` after the run stops with `list index out of range` there.
 - `<<` written in a promise, a loop invariant or a type rule is maths: `x << k` means x × 2^k. When the program runs, it stops if bits would be lost. A type rule must guard the value so no bits can be lost, as in `value >= 0 and value <= 1000 and value << 2 < 4000`. In lemmas and calc, `x << k` with any fixed k ≥ 0 is x × 2^k.
 - **Products of pairs.** The prover multiplies pairs of known facts and adds squares:
@@ -360,7 +360,8 @@ fn total_cents(quantity: Quantity, unit_cents: Int) -> Int
   that breaks the rule (`let q: Quantity = 0`) is refused before the program runs (`AGNI3004`), also as the value of an `if` or `match`; a
   written number or text that fits needs no check. Rules must not overflow or divide by zero. Put guards first: `value != 0
   and 10 / value > 1`. A rule must always finish without stopping: it may not index or slice (use
-  `.get(i)`), call `.unwrap()` or `.round()`, or use `forall` / `exists`. A rule that could stop is
+  `.get(i)`), call `.unwrap()` or `.round()`, or use `forall` / `exists`; `split(x)` and `replace(x, ...)`
+  need `x != "" and` in front unless `x` is written in quotes. A rule that could stop is
   refused with one `AGNI3008` error that lists every reason. A rule that no value can meet, such as
   `value > 5 and value < 3`, `value != value` or `type Big = Small where value > 20` when `Small`
   stops at 9, is refused (`AGNI3010`): correct the rule. Rules whose answer cannot be worked out
@@ -620,7 +621,7 @@ Text proofs can use code-point lengths, slices, positions, joins, equality, and
 `compare_text`. Agni can prove prefix and suffix facts. Containment of a joined piece (`"Hello, {name}".contains(name)`) is
 often Proved but not always: next to several other text promises on the same function it can stay not sure. An invariant about the
 length of a text joined inside a loop (`invariant acc.length >= i`) stays not sure. It assumes a Text holds at most
-2,147,483,647 code points. Guard an index or slice before evaluating it in a
+2,147,483,647 code points. Of the text functions, proofs know only this: `t.trim()` is never longer than `t`; a place from `t.find(part)` plus the length of `part` is at most `t.length`; `t.split(...)` gives at least one piece; `t.to_upper()` and `t.to_lower()` keep the length; and, within one function and its promises, the same call on the same text gives the same answer. Twins that give such a text or count back stay `not sure`, but are run and compared. Guard an index or slice before evaluating it in a
 promise. If replay reaches an invalid index in the promise itself, verification
 reports Broken with the inputs. The prover leaves numeric interpolation such as
 `"{n}".length` unproved and currently reports a general decimal or text reason

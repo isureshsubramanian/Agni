@@ -85,6 +85,7 @@ internal sealed partial class FunctionLowerer
                 CollectionOperation.MapGet => new CorePrimitive(CoreOperation.MapGet, values, type, at),
                 CollectionOperation.MapContains => new CorePrimitive(CoreOperation.MapContains, values, type, at),
                 CollectionOperation.SetContains => new CorePrimitive(CoreOperation.SetContains, values, type, at),
+                CollectionOperation.ListJoin => new CorePrimitive(CoreOperation.TextJoin, values, type, at),
                 CollectionOperation.ListGet => new CorePrimitive(CoreOperation.ListTryGet, values, type, at),
                 _ => throw Unexpected(call, $"calls the collection function '{function.Name}', which has no core form"),
             };

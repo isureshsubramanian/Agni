@@ -98,10 +98,7 @@ internal static class Review17FoundTests
         BodyRejectedWith("    let y: Byte = 4\n    print(\"{y.w}\")", DiagnosticCodes.UnknownField);
 
         BodyRejectedWith("    let n = 3\n    print(\"{n.to_byte()}\")", DiagnosticCodes.NotYetSupported);
-        BodyRejectedWith("    let t = \"hi\"\n    print(\"{t.to_upper()}\")", DiagnosticCodes.NotYetSupported);
-        BodyRejectedWith("    let t = \"hi\"\n    print(\"{t.trim()}\")", DiagnosticCodes.NotYetSupported);
-        BodyRejectedWith("    let t = \"hi\"\n    let i = t.find(\"h\")", DiagnosticCodes.NotYetSupported);
-        BodyRejectedWith("    let t = \"hi\"\n    let xs = t.split(\",\")", DiagnosticCodes.NotYetSupported);
+        BodyRejectedWith("    let t = \"hi\"\n    print(\"{t.trim_start()}\")", DiagnosticCodes.NotYetSupported);
     }
 
     internal static async Task A_value_left_without_return_inside_an_if_is_not_machine_fixed_into_let_underscore(CancellationToken cancellationToken)

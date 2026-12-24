@@ -968,7 +968,7 @@ public static partial class Verifier
 
     private static OverflowVerdict Overflow(ObligationResult result) =>
         result.Counterexample is { } broken
-            ? new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, false, (result.Obligation.Kind switch { ObligationKind.DivisorNotZero => "it divides by zero ", ObligationKind.ShiftCount => "its shift count is outside 0 to 63 ", ObligationKind.TextInRange => "its text index is out of range ", ObligationKind.ListInRange => "its list index is out of range ", _ => "it overflows " }) + (broken.FixedCall ? "when " + broken.CalledText + " is run" : "when run with " + broken.Shown)) { Counterexample = broken }
+            ? new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, false, (result.Obligation.Kind switch { ObligationKind.DivisorNotZero => "it divides by zero ", ObligationKind.ShiftCount => "its shift count is outside 0 to 63 ", ObligationKind.TextInRange when result.Obligation.Operation is { Operation: CoreOperation.TextSplit or CoreOperation.TextReplace } => "its text to look for is empty ", ObligationKind.TextInRange => "its text index is out of range ", ObligationKind.ListInRange => "its list index is out of range ", _ => "it overflows " }) + (broken.FixedCall ? "when " + broken.CalledText + " is run" : "when run with " + broken.Shown)) { Counterexample = broken }
             : new OverflowVerdict(result.Obligation.Function, result.Obligation.Operation!, result.Proved, result.Reason) { SearchInputCount = result.SearchInputCount };
 
     private static string AtReturn(CoreProgram program, CoreFunction function, TextSpan span) =>

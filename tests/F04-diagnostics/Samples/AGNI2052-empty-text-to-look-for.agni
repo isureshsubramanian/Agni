@@ -1,0 +1,7 @@
+fn letters(word: Text) -> List<Text> {
+    return word.split("")
+}
+
+fn main() {
+    print("{letters("tea")}")
+}

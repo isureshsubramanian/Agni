@@ -150,11 +150,14 @@ public static class Limits
 
     public const string PlaceInProof = "that the index or slice in proof code is always inside the text or list is not proved; proof code never runs, so it must be shown there";
 
+    public const string FindInProof = "that the text to look for in proof code is never empty is not proved; proof code never runs, so it must be shown there";
     public const string RangeInProof = "a value given to a range type in proof code may break its rule; proof code never runs, so the 'where' rule must be shown there: ";
 
     public const string NumberInProof = " may be a number that does not fit in 64 bits; the lemma uses functions, whose promises hold only for numbers that fit, so each call must show that its numbers fit";
 
     public const string TextInRange = "that the text index or slice is always inside the text is not proved, so it keeps its run-time check";
+
+    public const string TextToFind = "that the text to look for is never empty is not proved, so it keeps its run-time check";
 
     public const string ListInRange = "that the list index or slice is always inside the list is not proved, so it keeps its run-time check";
 

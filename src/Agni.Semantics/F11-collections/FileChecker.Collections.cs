@@ -405,6 +405,10 @@ internal sealed partial class FileChecker
             {
                 ReportNotYetSupported(nameToken.Span, $"'.{name}()' on a set (a set is made once from a list with 'Set(items)'; changing a set is not decided yet) is");
             }
+            else if (string.Equals(name, CollectionTypes.JoinName, StringComparison.Ordinal))
+            {
+                Report(DiagnosticCodes.TypeMismatch, nameToken.Span, $"'.join(separator)' works on a List<Text>; this value is {receiverType}.");
+            }
             else
             {
                 Report(DiagnosticCodes.UnknownName, nameToken.Span, $"{Capitalised(WithArticle(receiverType))} has no function '{name}'. It has {CollectionTypes.MethodList(receiverType)}.");

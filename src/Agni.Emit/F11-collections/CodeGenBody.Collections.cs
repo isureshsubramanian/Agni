@@ -119,7 +119,7 @@ internal sealed partial class CodeGenBody
             return true;
         }
 
-        if (WriteItemCounts(primitive) || WriteSetOrFunction(primitive))
+        if (WriteItemCounts(primitive) || WriteSetOrFunction(primitive) || WriteTextFunction(primitive))
         {
             return true;
         }

@@ -13,9 +13,9 @@ public static class TextMethods
 
     public static FunctionSymbol EndsWith { get; } = Method("ends_with", "suffix");
 
-    public static IReadOnlyList<FunctionSymbol> All { get; } = [Contains, StartsWith, EndsWith];
+    public static IReadOnlyList<FunctionSymbol> All { get; } = [Contains, StartsWith, EndsWith, .. TextFunctions.All];
 
-    public static string List => "'length', 'contains(part)', 'starts_with(prefix)' and 'ends_with(suffix)', and a part is read with 't[a..b]' or 't[i]'";
+    public static string List => "'length', 'contains(part)', 'starts_with(prefix)', 'ends_with(suffix)', " + TextFunctions.List + ", and a part is read with 't[a..b]' or 't[i]'";
 
     public static FunctionSymbol? Find(string name) =>
         All.FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.Ordinal));
@@ -80,6 +80,7 @@ internal sealed partial class FileChecker
         _symbols[call] = method;
         _symbols[callee] = method;
         CheckArguments(call, method, arguments, argumentList);
+        CheckTextToFind(method, arguments);
         return method.ReturnType;
     }
 

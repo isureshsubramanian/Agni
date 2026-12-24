@@ -91,6 +91,11 @@ internal sealed partial class FileChecker
             {
                 CheckRuleStops(child, range, guards, stopped, maths);
             }
+
+            if (EmptyLookGuard(node, guards) is { } look)
+            {
+                stopped(look.Name, look.Guard, false);
+            }
         }
     }
 
@@ -98,7 +103,9 @@ internal sealed partial class FileChecker
     {
         var stops = new List<(TextSpan Span, string Reason, string? Instead, string? Guard)>();
         CheckRuleStops(range.Rule, range, [], (operation, guard, bitsLost) =>
-            stops.Add((operation.Span, bitsLost ? "lose bits in a '<<' and stop the program" : operation.Kind is TokenKind.LessLess or TokenKind.GreaterGreater ? "use a shift count outside 0 to 63 and stop the program" : "overflow or divide by zero and stop the program", null, guard)), maths: true);
+            stops.Add(operation.Kind == TokenKind.Name
+                ? (operation.Span, "look for an empty text in .split() or .replace() and stop the program", guard.Length > 0 ? null : "write the text to look for in quotes, such as \",\"", guard.Length > 0 ? guard : null)
+                : (operation.Span, bitsLost ? "lose bits in a '<<' and stop the program" : operation.Kind is TokenKind.LessLess or TokenKind.GreaterGreater ? "use a shift count outside 0 to 63 and stop the program" : "overflow or divide by zero and stop the program", null, guard)), maths: true);
         foreach (SyntaxNode node in range.Rule.DescendantNodesAndSelf())
         {
             (string Reason, string Instead)? found = node.Kind switch
