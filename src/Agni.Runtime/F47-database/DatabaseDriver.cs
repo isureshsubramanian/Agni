@@ -1,18 +1,229 @@
+using System.Data;
 using System.Data.Common;
+using System.Reflection;
+using System.Runtime.Loader;
+using System.Text.Json;
 
 namespace Agni.Runtime;
 
-public sealed class DatabaseDriver
+public sealed partial class DatabaseDriver
 {
+    private static readonly Dictionary<string, DatabaseDriver> Drivers = new(StringComparer.Ordinal);
+
     private DatabaseDriver(string engine, DbProviderFactory factory) => (Engine, Factory) = (engine, factory);
 
     public string Engine { get; }
 
     public DbProviderFactory Factory { get; }
 
-    public static DatabaseDriver For(string engine) => throw new NotSupportedException();
+    public static DatabaseDriver For(string engine)
+    {
+        lock (Drivers)
+        {
+            if (Drivers.TryGetValue(engine, out DatabaseDriver? driver))
+            {
+                return driver;
+            }
 
-    public static void Use(string engine, DbProviderFactory factory) => throw new NotSupportedException();
+            (string package, string factory) = engine switch
+            {
+                "sqlite" => ("Microsoft.Data.Sqlite", "Microsoft.Data.Sqlite.SqliteFactory"),
+                "postgresql" => ("Npgsql", "Npgsql.NpgsqlFactory"),
+                "sqlserver" => ("Microsoft.Data.SqlClient", "Microsoft.Data.SqlClient.SqlClientFactory"),
+                _ => throw DatabaseErrors.Stop("NotAllowed", "Choose a supported database engine."),
+            };
 
-    public static Task<(DbConnection? Connection, DatabaseFailure? Failure)> Connect(string engine, string? address, CancellationToken cancellationToken) => throw new NotSupportedException();
+            try
+            {
+                var name = new AssemblyName(package);
+                AssemblyLoadContext context = AssemblyLoadContext.GetLoadContext(typeof(DatabaseDriver).Assembly)!;
+                Assembly library = Load(context, name);
+                if (library.GetType(factory, throwOnError: true)!.GetField("Instance")?.GetValue(null) is DbProviderFactory provider)
+                {
+                    return Drivers[engine] = new DatabaseDriver(engine, provider);
+                }
+            }
+            catch (Exception error) when (error is IOException or TypeLoadException or TypeInitializationException or BadImageFormatException)
+            {
+            }
+
+            throw DatabaseErrors.Stop("CannotConnect", $"Install the database driver with agni add {package}.");
+        }
+    }
+
+    private static Assembly Load(AssemblyLoadContext context, AssemblyName name)
+    {
+        try
+        {
+            return context.LoadFromAssemblyName(name);
+        }
+        catch (FileNotFoundException)
+        {
+            string path = Path.Combine(AppContext.BaseDirectory, name.Name + ".dll");
+            return context.LoadFromAssemblyPath(path);
+        }
+    }
+
+    public static void Use(string engine, DbProviderFactory factory)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        lock (Drivers)
+        {
+            Drivers[engine] = new DatabaseDriver(engine, factory);
+        }
+    }
+
+    public static async Task<(DbConnection? Connection, DatabaseFailure? Failure)> Connect(string engine, string? address, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(address))
+            {
+                return (null, new("NoAddress", "Set the database address before connecting."));
+            }
+
+            DatabaseDriver driver = For(engine);
+            string text = driver.Address(address, readOnly: false);
+            return (await driver.OpenConnection(text, cancellationToken).ConfigureAwait(false), null);
+        }
+        catch (Exception error) when (DatabaseErrors.Known(error))
+        {
+            return (null, DatabaseErrors.From(error, cancellationToken, opening: true));
+        }
+    }
+
+    internal string Marker(int number) => Engine == "postgresql" ? $"${number}" : $"@p{number}";
+
+    internal string Address(string address, bool readOnly)
+    {
+        if (Engine == "sqlite")
+        {
+            if (!address.StartsWith("sqlite:", StringComparison.Ordinal) || string.IsNullOrWhiteSpace(address[7..]))
+            {
+                throw DatabaseErrors.Stop("NoAddress", "Write the address as sqlite: followed by the path of the database file.");
+            }
+
+            string file = address[7..];
+            if (file.StartsWith("//", StringComparison.Ordinal) || file.StartsWith(@"\\", StringComparison.Ordinal)
+                || file.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+            {
+                throw DatabaseErrors.Stop("NoAddress", "Use a local SQLite database file path.");
+            }
+
+            return Text(("Data Source", file), ("Mode", readOnly ? "ReadOnly" : "ReadWrite"), ("Foreign Keys", true));
+        }
+
+        if (!Uri.TryCreate(address, UriKind.Absolute, out Uri? uri) || uri.Scheme != Engine || uri.Host.Length == 0
+            || uri.UserInfo.Split(':') is not [string user, string password] || uri.AbsolutePath.TrimStart('/').Length == 0
+            || uri.Query.Length != 0 || uri.Fragment.Length != 0)
+        {
+            throw DatabaseErrors.Stop("NoAddress", $"Write the address as {Engine}://user:password@host:port/database.");
+        }
+
+        string database = Uri.UnescapeDataString(uri.AbsolutePath.TrimStart('/'));
+        user = Uri.UnescapeDataString(user);
+        password = Uri.UnescapeDataString(password);
+        if (Engine == "postgresql")
+        {
+            List<(string, object)> parts =
+            [
+                ("Host", uri.IdnHost), ("Port", uri.Port > 0 ? uri.Port : 5432), ("Database", database),
+                ("Username", user), ("Password", password), ("SSL Mode", uri.IsLoopback ? "Prefer" : "VerifyFull"),
+                ("Maximum Pool Size", 20), ("Max Auto Prepare", 100), ("Auto Prepare Min Usages", 2), ("Include Error Detail", false),
+            ];
+            if (readOnly)
+            {
+                parts.Add(("Options", "-c default_transaction_read_only=on"));
+            }
+
+            return Text([.. parts]);
+        }
+
+        return Text(("Data Source", $"{uri.Host},{(uri.Port > 0 ? uri.Port : 1433)}"), ("Initial Catalog", database),
+            ("User ID", user), ("Password", password), ("Encrypt", "True"), ("Trust Server Certificate", uri.IsLoopback),
+            ("Connect Retry Count", 0), ("Max Pool Size", 20));
+    }
+
+    private string Text(params (string Key, object Value)[] parts)
+    {
+        DbConnectionStringBuilder builder = Factory.CreateConnectionStringBuilder() ?? new();
+        foreach ((string key, object value) in parts)
+        {
+            builder[key] = value;
+        }
+
+        return builder.ConnectionString;
+    }
+
+    internal async Task<DbConnection> OpenConnection(string text, CancellationToken stop)
+    {
+        DbConnection connection = Factory.CreateConnection() ?? throw new InvalidOperationException();
+        try
+        {
+            connection.ConnectionString = text;
+            await connection.OpenAsync(stop).ConfigureAwait(false);
+            stop.ThrowIfCancellationRequested();
+            return connection;
+        }
+        catch
+        {
+            await DatabaseErrors.Dispose(connection).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    internal DbParameter Parameter(string name, object? value)
+    {
+        DbParameter parameter = Factory.CreateParameter() ?? throw new InvalidOperationException();
+        if (Engine != "postgresql")
+        {
+            parameter.ParameterName = name;
+        }
+
+        if (Engine == "sqlite" && value is bool flag)
+        {
+            value = flag ? 1L : 0L;
+        }
+
+        if (Engine != "postgresql" && value is long[] or string[])
+        {
+            value = JsonSerializer.Serialize(value);
+            parameter.DbType = DbType.String;
+            if (Engine == "sqlserver")
+            {
+                parameter.Size = -1;
+            }
+        }
+        else if (Engine == "sqlserver" && value is string text)
+        {
+            parameter.DbType = DbType.String;
+            parameter.Size = text.Length <= 4000 ? 4000 : -1;
+        }
+
+        parameter.Value = value ?? DBNull.Value;
+        return parameter;
+    }
+
+    internal CancellationTokenRegistration Interrupt(DbConnection connection, int seconds, CancellationToken stop)
+    {
+        if (Engine != "sqlite")
+        {
+            return default;
+        }
+
+        Type type = connection.GetType();
+        type.GetProperty("DefaultTimeout")?.SetValue(connection, seconds);
+        if (type.GetProperty("Handle")?.GetValue(connection) is not { } handle)
+        {
+            return default;
+        }
+
+        MethodInfo? interrupt = handle.GetType().Assembly.GetType("SQLitePCL.raw")?.GetMethod("sqlite3_interrupt");
+        if (interrupt is null)
+        {
+            throw DatabaseErrors.Stop("CannotConnect", "Install the SQLite driver with agni add Microsoft.Data.Sqlite.");
+        }
+
+        return stop.Register(() => interrupt.Invoke(null, [handle]));
+    }
 }

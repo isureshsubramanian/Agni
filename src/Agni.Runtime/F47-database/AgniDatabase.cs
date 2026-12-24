@@ -1,3 +1,6 @@
+using System.Data.Common;
+using System.Diagnostics;
+
 namespace Agni.Runtime;
 
 public sealed class DatabaseFailure(string kind, string message)
@@ -97,29 +100,208 @@ public sealed class DatabaseOpening(AgniDatabase? database, DatabaseFailure? fai
     public AgniDatabase Database => database ?? throw new InvalidOperationException("The database was not opened.");
 }
 
-public sealed class AgniDatabase
+public sealed partial class AgniDatabase
 {
+    private static readonly SemaphoreSlim Opening = new(1);
+    private static AgniDatabase? opened;
+    private readonly Session session;
+    private readonly Binding? binding;
+    private readonly string user;
+    private readonly int seconds;
+
+    private AgniDatabase(Session session, Binding? binding = null, string user = "", int seconds = 30)
+    {
+        this.session = session;
+        this.binding = binding;
+        this.user = user;
+        this.seconds = seconds;
+    }
+
     public static bool ForTests { get; set; }
 
-    public static Task<DatabaseOpening> Open(string engine, string description) => throw new NotSupportedException();
+    public static async Task<DatabaseOpening> Open(string engine, string description)
+    {
+        await Opening.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (opened is not null)
+            {
+                return (opened.session.Outer is not null) == ForTests
+                    ? new(opened, null)
+                    : new(null, new("NotAllowed", "Open the database in the intended mode before running commands."));
+            }
 
-    public static Task EndTest() => throw new NotSupportedException();
+            bool testing = ForTests;
+            string variable = testing ? "DATABASE_TEST_URL" : "DATABASE_URL";
+            string? address = Environment.GetEnvironmentVariable(variable);
+            if (string.IsNullOrWhiteSpace(address)
+                || testing && address.Equals(Environment.GetEnvironmentVariable("DATABASE_URL"), StringComparison.Ordinal))
+            {
+                return new(null, new("NoAddress", testing ? "Set DATABASE_TEST_URL to a separate test database." : "Set DATABASE_URL to the database address."));
+            }
 
-    public AgniDatabase ForUser(string user) => throw new NotSupportedException();
+            if (!SavedDatabase.TryRead(description, engine, out SavedDatabase? saved))
+            {
+                return new(null, StructureChanged());
+            }
 
-    public AgniDatabase WithLimit(long seconds) => throw new NotSupportedException();
+            using var clock = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            (DbConnection? connection, DatabaseFailure? failure) = await ConnectForOpen(engine, address, clock.Token).ConfigureAwait(false);
+            if (connection is null)
+            {
+                return new(null, failure);
+            }
 
-    public Task<DatabaseAnswer> Read(DatabaseCommand command, DatabaseValues values, long most) => throw new NotSupportedException();
+            bool keepConnection = false;
+            try
+            {
+                DatabaseDriver driver = DatabaseDriver.For(engine);
+                if (!await CheckStructure(driver, connection, saved, clock.Token).ConfigureAwait(false))
+                {
+                    return new(null, StructureChanged());
+                }
 
-    public Task<DatabaseAnswer> Change(DatabaseCommand command, DatabaseValues values, long most) => throw new NotSupportedException();
+                try
+                {
+                    string writes = driver.Address(address, readOnly: false);
+                    string reads = driver.Address(address, readOnly: true);
+                    DbTransaction? outer = null;
+                    if (testing)
+                    {
+                        outer = await BeginOuter(driver, connection, clock.Token).ConfigureAwait(false);
+                    }
 
-    public Task<DatabaseAnswer> ChangeRead(DatabaseCommand command, DatabaseValues values, long most) => throw new NotSupportedException();
+                    opened = new(new Session(driver, writes, reads, testing ? connection : null, outer));
+                    keepConnection = testing;
+                    return new(opened, null);
+                }
+                catch (Exception error) when (DatabaseErrors.Known(error))
+                {
+                    return new(null, DatabaseErrors.From(error, clock.Token, opening: true));
+                }
+            }
+            finally
+            {
+                if (!keepConnection)
+                {
+                    await DatabaseErrors.Dispose(connection).ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            Opening.Release();
+        }
+    }
 
-    public Task<DatabaseAnswer> ChangeMany(DatabaseCommand command, DatabaseValues rows, long most) => throw new NotSupportedException();
+    private static Task<(DbConnection? Connection, DatabaseFailure? Failure)> ConnectForOpen(string engine, string address, CancellationToken stop) =>
+        engine == "sqlite" ? Task.Run(() => DatabaseDriver.Connect(engine, address, stop)) : DatabaseDriver.Connect(engine, address, stop);
 
-    public Task<DatabaseOpening> Begin() => throw new NotSupportedException();
+    private static Task<bool> CheckStructure(DatabaseDriver driver, DbConnection connection, SavedDatabase saved, CancellationToken stop)
+    {
+        if (saved.Commands.Count == 0)
+        {
+            return Task.FromResult(true);
+        }
 
-    public Task<DatabaseAnswer> Save() => throw new NotSupportedException();
+        async Task<bool> Work()
+        {
+            using var interrupt = driver.Interrupt(connection, 30, stop);
+            foreach (SavedCommand command in saved.Commands)
+            {
+                (DatabaseShape? shape, DatabaseFailure? problem) = await DatabaseStructure.Describe(
+                    connection, driver.Engine, command.Sent, command.IsChange, command.Values.Length, stop).ConfigureAwait(false);
+                if (problem is not null || shape is null || !command.Matches(shape))
+                {
+                    return false;
+                }
+            }
 
-    public Task<DatabaseAnswer> Undo() => throw new NotSupportedException();
+            return true;
+        }
+
+        return driver.Engine == "sqlite" ? Task.Run(Work) : Work();
+    }
+
+    private static Task<DbTransaction> BeginOuter(DatabaseDriver driver, DbConnection connection, CancellationToken stop)
+    {
+        async Task<DbTransaction> Work()
+        {
+            using var interrupt = driver.Interrupt(connection, 30, stop);
+            return await connection.BeginTransactionAsync(stop).ConfigureAwait(false);
+        }
+
+        return driver.Engine == "sqlite" ? Task.Run(Work) : Work();
+    }
+
+    public static async Task EndTest()
+    {
+        await Opening.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (opened?.session.Outer is not null)
+            {
+                Session current = opened.session;
+                opened = null;
+                await current.EndTest().ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            Opening.Release();
+        }
+    }
+
+    public AgniDatabase ForUser(string user) => new(session, binding, user, seconds);
+
+    public AgniDatabase WithLimit(long seconds) => new(session, binding, user, (int)Math.Clamp(seconds, 1, int.MaxValue / 1000));
+
+    public Task<DatabaseAnswer> Read(DatabaseCommand command, DatabaseValues values, long most) =>
+        Run(command, values, most, reads: true, changes: false, many: false);
+
+    public Task<DatabaseAnswer> Change(DatabaseCommand command, DatabaseValues values, long most) =>
+        Run(command, values, most, reads: false, changes: true, many: false);
+
+    public Task<DatabaseAnswer> ChangeRead(DatabaseCommand command, DatabaseValues values, long most) =>
+        Run(command, values, most, reads: true, changes: true, many: false);
+
+    public Task<DatabaseAnswer> ChangeMany(DatabaseCommand command, DatabaseValues rows, long most) =>
+        Run(command, rows, most, reads: false, changes: true, many: true);
+
+    private string Engine => session.Driver.Engine;
+
+    private static DatabaseFailure StructureChanged() => new("StructureChanged", "The database structure changed. Run agni database check again.");
+
+    private static DatabaseFailure NotAllowed() => new("NotAllowed", "Start a new transaction on the open database.");
+
+    private static DatabaseAnswer Failure(DatabaseFailure failure) => new() { Failure = failure };
+
+    private async Task<T> Timed<T>(Func<CancellationToken, Task<T>> work, Func<DatabaseFailure, T> failure)
+    {
+        TimeSpan limit = TimeSpan.FromSeconds(seconds);
+        if (binding is { } bound)
+        {
+            TimeSpan left = bound.Limit - Stopwatch.GetElapsedTime(bound.Started);
+            limit = left < limit ? left : limit;
+        }
+
+        using var clock = new CancellationTokenSource();
+        if (limit <= TimeSpan.Zero)
+        {
+            clock.Cancel();
+        }
+        else
+        {
+            clock.CancelAfter(limit);
+        }
+
+        try
+        {
+            return Engine == "sqlite" ? await Task.Run(() => work(clock.Token)).ConfigureAwait(false) : await work(clock.Token).ConfigureAwait(false);
+        }
+        catch (Exception error) when (DatabaseErrors.Known(error))
+        {
+            return failure(DatabaseErrors.From(error, clock.Token));
+        }
+    }
 }
