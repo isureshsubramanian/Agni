@@ -57,6 +57,8 @@ public sealed record CoreDatabaseCall(CoreDatabaseAction Action, SqlCommandText?
     : CoreExpression(Type, Span)
 {
     public IReadOnlyList<DatabaseField> Fields { get; init; } = [];
+
+    public IReadOnlyList<CoreExpression> Parts => [.. new[] { Database, Values, Most }.OfType<CoreExpression>()];
 }
 
 public sealed record CoreDatabaseValue(CoreDatabasePart Part, IReadOnlyList<CoreExpression> Arguments, CoreType Type, TextSpan Span)

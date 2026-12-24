@@ -55,6 +55,8 @@ public sealed class CheckedFile
 
     internal IReadOnlySet<FunctionSymbol> DatabaseUsers { get; init; } = new HashSet<FunctionSymbol>();
 
+    public DatabaseSettings? DatabaseSettings { get; init; }
+
     public string? ModuleName { get; internal set; }
 
     internal PackageContractModule? PackageContract { get; set; }

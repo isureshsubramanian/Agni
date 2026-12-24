@@ -1,3 +1,4 @@
+using Agni.Semantics;
 using Agni.Syntax;
 
 namespace Agni.Core;
@@ -9,6 +10,11 @@ internal sealed partial class FunctionLowerer
         if (TryLowerParallel(expression, operand, into, out CoreExpression parallel))
         {
             return parallel;
+        }
+
+        if (_file.DatabaseCalls.TryGetValue(Unwrap(operand), out DatabaseCall? database))
+        {
+            return LowerDatabaseCall(expression, Unwrap(operand), database, into);
         }
 
         CoreExpression call = Compute(operand, into);

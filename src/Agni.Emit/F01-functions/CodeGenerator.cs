@@ -203,6 +203,10 @@ public static class CodeGenerator
         CoreTypeKind.Function => DelegateOf(type),
         CoreTypeKind.Started => AsyncCode.StartedOf(type),
         CoreTypeKind.Captures => ClrType.ArrayOf(ClrType.FromPrimitive(System.Reflection.Metadata.PrimitiveTypeCode.Object)),
+        CoreTypeKind.Database => DatabaseCode.Database,
+        CoreTypeKind.DatabaseOpening => DatabaseCode.Opening,
+        CoreTypeKind.DatabaseAnswer => DatabaseCode.Answer,
+        CoreTypeKind.DatabaseValues => DatabaseCode.Values,
         _ => ClrType.Void,
     };
 }

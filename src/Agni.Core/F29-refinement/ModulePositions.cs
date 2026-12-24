@@ -124,6 +124,13 @@ internal sealed class ModulePositions(int offset, TextSpan? place = null)
                 CoreIsCase test => test with { Value = Expression(test.Value) },
                 CoreGetField field => field with { Value = Expression(field.Value) },
                 CoreForeignCall call => call with { Arguments = Expressions(call.Arguments) },
+                CoreDatabaseCall call => call with
+                {
+                    Database = call.Database is { } database ? Expression(database) : null,
+                    Values = call.Values is { } values ? Expression(values) : null,
+                    Most = call.Most is { } most ? Expression(most) : null,
+                },
+                CoreDatabaseValue value => value with { Arguments = Expressions(value.Arguments) },
                 CoreAwait wait => wait with { Call = Expression(wait.Call) },
                 CoreFunctionValue value => value with { Captures = value.Captures is { } captured ? Expression(captured) : null },
                 _ => throw new InvalidOperationException("Unknown core expression " + expression.GetType().Name),
