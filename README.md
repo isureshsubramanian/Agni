@@ -377,9 +377,13 @@ This is what the hunt tried, on a build of 1.1.3 with some later work in it:
 | Broken code the compiler must refuse | 18,815 programs | 4 ways a wrong program was accepted, 2 kinds of internal error |
 | Getting round an approval | about 60 ways to weaken a promise | bypasses, and lost or overwritten files |
 
-The other four causes came from the targeted attack above and from the work on the fixes. Before
-each of the main fixes, a script tried to break the same area in related ways. It ran once before
-the fix and once after.
+The text functions, new in 1.2.0, got their own attack before release: 600,000 random cases and
+14,640 random functions with promises, on macOS, Linux and Windows. It found no wrong result and
+no wrong `Proved`, only an odd-looking example input, which is fixed.
+
+Of the ten causes, the other four came from the targeted attack above and from the work on the
+fixes. Before each of the main fixes, a script tried to break the same area in related ways. It
+ran once before the fix and once after.
 
 **What this does not show.** Finding no mistake is not a proof that there is none. This hunt did
 not cover calls from C#, promises imported from library packages, programs of several files, or
