@@ -15,7 +15,7 @@
   </PropertyGroup>
   <!-- Packages (D-504). The one version of Agni, Agni.Runtime and Agni.Sdk; the release workflow passes the tag's version instead. -->
   <PropertyGroup>
-    <Version>1.1.4</Version>
+    <Version>1.2.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
