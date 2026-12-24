@@ -169,6 +169,11 @@ public static partial class GeneratedTests
         string? twinSource = simple is null ? null : program.SourceAt(function.Span).Path;
         GeneratedFunctionReport Skip(string reason) => new(name, GeneratedOutcome.NotTested, promises, 0, 0, reason) { TwinSource = twinSource };
 
+        if (reach.UsesDatabase(function.Name))
+        {
+            return Skip(DatabaseUse.NotRun);
+        }
+
         if (simple is not null && (TwinReplay.Unsupported(simple, reach) is { } ||
             !TwinReplay.SupportsReturnEquality(program, function)
             || function.Parameters.Any(p => p.Kind == CoreLocalKind.MutParameter && !TwinReplay.SupportsEquality(program, p.Type))))
@@ -189,7 +194,7 @@ public static partial class GeneratedTests
         if (reach.Reaches(function.Name) || function.Promises.Concat(function.InheritedPromises)
             .Any(p => p.Kind == CorePromiseKind.Requires && reach.Reaches(p.Helper)))
         {
-            return Skip("it calls .NET, directly or through another function, and such a call may change things outside the program");
+            return Skip(reach.Why(function.Name));
         }
 
         foreach (CoreLocal parameter in function.Parameters)

@@ -80,6 +80,8 @@ internal static class CoreWalk
                 CoreGetField field => [field.Value],
                 CoreForeignCall foreign => foreign.Arguments,
                 CoreAwait awaited => [awaited.Call],
+                CoreDatabaseCall call => DatabaseUse.Parts(call),
+                CoreDatabaseValue value => value.Arguments,
                 CoreFunctionValue { Captures: { } captures } => [captures],
                 _ => [],
             };
@@ -190,7 +192,7 @@ internal sealed class ProgramFacts
                         break;
                     case CorePrimitive { Operation: CoreOperation.CallValue or CoreOperation.SequenceToList or CoreOperation.KeeperMake
                         or CoreOperation.KeeperGet or CoreOperation.KeeperSet or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave }:
-                    case CoreForeignCall or CoreAwait:
+                    case CoreForeignCall or CoreAwait or CoreDatabaseCall or CoreDatabaseValue:
                         steady = false;
                         break;
                     case CoreInterfaceCall through:

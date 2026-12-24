@@ -71,12 +71,17 @@ public static class WrongVersions
             return Finish();
         }
 
+        string coreName = SpecCopies.CoreName(program, name);
+        if (program.FindFunction(coreName) is { } written && WrongVersionInputs.DatabaseReason(program, written) is { } database)
+        {
+            return Finish(database);
+        }
+
         if (Unsupported(syntax) is { } unsupported)
         {
             return Finish(unsupported);
         }
 
-        string coreName = SpecCopies.CoreName(program, name);
         if (program.FindFunction(coreName) is not { } function)
         {
             return Finish("the function has no runnable body");

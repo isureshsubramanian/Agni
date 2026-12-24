@@ -41,6 +41,12 @@ public static class CodeGenTests
             return Outcome.Failed<ProgramWriter>(string.Join(" ", readVariable.Problems));
         }
 
+        Outcome<MethodTarget> databaseStart = DatabaseTestCode.FindStart(catalog);
+        if (!databaseStart.Succeeded)
+        {
+            return Outcome.Failed<ProgramWriter>(string.Join(" ", databaseStart.Problems));
+        }
+
         var writer = new ProgramWriter(catalog, profile, programName, new Version(1, 0, 0, 0));
         var classes = new Dictionary<string, ClassWriter>(StringComparer.Ordinal);
         IReadOnlyDictionary<string, SourceFile> sources = program.Modules?.Sources
@@ -101,6 +107,7 @@ public static class CodeGenTests
 
         MethodWriter entry = type.DefineMethod("Main", ClrType.ExitCode, []);
         LocalSlot selected = entry.DeclareLocal(ClrType.AgniText, null);
+        entry.Call(databaseStart.Value);
         entry.LoadText(SelectorVariable);
         entry.Call(readVariable.Value);
         entry.StoreLocal(selected);

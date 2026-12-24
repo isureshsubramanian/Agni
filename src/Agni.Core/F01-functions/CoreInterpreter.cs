@@ -59,7 +59,8 @@ public static partial class CoreInterpreter
     {
         ArgumentNullException.ThrowIfNull(program);
         CoreFunction test = program.FindTest(testName) ?? throw new ArgumentException($"There is no test named '{testName}'.", nameof(testName));
-        return RunAsync(program, test, [], output, limits, isMain: false, observeEnsures: false, cancellationToken);
+        return Agni.Runtime.DatabaseTests.InTestAsync(
+            () => RunAsync(program, test, [], output, limits, isMain: false, observeEnsures: false, cancellationToken), cancellationToken);
     }
 
     public static Task<CoreRunResult> CallAsync(

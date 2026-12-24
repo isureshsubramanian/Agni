@@ -1,4 +1,5 @@
 using Agni.Core;
+using Agni.Obligations;
 
 namespace Agni.Fallbacks;
 
@@ -6,18 +7,36 @@ internal sealed class ForeignReach
 {
     private readonly Dictionary<string, CoreFunction> _functions;
 
+    public const string DotnetReason = "it calls .NET, directly or through another function, and such a call may change things outside the program";
+
     private readonly CoreProgram _program;
+
+    private readonly DatabaseUse _databases;
     private readonly Dictionary<string, Uses> _direct = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _known = new(StringComparer.Ordinal);
 
     public ForeignReach(CoreProgram program)
     {
         _program = program;
+        _databases = DatabaseUse.Of(program);
         _functions = program.Functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
     }
 
+    public bool UsesDatabase(string name) => _databases.Uses(name);
+
+    public string Why(string name) => UsesDatabase(name) ? DatabaseUse.NotRun : DotnetReason;
+
+    public bool UsesDatabase(CoreFunction test) => _databases.UsedBy(test);
+
+    public string WhyFromTest(CoreFunction test) => UsesDatabase(test) ? DatabaseUse.NotRun : DotnetReason;
+
     public bool Reaches(string name)
     {
+        if (UsesDatabase(name))
+        {
+            return true;
+        }
+
         if (_known.TryGetValue(name, out bool known))
         {
             return known;
@@ -75,6 +94,11 @@ internal sealed class ForeignReach
 
     public bool ReachesFromTest(CoreFunction test)
     {
+        if (UsesDatabase(test))
+        {
+            return true;
+        }
+
         Uses uses = Walk(test.Body);
         if (uses.Foreign)
         {
@@ -222,7 +246,7 @@ internal sealed class ForeignReach
     {
         switch (expression)
         {
-            case CoreForeignCall:
+            case CoreForeignCall or CoreDatabaseCall or CoreDatabaseValue:
                 return true;
             case CoreInterfaceCall dispatch:
                 uses.Calls.AddRange(_program.InterfaceImplementations.Where(pair =>

@@ -14,6 +14,7 @@ internal sealed record TwinRun(CoreRunResult Fast, CoreRunResult Simple, string?
 internal static class TwinReplay
 {
     public static string? Unsupported(CoreFunction simple, ForeignReach reach) =>
+        reach.UsesDatabase(simple.Name) ? "the simple function uses a database" :
         simple.IsAsync ? "it is an async fn" :
         simple.IsSequence && simple.Parameters.Any(static p => p.Kind == CoreLocalKind.MutParameter) ? "it returns a sequence and changes a mut parameter" :
         reach.Reaches(simple.Name) ? "the simple function can call .NET" :

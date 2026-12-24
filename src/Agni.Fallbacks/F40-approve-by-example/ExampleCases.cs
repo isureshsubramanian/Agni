@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Agni.Core;
+using Agni.Obligations;
 using Agni.Runtime;
 
 namespace Agni.Fallbacks;
@@ -262,6 +263,11 @@ public static class ExampleCases
             return "it works for any type, and inputs for a type parameter are not generated yet";
         }
 
+        if (reach.UsesDatabase(function.Name))
+        {
+            return DatabaseUse.NotRun;
+        }
+
         if (function.IsAsync)
         {
             return "it is an async fn, and examples for async functions are not built yet";
@@ -279,7 +285,7 @@ public static class ExampleCases
 
         if (reach.Reaches(function.Name))
         {
-            return "it calls .NET, directly or through another function, and such a call may change things outside the program";
+            return ForeignReach.DotnetReason;
         }
 
         if (ResultUnsupported(function.ReturnType, program) is { } result)
@@ -301,6 +307,7 @@ public static class ExampleCases
     private static string? ResultUnsupported(CoreType type, CoreProgram program) =>
         type.IsData && program.FindDataType(type.Name) is { Origin: CoreDataOrigin.ForeignError }
             ? "a ForeignError comes only from .NET, so it is not shown in examples"
+            : ValueMaker.IsDatabaseError(type, program) ? "a DbError comes only from a database, so it is not shown in examples"
             : null;
 
     internal static async Task<bool> MeetsAsync(CoreProgram program, (CoreFunction Helper, bool Inherited)[] requires, object[] values, CoreRunLimits limits, WrongVersionRun? run, CancellationToken cancellationToken)
