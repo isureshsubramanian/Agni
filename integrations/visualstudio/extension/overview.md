@@ -42,6 +42,13 @@ Verdicts are shown for saved files; they hide while a file has unsaved changes.
 
 ## What's new
 
+### 0.1.4
+
+- Now includes Agni 1.4.0, which reads and writes JSON with `from_json` and `to_json`. They are suggested as you type and no longer marked as mistakes.
+- Suggests `JsonError` and `JsonProblem`, and after a dot their parts: `kind`, `problems`, `place` and `message`.
+- JSON names such as `json "itemId"` and `as text` have their own colour.
+- Programs you run from the editor write long lists of records as JSON faster than Agni 1.4.0 does.
+
 ### 0.1.3
 
 - Now includes Agni 1.3.0, with database access for SQLite, PostgreSQL and SQL Server.

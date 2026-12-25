@@ -15,6 +15,14 @@ internal static class MistakeTests
         await editor.WaitForDiagnosticsAsync("b.agni", ["12 AGNI2001"], cancellationToken).ConfigureAwait(false);
         await editor.ChangeAsync("b.agni", text, cancellationToken).ConfigureAwait(false);
         await editor.WaitForDiagnosticsAsync("b.agni", [], cancellationToken).ConfigureAwait(false);
+
+        const string Json = "record Order {\n    item_id: Int json \"itemId\"\n    note: Text?\n}\n\nfn read(body: Text) -> Result<Order, JsonError> {\n    return from_json(body, most: 5)\n}\n\nfn write(order: Order) -> Result<Text, JsonError> {\n    return to_json(order)\n}\n";
+        await editor.OpenAsync("json.agni", cancellationToken, Json).ConfigureAwait(false);
+        await editor.WaitForDiagnosticsAsync("json.agni", [], cancellationToken).ConfigureAwait(false);
+        await editor.ChangeAsync("json.agni", Json.Replace("return from_json(body, most: 5)", "let order = from_json(body)\n    return read(body)", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+        await editor.WaitForDiagnosticsAsync("json.agni", ["7 AGNI3800"], cancellationToken).ConfigureAwait(false);
+        await editor.ChangeAsync("json.agni", Json, cancellationToken).ConfigureAwait(false);
+        await editor.WaitForDiagnosticsAsync("json.agni", [], cancellationToken).ConfigureAwait(false);
     }
 
     [Test]

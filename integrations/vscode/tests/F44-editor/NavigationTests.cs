@@ -70,6 +70,21 @@ internal static class NavigationTests
             JsonNode? found = await shop.RequestAsync("textDocument/completion", shop.At("main.agni", program, place), cancellationToken).ConfigureAwait(false);
             Check.SameItems(expected, found!.AsArray().Select(static item => (string)item!["label"]!), place);
         }
+
+        const string Read = "fn read(body: Text) -> Result<List<Int>, JsonError> {\n    return from_json(body)\n}\n\nfn told(error: JsonError) {\n    ";
+        foreach ((string line, bool only, string[] expected) in new (string, bool, string[])[]
+        {
+            ("let k = error.|", true, ["kind", "problems"]),
+            ("for problem in error.problems {\n        print(problem.|)\n    }", true, ["place", "message"]),
+            ("let q = |1", false, ["from_json", "to_json", "JsonError", "JsonProblem"]),
+        })
+        {
+            string text = Read + line.Replace("|", string.Empty, StringComparison.Ordinal) + "\n}\n";
+            await editor.ChangeAsync("main.agni", text, cancellationToken).ConfigureAwait(false);
+            JsonNode? found = await editor.RequestAsync("textDocument/completion", editor.At("main.agni", text, line), cancellationToken).ConfigureAwait(false);
+            string[] labels = [.. found!.AsArray().Select(static item => (string)item!["label"]!)];
+            Check.SameItems(expected, only ? labels : labels.Intersect(expected), line);
+        }
     }
 
     [Test]

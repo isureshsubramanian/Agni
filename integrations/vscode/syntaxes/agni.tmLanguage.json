@@ -32,6 +32,9 @@
           "include": "#transaction"
         },
         {
+          "include": "#json"
+        },
+        {
           "include": "#keyword"
         },
         {
@@ -250,6 +253,10 @@
       "match": "\\b(transaction)(?=\\s+[A-Za-z_][A-Za-z0-9_]*\\s*\\{)",
       "name": "keyword.control.agni"
     },
+    "json": {
+      "match": "\\bjson(?=\\s+\")|\\bas\\s+text\\b",
+      "name": "storage.modifier.agni"
+    },
     "keyword": {
       "patterns": [
         {
@@ -294,7 +301,7 @@
       "patterns": [
         {
           "name": "support.type.agni",
-          "match": "\\b(?:Int|Float|Bool|Text|Byte|Nothing|List|Map|Set|Seq|Result|ForeignError|Database|DbError)\\b"
+          "match": "\\b(?:Int|Float|Bool|Text|Byte|Nothing|List|Map|Set|Seq|Result|ForeignError|Database|DbError|JsonError|JsonProblem)\\b"
         },
         {
           "name": "entity.name.type.agni",
