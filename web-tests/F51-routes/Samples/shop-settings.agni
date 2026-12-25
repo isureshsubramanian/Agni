@@ -1,0 +1,35 @@
+// === shared
+type Port = Int where value >= 1 and value <= 65535
+
+record ShopSettings {
+    shx_name: Text
+    shx_port: Port
+}
+
+choice Role {
+    Manager
+}
+
+// Gives the number of open doors.
+get "/doors" access Manager
+fn doors() -> Int {
+    return 1
+}
+
+// === unwrapped
+async fn main() {
+    let settings: ShopSettings = read_settings().unwrap()
+    print(settings.shx_name)
+    await serve()
+}
+// === handled
+async fn main() {
+    let read: Result<ShopSettings, SettingsError> = read_settings()
+    match read {
+        Ok(settings) => {
+            print(settings.shx_name)
+            await serve()
+        }
+        Err(problem) => print("{problem}")
+    }
+}

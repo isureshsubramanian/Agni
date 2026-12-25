@@ -382,6 +382,7 @@ internal sealed partial class FileChecker
                         : DatabaseFunctions.Contains(callee) ? "uses the database"
                         : ReferenceEquals(callee, WebValueFunctions.Now) ? "reads the clock with 'now()'"
                         : SettingsFunctions.Contains(callee) ? "reads the machine's settings with 'read_settings()'"
+                        : WebSiteNames.IsServe(callee) ? "starts the web server with 'serve'"
                         : callee.Foreign is not null ? $"calls the .NET method '{callee.Name}' through 'foreign', which Agni cannot look into"
                         : effects.TryGetValue(callee, out string? inner) ? $"calls '{callee.Name}', which {inner}"
                         : null;

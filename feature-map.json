@@ -90,6 +90,7 @@
     "skills/agni/DATABASE.md": ["F05-agentkit", "F47-database"],
     "skills/agni/JSON.md": ["F05-agentkit", "F48-json"],
     "skills/agni/WEB.md": ["F05-agentkit", "F51-routes"],
+    "skills/agni/WEB-ERRORS.md": ["F05-agentkit", "F51-routes"],
     "skills/agni/PROOFS.md": ["F05-agentkit", "F25-float-text", "F30-keepers", "F31-parallel", "F32-spec-quality", "F39-weak-spots", "F41-second-opinion", "F27-interfaces", "F29-refinement", "F35-libraries", "F36-cache", "F24-bits-nonlinear"],
     "skills/agni/PROOF-MESSAGES.md": ["F05-agentkit", "F25-float-text", "F30-keepers", "F31-parallel", "F32-spec-quality", "F39-weak-spots", "F41-second-opinion", "F27-interfaces", "F29-refinement", "F35-libraries", "F36-cache", "F24-bits-nonlinear", "F46-text-functions"],
     "skills/agni/ERRORS.md": ["F05-agentkit", "F25-float-text", "F30-keepers", "F31-parallel", "F32-spec-quality", "F33-audit-explain", "F41-second-opinion", "F28-sequences", "F27-interfaces", "F29-refinement", "F34-nuget-build", "F35-libraries", "F36-cache", "F37-agent", "F46-text-functions"],

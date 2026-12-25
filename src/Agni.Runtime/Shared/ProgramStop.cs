@@ -42,10 +42,11 @@ public static class ProgramStop
             StopKind.ValueContainsItself => "a value contains itself",
             StopKind.ValueTooDeep => "a value is nested too deeply",
             StopKind.NotText => "a .NET object cannot be turned into text",
+            StopKind.ServerNotStarted => "the web server cannot start",
             StopKind.CallsTooDeep => "out of stack: calls nested too deep",
             _ => "unknown failure",
         };
-        string middle = string.IsNullOrEmpty(details) ? string.Empty : (kind == StopKind.UnwrappedFailure ? ": " + DataText.OneLine(details) : " in " + details);
+        string middle = string.IsNullOrEmpty(details) ? string.Empty : (kind is StopKind.UnwrappedFailure or StopKind.ServerNotStarted ? ": " + DataText.OneLine(details) : " in " + details);
         return Prefix + phrase + middle + " at " + location + "\n";
     }
 

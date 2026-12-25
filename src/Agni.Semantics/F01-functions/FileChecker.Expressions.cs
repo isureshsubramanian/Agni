@@ -851,6 +851,10 @@ internal sealed partial class FileChecker
 
         ReportMemberCalledFromInline(call, function);
         CheckAwaitedCall(call, function);
+        if (WebSiteNames.IsServe(function))
+        {
+            return CheckServeCall(call, arguments, token);
+        }
 
         if (NamedProperties.IsProperty(function) || function == BuiltIns.Sort)
         {

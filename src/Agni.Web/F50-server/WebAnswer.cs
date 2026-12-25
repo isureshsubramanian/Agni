@@ -7,4 +7,5 @@ public sealed record WebAnswer(
     string? At = null,
     string? RedirectTo = null,
     Func<Stream, CancellationToken, Task>? Stream = null,
-    string? Name = null);
+    string? Name = null,
+    string? JsonText = null);

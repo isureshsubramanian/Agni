@@ -45,13 +45,15 @@ internal static class KitFiles
 
     public static string ErrorsPath => Path.Combine(SkillFolder, "ERRORS.md");
 
+    public static string WebErrorsPath => Path.Combine(SkillFolder, "WEB-ERRORS.md");
+
     public static string DatabasePath => Path.Combine(SkillFolder, "DATABASE.md");
 
     public static string JsonPath => Path.Combine(SkillFolder, "JSON.md");
 
     public static string WebPath => Path.Combine(SkillFolder, "WEB.md");
 
-    public static IReadOnlyList<string> TextPaths => [SkillPath, LanguagePath, DatabasePath, JsonPath, WebPath, ProofsPath, ProofMessagesPath, ErrorsPath];
+    public static IReadOnlyList<string> TextPaths => [SkillPath, LanguagePath, DatabasePath, JsonPath, WebPath, ProofsPath, ProofMessagesPath, ErrorsPath, WebErrorsPath];
 
     public const int MostLinesPerTextFile = 800;
 

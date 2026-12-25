@@ -8,13 +8,21 @@ public static partial class CoreLowering
     internal static IReadOnlyList<CoreRoute> Numbered(IEnumerable<CoreRoute> routes) =>
         [.. routes.Select(static (route, number) => route with { Shape = route.Shape with { Number = number } })];
 
-    private static List<CoreRoute> LowerRoutes(CheckedFile file, CoreNames names) =>
-        [.. file.Routes.Select(route => new CoreRoute(
-            names.Function(route.Function),
-            ShapeOf(route, names),
-            [.. route.Function.Parameters.Select(parameter => names.TypeOf(parameter.Type))],
-            route.Span,
-            route.Function.IsPublic))];
+    private static List<CoreRoute> LowerRoutes(CheckedFile file, CoreNames names, LiftedFunctions lifted) =>
+        [.. file.Routes.Select(route =>
+        {
+            var helpers = new RouteHelpers(lifted, names, names.Function(route.Function));
+            return new CoreRoute(
+                names.Function(route.Function),
+                ShapeOf(route, names),
+                [.. route.Function.Parameters.Select(parameter => names.TypeOf(parameter.Type))],
+                route.Span,
+                route.Function.IsPublic)
+            {
+                Readers = helpers.Readers(route),
+                Answer = helpers.Answer(route.Answer),
+            };
+        })];
 
     private static WebRoute ShapeOf(CheckedRoute route, CoreNames names) =>
         new(

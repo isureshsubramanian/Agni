@@ -105,6 +105,12 @@ internal sealed partial class CoreMachine
                 return AgniJson.ReadByte(input);
             case CoreOperation.JsonReadText:
                 return AgniJson.ReadText(input);
+            case CoreOperation.JsonReadIntWord:
+                return AgniJson.ReadIntWord(input);
+            case CoreOperation.JsonReadFloatWord:
+                return AgniJson.ReadFloatWord(input);
+            case CoreOperation.JsonReadBoolWord:
+                return AgniJson.ReadBoolWord(input);
             case CoreOperation.JsonBeginList:
                 return AgniJson.BeginList(input);
             case CoreOperation.JsonNextItem:

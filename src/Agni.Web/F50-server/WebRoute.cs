@@ -9,7 +9,9 @@ public sealed record WebRoute(
     BodyKind Body = BodyKind.None,
     bool Fresh = false,
     bool Device = false,
-    RouteLimits? Limits = null)
+    RouteLimits? Limits = null,
+    Agni.Runtime.WebRoute? Compiled = null,
+    RouteParts? Parts = null)
 {
     public string Name => Method + " " + Address;
 

@@ -1,0 +1,13 @@
+pub record Item {
+    name: Text
+}
+
+// Finds one item.
+get "/items/{id}" access public
+fn find_item(id: Int) -> Item? {
+    return None
+}
+
+async fn main() {
+    await serve()
+}

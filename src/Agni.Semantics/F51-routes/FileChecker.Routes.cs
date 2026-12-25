@@ -57,9 +57,14 @@ internal sealed partial class FileChecker
         WebLimits limits = CheckLimits(line.Limits);
         bool shaped = CheckRouteFunction(node, function);
         IReadOnlyList<RouteInput> inputs = address.Problem is null && shaped ? CheckInputs(line, method, address, function) : [];
-        if (address.Problem is null && _diagnostics.Count == before)
+        RouteAnswer? answer = shaped ? CheckRouteAnswer(node, function) : null;
+        if (address.Problem is null && answer is not null && _diagnostics.Count == before)
         {
-            _routes.Add(new CheckedRoute(function, node, method, address.Pieces, address.Query, inputs, access, fresh, device, limits, line.Node.Span));
+            _routes.Add(new CheckedRoute(function, node, method, address.Pieces, address.Query, inputs, access, fresh, device, limits, line.Node.Span)
+            {
+                Answer = answer,
+                UsedTypes = RouteTypes(node, inputs, answer),
+            });
         }
     }
 
@@ -318,6 +323,10 @@ internal sealed partial class FileChecker
                 inputs.Add(ValueInput(parameter, place, place == WebInputSource.Query ? address.Query.First(q => q.Parameter == parameter.Name).Key : parameter.Name,
                     optionalAllowed: place == WebInputSource.Query));
             }
+            else if (source is null && _serve?.Settings is { } settings && parameter.Type == settings)
+            {
+                inputs.Add(new RouteInput(parameter, WebInputSource.Service, WebSiteNames.SettingsKey, parameter.Type, IsOptional: false));
+            }
             else if (source is { IsForm: true } || IsBodyRecord(parameter.Type))
             {
                 inputs.Add(BodyInput(parameter, source is { IsForm: true } ? WebInputSource.Form : WebInputSource.Json));
@@ -362,10 +371,15 @@ internal sealed partial class FileChecker
         {
             Report(DiagnosticCodes.RouteValueTypeWrong, parameter.NameSpan, $"A value of the path is always there, so '{parameter.Name}' cannot be {type}. Write {value}.");
         }
-        else if (!value.IsError && !IsSimpleValue(value))
+        else if (!value.IsError && value.Kind == TypeKind.Secret && source != WebInputSource.Header)
         {
             Report(DiagnosticCodes.RouteValueTypeWrong, parameter.NameSpan,
-                $"'{parameter.Name}' comes from the {(source == WebInputSource.Header ? "header" : source == WebInputSource.Query ? "query" : "path")} as text, so it is Int, Float, Bool, Text, a range type or a choice without fields, not {value}.");
+                $"An address is written into logs, browser histories and links, so '{parameter.Name}' cannot be a Secret there. Send a Secret in a header or in the body.");
+        }
+        else if (!value.IsError && value.Kind != TypeKind.Secret && !IsSimpleValue(value) && !IsCheckedValue(value))
+        {
+            Report(DiagnosticCodes.RouteValueTypeWrong, parameter.NameSpan,
+                $"'{parameter.Name}' comes from the {(source == WebInputSource.Header ? "header" : source == WebInputSource.Query ? "query" : "path")} as text, so it is Int, Float, Bool, Text, a range type, a choice without fields or a checked type such as Email or Date{(source == WebInputSource.Header ? " or Secret" : string.Empty)}, not {value}.");
         }
 
         return new RouteInput(parameter, source, key, value, optional);
@@ -384,7 +398,7 @@ internal sealed partial class FileChecker
         else if (source == WebInputSource.Form && parameter.Type.Data!.Cases[0].Fields.FirstOrDefault(static field => !IsFormValue(field.Type)) is { } field)
         {
             Report(DiagnosticCodes.RouteBodyWrong, parameter.NameSpan,
-                $"A form sends plain values, but the field '{field.Name}' of {parameter.Type} is {field.Type}. Use Int, Float, Bool, Text, a range type or a choice without fields, or leave out 'form' to read the body as JSON.");
+                $"A form sends plain values, but the field '{field.Name}' of {parameter.Type} is {field.Type}. Use Int, Float, Bool, Text, a range type, a choice without fields or a checked type, or leave out 'form' to read the body as JSON.");
         }
 
         return new RouteInput(parameter, source, parameter.Name, parameter.Type, IsOptional: false);
@@ -394,7 +408,9 @@ internal sealed partial class FileChecker
         type.Kind == TypeKind.Record && type.Data is { IsBuiltIn: false, IsKeeper: false } data && data.Arguments.Count == 0;
 
     private static bool IsFormValue(AgniType type) =>
-        type.IsError || IsSimpleValue(type.Kind == TypeKind.Option && type.Element is { } element ? element : type);
+        type.IsError || (type.Kind == TypeKind.Option && type.Element is { } element ? element : type) is var plain && (IsSimpleValue(plain) || IsCheckedValue(plain) || plain.Kind == TypeKind.Secret);
+
+    private static bool IsCheckedValue(AgniType type) => type.Kind == TypeKind.CheckedText;
 
     private static bool IsSimpleValue(AgniType type) => type.Kind switch
     {

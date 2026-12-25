@@ -6,7 +6,7 @@ description: Write, check, run, test and format programs in Agni, a new programm
 # Writing Agni
 
 Agni is a new language for .NET. You have not seen it before, so do not guess: write only what
-this file, `LANGUAGE.md`, `DATABASE.md`, `JSON.md`, `WEB.md`, `PROOFS.md`, `PROOF-MESSAGES.md`, `ERRORS.md`, `grammar.ebnf` and the programs in `examples/` show. If something is not here, it is
+this file, `LANGUAGE.md`, `DATABASE.md`, `JSON.md`, `WEB.md`, `PROOFS.md`, `PROOF-MESSAGES.md`, `ERRORS.md`, `WEB-ERRORS.md`, `grammar.ebnf` and the programs in `examples/` show. If something is not here, it is
 not available today, even if another language has it. Agni is kept small on purpose: there is
 one way to write each thing.
 
@@ -18,11 +18,12 @@ yet; they are listed under "Not available yet" in `ERRORS.md`. The compiler refu
 This file holds the rules for ordinary code, the commands and the verdict words. The guides
 in this folder hold the rest. Before you use `foreign`, `async`, `T?` or `Result`, records,
 choices, lists, maps, sequences, function values or `mut`, read `LANGUAGE.md`. Before you use
-a database, read `DATABASE.md`. Before you read or write JSON, read `JSON.md`. Before you use `Secret`, `Email`, `Date`, `now()` or `read_settings()`, or write a route line, read `WEB.md`. Before you write a promise
+a database, read `DATABASE.md`. Before you read or write JSON, read `JSON.md`. Before you use `Secret`, `Email`, `Date`, `now()` or `read_settings()`, write a route line or call `serve`, read `WEB.md`. Before you write a promise
 (`requires`, `ensures`, `invariant`), a lemma or a `type ... where` line, read `PROOFS.md`. When
 `agni verify`, `agni test --generated`, `agni contracts` or a library build prints a reason or a
 message about a proof (a `not sure` reason, a Broken line, `NOT TESTED`), find its words in
-`PROOF-MESSAGES.md`. When `agni` reports a mistake or a program stops, read `ERRORS.md`.
+`PROOF-MESSAGES.md`. When `agni` reports a mistake or a program stops, read `ERRORS.md`; for `AGNI3820` to `AGNI3827`
+and `AGNI3880` to `AGNI3936`, read `WEB-ERRORS.md`.
 
 | Section | Read it when |
 |---|---|
@@ -33,6 +34,7 @@ message about a proof (a `not sure` reason, a Broken line, `NOT TESTED`), find i
 | [Reading and writing JSON](JSON.md#call-it) in `JSON.md` | you turn text into values with `from_json` or values into text with `to_json` |
 | [Checked values](WEB.md#checked-values-secret-email-date-and-friends) in `WEB.md` | you hold a password, an email address, a date, the time, a file path or a web address |
 | [Web routes](WEB.md#write-a-route) in `WEB.md` | you write a route line such as `get "/items/{id}" access public` above a function |
+| [Serve the routes](WEB.md#serve-the-routes) in `WEB.md` | you start the web server with `await serve()` |
 | [Absent values and failures](LANGUAGE.md#absent-values-and-failures-t-and-result) in `LANGUAGE.md` | you use `T?`, `Result`, `?` or `.unwrap()` |
 | [Records, choices and `match`](LANGUAGE.md#records-choices-and-match) in `LANGUAGE.md` | you write a `record`, a `choice` or a `match` |
 | [Lists, maps and generic functions](LANGUAGE.md#lists-maps-and-generic-functions) in `LANGUAGE.md` | you use a list, a map, a set or `fn name<T>` |
@@ -54,6 +56,7 @@ message about a proof (a `not sure` reason, a Broken line, `NOT TESTED`), find i
 | [Find a message](PROOF-MESSAGES.md#find-a-message) in `PROOF-MESSAGES.md` | `agni verify` or `agni test --generated` printed a reason, a Broken line, a `NOT TESTED` reason or a library verification message |
 | [Exit codes and `--json`](ERRORS.md#reading-agnis-answers-exit-codes-and---json) in `ERRORS.md` | you read an exit code or a `--json` answer |
 | [The mistakes you will meet most](ERRORS.md#the-mistakes-you-will-meet-most) in `ERRORS.md` | `agni check` reports a code such as `AGNI2005` |
+| [Mistakes in web programs](WEB-ERRORS.md#web-routes) in `WEB-ERRORS.md` | a code is about a checked value, a route, a setting, a failure's status or `serve` |
 | [When a program stops](ERRORS.md#when-a-program-stops) in `ERRORS.md` | a program stopped with `Agni stopped the program: ...` |
 | [Not available yet](ERRORS.md#not-available-yet) and [Habits to drop](ERRORS.md#habits-to-drop) in `ERRORS.md` | before you write something another language has |
 

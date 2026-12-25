@@ -1,0 +1,76 @@
+pub type ItemId = Int where value >= 1 and value <= 1_000_000
+
+pub type Price = Int where value >= 0 and value <= 1_000_000
+
+pub record Item {
+    id: Int
+    name: Text
+    price: Int
+}
+
+pub record NewItem {
+    name: Text
+    price: Price
+}
+
+pub record ShopSettings {
+    shop_name: Text
+}
+
+choice ShopError {
+    NoSuchItem(id: Int) status 404 "No such item"
+    Resting(reason: Text) status 503 "The shop is resting"
+}
+
+// Greets the visitor with the name of the shop.
+get "/" access public
+fn welcome(settings: ShopSettings) -> Text {
+    return "Welcome to {settings.shop_name}"
+}
+
+// Lists every item of the shop.
+get "/items" access public
+async fn list_items(db: Database) -> Result<List<Item>, ShopError> {
+    let found: Result<List<Item>, DbError> = await db.read(sql"select id, name, price from item order by id", most: 100)
+    match found {
+        Ok(items) => return Ok(items)
+        Err(problem) => return Err(Resting(reason: problem.message))
+    }
+}
+
+// Gives one item of the shop.
+get "/items/{id}" access public
+async fn get_item(db: Database, id: ItemId) -> Result<Item, ShopError> {
+    let found: Result<Item?, DbError> = await db.read_one(sql"select id, name, price from item where id = $1", id)
+    match found {
+        Ok(Some(item)) => return Ok(item)
+        Ok(None) => return Err(NoSuchItem(id: id))
+        Err(problem) => return Err(Resting(reason: problem.message))
+    }
+}
+
+// Adds an item to the shop.
+post "/items" access public
+async fn add_item(db: Database, item: NewItem) -> Result<Created<Item>, ShopError> {
+    let made: Result<List<Item>, DbError> = await db.change_read(sql"insert into item (name, price) values ($1, $2) returning id, name, price", item.name, item.price, most: 1)
+    match made {
+        Ok(rows) => {
+            for row in rows {
+                match SitePath.from("/items/{row.id}") {
+                    Ok(at) => return Ok(Created(body: row, at: at))
+                    Err(problem) => return Err(Resting(reason: problem))
+                }
+            }
+            return Err(Resting(reason: "the new item was not given back"))
+        }
+        Err(problem) => return Err(Resting(reason: problem.message))
+    }
+}
+
+async fn main() {
+    let settings: ShopSettings = read_settings().unwrap()
+    match await open_database() {
+        Ok(db) => await serve(db, settings)
+        Err(problem) => print("The shop cannot open its database: {problem}")
+    }
+}

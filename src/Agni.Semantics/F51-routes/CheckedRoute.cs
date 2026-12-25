@@ -17,5 +17,9 @@ public sealed record CheckedRoute(
     WebLimits Limits,
     TextSpan Span)
 {
+    public RouteAnswer Answer { get; init; } = RouteAnswer.None;
+
+    public IReadOnlyList<AgniType> UsedTypes { get; init; } = [];
+
     public string Shape => Method + " " + (Pieces.Count == 0 ? "/" : string.Concat(Pieces.Select(static piece => piece.IsValue ? "/{}" : "/" + piece.Text)));
 }

@@ -25,6 +25,7 @@ internal sealed partial class CodeGenBody
         return true;
     }
 
-    private MethodTarget SettingsStop() =>
-        _context.Runtime.Method(SettingsSteps, "Stop", ClrType.AgniText, _context.Library.SourceLocation);
+    private MethodTarget SettingsStop() => _context.Program.Serves
+        ? SiteMethod("StopSettings", ClrType.AgniText, _context.Library.SourceLocation)
+        : _context.Runtime.Method(SettingsSteps, "Stop", ClrType.AgniText, _context.Library.SourceLocation);
 }

@@ -2,7 +2,7 @@
 
 ## Write a route
 
-In a program whose `agni.toml` has a `[web]` part, a route line on the line directly above a function, below its intent comment, says which requests the function answers. How requests reach the program is not built yet; today the compiler checks the routes and writes them into the program as a table.
+In a program whose `agni.toml` has a `[web]` part, a route line on the line directly above a function, below its intent comment, says which requests the function answers. `await serve()` in `main` starts the server that answers them (see [Serve the routes](#serve-the-routes)).
 
 ```agni
 pub record Item {
@@ -58,10 +58,10 @@ fn contact(body: ContactForm form, language: Text? header "Accept-Language") -> 
 - The method is `get`, `post`, `put` or `delete`. `access` comes next and is always written; then `needs`, then `with`, in this order (`AGNI3881`). These words are special only there: `get`, `form` and `access` stay free as names. A function answers one route.
 - The address starts with `/`; its pieces are fixed words of `a`-`z`, `0`-`9` and `-_.~`, or exactly one `{name}`. After `?` stand pairs `name={parameter}` joined by `&`. No empty piece, no `/` at the end (except `/` alone), no `.` or `..` (`AGNI3882`). Addresses below `/account` and `/health` belong to the framework (`AGNI3883`); a route that starts with `{name}` never gets them.
 - Every `{name}` fills the parameter of that name (`AGNI3887`). A parameter marked `header "Name"` comes from that request header, an unmarked record is the body as JSON, a record marked `form` is the body sent as a form and has only plain values as fields, and `Database` is handed over. Any other parameter is an error (`AGNI3888`).
-- Path, query and header values are `Int`, `Float`, `Bool`, `Text`, range types or choices without fields. A path value is never optional; a query or header value written `T?` may be missing, and a missing one that is not `T?` is refused with status 400 (`AGNI3889`).
+- Path, query and header values are `Int`, `Float`, `Bool`, `Text`, range types, choices without fields or checked types such as `Email`, `Date`, `Moment`, `FilePath` and `SitePath`. A `Secret` may come in a header or the body, never in the address. A path value is never optional; a query or header value written `T?` may be missing, and a missing one that is not `T?` is refused with status 400 (`AGNI3889`).
 - A route has at most one body; `get` and `delete` have none (`AGNI3890`).
 - `access public` stands alone. Otherwise `signed_in`, roles (cases without fields of one choice, the same for all routes) and `key Name` (a case of another choice) are joined by `or`. `signed_in` and a role do not stand together, because every signed-in person already gets in (`AGNI3884`). When two choices the file can see both have a case of that name, rename one. `needs fresh` and `needs device` only where every caller is a signed-in person (`AGNI3885`).
-- `with` sets `body:` in bytes (usually 1_048_576, at most 104_857_600), `seconds:` (30, at most 300), `rows:` (50, at most 1000) and `per_minute:` (300, at most 6000), each once (`AGNI3886`).
+- `with` sets `body:` in bytes (usually 1_048_576, at most 104_857_600), `seconds:` (30, at most 300), `rows:` (50, at most 1000) and `per_minute:` (300, at most 6000), each once (`AGNI3886`). `rows:` is read and stored but does not limit anything yet; that comes with paging, so give `most:` in the database call.
 - A route function counts as `pub`: it needs an intent line (`AGNI3080`), and its range rules and `requires` are checked each time a request comes in, even when they are proved inside the program. It is not generic, a sequence or a lemma, has no `mut` parameters and no function values as parameters (`AGNI3891`).
 - Two routes with the same method and the same address shape, such as `/items/{id}` and `/items/{name}`, are refused (`AGNI3892`). A fixed word wins over `{name}` wherever the routes stand in the file: the matcher goes piece by piece from the left, fixed words first. A request that writes a fixed word with percent codes, such as `/items/n%65w`, finds nothing.
 - Routes stand in any file of a program with `[web]`; a library, a `.proof.agni` file or a program without it has none (`AGNI3893`). `form` and `header` belong only to route functions (`AGNI3894`).
@@ -77,7 +77,44 @@ The question also lists every other change of the contracts in that file, such a
 - Until then `agni build`, `run` and `verify` refuse with one error per route (`AGNI3895`), also for a build from .NET project files; `agni check` and the editor report it and still check the rest. `agni test` runs without approval. A program without `[web]` has no routes and nothing changes for it.
 - A damaged entry, one listed twice or an unknown field makes the whole approval file unusable until a person restores it (`AGNI3046`).
 
-What each code means and how to fix it is in [ERRORS.md](ERRORS.md#web-routes).
+What each code means and how to fix it is in [WEB-ERRORS.md](WEB-ERRORS.md#web-routes).
+
+## Serve the routes
+
+```agni
+choice ShopError {
+    Missing(id: Int) status 404 "Not found"
+}
+
+// Gives one item.
+get "/items/{id}" access public
+fn get_item(id: Int) -> Result<Item, ShopError> {
+    return Err(Missing(id: id))
+}
+
+async fn main() {
+    await serve()
+}
+```
+
+- `serve()`, `serve(db)`, `serve(settings)` and `serve(db, settings)` start the server and wait until the program is asked to stop (Ctrl+C or a stop signal). Only a `[web]` program has it (`AGNI3930`), only `main` calls it (`AGNI3931`), once (`AGNI3932`), with nothing but the `Database` and then one settings record (`AGNI3933`). A program's own function called `serve` keeps the name.
+- A route function gets the `Database` and the settings record by their type. When it asks for one that `serve` is not given, that is `AGNI3934`, naming the function and the parameter.
+- Without `WEB_LISTEN` the server listens on this computer only, on port 8080, and prints one line: `Listening on http://localhost:8080`. `http://127.0.0.1:8080` works too, and so does `http://[::1]:8080` when the server listens there; a request that names the server any other way is refused with status 400. When `WEB_SITE_NAMES` is set, only its names count. `WEB_LISTEN=127.0.0.1:9000` picks another port. Listening outside this computer needs the other `WEB_` [settings](#settings-read_settings) too.
+- All `WEB_` settings are read when `serve` is called. If any is wrong, the program stops with exit code 70 and one report, and the server does not start. So does one line when the address is in use, or is one the machine does not have or may not use.
+- Every value is checked with the rules of its type before the function runs: range types, checked types, choices and `T?`. A JSON body is read by the same code as `from_json`; a form body has the same rules, field by field. A wrong value is status 400 with the standard error form, naming the field and what is wanted, never the value: `{"type": "about:blank#wrong-input", "title": "The input is not right", "status": 400, "number": "...", "problems": [{"place": "id", "message": "must be from 1 to 1000"}]}`.
+- The answer follows the type the function gives back (`AGNI3935` for one with no meaning, such as a function value, a keeper, a `T?`, or a record holding a `Secret`):
+
+| Gives back | Answer |
+|---|---|
+| a value | 200 with the value written as by `to_json` |
+| `Created<T>` | `Created(body: item, at: "/items/9")`: 201 with the body and `Location: /items/9` |
+| `Nothing` | 204 with no body |
+| `Result<T, Problem>` | `Ok` as above; `Err` the status and text of its case, in the same form; the fields of the case go to the log under the request number. Every case needs a status (`AGNI3936`) |
+
+- A broken promise or check, a stop, or a .NET error is status 500 that shows only the request number; the reason is in the log under it. Time over (`with seconds:`) is 503. No answer shows inner text, file names or .NET names.
+- Nobody can sign in yet, so every route that is not `access public` answers 401.
+- A fixed word wins whatever the method: with `get "/items/new"` and `delete "/items/{id}"`, `DELETE /items/new` is 405 and lists the methods of `/items/new`. `OPTIONS` lists the methods of an address and gives no other site permission.
+- Each request writes one JSON line to the log (standard error). `agni run main.agni` starts the server and Ctrl+C stops it with exit code 0, and so does the stop signal SIGTERM on Mac and Linux; running requests get up to 30 seconds to end; `agni test` never starts it; `agni check` and `agni verify` treat `serve` as an effect.
 
 ## Checked values: `Secret`, `Email`, `Date` and friends
 
@@ -167,8 +204,10 @@ async fn main() {
 - **Own names:** a program's own function `read_settings` or type `SettingsError` wins; with an own
   `SettingsError`, the built-in `read_settings()` is `AGNI3927`.
 
-The web framework reads its own settings the same strict way (`Agni.Web.WebSettings.Read`), and
-reports their mistakes after the program's own lines, in one report:
+`serve` reads the settings of the web server the same strict way. When `main` stops at
+`read_settings().unwrap()` in a program that calls `serve`, the report also lists the mistakes in
+these settings, after the program's own lines. A `match` on the result gets only the program's own
+lines; the mistakes below are then told when `serve` is called:
 
 | Setting | What it holds |
 |---|---|

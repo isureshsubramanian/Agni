@@ -44,11 +44,11 @@ internal sealed partial class JsonHelpers
                 }
 
                 case TypeKind.IntType:
-                    return Hold(asText ? CoreOperation.JsonReadIntText : CoreOperation.JsonReadInt, CoreType.IntType, input, into);
+                    return Hold(Words ? CoreOperation.JsonReadIntWord : asText ? CoreOperation.JsonReadIntText : CoreOperation.JsonReadInt, CoreType.IntType, input, into);
                 case TypeKind.FloatType:
-                    return Hold(CoreOperation.JsonReadFloat, CoreType.FloatType, input, into);
+                    return Hold(Words ? CoreOperation.JsonReadFloatWord : CoreOperation.JsonReadFloat, CoreType.FloatType, input, into);
                 case TypeKind.Bool:
-                    return Hold(CoreOperation.JsonReadBool, CoreType.Bool, input, into);
+                    return Hold(Words ? CoreOperation.JsonReadBoolWord : CoreOperation.JsonReadBool, CoreType.Bool, input, into);
                 case TypeKind.Byte:
                     return Hold(CoreOperation.JsonReadByte, CoreType.Byte, input, into);
                 case TypeKind.Text:
@@ -57,7 +57,7 @@ internal sealed partial class JsonHelpers
                 {
                     CoreType option = owner.OptionOf(type);
                     CoreLocal made = Add("made", option);
-                    into.Add(Set(made, new CoreCall(owner.Reader(type), [Get(input)], option, default)));
+                    into.Add(Set(made, new CoreCall(Words ? owner.WordReader(type) : owner.Reader(type), [Get(input)], option, default)));
                     return Get(made);
                 }
             }

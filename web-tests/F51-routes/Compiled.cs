@@ -7,6 +7,8 @@ internal sealed class Compiled(string folder, Assembly program) : IDisposable
 {
     private Type Web => program.GetTypes().Single(static type => type.Name == "$web");
 
+    public Type Entry => Web;
+
     public string TableText() => (string)Web.GetMethod("RouteTable", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null)!;
 
     public object Make(string record, params object?[] fields) =>

@@ -3,7 +3,7 @@ using Agni.Core;
 
 namespace Agni.Emit;
 
-internal static class WebEntry
+internal static partial class WebEntry
 {
     public const string ClassName = "$web";
 
@@ -63,6 +63,7 @@ internal static class WebEntry
         answer.LoadArgument(0);
         answer.Call(Found(catalog.FindMethod(call, "NoRoute", [ClrType.AgniInt])));
         answer.Return();
+        WriteParts(context, type, call);
     }
 
     private static MethodWriter WriteRoute(CodeGenContext context, ClassWriter type, CoreFunction handler, int number, ClrType call, ClrType task)

@@ -1,6 +1,6 @@
 namespace Agni.Runtime;
 
-public static class AgniJson
+public static partial class AgniJson
 {
     public static JsonInput Open(string text, long most, bool ignoreUnknown) => new(text, most, ignoreUnknown);
 

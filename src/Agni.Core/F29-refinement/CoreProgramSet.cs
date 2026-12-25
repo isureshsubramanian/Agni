@@ -315,6 +315,7 @@ public static partial class CoreLowering
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
             Lemmas = lemmas,
             Routes = Numbered(routes),
+            Serves = program.Files.Values.Any(static file => file.Serve is not null),
             Handlers = [.. routes.Select(static route => route.Function)],
             Modules = new CoreProgramSet(sources, owners, main, positions, refinements),
         };

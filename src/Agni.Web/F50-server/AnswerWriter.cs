@@ -52,7 +52,7 @@ internal static class AnswerWriter
             return;
         }
 
-        if (answer.Json is null && answer.Text is null)
+        if (answer.Json is null && answer.Text is null && answer.JsonText is null)
         {
             if (answer.Status == 200)
             {
@@ -62,7 +62,8 @@ internal static class AnswerWriter
             return;
         }
 
-        byte[] data = answer.Text is not null ? Encoding.UTF8.GetBytes(answer.Text) : JsonSerializer.SerializeToUtf8Bytes(answer.Json);
+        byte[] data = answer.Text is not null ? Encoding.UTF8.GetBytes(answer.Text)
+            : answer.JsonText is not null ? Encoding.UTF8.GetBytes(answer.JsonText) : JsonSerializer.SerializeToUtf8Bytes(answer.Json);
         response.ContentType = answer.Text is not null ? "text/plain; charset=utf-8" : "application/json; charset=utf-8";
         response.ContentLength = data.Length;
         if (!head)
