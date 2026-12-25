@@ -1,5 +1,3 @@
-F01-functions/Samples/model-c-inventory.agni => AGNI2903:Note@20:9,AGNI2903:Note@29:9
-F01-functions/Samples/parser-model-c-inventory.agni => AGNI2903:Note@20:9,AGNI2903:Note@29:9
 F02-tooling/Samples/cli-broken.agni => AGNI1103:Error@3:20
 F02-tooling/Samples/cli-type-error.agni => AGNI2005:Error@4:22
 F02-tooling/Samples/formatter-messy-basic.agni => AGNI2005:Error@23:17,AGNI2005:Error@25:30,AGNI2005:Error@25:38,AGNI2900:Error@26:9
@@ -275,7 +273,6 @@ F09-records/Samples/review-final-match-print-arm.agni => AGNI2011:Error@8:4
 F09-records/Samples/review-follow-on.agni => AGNI1114:Error@12:5
 F09-records/Samples/review-nothing-field.agni => AGNI2024:Error@4:8
 F09-records/Samples/review-stray-commas.agni => AGNI1101:Error@4:9,AGNI1101:Error@5:5,AGNI1101:Error@9:5,AGNI1101:Error@9:13
-F11-collections/Samples/orders.agni => AGNI2903:Note@28:9,AGNI2903:Note@29:9,AGNI2903:Note@31:9
 F27-interfaces/Samples/I2.agni => AGNI3503:Error@1:16
 F27-interfaces/Samples/I3.agni => AGNI3507:Error@1:18
 F27-interfaces/Samples/I4.agni => AGNI2002:Error@1:29

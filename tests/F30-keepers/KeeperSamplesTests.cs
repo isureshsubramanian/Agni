@@ -27,7 +27,7 @@ internal static class KeeperSamplesTests
         [
             ("s1-sell.agni", ["true false\n", "false true\n"], [], 0, null),
             ("s2-unguarded.agni", ["7\n"], [], 0, null),
-            ("s3-list-limit.agni", ["100 100\n"], ["AGNI2903"], 0, null),
+            ("s3-list-limit.agni", ["100 100\n"], [], 0, null),
             ("s4-keeper-function.agni", ["true false 6\n"], [], 0, null),
             ("s5-early-return.agni", ["done\ntoo large\nover the limit\ndone\n"], [], 0, null),
             ("s7-bad-start.agni", [string.Empty], [], 70, "Agni stopped the program: a new stock broke its promise invariant on_hand >= 0 at s7-bad-start.agni:7:17"),

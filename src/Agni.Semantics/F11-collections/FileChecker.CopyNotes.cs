@@ -234,11 +234,6 @@ internal sealed partial class FileChecker
     {
         if (change.Symbol is not { } symbol)
         {
-            if (report)
-            {
-                NoteCopy(change, null);
-            }
-
             return;
         }
 
@@ -455,29 +450,25 @@ internal sealed partial class FileChecker
             || CollectionTypes.HoldsTypeParameter(function.Parameters[index].Type);
     }
 
-    private void NoteCopy(CopyEvent change, CopyEvent? origin)
+    private void NoteCopy(CopyEvent change, CopyEvent origin)
     {
         SyntaxNode place = change.Place!;
         AgniType type = _types.GetValueOrDefault(place) ?? AgniType.Error;
-        string what = type.Kind switch { TypeKind.Map => "map", TypeKind.Set => "set", _ => "list" };
+        string what = type.Kind == TypeKind.Map ? "map" : "list";
         string name = TextOf(place);
-        if (origin is { Kind: CopyEventKind.Alias })
+        if (origin.Kind == CopyEventKind.Alias)
         {
             Note(
                 change.Node.Span,
-                $"This line copies the {what} '{name}': '{name}' was made on line {LineOf(origin.Node)} from a {what} that is kept elsewhere too, and changing one must not change the other.",
+                $"The {what} '{name}' may be copied here, once: '{name}' was made on line {LineOf(origin.Node)} from a {what} that is kept elsewhere too, and changing one must not change the other.",
                 [Related(origin.Node.Span, $"'{name}' shares a {what} here")]);
         }
-        else if (origin is not null)
+        else
         {
             Note(
                 change.Node.Span,
-                $"This line copies the {what} '{name}': it was shared on line {LineOf(origin.Node)}, and a {what} behaves as a value, so changing it here first copies it and leaves the other holder unchanged.",
+                $"The {what} '{name}' may be copied here, once: it was shared on line {LineOf(origin.Node)}, and changing it must not change the other holder.",
                 [Related(origin.Node.Span, $"'{name}' is shared here")]);
-        }
-        else if (place.Kind == SyntaxKind.FieldAccessExpression)
-        {
-            Note(change.Node.Span, $"This line copies the {what} '{name}': a {what} kept inside a record is copied before it is changed, because the record may be shared.", []);
         }
     }
 

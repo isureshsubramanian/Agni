@@ -786,11 +786,12 @@ public static class DiagnosticCodes
 
     public static readonly DiagnosticCodeInfo CollectionCopied = new(
         "AGNI2903",
-        "This line copies a collection",
+        "This line may copy a list or map",
         "A note, not an error. Lists and maps behave as values: a copy never sees later changes to the original. Agni "
-        + "shares one collection between two holders until one of them changes it; then that change first copies the "
-        + "whole collection. This line changes a list or map that was shared before, so it copies it. To avoid the copy, "
-        + "change the collection before sharing it, or hand it over with 'owned'.");
+        + "shares one list or map between two holders and keeps them apart when one of them changes it. For that it may "
+        + "copy the list or map once, not at every change. This line changes one that was shared before. It matters only "
+        + "for very large ones: then change it before sharing it, or hand it over with 'owned'. Lists, sets and maps kept "
+        + "in a record need no care and give no note.");
 
     public static readonly DiagnosticCodeInfo CannotLoopOver = new(
         "AGNI2904",
