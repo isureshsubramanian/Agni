@@ -91,9 +91,11 @@ internal sealed partial class FunctionLowerer
             };
         }
 
-        var changed = new List<Lowered> { new([], ReadPlace(place)) };
-        changed.AddRange(syntax.Arguments.Select(a => LowerPart(a.Value)));
-        List<CoreExpression> operands = Combine(changed, into);
+        var owner = new Lowered([], ReadPlace(place));
+        List<Lowered> given = [.. syntax.Arguments.Select(a => LowerPart(a.Value))];
+        List<CoreExpression> operands = syntax.Arguments.Any(static a => ChangesAnything(a.Value))
+            ? Combine([owner, .. given], into)
+            : [owner.Value, .. Combine(given, into)];
         CoreOperation operation = function.Collection switch
         {
             CollectionOperation.ListPush => CoreOperation.ListPush,
@@ -114,4 +116,8 @@ internal sealed partial class FunctionLowerer
 
         return CallAlreadyDone;
     }
+
+    private static bool ChangesAnything(SyntaxNode value) =>
+        value.DescendantNodesAndSelf().Any(static n => n.Kind == SyntaxKind.AssignmentStatement)
+        || value.DescendantTokens().Any(static t => t.Kind == TokenKind.MutKeyword);
 }

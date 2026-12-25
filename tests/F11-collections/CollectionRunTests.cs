@@ -125,8 +125,42 @@ internal static class CollectionRunTests
                 "listset",
                 WithMain("    var xs = [1, 2, 3]\n    let before = xs\n    mut xs.set(1, 20)\n    mut xs.set(2, 30)\n    print(\"{xs} {before}\")"),
                 "[1, 20, 30] [1, 2, 3]\n"),
+            (
+                "changeinside",
+                "fn grow(mut xs: List<Int>) -> Int {\n    mut xs.push(7)\n    return xs.length\n}\n\ntype Small = Int where value <= 100\n\n"
+                    + WithMain("    var xs: List<Small> = [1]\n    let saved = xs\n    var step = 1\n    mut xs.push(if step == 1 { step = 2\n 5 } else { 6 })\n    mut xs.push(xs.length * 10)\n    mut xs.set(xs.length - 1, xs[0] + 1)\n    print(\"{saved} {xs} {step}\")"),
+                "[1] [1, 5, 2] 2\n"),
         ];
         await RunRowsAsync(rows, cancellationToken).ConfigureAwait(false);
+        await TestRows.RunAsync("changes in a loop do not copy", Changes_in_a_loop_do_not_copy, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task Changes_in_a_loop_do_not_copy(CancellationToken cancellationToken)
+    {
+        const string Name = "pushcopies";
+        string source = "type Price = Int where value >= 0\n\nrecord Item { price: Price }\n\n"
+            + Intent("Fills and changes the collections.") + "pub fn fill(size: Int) -> Int {\n    var items: List<Item> = []\n    var prices: Map<Int, Price> = [:]\n"
+            + "    for i in 0..size {\n        mut items.push(Item(price: i * 2))\n        mut items.set(i, Item(price: i * 3))\n        mut prices.set(i, i * 2)\n    }\n"
+            + "    return items.length + prices.length\n}\n\nfn main() {}\n";
+        using CodeGenKit kit = CodeGenKit.Open(Name);
+        ProgramFiles files = await kit.CompileOrFailAsync(source, Name + ".agni", cancellationToken).ConfigureAwait(false);
+        byte[] image = await File.ReadAllBytesAsync(files.ProgramPath, cancellationToken).ConfigureAwait(false);
+        var context = new AssemblyLoadContext(Name, isCollectible: true);
+        try
+        {
+            using var stream = new MemoryStream(image);
+            var fill = context.LoadFromStream(stream).GetType(Name)?.GetMethod("fill")?.CreateDelegate<Func<long, long>>()
+                ?? throw new CheckFailedException("fill is not callable from C#");
+            fill(10);
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            Check.Equal(4_000L, fill(2_000), "every item is there");
+            long used = GC.GetAllocatedBytesForCurrentThread() - before;
+            Check.True(used < 2_000_000, $"2,000 turns take little memory, but took {used} bytes");
+        }
+        finally
+        {
+            context.Unload();
+        }
     }
 
     [Test(Smoke = true)]
