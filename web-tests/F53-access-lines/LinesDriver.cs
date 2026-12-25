@@ -14,6 +14,8 @@ public static class LinesDriver
 
     public const string UncheckedCommand = "unchecked command";
 
+    public const string Reaches = "reaches the database";
+
     private static AgniDatabase? s_database;
 
     public static async Task<string[]> RunAsync(Assembly program, DbProviderFactory factory, string description,
@@ -32,6 +34,12 @@ public static class LinesDriver
         WebRouteTable table = WebRouteTable.Read((string)web.GetMethod("RouteTable", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null)!);
         MethodInfo answer = web.GetMethod("Answer", BindingFlags.Public | BindingFlags.Static)!;
         AgniDatabase database = s_database;
+
+        if (asks is [{ Function: Reaches }])
+        {
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            return [await database.ReachesAsync(limit.Token).ConfigureAwait(false) ? "ready" : "not ready"];
+        }
 
         if (asks.Length == 1 && asks[0].Function.StartsWith(OutsideMark, StringComparison.Ordinal))
         {

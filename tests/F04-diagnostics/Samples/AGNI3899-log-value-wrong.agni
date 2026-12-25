@@ -1,0 +1,8 @@
+record Order {
+    id: Int
+}
+
+fn main() {
+    let order = Order(id: 9)
+    log("Order saved", order: order)
+}

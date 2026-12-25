@@ -78,6 +78,7 @@ internal sealed partial class FileChecker
 
         DeclareWebValueFunctions();
         DeclareWebSiteNames();
+        DeclareLog();
         ReportFunctionsNamedLikeMembers();
         CheckConformance();
         CheckRefines();

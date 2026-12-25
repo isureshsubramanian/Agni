@@ -10,6 +10,10 @@ internal static class PublicRouteApproval
 
     public const string WiderQuestion = "Type yes to let everybody call these routes and to approve everything else shown above.";
 
+    public const string TableQuestion = "Type yes to let every caller of the routes reach every row of these tables.";
+
+    public const string BothQuestion = "Type yes to let everybody call these routes and every caller of the routes reach every row of these tables.";
+
     public const string NameQuestion = "Enter the approver's name.";
 
     public static async Task<PublicRouteOutcome> AskAsync(
@@ -19,7 +23,7 @@ internal static class PublicRouteApproval
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(others);
         ArgumentNullException.ThrowIfNull(display);
-        IReadOnlyList<OpenItem> items = PublicRoutes.Of(file, PublicRouteCheck.ProgramName);
+        IReadOnlyList<OpenItem> items = OpenItems.Of(file, PublicRouteCheck.ProgramName);
         var old = new List<OpenApproval>();
         foreach (OpenApproval approval in before.SelectMany(static baseline => baseline?.OpenToEverybody ?? []))
         {
@@ -38,19 +42,25 @@ internal static class PublicRouteApproval
             return new PublicRouteOutcome(kept, changes, null);
         }
 
-        if (added.FirstOrDefault(static item => !OpenApprovals.IsFunctionName(item.Function)) is { } hidden)
+        if (added.FirstOrDefault(static item => item.Kind.NeedsFunction && !OpenApprovals.IsFunctionName(item.Function)) is { } hidden)
         {
             return Refused($"The file name in {DatabaseSheet.Shown(hidden.Function)} holds a character that a person cannot see, such as a line break or a mark that "
                 + "turns the reading direction, so nothing was approved and nothing was written. Rename the file and run the command again.");
         }
 
-        string shown = string.Join("\n", added.Select(static item => "  " + item.Plain));
+        OpenItem[] routes = [.. added.Where(static item => item.Kind == OpenKind.PublicRoute)];
+        OpenItem[] tables = [.. added.Where(static item => item.Kind == OpenKind.SharedTable)];
+        string shownRoutes = string.Join("\n", routes.Select(static item => "  " + item.Plain));
+        string shownTables = string.Join("\n", tables.Select(static item => "  " + item.Plain));
         string approvalCommand = PublicRouteCheck.ApprovalCommand(file.Tree.File.Path);
         if (terminal is null)
         {
+            string what = routes.Length > 0 ? "Approving a public route" : "Approving a shared line";
+            string listed = (routes.Length > 0 ? $"These routes would let everybody call them:\n{shownRoutes}\n" : string.Empty)
+                + (tables.Length > 0 ? $"These shared lines would let every caller of the routes reach every row of their tables:\n{shownTables}\n" : string.Empty);
             return Refused(
-                "Approving a public route needs a person at a terminal, and here input or error output is redirected, so nothing was approved "
-                + $"and nothing was written. These routes would let everybody call them:\n{shown}\n"
+                $"{what} needs a person at a terminal, and here input or error output is redirected, so nothing was approved "
+                + $"and nothing was written. {listed}"
                 + $"A person reads them, runs {approvalCommand} at a terminal and types yes. An AI agent never does this.");
         }
 
@@ -71,21 +81,35 @@ internal static class PublicRouteApproval
             }
         }
 
-        screen.Append("These routes let everybody call them, also people who are not signed in:\n").Append(shown).Append('\n');
+        if (routes.Length > 0)
+        {
+            screen.Append("These routes let everybody call them, also people who are not signed in:\n").Append(shownRoutes).Append('\n');
+        }
+
+        if (tables.Length > 0)
+        {
+            screen.Append("These shared lines let every caller of the routes reach every row of their tables, also rows that belong to other people:\n")
+                .Append(shownTables).Append('\n');
+        }
+
         if (removed.Length > 0)
         {
-            screen.Append("These approvals are removed, because no public route of this file matches them any more:\n");
+            string none = removed.All(static approval => approval.Kind == OpenKind.PublicRoute) ? "no public route"
+                : removed.All(static approval => approval.Kind == OpenKind.SharedTable) ? "no shared line" : "no public route or shared line";
+            screen.Append("These approvals are removed, because ").Append(none).Append(" of this file matches them any more:\n");
             foreach (OpenApproval approval in removed)
             {
-                screen.Append("  ").Append(approval.Subject).Append(", answered by ").Append(approval.Function).Append('\n');
+                screen.Append("  ").Append(OpenApprovals.Shown(approval)).Append('\n');
             }
         }
 
         await display.WriteAsync(screen.ToString().AsMemory(), cancellationToken).ConfigureAwait(false);
-        string? answer = await PersonAtTerminal.AskAsync(others.Count > 0 ? WiderQuestion : Question, terminal, display, cancellationToken).ConfigureAwait(false);
+        string question = tables.Length == 0 ? (others.Count > 0 ? WiderQuestion : Question)
+            : (routes.Length == 0 ? TableQuestion : BothQuestion)[..^1] + (others.Count > 0 ? " and to approve everything else shown above." : ".");
+        string? answer = await PersonAtTerminal.AskAsync(question, terminal, display, cancellationToken).ConfigureAwait(false);
         if (!string.Equals(answer, "yes", StringComparison.Ordinal))
         {
-            return Refused("The public routes were not approved, so nothing was written.");
+            return Refused(routes.Length > 0 ? "The public routes were not approved, so nothing was written." : "The shared lines were not approved, so nothing was written.");
         }
 
         string? name = by?.Trim() ?? await PersonAtTerminal.AskAsync(NameQuestion, terminal, display, cancellationToken).ConfigureAwait(false);

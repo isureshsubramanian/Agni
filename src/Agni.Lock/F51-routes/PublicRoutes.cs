@@ -33,7 +33,7 @@ public static class PublicRoutes
         foreach (CheckedFile file in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            IReadOnlyList<OpenItem> items = Of(file, program);
+            IReadOnlyList<OpenItem> items = OpenItems.Of(file, program);
             if (items.Count == 0)
             {
                 continue;
@@ -65,11 +65,17 @@ public static class PublicRoutes
 
             diagnostics.AddRange(items
                 .Where(item => !approved.Any(approval => approval.Covers(item)))
-                .Select(item => new Diagnostic(PublicRouteCodes.PublicRouteNotApproved.Code, Severity.Error,
-                    $"Everybody can call this route, also people who are not signed in, and no person has approved that: {item.Written}, "
-                    + $"answered by {item.Function}. Ask a person to read it and to run {approvalCommand(source.Path)} at a terminal; "
-                    + "an AI agent never approves it.",
-                    item.Location)));
+                .Select(item => item.Kind == OpenKind.SharedTable
+                    ? new Diagnostic(RouteRuleCodes.SharedLineNotApproved.Code, Severity.Error,
+                        $"Every caller of the routes reaches every row of the table {item.Subject}, also rows that belong to other people, and no person has "
+                        + $"approved that: {item.Written}. Ask a person to read it and to run {approvalCommand(source.Path)} at a terminal; "
+                        + "an AI agent never approves it.",
+                        item.Location)
+                    : new Diagnostic(PublicRouteCodes.PublicRouteNotApproved.Code, Severity.Error,
+                        $"Everybody can call this route, also people who are not signed in, and no person has approved that: {item.Written}, "
+                        + $"answered by {item.Function}. Ask a person to read it and to run {approvalCommand(source.Path)} at a terminal; "
+                        + "an AI agent never approves it.",
+                        item.Location)));
         }
 
         return diagnostics;

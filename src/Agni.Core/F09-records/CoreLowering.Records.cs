@@ -25,7 +25,7 @@ public static partial class CoreLowering
                 ? [.. new KeeperSyntax(keeperNode).Invariants.Select((_, i) => FunctionLowerer.KeeperInvariantName(type.Name, i + 1))]
                 : [];
             var cases = data.Cases
-                .Select((c, i) => new CoreCase(c.Name, i, [.. c.Fields.Select(f => new CoreField(f.Name, names.TypeOf(f.Type)) { RangeType = names.Range(f.Type), RangeShape = names.RangeShapeOf(f.Type) })]) { HttpStatus = c.HttpStatus })
+                .Select((c, i) => new CoreCase(c.Name, i, [.. c.Fields.Select(f => new CoreField(f.Name, names.TypeOf(f.Type)) { RangeType = names.Range(f.Type), RangeShape = names.RangeShapeOf(f.Type), IsPersonal = WebLogNames.IsPersonal(f) })]) { HttpStatus = c.HttpStatus })
                 .ToList();
             yield return new CoreDataType(type.Name, data.IsChoice, data.IsPublic, cases, span)
             {
@@ -242,7 +242,7 @@ public static partial class CoreLowering
             pieces.Add(new CoreConstant(CoreType.Text, pending, at));
             pending = string.Empty;
             var read = new CoreGetField(value, made.Name, i, field.Type, at);
-            pieces.Add(ItemText(field.Type, read, at));
+            pieces.Add(field.IsPersonal ? new CoreConstant(CoreType.Text, PersonalText, at) : ItemText(field.Type, read, at));
         }
 
         pieces.Add(new CoreConstant(CoreType.Text, ")", at));

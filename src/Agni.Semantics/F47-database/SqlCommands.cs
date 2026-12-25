@@ -26,6 +26,8 @@ public sealed record SqlCommandText(string Written, string Sent, int Values, str
     public IReadOnlyList<string> InsertColumns { get; init; } = [];
 
     public int? OwnerValue { get; init; }
+
+    public string? FrameworkName { get; init; }
 }
 
 public sealed record SqlProblem(string Message, int Offset, int Length);
@@ -69,6 +71,7 @@ public static partial class SqlCommands
             return (null, problem);
         }
 
+        string? framework = FrameworkNameIn(tokens);
         int? owner = OwnerMarker.Number(tokens, ref values);
 
         var insert = SimpleInsert(tokens);
@@ -82,6 +85,7 @@ public static partial class SqlCommands
             InsertTable = insert.Table,
             InsertColumns = insert.Columns,
             OwnerValue = owner,
+            FrameworkName = framework,
         }, null);
     }
 

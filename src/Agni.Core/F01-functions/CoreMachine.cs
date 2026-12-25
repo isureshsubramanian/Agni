@@ -458,6 +458,9 @@ internal sealed partial class CoreMachine
                 return ApplySettings(primitive.Operation, a);
             case CoreOperation.WebServe:
                 return null;
+            case CoreOperation.WebLog:
+                WriteLog(a);
+                return null;
             case >= CoreOperation.JsonOpen:
                 return ApplyJson(primitive.Operation, a);
             case CoreOperation.TaskStart or CoreOperation.DeepShare:

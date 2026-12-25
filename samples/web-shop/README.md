@@ -1,7 +1,7 @@
 # Web shop
 
 A small web program: four public routes over a SQLite database, a shop name read from the machine's
-settings with `read_settings()`, answers written as JSON, and a failure choice whose cases answer 404
+settings with `read_settings()`, answers written as JSON (the welcome text as plain text), and a failure choice whose cases answer 404
 and 503. The line `shared "item"` says that everybody who calls a route may reach every row of the table
 `item`; a table whose rows belong to one person each gets an `owned` line instead.
 
@@ -35,7 +35,8 @@ agni database check main.agni
 ```
 
 Now a person reads what the program may do. The next command shows the four routes that everybody can
-call and the database commands, and asks for `yes` and a name. An AI agent never runs it. Without
+call, the line `shared "item"`, which lets every caller reach every row of `item`, and the database
+commands, and asks for `yes` and a name. An AI agent never runs it. Without
 this approval `agni run` refuses the program.
 
 ```sh
@@ -52,10 +53,11 @@ Open these addresses in a browser:
 
 | Address | Answer |
 |---|---|
-| `http://localhost:8080/` | the welcome text |
+| `http://localhost:8080/` | the welcome text, as plain text |
 | `http://localhost:8080/items` | every item |
 | `http://localhost:8080/items/2` | one item |
 | `http://localhost:8080/items/9` | status 404, "No such item" |
+| `http://localhost:8080/health/ready` | `ok` while the database answers, else status 503 |
 
 To add an item, in a second Mac or Linux terminal:
 

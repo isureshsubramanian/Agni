@@ -28,6 +28,14 @@ internal sealed class WebLogLines(IWebLog log) : IRequestLog
         }
     }
 
+    public void Program(Agni.Runtime.ProgramLogLine line)
+    {
+        if (log is WebLog web)
+        {
+            web.Program(line);
+        }
+    }
+
     public void Write(RefusedSummaryLine line)
     {
         ArgumentNullException.ThrowIfNull(line);

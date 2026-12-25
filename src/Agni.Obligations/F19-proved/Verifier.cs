@@ -653,7 +653,7 @@ public static partial class Verifier
             foreach (CoreExpression expression in CoreWalk.Expressions(function.EntryChecks.Concat(function.Body)))
             {
                 if (expression is CoreForeignCall or CoreDatabaseCall or CoreDatabaseValue or CoreAwait or CoreFunctionValue or CoreInterfaceCall
-                    or CorePrimitive { Operation: CoreOperation.CallValue or CoreOperation.Print })
+                    or CorePrimitive { Operation: CoreOperation.CallValue or CoreOperation.Print or CoreOperation.WebLog })
                 {
                     return null;
                 }

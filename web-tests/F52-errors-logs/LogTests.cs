@@ -99,6 +99,32 @@ internal static class LogTests
             .Select(line => line.GetProperty("requestNumber").GetString()));
         Check.Equal(2L, lines.Where(line => line.GetProperty("kind").GetString() == "lostLogs")
             .Sum(line => line.GetProperty("lines").GetInt64()));
+
+        using var flooded = new GatedOutput();
+        await using var program = new WebLog(flooded, Routes, capacity: 2);
+        try
+        {
+            Request(program, "first");
+            await flooded.Started.WaitAsync(cancellationToken).ConfigureAwait(false);
+            for (int i = 0; i < 5000; i++)
+            {
+                program.Program(Agni.Runtime.ProgramLogLine.Of("Flood", ["text", Hostile], "first", "GET /orders/{id}"));
+            }
+
+            Request(program, "second");
+            program.Security(SecurityEventKind.FailedLogin, null, "visitor");
+            Check.Equal(0L, program.LostSecurityEvents(SecurityEventKind.FailedLogin));
+        }
+        finally
+        {
+            flooded.Release();
+        }
+
+        Check.True(await program.StopAsync(cancellationToken).ConfigureAwait(false), "output drained");
+        JsonElement[] kept = Lines(flooded);
+        Check.Equal(2, kept.Count(line => line.GetProperty("kind").GetString() == "request"), "a flood of the program's own lines pushes no request out");
+        Check.Equal(1, kept.Count(line => line.GetProperty("kind").GetString() == "failedLogin"), "a flood of the program's own lines pushes no failed login out");
+        Check.Equal(2, kept.Count(line => line.GetProperty("kind").GetString() == "log"));
     }
 
     [Test]

@@ -70,7 +70,7 @@ fn contact(body: ContactForm form, language: Text? header "Accept-Language") -> 
 
 `access public` lets everybody call the function, also people who are not signed in. A person approves each such route once, in the same step as the contracts: `agni contracts main.agni --approve`, run by the person at a terminal. It shows the new public routes in plain words and the approvals that no route needs any more, which it removes, and asks the person to type `yes` and their name (or takes `--by <name>`). With input or error output redirected, or another answer, nothing is approved (`AGNI3896`). An AI agent never runs it.
 
-The question also lists every other change of the contracts in that file, such as a removed promise or a new database command, because the same `yes` approves them. The first approval of a file starts the contracts lock for it: from then on a changed promise in the file needs a person's approval too. The step covers one file, so a program with public routes in ten files needs the command ten times. A file name with a character that cannot be seen, such as a line break, is refused.
+A new `shared` line (see [whose rows a route reaches](#say-whose-rows-a-route-reaches)) is approved the same way, in the same file and the same step, with the same refusals: the question says that every caller of the routes reaches every row of that table. The question also lists every other change of the contracts in that file, such as a removed promise or a new database command, because the same `yes` approves them. The first approval of a file starts the contracts lock for it: from then on a changed promise in the file needs a person's approval too. The step covers one file, so a program with public routes in ten files needs the command ten times. A file name with a character that cannot be seen, such as a line break, is refused.
 
 - The approval is kept in `main.baseline.json`, the approval file of the contracts, under `openToEverybody`: the program name from `agni.toml`, the method and address shape such as `GET /items/{}` (the names inside `{...}` do not count), the full name of the function, such as `main.get_item`, and who approved. Each file keeps its own routes in its own approval file.
 - A new public route, a role route made public, a changed method or address, or another function at the same address needs a new approval. A changed body, intent line, query part or order in the file does not.
@@ -107,14 +107,46 @@ async fn main() {
 | Gives back | Answer |
 |---|---|
 | a value | 200 with the value written as by `to_json` |
+| `Text` | 200 with the text as it is, `Content-Type: text/plain; charset=utf-8`, also as the `Ok` of a `Result`; a `Text` inside a record or a list stays JSON |
 | `Created<T>` | `Created(body: item, at: "/items/9")`: 201 with the body and `Location: /items/9` |
 | `Nothing` | 204 with no body |
 | `Result<T, Problem>` | `Ok` as above; `Err` the status and text of its case, in the same form; the fields of the case go to the log under the request number. Every case needs a status (`AGNI3936`) |
 
+- Every answer carries `X-Content-Type-Options: nosniff`, so a browser never takes a plain text for a page.
 - A broken promise or check, a stop, or a .NET error is status 500 that shows only the request number; the reason is in the log under it. Time over (`with seconds:`) is 503. No answer shows inner text, file names or .NET names.
 - Nobody can sign in yet, so every route that is not `access public` answers 401.
+- `GET /health/live` answers 200 `ok` while the server runs. `GET /health/ready` answers 200 `ok` when the database answers a question within 1 second, and 503 `not ready` when it does not; a program without a database is ready while it runs. Both are plain text and need no login. Many askers at once share one question to the database. A good answer writes no log line; a question that fails writes one, however many asked it. A health request that carries a body is not answered here.
 - A fixed word wins whatever the method: with `get "/items/new"` and `delete "/items/{id}"`, `DELETE /items/new` is 405 and lists the methods of `/items/new`. `OPTIONS` lists the methods of an address and gives no other site permission.
 - Each request writes one JSON line to the log (standard error). `agni run main.agni` starts the server and Ctrl+C stops it with exit code 0, and so does the stop signal SIGTERM on Mac and Linux; running requests get up to 30 seconds to end; `agni test` never starts it; `agni check` and `agni verify` treat `serve` as an effect.
+
+### Write to the log
+
+```agni
+// Saves an order.
+post "/orders" access public
+fn save_order(order: Order) -> Int {
+    log("Order saved", order: order.id, total: order.total)
+    return order.id
+}
+```
+
+- A web server has no screen, so `print` in a function that a route reaches, also through the functions it calls, is refused and the message names `log` (`AGNI3897`). When Agni cannot follow a call, such as a call through a function value, it counts every function that may be called there as reached. `main`, tests and programs without routes keep `print`.
+- `log` writes one JSON line to the log (standard error): `{"time": "...", "kind": "log", "message": "Order saved", "requestNumber": "...", "route": "POST /orders", "values": {"order": "9", "total": "12.5"}}`. Outside a request, such as in `main` before `serve`, the line has no request number and no route. It is an effect like `print`.
+- The first argument is a fixed text of 1 to 200 characters without inserted values or line breaks; each value after it has its own name, each name once (`AGNI3937`). A value is an `Int`, `Float`, `Bool`, `Byte`, `Text`, `Date`, `Moment`, a range type or a choice without fields; a `Secret`, `Email`, record, list or `T?` is refused (`AGNI3899`). Each value is written as text, cut after 256 characters, with line breaks and other control characters made spaces.
+- Only a program with `[web]` has `log`; elsewhere the message names `print` (`AGNI3898`). A function, parameter or value of your own named `log` keeps the name.
+
+### Personal fields
+
+```agni
+record Person {
+    id: Int
+    name: Text personal
+    email: Email personal
+}
+```
+
+- A field marked `personal`, written once after its type (`AGNI3939`), is never written to the log: `log` refuses every value written with it, such as `"{person.name}"`, and the names that a `match` or a `for` gives to it (`AGNI3938`), the fields of a failure case show `(personal)` in its place, and so does every text made of the whole record, such as `"{person}"`.
+- What Agni cannot follow: once the value is copied into a `Text` of its own, such as `let name: Text = person.name`, it is a plain text and may be logged. Keep personal values in their fields.
 
 ## Say whose rows a route reaches
 
@@ -140,6 +172,8 @@ async fn my_orders(db: Database) -> Result<List<Order>, DbError> {
 - The tables and foreign keys come from `agni database check`, which saves them in `agni.database.json` for a program with routes (`AGNI3870`). A line must fit them (`AGNI3871`); a view is refused, because Agni cannot tell whose rows it shows, and so are a partition and a table that inherits from another: use the whole table. An `owned` line on a key that points to a row of another owned table is refused as well, because that number is not a person; write `through`. Names compare without regard to capitals and are written without a schema.
 - Each table has exactly one line in the whole program (`AGNI3865`). A table that a route reaches without a line is refused, and the message shows both lines to choose from (`AGNI3867`). Lines stand only in a program with `[web]` (`AGNI3864`). `shared`, `also`, `through`, `read` and `change` stay free as names.
 - The person asking is handed in by the framework with each request, never taken from what the visitor sends. If nobody signed in asks, a command that needs `$owner` stops the request before it is sent. A list value for `in ($1)` is not checked for routes yet (`AGNI3872`).
+- A `shared` line lets every caller reach every row, so a person approves each new one, like a public route (`AGNI3981`). An `owned` line made `shared` is a new shared line. Other changes of an `owned` line need no approval, and a removed `shared` line needs none either.
+- Tables whose name starts with `agni_`, such as `agni_sessions`, belong to the framework. In a program with routes no command reads or changes them, also not from `main` or a test (`AGNI3980`). A fixed text in a command that names one is refused too; pass such a text as a value, `$1`.
 - `agni contracts` lists the lines and what they mean.
 
 ## Checked values: `Secret`, `Email`, `Date` and friends

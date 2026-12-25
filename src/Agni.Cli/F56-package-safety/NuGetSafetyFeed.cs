@@ -191,7 +191,7 @@ internal sealed class NuGetSafetyFeed(HttpClient client)
         limit.CancelAfter(LongestRequest);
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
         request.Headers.AcceptEncoding.ParseAdd("gzip");
-        using HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false);
+        using HttpResponseMessage response = await SendAsync(request, uri, limit.Token, cancellationToken).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         string encoding = string.Join(',', response.Content.Headers.ContentEncoding);
         await using Stream sent = await response.Content.ReadAsStreamAsync(limit.Token).ConfigureAwait(false);
@@ -205,6 +205,22 @@ internal sealed class NuGetSafetyFeed(HttpClient client)
         using JsonDocument document = await JsonDocument.ParseAsync(body, cancellationToken: limit.Token).ConfigureAwait(false);
         return document.RootElement.Clone();
     }
+
+    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, Uri uri, CancellationToken limit, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException canceled) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new HttpRequestException(NoConnection(uri.IdnHost), canceled);
+        }
+    }
+
+    internal static string NoConnection(string site) =>
+        $"No connection to {site} was possible within the time limit. A firewall on this computer that asks about new programs may be "
+        + "holding the connection back: allow dotnet to connect, or check the internet connection.";
 
     private static async Task<MemoryStream> ReadLimitedAsync(Stream stream, CancellationToken cancellationToken)
     {

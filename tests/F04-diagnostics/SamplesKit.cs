@@ -326,6 +326,9 @@ internal static class SamplesKit
         ["AGNI3894"] = (5, 26, "form"),
         ["AGNI3895"] = (2, 1, "get \"/hello\" access public"),
         ["AGNI3896"] = (null, null, null),
+        ["AGNI3897"] = (4, 5, "print"),
+        ["AGNI3898"] = (2, 5, "log"),
+        ["AGNI3899"] = (7, 31, "order"),
         ["AGNI3900"] = (1, 27, "Text"),
         ["AGNI3901"] = (1, 74, "Text"),
         ["AGNI3902"] = (1, 45, "Problem"),
@@ -348,6 +351,9 @@ internal static class SamplesKit
         ["AGNI3934"] = (3, 22, "db"),
         ["AGNI3935"] = (7, 26, "Item?"),
         ["AGNI3936"] = (11, 26, "Result<Item, Trouble>"),
+        ["AGNI3937"] = (3, 9, "\"Order {id} saved\""),
+        ["AGNI3938"] = (8, 30, "person.name"),
+        ["AGNI3939"] = (3, 25, "personal"),
         ["AGNI3960"] = (6, 26, "web\"http://rates.example.com/latest\""),
         ["AGNI3961"] = (6, 39, "country"),
         ["AGNI3962"] = (6, 68, "key"),
@@ -361,6 +367,8 @@ internal static class SamplesKit
         ["AGNI3970"] = (6, 35, "web_get"),
         ["AGNI3971"] = (3, 9, "web\"https://rates.example.com/latest\""),
         ["AGNI3972"] = (6, 24, "web_get"),
+        ["AGNI3980"] = (6, 63, "sql\"select id from agni_sessions\""),
+        ["AGNI3981"] = (1, 1, "shared \"item\""),
     };
 
     public static readonly IReadOnlyDictionary<string, string[]> EditArguments = new Dictionary<string, string[]>(StringComparer.Ordinal)

@@ -113,4 +113,6 @@ public enum SyntaxKind
     TableLine,
     TableAlso,
     TableThrough,
+
+    PersonalMark,
 }

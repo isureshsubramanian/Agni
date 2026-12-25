@@ -10,8 +10,16 @@ internal sealed partial class CodeGenBody
 
     private const int ServeParts = 2;
 
+    private static readonly ClrType ProgramLogType = ClrType.Runtime("Agni.Runtime", "ProgramLog");
+
     private bool WriteServe(CorePrimitive primitive)
     {
+        if (primitive.Operation == CoreOperation.WebLog)
+        {
+            WriteLog(primitive);
+            return true;
+        }
+
         if (primitive.Operation != CoreOperation.WebServe)
         {
             return false;
@@ -37,6 +45,22 @@ internal sealed partial class CodeGenBody
 
         CallChecked(SiteMethod(ServeName, ClrType.AnyObject, ClrType.AnyObject, _context.Library.SourceLocation), primitive.Span);
         return true;
+    }
+
+    private void WriteLog(CorePrimitive primitive)
+    {
+        WriteExpression(primitive.Arguments[0]);
+        _method.LoadInt32(primitive.Arguments.Count - 1);
+        _method.NewArray(ClrType.AgniText);
+        for (int i = 1; i < primitive.Arguments.Count; i++)
+        {
+            _method.Emit(System.Reflection.Metadata.ILOpCode.Dup);
+            _method.LoadInt32(i - 1);
+            WriteExpression(primitive.Arguments[i]);
+            _method.Emit(System.Reflection.Metadata.ILOpCode.Stelem_ref);
+        }
+
+        _method.Call(_context.Runtime.Method(ProgramLogType, "Write", ClrType.AgniText, ClrType.ArrayOf(ClrType.AgniText)));
     }
 
     private MethodTarget SiteMethod(string name, params ClrType[] parameters)

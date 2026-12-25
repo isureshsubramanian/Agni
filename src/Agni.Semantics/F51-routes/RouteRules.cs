@@ -37,6 +37,7 @@ public static class RouteRules
         {
             Checked.AddOrUpdate(file, file);
             found[file] = [];
+            CheckPersonalMarks(file, found[file]);
             bool isProofFile = ProofCode.IsProofFile(file.Tree.File.Path);
             if (isWebProgram && !isProofFile)
             {
@@ -61,6 +62,7 @@ public static class RouteRules
             CheckCallers(routes, WebAccessKind.Role, found);
             CheckCallers(routes, WebAccessKind.Key, found);
             ServedParts.Check(routes, fresh, found);
+            PrintRules.Check(fresh, found);
         }
 
         TableRules.Check(fresh, isWebProgram, found);
@@ -70,6 +72,17 @@ public static class RouteRules
             if (found[file].Count > 0)
             {
                 file.Diagnostics = [.. file.Diagnostics, .. found[file]];
+            }
+        }
+    }
+
+    private static void CheckPersonalMarks(CheckedFile file, List<Diagnostic> found)
+    {
+        foreach (SyntaxNode field in file.Tree.Root.DescendantNodesAndSelf().Where(static node => node.Kind == SyntaxKind.Field))
+        {
+            foreach (SyntaxNode mark in PersonalWords.Marks(field).Skip(1))
+            {
+                found.Add(Error(RouteRuleCodes.PersonalMarkWrong, file, mark.Span, "'personal' stands once after the type of a field, as in 'email: Email personal'. Remove the second one."));
             }
         }
     }

@@ -32,7 +32,16 @@ internal static class ServeTests
             (string What, string Method, string Path, string? Type, string? Body, int Status, string Shows)[] rows =
             [
                 ("one item", "GET", "/items/3", null, null, 200, "{\"name\":\"tea\",\"count\":3}"),
-                ("settings without a database", "GET", "/shop", null, null, 200, "\"tea shop\""),
+                ("settings without a database", "GET", "/shop", null, null, 200, "\ntea shop"),
+                ("text as plain text", "GET", "/greeting/3", null, null, 200, "X-Content-Type-Options: nosniff\n"),
+                ("text in a result as plain text", "GET", "/greeting/3", null, null, 200, "\n<b>hello</b> \"3\""),
+                ("text answers say so", "GET", "/greeting/3", null, null, 200, "Content-Type: text/plain; charset=utf-8"),
+                ("failure of a text route", "GET", "/greeting/7", null, null, 404, "\"type\":\"about:blank#missing\""),
+                ("text inside a record stays JSON", "GET", "/people/1", null, null, 200, "{\"id\":1,\"email\":\"ann@example.com\"}"),
+                ("failure holding a personal field", "GET", "/people/2", null, null, 404, "\"title\":\"No such person\""),
+                ("alive without login", "GET", "/health/live", null, null, 200, "\nok"),
+                ("health is plain text", "GET", "/health/live", null, null, 200, "Content-Type: text/plain; charset=utf-8"),
+                ("ready without a database", "GET", "/health/ready", null, null, 200, "\nok"),
                 ("a list", "GET", "/items", null, null, 200, "[{\"name\":\"tea\",\"count\":1},{\"name\":\"cake\",\"count\":2}]"),
                 ("wrong id", "GET", "/items/abc", null, null, 400, "{\"place\":\"id\",\"message\":\"must be a whole number\"}"),
                 ("id out of range", "GET", "/items/5000", null, null, 400, "{\"place\":\"id\",\"message\":\"must be from 1 to 1000\"}"),
@@ -63,8 +72,17 @@ internal static class ServeTests
 
             Check.Equal(0, await site.StopAsync(cancellationToken).ConfigureAwait(false), site.Errors);
             string[] log = [.. site.Errors.Split('\n').Where(static line => line.Contains("\"kind\":\"request\"", StringComparison.Ordinal))];
-            Check.Equal(rows.Length, log.Length, site.Errors);
+            Check.Equal(rows.Count(static row => !row.Path.StartsWith("/health/", StringComparison.Ordinal)), log.Length, site.Errors);
             Check.Contains("\"route\":\"/items/{id}\",\"method\":\"GET\",\"status\":404", site.Errors);
+            string[] said = [.. site.Errors.Split('\n').Where(static line => line.Contains("\"kind\":\"log\"", StringComparison.Ordinal))];
+            Check.Equal(2, said.Length, site.Errors);
+            Check.Contains("\"message\":\"Shop opens\",\"values\":{\"items\":\"2\"}}", said[0]);
+            Check.Contains("\"message\":\"Contact message taken\",\"requestNumber\":\"", said[1]);
+            Check.Contains("\"route\":\"POST /contact\",\"values\":{\"stars\":\"5\",\"text\":\"hi there\"}}", said[1]);
+            string contact = site.Errors.Split('\n').Single(static line => line.Contains("\"route\":\"/contact\"", StringComparison.Ordinal));
+            Check.Contains(contact.Split("\"requestNumber\":\"")[1].Split('"')[0], said[1]);
+            Check.Contains("Unknown(person: Person(id: 2, email: (personal)))", site.Errors);
+            Check.DoesNotContain("ann@example.com", site.Errors);
             Check.Contains("\"number\":\"" + numbers[0] + "\",\"reason\":\"stopped: Agni stopped the program: the caller broke the promise requires id != 13", site.Errors);
             Check.Contains("Missing(id: 7)", site.Errors);
         }
@@ -80,14 +98,14 @@ internal static class ServeTests
         using Compiled program = await RouteCode.CompileAsync("inputs", RouteCode.Sample("served"), cancellationToken).ConfigureAwait(false);
         (string Method, string Path, string? Type, string? Body, string? Who, int Status, string Shows)[] rows =
         [
-            ("GET", "/find?word=tea&sort=Newest", null, null, null, 200, "\"tea newest\""),
-            ("GET", "/find?sort=Cheapest", null, null, null, 200, "\"all cheapest\""),
-            ("GET", "/find", null, null, null, 200, "\"all any\""),
+            ("GET", "/find?word=tea&sort=Newest", null, null, null, 200, "\ntea newest"),
+            ("GET", "/find?sort=Cheapest", null, null, null, 200, "\nall cheapest"),
+            ("GET", "/find", null, null, null, 200, "\nall any"),
             ("GET", "/find?sort=Big", null, null, null, 400, "{\"place\":\"sort\",\"message\":\"must be one of Newest, Cheapest\"}"),
             ("GET", "/find?word=a&word=b", null, null, null, 400, "{\"place\":\"word\",\"message\":\"is given twice\"}"),
-            ("GET", "/days/2026-12-25", null, null, null, 200, "\"2026-12-25\""),
+            ("GET", "/days/2026-12-25", null, null, null, 200, "\n2026-12-25"),
             ("GET", "/days/2027-02-29", null, null, null, 400, "{\"place\":\"day\",\"message\":\"must be a real day"),
-            ("GET", "/hello", null, null, "ann@example.com", 200, "\"hello ann@example.com\""),
+            ("GET", "/hello", null, null, "ann@example.com", 200, "\nhello ann@example.com"),
             ("GET", "/hello", null, null, "nobody", 400, "{\"place\":\"X-Who\",\"message\":\"must be an email address"),
             ("GET", "/hello", null, null, null, 400, "{\"place\":\"X-Who\",\"message\":\"is missing\"}"),
             ("POST", "/contact", Form, "text=hi&stars=x", null, 400, "{\"place\":\"stars\",\"message\":\"must be a whole number\"}"),
@@ -99,7 +117,7 @@ internal static class ServeTests
             ("POST", "/items", Json, "{\"name\":\"x\",\"count\":\"1\"}", null, 400, "{\"place\":\"count\",\"message\":\"must be a whole number\"}"),
             ("GET", "/items/0", null, null, null, 400, "{\"place\":\"id\",\"message\":\"must be from 1 to 1000\"}"),
             ("OPTIONS", "/items", null, null, null, 204, "Allow: GET, HEAD, POST, OPTIONS"),
-            ("GET", "/items/new", null, null, null, 200, "\"new\""),
+            ("GET", "/items/new", null, null, null, 200, "\nnew"),
             ("GET", "/weigh/-2.5e3", null, null, null, 200, "-2500"),
             ("GET", "/weigh/+1", null, null, null, 400, "{\"place\":\"kilos\",\"message\":\"must be a number\"}"),
             ("GET", "/weigh/01", null, null, null, 400, "{\"place\":\"kilos\",\"message\":\"must be a number\"}"),
@@ -373,7 +391,7 @@ internal static class ServeTests
         var shown = new StringBuilder();
         foreach (KeyValuePair<string, IEnumerable<string>> header in answer.Headers.Concat(answer.Content.Headers))
         {
-            shown.Append(header.Key).Append(": ").AppendLine(string.Join(", ", header.Value));
+            shown.Append(header.Key).Append(": ").Append(string.Join(", ", header.Value)).Append('\n');
         }
 
         shown.Append(await answer.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false));

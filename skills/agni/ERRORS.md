@@ -3,7 +3,7 @@
 This file goes with `SKILL.md`: read that first. It holds how `agni` reports a mistake, its exit
 codes and `--json` answers, the mistakes you will meet most, why a program stops, what is not
 available yet and the habits to drop. The codes of web programs, settings and checked values such as
-`Secret` (`AGNI3820` to `AGNI3827`, `AGNI3880` to `AGNI3936`) are in [WEB-ERRORS.md](WEB-ERRORS.md#web-routes).
+`Secret` (`AGNI3820` to `AGNI3827`, `AGNI3880` to `AGNI3939`, `AGNI3980` to `AGNI3981`) are in [WEB-ERRORS.md](WEB-ERRORS.md#web-routes).
 Promises and proofs are in [PROOFS.md](PROOFS.md).
 
 ## Reading agni's answers: exit codes and `--json`

@@ -1,0 +1,9 @@
+record Person {
+    id: Int
+    name: Text personal
+}
+
+fn main() {
+    let person = Person(id: 1, name: "Ann")
+    log("Person seen", name: person.name)
+}

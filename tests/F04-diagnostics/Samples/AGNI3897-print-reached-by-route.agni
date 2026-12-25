@@ -1,0 +1,8 @@
+// Says hello.
+get "/hello" access signed_in
+fn hello() -> Text {
+    print("asked")
+    return "hello"
+}
+
+fn main() {}

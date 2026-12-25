@@ -122,6 +122,7 @@ public static class CodeGenerator
         InterfaceWriter.Define(writer, context);
         CodeGenBody.WriteFunctions(context, entries, imports.Value);
         WebEntry.Write(context, writer, type);
+        PersonalTableWriter.Write(context, writer, type);
 
         if (program.Main is not { } main)
         {

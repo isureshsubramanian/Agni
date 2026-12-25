@@ -1,3 +1,5 @@
+using System.Data.Common;
+using System.Diagnostics;
 using Agni.TestRunner;
 
 namespace Agni.Web.Tests.Lines;
@@ -97,6 +99,25 @@ internal static class LineRunTests
             string[] answers = await kit.AskAsync(program, false, cancellationToken, (LinesDriver.OutsideMark + function, null, Nobody, inputs)).ConfigureAwait(false);
             Check.True(answers[0].StartsWith(expected, StringComparison.Ordinal), name + ": expected " + expected + " but was " + answers[0]);
         }
+
+        async Task<string> ReachesAsync() =>
+            (await kit.AskAsync(program, false, cancellationToken, (LinesDriver.Reaches, null, Nobody, [])).ConfigureAwait(false))[0];
+        Check.Equal("ready", await ReachesAsync().ConfigureAwait(false), "the database of the program answers");
+        await using (DbConnection holder = RealSqlite.Factory.CreateConnection()!)
+        {
+            holder.ConnectionString = "Data Source=" + kit.Database + ";Pooling=False";
+            await holder.OpenAsync(cancellationToken).ConfigureAwait(false);
+            await using DbCommand held = holder.CreateCommand();
+            held.CommandText = "begin exclusive";
+            await held.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            long began = Stopwatch.GetTimestamp();
+            Check.Equal("not ready", await ReachesAsync().ConfigureAwait(false), "a database file that another program holds");
+            Check.True(Stopwatch.GetElapsedTime(began) < TimeSpan.FromSeconds(5), "the question to a held database file ended after " + Stopwatch.GetElapsedTime(began));
+            held.CommandText = "rollback";
+            await held.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        Check.Equal("ready", await ReachesAsync().ConfigureAwait(false), "the database is free again");
     }
 
     private static async Task<LinesKit> OpenAsync(CancellationToken cancellationToken)

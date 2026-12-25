@@ -44,13 +44,15 @@ public sealed class WebServer : IAsyncDisposable
         builder.WebHost.UseSockets(static options => options.CreateBoundListenSocket = Listener);
         builder.WebHost.ConfigureKestrel(Configure);
         _application = builder.Build();
-        _application.Run(_layer.HandleAsync);
+        _application.Run(HandleAsync);
         _watching = new UnreadableRequests(log, refused, settings.Clock).Watch(_application.Services.GetRequiredService<DiagnosticListener>());
     }
 
     public IReadOnlyList<Uri> Addresses => [.. _application.Urls.Select(static address => new Uri(address))];
 
     internal RequestLayer Layer => _layer;
+
+    internal HealthAnswers? Health { get; init; }
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -60,7 +62,8 @@ public sealed class WebServer : IAsyncDisposable
 
     public Task StopAsync(CancellationToken cancellationToken) => _application.StopAsync(cancellationToken);
 
-    public Task HandleAsync(HttpContext context) => _layer.HandleAsync(context);
+    public Task HandleAsync(HttpContext context) =>
+        Health is { } health && HealthAnswers.Handles(context) ? health.AnswerAsync(context) : _layer.HandleAsync(context);
 
     public async ValueTask DisposeAsync()
     {
