@@ -14,6 +14,7 @@
    reached only inside a visit, with stock { ... }. Sequences use Seq<T> and yield to produce items for
    a for loop or .to_list().
    A database is used with open_database(), sql"..." commands and await transaction db { ... }.
+   JSON is read with from_json(text) and written with to_json(value).
    Everything else in the language is designed but not built yet; see the list at the end.
 
    How to read this file
@@ -104,6 +105,8 @@
      mut fn changes them; a promise reads no keeper, except that a keeper's invariant lines and the
      promises of its own functions read its fields by name; an invariant is a Bool with no side effect;
      a sql"..." stands only as the first argument of a function of a Database, and most: is written last;
+     from_json, to_json, JsonError and JsonProblem are built-in names; from_json stands where its type is
+     known, and only from_json and to_json make a JsonError;
      Database, DbError and open_database are built-in names; a transaction block holds no return, no
      other transaction, no break or continue that leaves it, and await only on calls of its own database;
      a function value never visits a keeper and a visiting function is not passed as a value; a keeper
@@ -264,7 +267,12 @@ interface_member = [ "mut" ] "fn" NAME "(" [ parameters ] ")" [ "->" type ] { pr
 (* A record's mut fn changes the record's fields; it gives back nothing. It is called as
    mut order.add_tip(50). *)
 mut_function  = [ "pub" ] "mut" "fn" NAME "(" [ parameters ] ")" { promise } block ;
-field         = NAME ":" type ;
+field         = NAME ":" type [ json_mark ] ;
+
+(* item_id: Int json "itemId" gives the field another name in JSON; as text puts a whole number in
+   quotes. json is an ordinary NAME elsewhere. The name has no {inserted values}. *)
+json_mark     = json_name [ "as" "text" ] | "as" "text" ;
+json_name     = "json" TEXT ;
 
 (* keeper Stock { var on_hand: Int  invariant on_hand >= 0  mut fn take(n: Int) { ... } } holds
    fields that change, one visitor at a time. Members are one per line; an invariant line continues
@@ -275,7 +283,7 @@ keeper_next   = NL keeper_member | keeper_rule ;
 keeper_member = "var" NAME ":" type | keeper_rule | function | mut_function ;
 keeper_rule   = "invariant" expr ;
 choice        = [ "pub" ] "choice" TYPENAME [ type_params ] "{" [ case { separator case } [ separator ] ] "}" ;
-case          = TYPENAME [ "(" field { "," field } [ "," ] ")" ] ;
+case          = TYPENAME [ "(" field { "," field } [ "," ] ")" ] [ json_name ] ;
 separator     = "," | NL ;
 
 block         = "{" [ statement { NL statement } [ NL ] ] "}" ;

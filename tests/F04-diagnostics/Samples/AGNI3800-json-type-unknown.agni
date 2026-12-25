@@ -1,0 +1,3 @@
+fn main() {
+    let order = from_json("1")
+}

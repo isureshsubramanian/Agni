@@ -1,0 +1,3 @@
+fn read(text: Text) -> Result<Int, JsonError> {
+    return from_json(text, most: 0)
+}

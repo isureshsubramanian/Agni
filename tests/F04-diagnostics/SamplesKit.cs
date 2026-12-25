@@ -284,6 +284,12 @@ internal static class SamplesKit
         ["AGNI3755"] = (3, 28, "sql\"delete from item where id = $1\""),
         ["AGNI3770"] = (1, 9, "\"System.Data.Common.DbProviderFactories\""),
         ["AGNI3771"] = (1, 13, "\"Npgsql\""),
+        ["AGNI3800"] = (2, 17, "from_json"),
+        ["AGNI3801"] = (4, 20, "order"),
+        ["AGNI3802"] = (3, 5, "number"),
+        ["AGNI3803"] = (2, 16, "as"),
+        ["AGNI3804"] = (2, 34, "0"),
+        ["AGNI3805"] = (2, 12, "JsonError"),
     };
 
     public static readonly IReadOnlyDictionary<string, string[]> EditArguments = new Dictionary<string, string[]>(StringComparer.Ordinal)
