@@ -82,7 +82,11 @@ public sealed class WebServer : IAsyncDisposable
                 listen.Protocols = endpoint.UsedProtocols;
                 if (endpoint.Certificate is not null)
                 {
-                    listen.UseHttps(endpoint.Certificate);
+                    listen.UseHttps(https =>
+                    {
+                        https.ServerCertificate = endpoint.Certificate;
+                        https.ServerCertificateChain = endpoint.Chain;
+                    });
                 }
             });
         }

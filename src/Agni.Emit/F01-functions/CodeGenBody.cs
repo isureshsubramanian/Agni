@@ -230,7 +230,7 @@ internal sealed partial class CodeGenBody
         _promiseRead = promiseRead;
         if (check.Kind == CoreCheckKind.Failed)
         {
-            CallChecked(_context.Library.Failed, check.Span);
+            CallChecked(check.ShowsSettings ? SettingsStop() : _context.Library.Failed, check.Span);
             return;
         }
 
@@ -446,7 +446,7 @@ internal sealed partial class CodeGenBody
 
     private void WritePrimitive(CorePrimitive primitive)
     {
-        if (WriteLimitedComparison(primitive) || WriteLimitedListOperation(primitive) || WriteSequencePrimitive(primitive) || WriteCollection(primitive, quietFirst: false) || WriteParallel(primitive) || WriteKeeper(primitive) || WriteJson(primitive) || WriteWebValue(primitive))
+        if (WriteLimitedComparison(primitive) || WriteLimitedListOperation(primitive) || WriteSequencePrimitive(primitive) || WriteCollection(primitive, quietFirst: false) || WriteParallel(primitive) || WriteKeeper(primitive) || WriteJson(primitive) || WriteWebValue(primitive) || WriteSettings(primitive))
         {
             return;
         }

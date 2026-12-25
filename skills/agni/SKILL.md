@@ -18,7 +18,7 @@ yet; they are listed under "Not available yet" in `ERRORS.md`. The compiler refu
 This file holds the rules for ordinary code, the commands and the verdict words. The guides
 in this folder hold the rest. Before you use `foreign`, `async`, `T?` or `Result`, records,
 choices, lists, maps, sequences, function values or `mut`, read `LANGUAGE.md`. Before you use
-a database, read `DATABASE.md`. Before you read or write JSON, read `JSON.md`. Before you use `Secret`, `Email`, `Date` or `now()`, or write a route line, read `WEB.md`. Before you write a promise
+a database, read `DATABASE.md`. Before you read or write JSON, read `JSON.md`. Before you use `Secret`, `Email`, `Date`, `now()` or `read_settings()`, or write a route line, read `WEB.md`. Before you write a promise
 (`requires`, `ensures`, `invariant`), a lemma or a `type ... where` line, read `PROOFS.md`. When
 `agni verify`, `agni test --generated`, `agni contracts` or a library build prints a reason or a
 message about a proof (a `not sure` reason, a Broken line, `NOT TESTED`), find its words in

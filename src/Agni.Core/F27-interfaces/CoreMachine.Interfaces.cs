@@ -116,6 +116,12 @@ internal sealed partial class CoreMachine
                 return;
             }
 
+            if (type.Origin == CoreDataOrigin.Settings)
+            {
+                text.AppendJoin(CoreSettings.LineBreak, ((ImmutableList<object?>)record.Fields[0]!).Select(static line => (string?)line));
+                return;
+            }
+
             CoreCase made = type.FindCase(record.Case)!;
             text.Append(made.Name);
             if (record.Fields.Count == 0 && type.Origin != CoreDataOrigin.Result)

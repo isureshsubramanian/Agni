@@ -1,0 +1,11 @@
+record SettingsError {
+    code: Int
+}
+
+record Shop {
+    count: Int
+}
+
+fn main() {
+    let shop: Shop = read_settings().unwrap()
+}

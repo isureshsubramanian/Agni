@@ -222,6 +222,11 @@ public static partial class CoreLowering
             return new CoreGetField(value, made.Name, CoreBuiltInData.DatabaseErrorMessage, CoreType.Text, at);
         }
 
+        if (type.Origin == CoreDataOrigin.Settings)
+        {
+            return CoreSettings.Lines(new CoreGetField(value, made.Name, 0, CoreSettings.ProblemsType, at), at);
+        }
+
         bool positional = type.Origin is CoreDataOrigin.Option or CoreDataOrigin.Result;
         if (made.Fields.Count == 0)
         {

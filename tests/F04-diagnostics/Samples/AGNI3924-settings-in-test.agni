@@ -1,0 +1,8 @@
+record Shop {
+    count: Int
+}
+
+test "reads the shop" {
+    let shop: Shop = read_settings().unwrap()
+    assert shop.count > 0
+}

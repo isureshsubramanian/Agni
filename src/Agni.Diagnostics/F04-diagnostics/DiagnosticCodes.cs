@@ -2554,6 +2554,14 @@ public static class DiagnosticCodes
         FailureChoiceCodes.ChoiceStatusNumber,
         FailureChoiceCodes.ChoiceStatusText,
         FailureChoiceCodes.ChoiceStatusMissing,
+        SettingsCodes.SettingsRecordUnknown,
+        SettingsCodes.SettingsFieldType,
+        SettingsCodes.SettingsNameTaken,
+        SettingsCodes.SettingsNameTwice,
+        SettingsCodes.SettingsInTest,
+        SettingsCodes.SettingsErrorMade,
+        SettingsCodes.SettingsCallWrong,
+        SettingsCodes.SettingsErrorHidden,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

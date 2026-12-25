@@ -253,6 +253,11 @@ internal sealed partial class FunctionLowerer
             return LowerJson(call, json, into);
         }
 
+        if (_file.SettingsCalls.TryGetValue(call, out SettingsCall? settings))
+        {
+            return LowerSettings(call, settings);
+        }
+
         var syntax = new CallSyntax(call);
         if (_file.SymbolOf(call) is CaseSymbol made)
         {

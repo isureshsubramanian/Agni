@@ -31,6 +31,9 @@ public static class WebValueFunctions
         return null;
     }
 
+    public static bool GivesWayToOwnNames(Symbol? symbol) =>
+        IsWebValueFunction(symbol) || SettingsFunctions.Contains(symbol as FunctionSymbol);
+
     public static bool IsWebValueFunction(Symbol? symbol) =>
         symbol is FunctionSymbol function && (Functions.Contains(function) || ConvertedType(function) is not null);
 

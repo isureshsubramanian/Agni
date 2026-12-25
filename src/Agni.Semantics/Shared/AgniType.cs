@@ -103,7 +103,7 @@ public sealed class AgniType
 
     public IReadOnlyList<AgniType> Parameters { get; private set; } = [];
 
-    public bool IsBuiltInData => Kind is TypeKind.Option or TypeKind.Result || ReferenceEquals(this, BuiltInTypes.ForeignError) || ReferenceEquals(this, BuiltInTypes.DatabaseError) || BuiltInTypes.IsJson(this);
+    public bool IsBuiltInData => Kind is TypeKind.Option or TypeKind.Result || ReferenceEquals(this, BuiltInTypes.ForeignError) || ReferenceEquals(this, BuiltInTypes.DatabaseError) || BuiltInTypes.IsJson(this) || BuiltInTypes.IsSettingsError(this);
 
     public static IReadOnlyList<AgniType> Named { get; } = [IntType, FloatType, Bool, Text, Byte, Nothing];
 

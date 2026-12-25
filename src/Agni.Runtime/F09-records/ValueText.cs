@@ -169,6 +169,12 @@ public static class ValueText
             return;
         }
 
+        if (shape.IsSettingsError && shape.Fields[0](data) is AgniList<string> lines)
+        {
+            parts.Add(Literal(string.Join('\n', Enumerable.Range(0, (int)lines.Length).Select(lines.ItemAt))));
+            return;
+        }
+
         if (shape.IsRuntime)
         {
             string name = shape.Name switch
@@ -280,6 +286,8 @@ public static class ValueText
 
         public bool IsDatabaseError { get; init; }
 
+        public bool IsSettingsError { get; init; }
+
         public bool Writable { get; init; }
 
         private Func<object?[], object>? _make;
@@ -333,6 +341,7 @@ public static class ValueText
                     || type.GetProperties(BindingFlags.Instance | BindingFlags.Public).Any(static p => p.SetMethod is { IsPublic: true }),
                 IsForeignError = !isRuntime && name == "ForeignError" && names is ["method", "kind"],
                 IsDatabaseError = !isRuntime && name == "DbError" && names is ["kind", "message"],
+                IsSettingsError = typeof(ISettingsError).IsAssignableFrom(type),
             };
         }
 

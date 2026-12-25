@@ -1,0 +1,7 @@
+record Shop {
+    count: Int
+}
+
+fn main() {
+    let shop: Shop = read_settings("shop").unwrap()
+}

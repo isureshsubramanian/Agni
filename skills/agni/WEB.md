@@ -111,3 +111,58 @@ record field and a `sql"..."` value, and `from_json` reads one.
 - `same_secret(a, b) -> Bool` compares two in the same time for every pair.
 - `test_secret("...")` makes one only in a `test` block or a function that `main` and the public
   functions never reach (`AGNI3824`).
+
+## Settings: `read_settings()`
+
+A program reads its settings, such as keys and addresses, into one record of its own. This works in
+every program, not only in web programs.
+
+```agni
+type Port = Int where value >= 1 and value <= 65535
+
+record ShopSettings {
+    rates_key: Secret
+    mail_sender: Email
+    port: Port
+    debug: Bool?
+}
+
+async fn main() {
+    let settings: ShopSettings = read_settings().unwrap()
+}
+```
+
+- **Where from:** each field reads the machine setting (environment variable) named like the field in
+  capitals: `rates_key` reads `RATES_KEY`. Never from a file in the project.
+- **Result:** `read_settings()` gives `Result<T, SettingsError>`; `T` is the record where the result is
+  kept, as with `from_json` (`AGNI3920`). `?` passes the failure on.
+- **Field types:** Text, Int, Float, Bool (`true` or `false` only), Byte, types with a rule, the checked
+  types above, choices whose cases have no fields (written as the case's name, such as `Large`), and
+  `T?` for a setting that may be missing. Anything else is `AGNI3921`. A number is written fully and
+  strictly: `8080`, `-2.5e3`; not ` 8080`, `+8080`, `08080`, `8_080` or `.5`.
+- **Mistakes:** an empty setting counts as missing; a line break or null character is wrong in every
+  type. All missing and wrong settings are reported together, in the record's order, one line each:
+  `PORT: wanted a Port, a whole number such as 42 that must be from 1 to 65535; it breaks that rule`.
+  The value itself is never shown. `"{error}"` gives these lines, `error.problems` is the list, and
+  `.unwrap()` stops the program with them.
+- **Names:** `DATABASE_URL`, names that start with `WEB_`, `DOTNET_`, `ASPNETCORE_` or `AGNI_`, and
+  `PATH`, `HOME`, `USER`, `TEMP`, `TMP`, `PWD` and `SHELL` cannot be read (`AGNI3922`). Two fields never
+  read the same setting (`AGNI3923`).
+- **An effect:** a promise or type rule cannot read settings, and two reads are not taken to give the
+  same answer. `agni verify` and `agni test --generated` never run a function that reads settings.
+  A `test` block cannot call `read_settings()` (`AGNI3924`): write the record by hand, with
+  `test_secret("...")` for a Secret. A function that a test calls does read them, so give functions
+  the record as a parameter and read it in `main`.
+- **Own names:** a program's own function `read_settings` or type `SettingsError` wins; with an own
+  `SettingsError`, the built-in `read_settings()` is `AGNI3927`.
+
+The web framework reads its own settings the same strict way (`Agni.Web.WebSettings.Read`), and
+reports their mistakes after the program's own lines, in one report:
+
+| Setting | What it holds |
+|---|---|
+| `WEB_SITE_NAMES` | exact host names separated by commas, no wildcard; needed when the server listens outside this computer, else `localhost` |
+| `WEB_LISTEN` | exact addresses with ports, `127.0.0.1:8080,[::1]:8443`; without it, `127.0.0.1:8080` on this computer only |
+| `WEB_CERTIFICATE`, `WEB_CERTIFICATE_KEY` | full paths of PEM files that exist and fit together, the key without a password; the certificate file may also hold the certificates above it, its own one first; needed outside this computer unless a proxy is listed |
+| `WEB_TRUSTED_PROXIES` | exact addresses of the proxies in front, no ranges; an IPv4 address is written as `10.0.0.5` |
+| `WEB_FILES` | the full path of an existing folder that is not a link, for the server's files |

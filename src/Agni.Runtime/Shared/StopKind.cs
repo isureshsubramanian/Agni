@@ -51,4 +51,6 @@ public enum StopKind
     PromiseBitsLost = 23,
 
     RangeRuleBroken = 30,
+
+    SettingsWrong = 31,
 }
