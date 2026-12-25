@@ -16,5 +16,6 @@
   <ItemGroup>
     <EmbeddedResource Include="F53-access/*.txt" LogicalName="F53-access.%(Filename)%(Extension)" />
     <EmbeddedResource Include="F49-web-groundwork/Samples/*.agni" LogicalName="F49/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="F50-server/Samples/*.agni" LogicalName="F50/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
