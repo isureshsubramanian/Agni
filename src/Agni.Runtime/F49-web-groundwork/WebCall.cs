@@ -8,6 +8,8 @@ public abstract class WebCall
 
     public abstract void Give(object? answer);
 
+    public virtual WebCaller Caller => WebCaller.Nobody;
+
     public virtual string Text(int parameter) => throw new NotSupportedException("This call has no raw inputs.");
 
     public virtual void Check(int parameter, object? read) => throw new NotSupportedException("This call has no raw inputs.");

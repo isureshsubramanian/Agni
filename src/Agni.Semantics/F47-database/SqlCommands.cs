@@ -24,6 +24,8 @@ public sealed record SqlCommandText(string Written, string Sent, int Values, str
     public string? InsertTable { get; init; }
 
     public IReadOnlyList<string> InsertColumns { get; init; } = [];
+
+    public int? OwnerValue { get; init; }
 }
 
 public sealed record SqlProblem(string Message, int Offset, int Length);
@@ -67,6 +69,8 @@ public static partial class SqlCommands
             return (null, problem);
         }
 
+        int? owner = OwnerMarker.Number(tokens, ref values);
+
         var insert = SimpleInsert(tokens);
         if (listsOfNumbers is { Count: > 0 } && PutLists(tokens, engine, listsOfNumbers) is { } listProblem)
         {
@@ -77,6 +81,7 @@ public static partial class SqlCommands
         {
             InsertTable = insert.Table,
             InsertColumns = insert.Columns,
+            OwnerValue = owner,
         }, null);
     }
 
@@ -181,7 +186,7 @@ public static partial class SqlCommands
         SortedDictionary<int, Token> seen = [];
         foreach (Token token in tokens)
         {
-            if (token.Kind == TokenKind.Value)
+            if (token.Kind == TokenKind.Value && token.Text != OwnerMarker.Word)
             {
                 seen.TryAdd(int.Parse(token.Text, CultureInfo.InvariantCulture), token);
             }

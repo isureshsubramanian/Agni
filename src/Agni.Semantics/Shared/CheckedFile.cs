@@ -65,6 +65,10 @@ public sealed class CheckedFile
 
     public ServeCall? Serve { get; init; }
 
+    public IReadOnlyList<CheckedTableLine> TableLines { get; init; } = [];
+
+    public IReadOnlyDictionary<SyntaxNode, string> RouteCommands { get; internal set; } = new Dictionary<SyntaxNode, string>(ReferenceEqualityComparer.Instance);
+
     public string? ModuleName { get; internal set; }
 
     internal PackageContractModule? PackageContract { get; set; }

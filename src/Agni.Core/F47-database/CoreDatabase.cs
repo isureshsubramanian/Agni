@@ -60,6 +60,8 @@ public sealed record CoreDatabaseCall(CoreDatabaseAction Action, SqlCommandText?
 {
     public IReadOnlyList<DatabaseField> Fields { get; init; } = [];
 
+    public string? Routes { get; init; }
+
     public IReadOnlyList<CoreExpression> Parts => [.. new[] { Database, Values, Most }.OfType<CoreExpression>()];
 }
 

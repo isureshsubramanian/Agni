@@ -1,0 +1,4 @@
+owned "orders.customer_id"
+shared "Orders"
+
+fn main() {}

@@ -1,0 +1,58 @@
+// === plain main.agni
+record Order {
+    id: Int
+    total: Int
+}
+
+async fn count_orders(db: Database) -> Int {
+    let found: Result<List<Order>, DbError> = await db.read(sql"select id, total from orders", most: 100)
+    match found {
+        Ok(rows) => return rows.length
+        Err(problem) => return -1
+    }
+}
+
+async fn main() {
+    match await open_database() {
+        Ok(db) => print("{await count_orders(db)}")
+        Err(problem) => print("{problem}")
+    }
+}
+// === words main.agni
+choice Role {
+    Staff
+    Manager
+}
+
+owned "orders.customer_id" also read Staff also change Manager
+owned "order_line.order_id" through "orders.id"
+shared "item"
+
+fn shared(also: Int, through: Int, read: Int, change: Int) -> Int {
+    let owner: Int = also + through
+    return owner + read + change
+}
+
+fn main() {
+    print("{shared(1, 2, 3, 4)}")
+}
+// === messy main.agni
+choice Role {
+    Staff
+    Manager
+}
+
+owned   "orders.customer_id"   also read Staff ,Manager
+
+shared "item"
+fn main() {}
+// === tidy main.agni
+choice Role {
+    Staff
+    Manager
+}
+
+owned "orders.customer_id" also read Staff, Manager
+shared "item"
+
+fn main() {}

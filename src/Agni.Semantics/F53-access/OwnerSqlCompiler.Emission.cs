@@ -199,6 +199,8 @@ internal sealed partial class OwnerSqlCompiler
             throw new OwnerSqlRefusal($"Use a table from the saved database structure, or save the structure again to include {name}.");
         }
 
+        Seen?.Add(table.Name);
+
         if (!rules.ContainsKey(name))
         {
             throw new OwnerSqlRefusal($"Declare {name} as owned, through or shared before using it.");

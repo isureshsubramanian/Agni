@@ -1,0 +1,3 @@
+shared "item"
+
+fn main() {}

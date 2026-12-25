@@ -36,7 +36,7 @@ internal sealed partial class CodeGenBody
                 Agni.Semantics.DatabaseSettings settings = _context.Program.Database
                     ?? throw new InvalidOperationException("The program opens a database, but it carries no database settings.");
                 _method.LoadText(CoreDatabaseNames.Engine(settings.Engine));
-                _method.LoadText(settings.Description?.ToText() ?? string.Empty);
+                _method.LoadText((settings.Description is { } description ? description with { Structure = null } : null)?.ToText() ?? string.Empty);
                 _method.Call(runtime.Method(DatabaseCode.Database, "Open", ClrType.AgniText, ClrType.AgniText));
                 break;
             case CoreDatabaseAction.Begin or CoreDatabaseAction.Save or CoreDatabaseAction.Undo:
@@ -82,6 +82,11 @@ internal sealed partial class CodeGenBody
             ClrType.AgniText,
             DatabaseCode.Texts,
             DatabaseCode.Texts));
+        if (call.Routes is { } routes)
+        {
+            _method.LoadText(routes);
+            _method.Call(_context.Runtime.Method(ClrType.Runtime(RuntimeData.Namespace, "RouteCommands"), "Attach", DatabaseCode.Command, ClrType.AgniText));
+        }
     }
 
     private void LoadTexts(IReadOnlyList<string> texts)

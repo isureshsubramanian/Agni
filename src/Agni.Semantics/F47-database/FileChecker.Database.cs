@@ -220,9 +220,10 @@ internal sealed partial class FileChecker
 
         _databaseCalls[call] = new DatabaseCall(kind, text, receiver, values, most, row) { Fields = fields };
         int given = many ? fields.Count : values.Count;
-        if (given != text.Values && (!many || given > 0))
+        int wanted = text.Values - (text.OwnerValue is null ? 0 : 1);
+        if (given != wanted && (!many || given > 0))
         {
-            ReportValueCount(call, many ? row : null, text.Values, given);
+            ReportValueCount(call, many ? row : null, wanted, given);
             return answer;
         }
 
@@ -231,6 +232,7 @@ internal sealed partial class FileChecker
             return answer;
         }
 
+        sent = text.OwnerValue is null ? sent : [.. sent, AgniType.IntType.Name];
         IReadOnlyList<DatabaseField>? columns = many || kind == DatabaseCallKind.Change ? null : fields;
         _databaseCommands[call] = new DatabaseCommandUse(written, use, command.Span, sent, columns);
         CheckAgainstDescription(command, written, use, sent, columns);

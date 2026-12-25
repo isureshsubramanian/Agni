@@ -63,6 +63,8 @@ public static class RouteRules
             ServedParts.Check(routes, fresh, found);
         }
 
+        TableRules.Check(fresh, isWebProgram, found);
+
         foreach (CheckedFile file in fresh)
         {
             if (found[file].Count > 0)

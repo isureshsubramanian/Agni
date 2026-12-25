@@ -1,5 +1,6 @@
 using System.Reflection.Metadata;
 using Agni.Core;
+using Agni.Runtime;
 
 namespace Agni.Emit;
 
@@ -10,6 +11,8 @@ internal static partial class WebEntry
     public const string MethodName = "Answer";
 
     private const string CallName = "Agni.Runtime.WebCall";
+
+    private const string AskerName = "Agni.Runtime.CurrentAsker";
 
     private const int Compared = 4;
 
@@ -72,6 +75,13 @@ internal static partial class WebEntry
         MethodWriter route = type.DefineAsyncMethod(
             "$route$" + number.ToString(System.Globalization.CultureInfo.InvariantCulture), task, [new NamedParameter("call", call)]);
         route.IsAssemblyOnly = true;
+        if (number < context.Program.Routes.Count && context.Program.Routes[number] is { } shape)
+        {
+            route.LoadArgument(0);
+            route.LoadText(CurrentAsker.RouteShape(shape.Shape.Method, shape.Shape.Pieces));
+            route.Call(Found(catalog.FindMethod(Found(catalog.FindType(AskerName)), "Enter", [call, ClrType.AgniText])));
+        }
+
         for (int i = 0; i < handler.Parameters.Count; i++)
         {
             route.LoadArgument(0);

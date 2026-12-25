@@ -131,6 +131,7 @@ public static class SheetOutput
 
         JsonNameSheet.WriteText(text, sheet.JsonNames);
         DatabaseSheet.WriteText(text, sheet.DatabaseCommands);
+        TableLineSheet.WriteText(text, sheet.TableLines);
         text.Append(CultureInfo.InvariantCulture, $"\nTaken on trust: {sheet.AssumptionCount - guarded.Length} ");
         if (trusted.Length > 0)
         {
@@ -300,6 +301,7 @@ public static class SheetOutput
 
         JsonNameSheet.Write(writer, sheet.JsonNames);
         DatabaseSheet.Write(writer, sheet.DatabaseCommands, forBaseline);
+        TableLineSheet.Write(writer, sheet.TableLines, forBaseline);
         if (forBaseline)
         {
             LibraryAssumption.Write(writer, sheet.LibraryAssumptions);

@@ -2,7 +2,8 @@
 
 A small web program: four public routes over a SQLite database, a shop name read from the machine's
 settings with `read_settings()`, answers written as JSON, and a failure choice whose cases answer 404
-and 503.
+and 503. The line `shared "item"` says that everybody who calls a route may reach every row of the table
+`item`; a table whose rows belong to one person each gets an `owned` line instead.
 
 `shop.db` holds three items. It was made from `structure.sql`. Work on a copy, so the next try starts
 fresh. These commands are the same on Mac, Linux and Windows (PowerShell); run them in this folder:
@@ -26,7 +27,8 @@ $env:DATABASE_URL = "sqlite:$PWD\my-shop.db"
 $env:SHOP_NAME = "the Agni tea shop"
 ```
 
-Check the database commands. This writes `agni.database.json`:
+Check the database commands. This writes `agni.database.json`, which also holds the tables and keys that
+the line `shared "item"` is checked against:
 
 ```sh
 agni database check main.agni

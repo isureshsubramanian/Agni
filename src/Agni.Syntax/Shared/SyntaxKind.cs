@@ -109,4 +109,8 @@ public enum SyntaxKind
     RouteLimits,
     RouteLimit,
     ParameterSource,
+
+    TableLine,
+    TableAlso,
+    TableThrough,
 }

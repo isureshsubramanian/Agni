@@ -88,6 +88,13 @@ public static partial class SqlCommands
                 continue;
             }
 
+            if (c == '$' && OwnerMarker.At(sql, i))
+            {
+                tokens.Add(new Token(TokenKind.Value, OwnerMarker.Word, groups.Count, i, OwnerMarker.Length));
+                i += OwnerMarker.Length;
+                continue;
+            }
+
             if (c == '$')
             {
                 int end = i + 1;

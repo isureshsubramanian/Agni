@@ -1,0 +1,154 @@
+{
+  "kind": "sqlite",
+  "changeRecord": true,
+  "commands": [
+    {
+      "use": "read",
+      "command": "select name from item",
+      "sent": "select name from item",
+      "values": [],
+      "columns": [
+        {
+          "name": "name",
+          "type": "TEXT",
+          "mayBeEmpty": false
+        }
+      ]
+    }
+  ],
+  "tables": [
+    {
+      "name": "agni_changes",
+      "view": false,
+      "columns": [
+        {
+          "name": "at_ms",
+          "type": "bigint",
+          "mayBeEmpty": false
+        },
+        {
+          "name": "command",
+          "type": "TEXT",
+          "mayBeEmpty": false
+        },
+        {
+          "name": "rows_changed",
+          "type": "bigint",
+          "mayBeEmpty": false
+        },
+        {
+          "name": "changed_by",
+          "type": "TEXT",
+          "mayBeEmpty": false
+        }
+      ]
+    },
+    {
+      "name": "item",
+      "view": false,
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "mayBeEmpty": false
+        },
+        {
+          "name": "name",
+          "type": "TEXT",
+          "mayBeEmpty": false
+        }
+      ]
+    },
+    {
+      "name": "notes",
+      "view": false,
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "mayBeEmpty": false
+        },
+        {
+          "name": "person_id",
+          "type": "INTEGER",
+          "mayBeEmpty": false
+        },
+        {
+          "name": "text",
+          "type": "TEXT",
+          "mayBeEmpty": false
+        }
+      ]
+    },
+    {
+      "name": "order_line",
+      "view": false,
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "mayBeEmpty": false
+        },
+        {
+          "name": "order_id",
+          "type": "INTEGER",
+          "mayBeEmpty": false
+        },
+        {
+          "name": "item",
+          "type": "TEXT",
+          "mayBeEmpty": false
+        }
+      ]
+    },
+    {
+      "name": "order_view",
+      "view": true,
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "mayBeEmpty": true
+        },
+        {
+          "name": "total",
+          "type": "INTEGER",
+          "mayBeEmpty": true
+        }
+      ]
+    },
+    {
+      "name": "orders",
+      "view": false,
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "mayBeEmpty": false
+        },
+        {
+          "name": "customer_id",
+          "type": "INTEGER",
+          "mayBeEmpty": false
+        },
+        {
+          "name": "total",
+          "type": "INTEGER",
+          "mayBeEmpty": false
+        }
+      ]
+    }
+  ],
+  "foreignKeys": [
+    {
+      "table": "order_line",
+      "columns": [
+        "order_id"
+      ],
+      "parent": "orders",
+      "parentColumns": [
+        "id"
+      ]
+    }
+  ]
+}
