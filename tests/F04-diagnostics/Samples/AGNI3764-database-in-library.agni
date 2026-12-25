@@ -1,0 +1,4 @@
+// Doubles a number.
+pub fn double(n: Int) -> Int {
+    return n * 2
+}

@@ -22,10 +22,11 @@ internal static class SingleFileCommands
 
     public static StringComparison ExtensionComparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
-    public static bool IsBuilt(string name) => name is "check" or "build" or "run" or "fmt" or "test" or "contracts" or "spec" or "audit" or "verify" or "edit" or "explain" or "doc" or "assist";
+    public static bool IsBuilt(string name) => name is "database" or "check" or "build" or "run" or "fmt" or "test" or "contracts" or "spec" or "audit" or "verify" or "edit" or "explain" or "doc" or "assist";
 
     public static string? Detail(string name) => name switch
     {
+        "database" => "Checks the commands in an Agni program using DATABASE_URL and writes agni.database.json when they fit.",
         "check" => "Checks one file for errors and writes nothing. When the file has promises, it also says how many were proved; agni verify gives the reasons.",
         "build" => "Writes name.dll, name.pdb, name.runtimeconfig.json and Agni.Runtime.dll into a bin folder next to the file. Nothing is written when the file has errors." + LibraryBuild.Detail,
         "run" => "Builds into a temporary folder and runs the program. Nothing may follow the file name, because Agni programs cannot read extra words yet. The exit code is the program's own: 0, the number main gives back, or 70 when Agni stopped the program. Ctrl+C gives 130. "
@@ -106,6 +107,17 @@ internal static class SingleFileCommands
             return await AssistCommand.RunAsync(input, output, error, cancellationToken).ConfigureAwait(false);
         }
 
+        if (command.Name == "database")
+        {
+            if (fileOperands.Count != 2 || fileOperands[0] != "check")
+            {
+                return await AgniCommandLine.ReportUsageAsync(["Write agni database check followed by one .agni file."],
+                    input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
+            fileOperands = [fileOperands[1]];
+        }
+
         if (!IsBuilt(command.Name) || fileOperands.Count == 0)
         {
             return null;
@@ -128,7 +140,7 @@ internal static class SingleFileCommands
 
                 if (editProject is not null)
                 {
-                    ProjectTarget.UseProject(editProject.File, editProject.FullPath, editProject.ShownPath, editProject.Text);
+                    ProjectTarget.UseProject(editProject.File, editProject.FullPath, editProject.ShownPath, editProject.Text, editProject.DatabaseSettings);
                 }
             }
 
@@ -154,7 +166,7 @@ internal static class SingleFileCommands
                 input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        IReadOnlyList<string> problems = CheckOperands(command.Name, fileOperands, requireFile: !getTargetName && !msbuild);
+        IReadOnlyList<string> problems = CheckOperands(command.Name == "database" ? "database check" : command.Name, fileOperands, requireFile: !getTargetName && !msbuild);
         if (assemblyName is not null && (string.IsNullOrWhiteSpace(assemblyName)
             || assemblyName is "." or ".." || assemblyName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
             || assemblyName.Any(char.IsControl)))
@@ -199,7 +211,7 @@ internal static class SingleFileCommands
         }
 
         (ProjectFound? project, IReadOnlyList<Diagnostic> diagnostics, string? projectReadError) =
-            await ReadProjectAsync(path, cancellationToken).ConfigureAwait(false);
+            await ReadProjectAsync(path, cancellationToken, describingDatabase: command.Name == "database").ConfigureAwait(false);
         if (msbuild && diagnostics.Count > 0)
         {
             await WriteBuildDiagnosticsAsync(error, path, diagnostics, [], cancellationToken).ConfigureAwait(false);
@@ -214,7 +226,7 @@ internal static class SingleFileCommands
 
         if (project is not null)
         {
-            ProjectTarget.UseProject(project.File, project.FullPath, project.ShownPath, project.Text);
+            ProjectTarget.UseProject(project.File, project.FullPath, project.ShownPath, project.Text, project.DatabaseSettings);
         }
 
         if (command.Name == "build" && LibraryBuild.UsageProblem(input, project is null ? null : ProjectTarget.Project) is { } libraryProblem)
@@ -284,6 +296,11 @@ internal static class SingleFileCommands
         {
             return await ReportInputProblemsAsync(path, ["The input file is not valid UTF-8."], msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
+        if (command.Name == "database")
+        {
+            return await DatabaseCheckCommand.RunAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
         CheckedProgram? program = null;
         if (command.Name is "check" or "build" or "run" or "test" or "verify" or "contracts" or "fmt" or "audit" or "spec" or "doc")
         {
@@ -312,7 +329,7 @@ internal static class SingleFileCommands
         }
 
         bool usesModules = program is not null && AgniCompiler.UsesModules(program.EntryFile.Tree);
-        bool wholeProgram = usesModules || (program is not null && PackageUses.Collect(program).Count > 0);
+        bool wholeProgram = usesModules || (program is not null && (ProjectTarget.Project?.Project.Database is not null || PackageUses.Collect(program).Count > 0));
         if (program is { HasErrors: false } && (command.Name == "run" || (command.Name == "build" && !usesModules))
             && program.Files.Values.All(file => file.Main is null || ProofCode.IsProofFile(file.Tree.File.Path)))
         {
@@ -588,9 +605,10 @@ internal static class SingleFileCommands
     internal static async Task<int?> RefuseLockedAsync(
         string command, SourceInput source, CheckedProgram? modules, bool json, TextWriter output, TextWriter error, bool msbuild, CancellationToken cancellationToken)
     {
-        IReadOnlyList<Diagnostic> refused = modules is null
-            ? await ContractsCommand.LockAsync(source, cancellationToken).ConfigureAwait(false)
-            : await ProgramCommands.LockAsync(modules, null, null, cancellationToken).ConfigureAwait(false);
+        CheckedProgram program = modules ?? await ProgramCommands.LoadAsync(source.Path, source.Text, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<Diagnostic> refused = await ProgramCommands.LockAsync(program, null, null, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<Diagnostic> database = await ProgramCommands.DatabaseApprovalsAsync(program, cancellationToken).ConfigureAwait(false);
+        refused = [.. refused, .. database.Where(d => !refused.Any(r => r.Code == d.Code && r.Message == d.Message))];
         if (refused.Count == 0)
         {
             return null;
@@ -687,7 +705,7 @@ internal static class SingleFileCommands
         return code;
     }
 
-    internal sealed record ProjectFound(ProjectFile File, string FullPath, string ShownPath, string Text);
+    internal sealed record ProjectFound(ProjectFile File, string FullPath, string ShownPath, string Text, DatabaseSettings? DatabaseSettings);
 
     internal static async Task<(ProjectFound? Project, IReadOnlyList<string> Problems)> ProjectForAsync(string sourcePath, CancellationToken cancellationToken)
     {
@@ -700,7 +718,7 @@ internal static class SingleFileCommands
         problem is null ? [.. diagnostics.Select(ProjectProblem)] : [problem];
 
     private static async Task<(ProjectFound? Project, IReadOnlyList<Diagnostic> Diagnostics, string? Problem)> ReadProjectAsync(
-        string sourcePath, CancellationToken cancellationToken)
+        string sourcePath, CancellationToken cancellationToken, bool describingDatabase = false)
     {
         string? found = ProjectFileReader.Find(sourcePath);
         if (found is null)
@@ -725,7 +743,19 @@ internal static class SingleFileCommands
             return (null, reading.Diagnostics, null);
         }
 
-        return (new ProjectFound(reading.Project, found, shown, Utf8NoMark.GetString(bytes).TrimStart('\uFEFF')), [], null);
+        DatabaseSettings? settings;
+        try
+        {
+            settings = describingDatabase
+                ? reading.Project.Database is { } database ? new DatabaseSettings(database.Engine, database.Changes, null) { IsDescribing = true } : null
+                : ProjectDatabaseSettings.Load(reading.Project with { Path = found });
+        }
+        catch (IOException exception)
+        {
+            return (null, [], exception.Message);
+        }
+
+        return (new ProjectFound(reading.Project, found, shown, Utf8NoMark.GetString(bytes).TrimStart('\uFEFF'), settings), [], null);
     }
 
     internal static string ProjectProblem(Diagnostic diagnostic)

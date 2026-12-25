@@ -204,6 +204,7 @@ internal sealed partial class FileChecker
         }
 
         var insert = new TextEdit(Location(new TextSpan(call.Span.Start, 0)), "await ");
+        string shownCall = WrittenCallName(call, function);
         string kind = function.Foreign is null ? "an 'async' function" : "an 'async' binding to .NET";
         SuggestedFix fix;
         string message;
@@ -214,15 +215,15 @@ internal sealed partial class FileChecker
                 makeAsync is null ? "Write 'await' in front of the call" : $"Write 'await' and mark '{context.Name}' as 'async'",
                 makeAsync is null ? [insert] : [makeAsync, insert],
                 isMachineSafe: false);
-            message = $"'{function.Name}' is {kind}, so its call is written 'await {function.Name}(...)'. Only an 'async' function can wait, so '{context.Name}' must become 'async fn {context.Name}' too.";
+            message = $"'{function.Name}' is {kind}, so its call is written 'await {shownCall}(...)'. Only an 'async' function can wait, so '{context.Name}' must become 'async fn {context.Name}' too.";
         }
         else
         {
             fix = new SuggestedFix("Write 'await' in front of the call", [insert], isMachineSafe: true);
-            message = $"'{function.Name}' is {kind}: it may pause while it waits, so its call says so: 'await {function.Name}(...)'.";
+            message = $"'{function.Name}' is {kind}: it may pause while it waits, so its call says so: 'await {shownCall}(...)'.";
         }
 
-        Report(DiagnosticCodes.AwaitMissing, call.Span, message, [Related(function, "the 'async' function is declared here")], [fix]);
+        Report(DiagnosticCodes.AwaitMissing, call.Span, message, AsyncDeclaredAt(function), [fix]);
         return true;
     }
 
@@ -239,7 +240,7 @@ internal sealed partial class FileChecker
             DiagnosticCodes.NothingToAwait,
             op.Span,
             $"'await' waits for the whole expression after it, and its last step '{rest.TrimStart('.')}' is not 'async'. To wait for '{function.Name}' first and then use its answer, write '(await {callText}){rest}'.",
-            [Related(function, "the 'async' function is declared here")],
+            AsyncDeclaredAt(function),
             [new SuggestedFix($"Wait for '{function.Name}' first", edits, isMachineSafe: true)]);
     }
 

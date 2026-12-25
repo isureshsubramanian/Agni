@@ -39,6 +39,11 @@ public static class SheetOutput
             text.Append(CultureInfo.InvariantCulture, $", {Count(guarded.Length, "Guarded library promise")} checked at run time");
         }
 
+        if (sheet.DatabaseCommands.Count > 0)
+        {
+            text.Append(CultureInfo.InvariantCulture, $", {Count(sheet.DatabaseCommands.Count, "database command")}");
+        }
+
         text.Append(".\n");
         int number = 0;
         foreach (SheetFunction function in sheet.Functions)
@@ -124,6 +129,7 @@ public static class SheetOutput
             }
         }
 
+        DatabaseSheet.WriteText(text, sheet.DatabaseCommands);
         text.Append(CultureInfo.InvariantCulture, $"\nTaken on trust: {sheet.AssumptionCount - guarded.Length} ");
         if (trusted.Length > 0)
         {
@@ -289,6 +295,7 @@ public static class SheetOutput
             writer.WriteNumber("proofHoles", sheet.ProofHoles);
         }
 
+        DatabaseSheet.Write(writer, sheet.DatabaseCommands, forBaseline);
         if (forBaseline)
         {
             LibraryAssumption.Write(writer, sheet.LibraryAssumptions);

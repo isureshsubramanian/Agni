@@ -1,0 +1,3 @@
+[database]
+kind = "sqlite"
+url = "sqlite:shop.db"

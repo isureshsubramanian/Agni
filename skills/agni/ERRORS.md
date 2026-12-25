@@ -342,11 +342,11 @@ problem: the code, then `agni.toml:line:column`, then the message.
 
 | Code | Fix |
 |---|---|
-| `AGNI3600` | Write each line as `key = "text"`, a `[packages]` header, a blank line or a `#` comment line. |
+| `AGNI3600` | Write each line as `key = "text"`, a `[packages]` or `[database]` header, a blank line or a `#` comment line. |
 | `AGNI3601` | Use only the settings `name`, `version`, `target`, `kind`, `authors`, `description`, `license` and `repository`; put packages under `[packages]`. |
 | `AGNI3602` | Keep one line for each setting and package, and one `[packages]` section. |
 | `AGNI3603` | Put the value in double quotes with nothing after it; move a comment to its own line. |
-| `AGNI3604` | Use `[packages]`, the only section. |
+| `AGNI3604` | Use `[packages]` or `[database]`, the only sections. |
 | `AGNI3605` | Start the name with an English letter; use letters, digits and underscores, at most 64 characters. A library also may not be named like a word of Agni (`test`, `use`) or a .NET library (`System`), nor `main`, and is written lower_case_with_underscores (`shop_tools`). |
 | `AGNI3606` | Write the version as three whole numbers, as in `"1.0.0"`. |
 | `AGNI3607` | Use a supported target; the message lists them (today `net11.0`). Under `dotnet build`, fix an evaluated `TargetFramework` that differs from the SDK target (`net11.0`) or an evaluated nonempty `TargetFrameworks`: the target comes from `agni.toml`. |
@@ -513,6 +513,72 @@ Restore errors can include the message from the .NET SDK.
 | Code | What to do |
 | --- | --- |
 | `AGNI3690` | Match the .NET type and method arity, and use supported type arguments, such as `Int` or `Text`. |
+
+## Database access
+
+How a program uses a database is in [DATABASE.md](DATABASE.md#open-the-database-and-call-it). `agni check`
+reports the codes of the first two tables. `AGNI3717` and `AGNI3718` are warnings: the check still succeeds.
+
+| Code | Fix |
+|---|---|
+| `AGNI3700` | Add a `[database]` section to `agni.toml` with `kind = "sqlite"`, `"postgresql"` or `"sqlserver"`. |
+| `AGNI3701` | Write the command in the call as `sql"..."`, not as ordinary text or a variable. |
+| `AGNI3702` | Use `sql"..."` only as the first thing given to a database function; use ordinary text elsewhere. |
+| `AGNI3703` | Write `$1`, `$2` instead of `{ }` in the command, and give the values after it. |
+| `AGNI3704` | Read what the message says about the command. A read is one `select`; a change is one `insert`, `update` or `delete`, and the last two need `where`. |
+| `AGNI3705` | Give one value for each `$1`, `$2` of the command, in that order. |
+| `AGNI3706` | Give an `Int`, `Float`, `Bool` or `Text`, such as `item.id` instead of `item`, without a name in front. A `List<Int>` or `List<Text>` goes only into `in ($1)`. |
+| `AGNI3707` | Write `most:` last with 1 or more, as in `most: 100`. Leave it out of `read_one`. |
+| `AGNI3708` | Write the type where the rows are kept: `let items: List<Item> = await db.read(...)?`. |
+| `AGNI3709` | Read into a record whose fields are `Int`, `Float`, `Bool` or `Text`, a type with a rule over one of them, or such a type with `?`. |
+| `AGNI3710` | If the program is meant to change data, write `changes = true` under `[database]`. |
+| `AGNI3711` | Run `agni database check <file>` after a command is new or changed. |
+| `AGNI3712` | Change the field or value type the message names, or convert the value in the command. |
+| `AGNI3713` | Run `agni database check <file>`; it shows the command that creates the table `agni_changes`. A person runs that command. |
+| `AGNI3714` | Pass the `Database` as a parameter. A function that opens it returns `Result<Database, DbError>`. |
+| `AGNI3715` | Get a `Database` from `open_database()`. Do not make, compare or print one, and do not make a `DbError`. |
+| `AGNI3716` | Give `with_limit` 1 to 3,600 seconds. |
+| `AGNI3717` | Read all the rows with one command before the loop, for example with `in ($1)` and a list. |
+| `AGNI3718` | Work in parts of at most 100,000 rows. |
+| `AGNI3719` | Read from the database before the `parallel` block and pass the rows in. |
+
+Inside and around `await transaction db { ... }?`:
+
+| Code | Fix |
+|---|---|
+| `AGNI3730` | Write a local or a parameter of type `Database` after `transaction`. |
+| `AGNI3731` | Write `await` in front of `transaction`; the fix is safe. |
+| `AGNI3732` | If the program is meant to change data, write `changes = true` under `[database]`; for reads, leave the transaction out. |
+| `AGNI3733` | Keep one transaction: remove the inner one, or move it after the outer one. |
+| `AGNI3734` | Keep the answer in a `var` declared before the block and write `return`, `break` or `continue` after the block. |
+| `AGNI3735` | Do all other waiting before or after the block; inside, wait only for calls on its own database. |
+| `AGNI3736` | Handle a value that is not a `DbError` failure with `match`; `?` passes on only a `DbError`. |
+| `AGNI3737` | Use `for_user` and `with_limit` before the block, then write `transaction` with the database they give. |
+
+`agni database check` reports `AGNI3740` to `AGNI3744` and writes no `agni.database.json` then:
+
+| Code | Fix |
+|---|---|
+| `AGNI3740` | Add a `[database]` section to `agni.toml`. |
+| `AGNI3741` | Check that `DATABASE_URL` holds the address and that the database can be reached. |
+| `AGNI3742` | Correct the command or the types; the message says what the database answered. |
+| `AGNI3743` | Ask the database owner to run the commands shown, which set up the table `agni_changes`. |
+| `AGNI3744` | Make the project folder and `agni.database.json` writable, then check again. |
+
+Approval, project settings and database libraries:
+
+| Code | Fix |
+|---|---|
+| `AGNI3755` | A database command is new or changed, and no person has approved it. `agni build`, `agni run` and `agni test` refuse it. Ask a person to read the command and run `agni contracts <file> --approve`. Never run it yourself. An unchanged command needs no new approval, also after moving to another file in the same folder. |
+| `AGNI3764` | Remove `[database]` from the library's `agni.toml` and put it in the `agni.toml` of the program that uses the library. |
+| `AGNI3765` | Use only `kind` and `changes` under `[database]`. |
+| `AGNI3766` | Write `kind = "sqlite"`, `"postgresql"` or `"sqlserver"` under `[database]`. |
+| `AGNI3767` | Write `changes = true` or `changes = false`, without quotes. |
+| `AGNI3768` | Keep one `[database]` section with both settings. |
+| `AGNI3769` | Remove the address, user name or password from `agni.toml`; a person sets `DATABASE_URL`. |
+| `AGNI3770`, `AGNI3771`, `AGNI3772` | Remove the `foreign` block, the `use package` line or the binding of a database library. Use `open_database()` and `sql"..."`. |
+
+`AGNI3764` to `AGNI3769` are mistakes in `agni.toml`: they stop the command with exit code `2`.
 
 ## Additional diagnostic codes
 

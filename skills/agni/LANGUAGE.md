@@ -22,7 +22,7 @@ target = "net11.0"
 Humanizer = "2.14.1"
 ```
 
-Each line is blank, a `#` comment, the header `[packages]`, or `key = "text"` with the value in double quotes and nothing after it. The settings are `name` (an English letter, then letters, digits and underscores, up to 64 characters total), `version` (three whole numbers), `target` (the .NET version to build for; today `net11.0`, also the default) `kind` (`"program"`, the default, or `"library"`), and for a library package `authors` and `description` (plain text on one line, up to 4000 characters, both needed by `--pack`, `AGNI3631`), `license` (an SPDX license expression such as `MIT` or `Apache-2.0 OR MIT`; Agni checks its form, and nuget.org checks the license names when the package is pushed) and `repository` (a web address starting with `https://` or `http://`, with no user name or password in it); these four are written into the package's `.nuspec`. Like every value, they cannot hold `"`, `\` or a control character (`AGNI3603`). Under `[packages]` each line names a .NET package and one exact version (see [Packages](#packages)). A broken `agni.toml` stops the command with exit code `2` and codes `AGNI3600` to `AGNI3609` ([ERRORS.md](ERRORS.md#the-project-file-agnitoml)).
+Each line is blank, a `#` comment, the header `[packages]` or `[database]`, or `key = "text"` with the value in double quotes and nothing after it. The settings are `name` (an English letter, then letters, digits and underscores, up to 64 characters total), `version` (three whole numbers), `target` (the .NET version to build for; today `net11.0`, also the default) `kind` (`"program"`, the default, or `"library"`), and for a library package `authors` and `description` (plain text on one line, up to 4000 characters, both needed by `--pack`, `AGNI3631`), `license` (an SPDX license expression such as `MIT` or `Apache-2.0 OR MIT`; Agni checks its form, and nuget.org checks the license names when the package is pushed) and `repository` (a web address starting with `https://` or `http://`, with no user name or password in it); these four are written into the package's `.nuspec`. Like every value, they cannot hold `"`, `\` or a control character (`AGNI3603`). `[database]` names the database a program uses (see [Database access](#database-access)). Under `[packages]` each line names a .NET package and one exact version (see [Packages](#packages)). A broken `agni.toml` stops the command with exit code `2` and codes `AGNI3600` to `AGNI3609` ([ERRORS.md](ERRORS.md#the-project-file-agnitoml)).
 
 ## Packages
 
@@ -209,6 +209,26 @@ async fn main() {
 - A .NET method whose last parameter is an optional `CancellationToken` is bound without it; Agni passes "no cancelling": `async fn ReadAllTextAsync(path: Text) -> Result<Text, ForeignError>` in `foreign "System.IO.File"`.
 - Network calls are possible through bound .NET objects, such as awaiting `HttpClient.GetStringAsync`.
 
+## Database access
+
+A program reads and changes a SQLite, PostgreSQL or SQL Server database with built-in functions. A command is written in the code as `sql"..."`, with `$1`, `$2` where the values belong; the values follow as separate arguments, never inside the command.
+
+```agni
+record Item { id: Int, name: Text }
+
+async fn rename(db: Database, id: Int, name: Text) -> Result<Item?, DbError> {
+    await transaction db {
+        let _ = await db.change(sql"update item set name = $1 where id = $2", name, id, most: 1)?
+    }?
+    return await db.read_one(sql"select id, name from item where id = $1", id)
+}
+```
+
+- `await open_database()` gives a `Result<Database, DbError>`. The calls on it are `db.read`, `db.read_one`, `db.change`, `db.change_read` and `db.change_many`, each with `await` and, except `read_one`, with `most:` last. `db.for_user("ann")` and `db.with_limit(120)` give the same database with another setting.
+- `await transaction db { ... }?` saves all changes of its block together, or none when a `?` inside passes on a `DbError`.
+- `Database`, `DbError` and `open_database` are built-in names, so no type or function of yours can have them. `sql` and `transaction` stay free for your own names.
+- The project setup, the check against the database and the approval by a person are in the [database guide](DATABASE.md#set-up-a-project).
+
 ## Absent values and failures: `T?` and `Result`
 
 Agni has no `null` and no exceptions. A value that may be missing has type `T?`: it is `Some(x)` or `None`. Something that can fail gives back `Result<T, E>`: `Ok(x)` or `Err(e)`. Neither can be used as a plain value; handle it first:
@@ -341,56 +361,27 @@ fn main() {
 - `List<Item>` holds items of one type, in order: `[1, 2, 3]`, or `[]` where the type is written (`var names: List<Text> = []`). `xs[i]` reads an item (the first is `xs[0]`); `xs[a..b]` is a new list of the items from `a` up to, not including, `b`. `xs.length` is the number of items (no brackets). `mut xs.push(item)` adds an item at the end; `xs.contains(item)` is a Bool.
 - `Map<Key, Value>` finds a value by its key: `["tea": 4, "cake": 5]`, or `[:]` where the type is written. `m.get(key)` gives a `Value?` (`None` when the key is missing); `mut m.set(key, value)` adds or replaces; `m.contains(key)` and `m.length`. Keys are Int, Text, Byte, Bool or range types that ultimately use one of those types. A lookup with a range-typed key checks the key against its range rules.
 - List items supply context for sibling empty lists and None: `[[], [9]]`, `[None, Some(1)]`.
-- A list or map written over several lines puts one item per line, with a comma after each,
-  the last included.
-- **Lists and maps are values.** `let saved = basket` is a copy: later changes to `basket` never
-  show in `saved`, and a function never changes a list you pass it, unless the parameter is `mut`.
-  Agni shares one list between the two until one of them changes it; that change then copies it
-  once, and `agni check` shows a note (`AGNI2903`) on that line. To avoid the copy, change the list
-  before sharing it. Naming a list in a promise (`invariant`, `requires`, `ensures`, `decreases`,
-  `assert`, `old(...)`, `calc` or a lemma call) only reads it and never shares it, so
-  `invariant forall d in late: d < today` causes no copy and no note on a later `mut late.push(...)`.
-  Passing it from a promise to a function of yours with a type parameter, or to a .NET function,
-  still shares it.
+- A list or map written over several lines puts one item per line, with a comma after each, the last included.
+- **Lists and maps are values.** `let saved = basket` is a copy: later changes to `basket` never show in `saved`, and a function never changes a list you pass it, unless the parameter is `mut`. Agni shares one list between the two until one of them changes it; that change then copies it once, and `agni check` shows a note (`AGNI2903`) on that line. To avoid the copy, change the list before sharing it. Naming a list in a promise (`invariant`, `requires`, `ensures`, `decreases`, `assert`, `old(...)`, `calc` or a lemma call) only reads it and never shares it, so `invariant forall d in late: d < today` causes no copy and no note on a later `mut late.push(...)`. Passing it from a promise to a function of yours with a type parameter, or to a .NET function, still shares it.
 - A written number becomes a Byte inside a `List<Byte>` or a `Map<..., Byte>`, and as the value of an `if` or `match` where a Byte is wanted.
-- A **generic function** names its type parameters in `< >` after its name: `fn first<T>(values: List<T>) -> T?`.
-  A call never writes the types: `first(prices)` learns `T` from its arguments, so every type
-  parameter must appear in a parameter's type. A value of type `T` can be stored, passed on, put in
-  lists, printed and given back. Comparisons and method calls need the appropriate limit.
-- Reading past the end stops the program: `list index out of range in a list of 3 items with
-  index 10`; a slice outside the list stops the same way, `with range 1..5`.
-- A list, map or set holds at most 2,147,483,587 items (a text at most 1,073,741,791 UTF-16 code
-  units). Growing past a limit stops the program with `a list would grow past ...` or the message for the corresponding type (see `ERRORS.md`). The reference interpreter applies the same limits to list and text growth.
-- `xs.get(i)` gives an `Item?`: `Some(item)`, or `None` when `i` is outside the list; it never
-  stops. `mut xs.set(i, item)` replaces one item and stops like `xs[i]` when `i` is outside.
-- `for item in xs { ... }` goes through a list in order. The loop works on the list as it was when
-  the loop started, even if the body changes `xs`.
+- A **generic function** names its type parameters in `< >` after its name: `fn first<T>(values: List<T>) -> T?`. A call never writes the types: `first(prices)` learns `T` from its arguments, so every type parameter must appear in a parameter's type. A value of type `T` can be stored, passed on, put in lists, printed and given back. Comparisons and method calls need the appropriate limit.
+- Reading past the end stops the program: `list index out of range in a list of 3 items with index 10`; a slice outside the list stops the same way, `with range 1..5`.
+- A list, map or set holds at most 2,147,483,587 items (a text at most 1,073,741,791 UTF-16 code units). Growing past a limit stops the program with `a list would grow past ...` or the message for the corresponding type (see `ERRORS.md`). The reference interpreter applies the same limits to list and text growth.
+- `xs.get(i)` gives an `Item?`: `Some(item)`, or `None` when `i` is outside the list; it never stops. `mut xs.set(i, item)` replaces one item and stops like `xs[i]` when `i` is outside.
+- `for item in xs { ... }` goes through a list in order. The loop works on the list as it was when the loop started, even if the body changes `xs`.
 - Loop over a map with `for (key, count) in m`, in first-added key order. One name alone is refused.
-- `==` and `!=` compare lists item by item, maps key by key (in any order) and sets item by item
-  (in any order); nested lists, maps and records holding them work too. Printing shows
-  `[1, 2, 3]`, `["tea", "cake"]`, `["tea": 4]`, `[]` and `[:]`; text items are in quotes, as in a
-  record. A map prints its keys in the order they were first added.
+- `==` and `!=` compare lists item by item, maps key by key (in any order) and sets item by item (in any order); nested lists, maps and records holding them work too. Printing shows `[1, 2, 3]`, `["tea", "cake"]`, `["tea": 4]`, `[]` and `[:]`; text items are in quotes, as in a record. A map prints its keys in the order they were first added.
 - A **set** holds each item once: `let s = Set(xs)` makes a `Set<Item>` from a list. It has `s.contains(item)` and `s.length`, and `for item in s` goes through it in the order the items first appeared in the list. Items are Int, Text, Byte, Bool or range types that ultimately use one of those types. Membership and change operations check range-typed arguments against their range rules. Sets print as `Set([1, 2])`. Change a set with `mut s.add(x)` and `mut s.remove(x)`. Adding an existing item or removing a missing one changes nothing.
 
 When a promise uses `old(items)` and the function changes `items`, Agni keeps the original list with one copy and gives no `AGNI2903` copy note.
 
 ## Sequences: `yield` and `Seq<T>`
 
-A function returning `Seq<T>` gives items one at a time with `yield`. Each yielded
-value has type `T`. Write at least one `yield` in the body. Falling off the end
-or writing a bare `return` ends the sequence.
+A function returning `Seq<T>` gives items one at a time with `yield`. Each yielded value has type `T`. Write at least one `yield` in the body. Falling off the end or writing a bare `return` ends the sequence.
 
-The call evaluates the arguments and checks the function's `requires` immediately,
-even if you never read the sequence. The body starts when a consumer asks for the
-first item. Each `yield` pauses the body, and the next request resumes it. Each
-`for` loop starts the sequence from the beginning with the saved arguments.
-Breaking out of the loop stops requesting items, so a loop can take a few items
-even from an endless sequence.
+The call evaluates the arguments and checks the function's `requires` immediately, even if you never read the sequence. The body starts when a consumer asks for the first item. Each `yield` pauses the body, and the next request resumes it. Each `for` loop starts the sequence from the beginning with the saved arguments. Breaking out of the loop stops requesting items, so a loop can take a few items even from an endless sequence.
 
-Use `for` to read items one by one, or `items.to_list()` to start at the beginning
-and collect all items into a `List<T>`. Use `.to_list()` only on finite
-sequences. Sequence values can be bound to local names, passed as arguments, and
-stored in record fields and lists.
+Use `for` to read items one by one, or `items.to_list()` to start at the beginning and collect all items into a `List<T>`. Use `.to_list()` only on finite sequences. Sequence values can be bound to local names, passed as arguments, and stored in record fields and lists.
 
 ```agni
 fn evens(limit: Int) -> Seq<Int>
@@ -421,8 +412,7 @@ This program prints `0`, `2`, and `4` on separate lines, then `again: 0, 2, 4`.
 - A sequence loop may have an `invariant`. It cannot have a `decreases` line or change the sequence variable it is reading. Use another binding or change that variable after the loop.
 - The only sequence method is `.to_list()`, which takes no arguments.
 
-See [The mistakes you will meet most](ERRORS.md#the-mistakes-you-will-meet-most)
-for the sequence diagnostics and fixes.
+See [The mistakes you will meet most](ERRORS.md#the-mistakes-you-will-meet-most) for the sequence diagnostics and fixes.
 
 ## Interfaces and limits
 

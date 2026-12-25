@@ -39,6 +39,13 @@ internal static class TestCommand
             return await NotAvailableAsync(input, output, error, cancellationToken).ConfigureAwait(false);
         }
 
+        IReadOnlyList<Diagnostic> notApproved = await ProgramCommands.DatabaseApprovalsAsync(program, cancellationToken).ConfigureAwait(false);
+        if (notApproved.Count > 0)
+        {
+            return await ReportNotBuiltAsync(source.Path, input.Operands.Count > 1 ? input.Operands[1] : null,
+                new TestBuild([.. program.AllDiagnostics, .. notApproved], [], null, [], true), input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
         if (input.Options.ContainsKey(GeneratedTestCommand.Option))
         {
             return await GeneratedTestCommand.RunAsync(source, program, input, output, error, cancellationToken).ConfigureAwait(false);

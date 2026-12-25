@@ -378,7 +378,8 @@ internal sealed partial class Walker
             changedByLoop.Add(loop, changed);
         }
 
-        bool unexplained = changed.Count > 0 && !loop.Promises.Any(static p => p.IsInvariant);
+        bool rows = DatabaseUse.ReadsRows(loop);
+        bool unexplained = !rows && changed.Count > 0 && !loop.Promises.Any(static p => p.IsInvariant);
         bool outer = names.InLoop;
         names.InLoop = outer || unexplained;
         try
@@ -395,6 +396,11 @@ internal sealed partial class Walker
         }
 
         KeepersInLoop(loop, path);
+        if (rows)
+        {
+            path.Note(Limits.Database);
+        }
+
         if (unexplained)
         {
             path.Note(Limits.Loop);

@@ -103,16 +103,27 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
                     return "a ForeignError comes only from .NET, so it is not generated";
                 }
 
+                if (IsDatabaseError(type, program))
+                {
+                    return "a DbError comes only from a database, so it is not generated";
+                }
+
                 if (data.IsKeeper && !data.KeeperRulesKnown)
                 {
                     return "the keeper " + type.Name + " is declared in another file, so its invariant cannot be checked on generated values";
                 }
 
                 return data.Cases.SelectMany(c => c.Fields).Select(f => Unsupported(f.Type, program, seen)).FirstOrDefault(r => r is not null);
+            case CoreTypeKind.Database:
+                return "a Database comes only from open_database(), so it is not generated";
             default:
                 return "the type " + type.Name + " is not generated yet";
         }
     }
+
+    internal static bool IsDatabaseError(CoreType type, CoreProgram program) =>
+        type.IsData && string.Equals(type.Name, Semantics.DatabaseTypes.ErrorName, StringComparison.Ordinal)
+        && program.FindDataType(type.Name) is { Span.Length: 0 };
 
     private static IEnumerable<CoreType> Choices(CoreType type, CoreProgram program, HashSet<string> seen) =>
         InputShapes.ConcreteTypes(type, program).Where(candidate =>

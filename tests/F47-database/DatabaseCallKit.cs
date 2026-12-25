@@ -1,0 +1,149 @@
+using System.Reflection;
+using System.Runtime.Loader;
+using Agni.Core;
+using Agni.Diagnostics;
+using Agni.Emit;
+using Agni.Runtime;
+using Agni.Semantics;
+using Agni.Syntax;
+using Agni.TestRunner;
+using Agni.Tests.DatabaseGroup;
+using Agni.Tests.Functions;
+
+namespace Agni.Tests.Database;
+
+internal sealed class DatabaseCallKit : IDisposable
+{
+    public const string Types = """
+        type Price = Int where value >= 0
+        type SalePrice = Price where value <= 100
+
+        record Item {
+            id: Int
+            name: Text
+            price: SalePrice
+            weight: Float?
+            sold: Bool
+            limit: Price?
+        }
+
+        record Added {
+            id: Int
+            name: Text
+        }
+
+        record NewItem {
+            name: Text
+            price: SalePrice?
+        }
+
+        """;
+
+    public static DatabaseSettings Settings { get; } = new(DatabaseEngine.Postgres, true, null) { IsDescribing = true };
+
+    private readonly WriterKit _writer;
+    private readonly AssemblyLoadContext _context = new("database calls", isCollectible: true);
+
+    private DatabaseCallKit(WriterKit writer, string programPath, PretendDatabase? pretend)
+    {
+        _writer = writer;
+        ProgramPath = programPath;
+        if (pretend is not null)
+        {
+            Type driver = _context.LoadFromAssemblyPath(typeof(DatabaseDriver).Assembly.Location).GetType(typeof(DatabaseDriver).FullName!, throwOnError: true)!;
+            driver.GetMethod(nameof(DatabaseDriver.Use))!.Invoke(null, ["postgresql", pretend]);
+        }
+
+        using var image = new MemoryStream(File.ReadAllBytes(programPath));
+        Program = _context.LoadFromStream(image);
+    }
+
+    public string ProgramPath { get; }
+
+    public Assembly Program { get; }
+
+    public static CoreProgram Lower(string source)
+    {
+        CheckedFile file = Checker.Check(Parser.Parse(new SourceFile("shop.agni", Types + source)), null, Settings);
+        Check.True(!file.HasErrors, "the program checks without errors:\n" + DiagnosticText.Format(file.AllDiagnostics));
+        return CoreLowering.Lower(file);
+    }
+
+    public static async Task<DatabaseCallKit> CompileAsync(string name, CoreProgram program, CancellationToken cancellationToken, PretendDatabase? pretend = null)
+    {
+        WriterKit writer = await WriterKit.OpenAsync(name, cancellationToken).ConfigureAwait(false);
+        Outcome<ProgramWriter> made = CodeGenerator.Generate(program, writer.Catalog, TargetProfiles.Default, name, allowLibrary: true);
+        Check.True(made.Succeeded, "the program is written: " + string.Join(" ", made.Problems));
+        ProgramFiles files = await made.Value.SaveAsync(writer.Folder, cancellationToken).ConfigureAwait(false);
+        return new DatabaseCallKit(writer, files.ProgramPath, pretend);
+    }
+
+    public static async Task<DatabaseCallKit> ConnectAsync(string name, CoreProgram program, PretendDatabase pretend, CancellationToken cancellationToken)
+    {
+        CoreProgram described = program with { Database = Settings with { Description = new DatabaseDescription(DatabaseEngine.Postgres, true, []) } };
+        DatabaseCallKit kit = await CompileAsync(name, described, cancellationToken, pretend).ConfigureAwait(false);
+        string? previous = Environment.GetEnvironmentVariable("DATABASE_URL");
+        try
+        {
+            Environment.SetEnvironmentVariable("DATABASE_URL", "postgresql://agni_test:test@localhost/agni_calls_test");
+            object? found = await kit.CallAsync("connect_now").ConfigureAwait(false);
+            Check.Equal("connected", (string?)await kit.CallAsync("show_connected", found).ConfigureAwait(false), "the pretend database is open");
+            return kit;
+        }
+        catch
+        {
+            kit.Dispose();
+            throw;
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("DATABASE_URL", previous);
+        }
+    }
+
+    public static CoreProgram Answering(CoreProgram program) =>
+        program with { Functions = [.. program.Functions.Select(static f => AskedAt(f) < 0 || f.Parameters.Count == 0 ? f : Answering(f))] };
+
+    public static CoreProgram GivingValues(CoreProgram program) =>
+        program with { Functions = [.. program.Functions.Select(static f => AskedAt(f) is >= 0 and var at && CallAt(f, at) is { Values: { } values }
+            ? f with { ReturnType = CoreType.DatabaseValues, IsAsync = false, Body = [.. f.Body.Take(at), new CoreJump(CoreJumpKind.Return, null, values, f.Span)] }
+            : f)] };
+
+    public async Task<object?> CallAsync(string function, params object?[] arguments)
+    {
+        MethodInfo method = Program.GetTypes().SelectMany(static t => t.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic))
+            .Single(m => m.Name == function);
+        object? answer = method.Invoke(null, BindingFlags.DoNotWrapExceptions, null, arguments, null);
+        if (answer is not Task waiting)
+        {
+            return answer;
+        }
+
+        await waiting.ConfigureAwait(false);
+        return waiting.GetType().GetProperty("Result")!.GetValue(waiting);
+    }
+
+    public void Dispose()
+    {
+        _context.Unload();
+        _writer.Dispose();
+    }
+
+    private static int AskedAt(CoreFunction function) =>
+        function.Body.ToList().FindIndex(static s => s is CoreSet { Value: CoreAwait { Call: CoreDatabaseCall } });
+
+    private static CoreDatabaseCall CallAt(CoreFunction function, int at) => (CoreDatabaseCall)((CoreAwait)((CoreSet)function.Body[at]).Value).Call;
+
+    private static CoreFunction Answering(CoreFunction function)
+    {
+        int at = AskedAt(function);
+        var step = (CoreSet)function.Body[at];
+        CoreLocal answer = function.Locals[0] with { Type = step.Value.Type };
+        return function with
+        {
+            Parameters = [answer, .. function.Parameters.Skip(1)],
+            Locals = [answer, .. function.Locals.Skip(1)],
+            Body = [.. function.Body.Take(at), step with { Value = new CoreRead(answer, step.Span) }, .. function.Body.Skip(at + 1)],
+        };
+    }
+}

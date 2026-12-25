@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 using Agni.Core;
 using Agni.Diagnostics;
@@ -163,7 +164,7 @@ internal sealed class ProjectPackages
             }
         }
 
-        string[] withoutLibrary = [.. used.Where(name => byName.TryGetValue(name, out RestoredPackage? p) && p.References.Count == 0)];
+        string[] withoutLibrary = [.. used.Where(name => byName.TryGetValue(name, out RestoredPackage? p) && p.References.Count == 0 && p.Dependencies.Count == 0)];
         HashSet<string> framework = await FrameworkLibrariesAsync(cancellationToken).ConfigureAwait(false);
         var references = new Dictionary<string, (string Path, string Package)>(StringComparer.OrdinalIgnoreCase);
         var runtime = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -204,7 +205,7 @@ internal sealed class ProjectPackages
         }
 
         (IReadOnlyList<UsedLibrary> contracts, IReadOnlyList<string> contractProblems) = LibraryImports.Read(
-            reached.Where(p => used.Contains(p.Name, StringComparer.OrdinalIgnoreCase)), ShownPath, reached);
+            reached.Where(p => UsedForContracts(p, used, byName)), ShownPath, reached);
         if (contractProblems.Count > 0)
         {
             return new PackagePreparation(contractProblems, []);
@@ -223,9 +224,40 @@ internal sealed class ProjectPackages
 
         string[] runtimePaths = [.. runtime.Values.Order(StringComparer.Ordinal)];
         Libraries.Use([.. references.Values.Select(static r => r.Path).Order(StringComparer.Ordinal)], runtimePaths);
-        ForeignLibraries.Register(runtimePaths);
+        if (reached.SelectMany(static p => p.Assets).Any(static a => a.Rid is not null || a.Kind == "native"
+            || (a.Kind == "runtime" && !a.Source.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))))
+        {
+            var copiedRuntime = runtimePaths.ToHashSet(StringComparer.Ordinal);
+            Libraries.UsePortableRuntime([.. reached.Select(p => new PackageRuntimeGroup(p.Name, p.Version,
+                [.. p.Assets.Where(a => a.Rid is not null || a.Kind != "runtime"
+                    || !a.Source.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || copiedRuntime.Contains(a.Source))]))]);
+        }
+
+        PackageRuntimeAsset[] here = [.. reached.SelectMany(static p => p.Assets).Where(static a => a.Rid is not null && RidOrder(a.Rid) >= 0)
+            .OrderBy(static a => RidOrder(a.Rid!))];
+        ForeignLibraries.Register(
+            [.. here.Where(static a => a.Kind == "runtime" && a.Source.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).Select(static a => a.Source), .. runtimePaths],
+            here.Where(static a => a.Kind == "native").Select(static a => a.Source));
         return new PackagePreparation([], withoutLibrary);
     }
+
+    private static int RidOrder(string rid) => Array.IndexOf(RidsHere, rid);
+
+    private static readonly string[] RidsHere = OperatingSystem.IsWindows()
+        ? [RuntimeInformation.RuntimeIdentifier, "win-" + Processor, "win", "any"]
+        : OperatingSystem.IsMacOS()
+            ? [RuntimeInformation.RuntimeIdentifier, "osx-" + Processor, "osx", "unix", "any"]
+            : RuntimeInformation.RuntimeIdentifier.Contains("musl", StringComparison.Ordinal)
+                ? [RuntimeInformation.RuntimeIdentifier, "linux-musl-" + Processor, "linux", "unix", "any"]
+                : [RuntimeInformation.RuntimeIdentifier, "linux-" + Processor, "linux", "unix", "any"];
+
+    private static string Processor => RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant();
+
+    private static bool UsedForContracts(RestoredPackage package, IReadOnlyList<string> used,
+        Dictionary<string, RestoredPackage> packages) =>
+        used.Contains(package.Name, StringComparer.OrdinalIgnoreCase)
+        || used.Any(name => packages.TryGetValue(name, out RestoredPackage? parent) && parent.References.Count == 0
+            && parent.Dependencies.Contains(package.Name, StringComparer.OrdinalIgnoreCase));
 
     private async Task<HashSet<string>> FrameworkLibrariesAsync(CancellationToken cancellationToken)
     {

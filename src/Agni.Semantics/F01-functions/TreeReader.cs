@@ -5,13 +5,13 @@ namespace Agni.Semantics;
 internal static class TreeReader
 {
     public static bool IsExpression(SyntaxKind kind) => kind is
-        SyntaxKind.LiteralExpression or SyntaxKind.TextExpression or SyntaxKind.NameExpression
+        SyntaxKind.LiteralExpression or SyntaxKind.TextExpression or SyntaxKind.SqlExpression or SyntaxKind.NameExpression
         or SyntaxKind.ParenthesizedExpression or SyntaxKind.ListExpression or SyntaxKind.MapExpression
         or SyntaxKind.BinaryExpression or SyntaxKind.UnaryExpression or SyntaxKind.CallExpression
         or SyntaxKind.FieldAccessExpression or SyntaxKind.IndexExpression or SyntaxKind.TryExpression
         or SyntaxKind.IfExpression or SyntaxKind.OldExpression or SyntaxKind.MatchExpression
         or SyntaxKind.QuantifierExpression or SyntaxKind.ParallelExpression or SyntaxKind.ParallelForExpression or SyntaxKind.FunctionExpression
-        or SyntaxKind.WithExpression or SyntaxKind.SkippedTokens or SyntaxKind.NotYetSupported;
+        or SyntaxKind.WithExpression or SyntaxKind.TransactionExpression or SyntaxKind.SkippedTokens or SyntaxKind.NotYetSupported;
 
     public static bool IsAlreadyReported(SyntaxNode node) =>
         node.Kind is SyntaxKind.SkippedTokens or SyntaxKind.NotYetSupported;
@@ -54,5 +54,5 @@ internal static class TreeReader
     public static bool IsSimpleOperand(SyntaxNode expression) => expression.Kind is
         SyntaxKind.NameExpression or SyntaxKind.CallExpression or SyntaxKind.ParenthesizedExpression
         or SyntaxKind.FieldAccessExpression or SyntaxKind.IndexExpression or SyntaxKind.TextExpression
-        or SyntaxKind.LiteralExpression;
+        or SyntaxKind.LiteralExpression or SyntaxKind.SqlExpression;
 }

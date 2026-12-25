@@ -110,6 +110,12 @@ internal sealed partial class CoreMachine
                 return;
             }
 
+            if (type.Origin == CoreDataOrigin.DatabaseError)
+            {
+                text.Append((string?)record.Fields[CoreBuiltInData.DatabaseErrorMessage]);
+                return;
+            }
+
             CoreCase made = type.FindCase(record.Case)!;
             text.Append(made.Name);
             if (record.Fields.Count == 0 && type.Origin != CoreDataOrigin.Result)

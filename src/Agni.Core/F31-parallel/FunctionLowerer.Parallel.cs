@@ -222,7 +222,8 @@ internal sealed partial class FunctionLowerer
             : value;
 
     private static bool MayHoldCollections(CoreType type) => type.Kind is not (CoreTypeKind.Nothing or CoreTypeKind.IntType
-        or CoreTypeKind.FloatType or CoreTypeKind.Bool or CoreTypeKind.Text or CoreTypeKind.Byte);
+        or CoreTypeKind.FloatType or CoreTypeKind.Bool or CoreTypeKind.Text or CoreTypeKind.Byte
+        or CoreTypeKind.Database);
 
     private List<Symbol> TaskCaptures(SyntaxNode node)
     {
@@ -324,5 +325,8 @@ internal sealed partial class FunctionLowerer
         new(CoreOperation.CaptureGet, [new CoreRead(captures, span), new CoreConstant(CoreType.IntType, (long)index, span)], type, span);
 
     private bool IsAsyncCall(SyntaxNode expression) =>
-        Unwrap(expression) is { Kind: SyntaxKind.CallExpression } call && _file.SymbolOf(call) is FunctionSymbol { IsAsync: true };
+        Unwrap(expression) is { Kind: SyntaxKind.CallExpression } call
+        && (_file.DatabaseCalls.TryGetValue(call, out DatabaseCall? database)
+            ? database.Kind is not (DatabaseCallKind.ForUser or DatabaseCallKind.WithLimit)
+            : _file.SymbolOf(call) is FunctionSymbol { IsAsync: true });
 }

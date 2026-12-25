@@ -69,6 +69,8 @@ public sealed partial class ProgramWriter
 
     public string RootNamespace { get; init; } = string.Empty;
 
+    internal bool InvariantGlobalization { get; set; } = true;
+
     public MethodWriter? EntryPoint { get; private set; }
 
     public IReadOnlyList<ClassWriter> Classes => _classes;

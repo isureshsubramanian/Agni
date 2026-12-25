@@ -210,7 +210,7 @@ internal sealed partial class FileChecker
 
         bool known = AgniType.FromName(name) is not null
             || LaterFeatureTypes.Contains(name)
-            || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal)
+            || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal) || IsDatabaseTypeName(name)
             || DeclaredTypeNames().Contains(name);
         if (known)
         {

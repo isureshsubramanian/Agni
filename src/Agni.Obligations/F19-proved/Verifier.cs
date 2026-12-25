@@ -652,7 +652,7 @@ public static partial class Verifier
 
             foreach (CoreExpression expression in CoreWalk.Expressions(function.EntryChecks.Concat(function.Body)))
             {
-                if (expression is CoreForeignCall or CoreAwait or CoreFunctionValue or CoreInterfaceCall
+                if (expression is CoreForeignCall or CoreDatabaseCall or CoreDatabaseValue or CoreAwait or CoreFunctionValue or CoreInterfaceCall
                     or CorePrimitive { Operation: CoreOperation.CallValue or CoreOperation.Print })
                 {
                     return null;
@@ -758,7 +758,8 @@ public static partial class Verifier
                 PromiseVerdict verdict = promise.Kind == CorePromiseKind.Ensures
                     ? Ensures(program, function, promise, summary, results)
                     : Requires(program, function.Name, promise, results, crowded.Any(c => facts.Calls(c, function.Name)) || crowdedTests.Any(t => TestCalls(program, t, function.Name)),
-                        notVisited || (function.InheritedPromises.Contains(promise) && UncheckedInterfaceCaller(program, summaries, walkedTests, promise.Helper, cancellationToken)));
+                        notVisited || (function.InheritedPromises.Contains(promise) && UncheckedInterfaceCaller(program, summaries, walkedTests, promise.Helper, cancellationToken)),
+                        crowded.Any(c => facts.Calls(c, function.Name) && summaries[c].TooComplex is Limits.DatabaseNotFollowed) ? Limits.DatabaseNotFollowed : Limits.TooManyPaths);
                 bool callsValue = string.Equals(verdict.Reason, Limits.MayNotFinishValue, StringComparison.Ordinal);
                 if ((verdict.Proved || callsValue) && promise.Kind == CorePromiseKind.Ensures
                     && facts.MayNotFinish(function.Name, f => Finishes(program, facts, summaries, f, results)) is { } endless)
@@ -911,11 +912,11 @@ public static partial class Verifier
             : new PromiseVerdict(function.Name, promise, true, ProvedReason);
     }
 
-    private static PromiseVerdict Requires(CoreProgram program, string function, CorePromise promise, List<ObligationResult> results, bool crowdedCaller, bool notVisited)
+    private static PromiseVerdict Requires(CoreProgram program, string function, CorePromise promise, List<ObligationResult> results, bool crowdedCaller, bool notVisited, string crowdedReason = Limits.TooManyPaths)
     {
         if (crowdedCaller)
         {
-            return new PromiseVerdict(function, promise, false, Limits.TooManyPaths);
+            return new PromiseVerdict(function, promise, false, crowdedReason);
         }
 
         var calls = results.Where(r => r.Obligation.Kind == ObligationKind.Requires
@@ -1020,7 +1021,7 @@ public static partial class Verifier
 
             foreach (CoreExpression expression in CoreWalk.Expressions(current.Body))
             {
-                if (expression is CoreForeignCall or CoreFunctionValue or CoreInterfaceCall or CoreAwait
+                if (expression is CoreForeignCall or CoreDatabaseCall or CoreDatabaseValue or CoreFunctionValue or CoreInterfaceCall or CoreAwait
                     or CorePrimitive { Operation: CoreOperation.CallValue })
                 {
                     return false;

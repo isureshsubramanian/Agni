@@ -6,6 +6,8 @@ namespace Agni.Cli;
 
 public sealed record ProjectPackage(string Name, string Version);
 
+public sealed record ProjectDatabase(Agni.Semantics.DatabaseEngine Engine, bool Changes);
+
 public sealed record ProjectFile(
     string Path,
     string? Name,
@@ -14,6 +16,8 @@ public sealed record ProjectFile(
     string Kind,
     IReadOnlyList<ProjectPackage> Packages)
 {
+    public ProjectDatabase? Database { get; init; }
+
     public string? Authors { get; init; }
 
     public string? Description { get; init; }
@@ -28,7 +32,7 @@ public sealed record ProjectFileReading(ProjectFile? Project, IReadOnlyList<Diag
     public bool Succeeded => Project is not null;
 }
 
-public static class ProjectFileReader
+public static partial class ProjectFileReader
 {
     public const string FileName = "agni.toml";
 
@@ -115,6 +119,17 @@ public static class ProjectFileReader
             ReadLine(state, span.Start, LineEnd(text, span));
         }
 
+        if (state.DatabaseHeader is { } header && !state.DatabaseKeys.Contains("kind"))
+        {
+            state.Add(DiagnosticCodes.ProjectDatabaseKindInvalid, header.Start, header.End, DatabaseKindHint);
+        }
+
+        if (state.DatabaseHeader is { } inLibrary && state.Values.GetValueOrDefault("kind") == LibraryKind)
+        {
+            state.Add(DiagnosticCodes.ProjectDatabaseInLibrary, inLibrary.Start, inLibrary.End,
+                "A library cannot use a database. Remove [database] here and put it in the agni.toml of the program that uses the library.");
+        }
+
         if (state.Diagnostics.Count > 0)
         {
             return new ProjectFileReading(null, state.Diagnostics);
@@ -128,6 +143,7 @@ public static class ProjectFileReader
             state.Values.GetValueOrDefault("kind") ?? ProgramKind,
             state.Packages)
         {
+            Database = state.DatabaseEngine is { } engine ? new ProjectDatabase(engine, state.DatabaseChanges) : null,
             Authors = state.Values.GetValueOrDefault("authors"),
             Description = state.Values.GetValueOrDefault("description"),
             License = state.Values.GetValueOrDefault("license"),
@@ -362,6 +378,12 @@ public static class ProjectFileReader
 
         string key = text[first..keyEnd];
         int valueStart = SkipSpaces(text, equals + 1, last);
+        if (state.InDatabase || (!state.InPackages && IsDatabaseCredential(key)))
+        {
+            ReadDatabaseSetting(state, key, first, keyEnd, valueStart, last);
+            return;
+        }
+
         string? value = ReadQuotedText(state, valueStart, last);
         if (value is null)
         {
@@ -389,13 +411,31 @@ public static class ProjectFileReader
         }
 
         string name = text[(first + 1)..(last - 1)].Trim(' ', '\t');
-        if (!string.Equals(name, PackagesSection, StringComparison.Ordinal))
+        if (name == DatabaseSection)
         {
-            state.Add(DiagnosticCodes.ProjectFileUnknownSection, first, last,
-                $"'[{name}]' is not a section of agni.toml. The only section is [packages].");
+            state.InPackages = false;
+            state.InDatabase = true;
+            if (state.DatabaseHeader is not null)
+            {
+                state.Add(DiagnosticCodes.ProjectDatabaseSectionRepeated, first, last, "Keep one [database] section.");
+            }
+            else
+            {
+                state.DatabaseHeader = TextSpan.FromBounds(first, last);
+            }
+
             return;
         }
 
+        if (name != PackagesSection)
+        {
+            state.Add(DiagnosticCodes.ProjectFileUnknownSection, first, last,
+                $"'[{name}]' is not a section of agni.toml. The sections are [packages] and [database].");
+            return;
+        }
+
+        state.InDatabase = false;
+        state.InPackages = true;
         if (state.PackagesLine is int earlier)
         {
             state.Add(DiagnosticCodes.ProjectFileWrittenTwice, first, last,
@@ -404,7 +444,6 @@ public static class ProjectFileReader
         }
 
         state.PackagesLine = state.File.GetPosition(first).Line;
-        state.InPackages = true;
     }
 
     private static string? ReadQuotedText(ReadState state, int valueStart, int last)
@@ -584,6 +623,16 @@ public static class ProjectFileReader
         public TargetProfile Target { get; set; } = TargetProfiles.Default;
 
         public bool InPackages { get; set; }
+
+        public bool InDatabase { get; set; }
+
+        public TextSpan? DatabaseHeader { get; set; }
+
+        public HashSet<string> DatabaseKeys { get; } = new(StringComparer.Ordinal);
+
+        public Agni.Semantics.DatabaseEngine? DatabaseEngine { get; set; }
+
+        public bool DatabaseChanges { get; set; }
 
         public int? PackagesLine { get; set; }
 

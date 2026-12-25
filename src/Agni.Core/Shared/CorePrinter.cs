@@ -233,7 +233,8 @@ public static partial class CorePrinter
                 text.Append(')');
                 break;
             default:
-                if (!DataExpression(text, expression) && !ReferenceExpression(text, expression) && !AwaitExpression(text, expression))
+                if (!DataExpression(text, expression) && !ReferenceExpression(text, expression) && !AwaitExpression(text, expression)
+                    && !DatabaseExpression(text, expression))
                 {
                     throw new ArgumentException($"Unknown core expression {expression.GetType().Name}.", nameof(expression));
                 }

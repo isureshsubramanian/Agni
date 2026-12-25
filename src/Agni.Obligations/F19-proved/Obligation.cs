@@ -240,6 +240,10 @@ public static class Limits
 
     public const string Foreign = "it depends on a .NET call, and no promise of .NET is trusted";
 
+    public const string Database = "it depends on what the database gives, and a proof knows only what Agni checks while reading: the rules of the types and the 'most:' limit; other programs can change the data at any time, so check the value in the program, for example with an 'if'";
+
+    public const string DatabaseNotFollowed = "it uses a database, directly or through another function, and bounded checking cannot follow every answer a database may give";
+
     public const string Loop = "it depends on a value changed inside a loop that has no invariant line; say what stays true with 'invariant'";
 
     public const string NestedPromise = "it depends on a promise that calls a function with its own promises; that is not followed yet";
@@ -325,6 +329,6 @@ public static class Limits
     public static string SolverUnknowns(int unknowns, int most) => SolverReason.TooManyUnknowns(unknowns, most);
 
     public static bool IsValueLimit(string limit) => limit is NonLinear or TwoProducts or Bits or BitMask or ShiftAmount or DecimalsAndText or FunctionValue or Collections or Division
-        or Foreign or TooLarge or SetChanged or ListLookup or Captured or Unknown
+        or Foreign or Database or TooLarge or SetChanged or ListLookup or Captured or Unknown
         or FloatRounding or FloatRemainder or FloatNegation or FloatRoundValue or TextOfNumber;
 }

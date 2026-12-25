@@ -6,7 +6,7 @@ description: Write, check, run, test and format programs in Agni, a new programm
 # Writing Agni
 
 Agni is a new language for .NET. You have not seen it before, so do not guess: write only what
-this file, `LANGUAGE.md`, `PROOFS.md`, `PROOF-MESSAGES.md`, `ERRORS.md`, `grammar.ebnf` and the programs in `examples/` show. If something is not here, it is
+this file, `LANGUAGE.md`, `DATABASE.md`, `PROOFS.md`, `PROOF-MESSAGES.md`, `ERRORS.md`, `grammar.ebnf` and the programs in `examples/` show. If something is not here, it is
 not available today, even if another language has it. Agni is kept small on purpose: there is
 one way to write each thing.
 
@@ -15,9 +15,10 @@ yet; they are listed under "Not available yet" in `ERRORS.md`. The compiler refu
 
 ## Where to read more
 
-This file holds the rules for ordinary code, the commands and the verdict words. Four more files
+This file holds the rules for ordinary code, the commands and the verdict words. The guides
 in this folder hold the rest. Before you use `foreign`, `async`, `T?` or `Result`, records,
-choices, lists, maps, sequences, function values or `mut`, read `LANGUAGE.md`. Before you write a promise
+choices, lists, maps, sequences, function values or `mut`, read `LANGUAGE.md`. Before you use
+a database, read `DATABASE.md`. Before you write a promise
 (`requires`, `ensures`, `invariant`), a lemma or a `type ... where` line, read `PROOFS.md`. When
 `agni verify`, `agni test --generated`, `agni contracts` or a library build prints a reason or a
 message about a proof (a `not sure` reason, a Broken line, `NOT TESTED`), find its words in
@@ -28,6 +29,7 @@ message about a proof (a `not sure` reason, a Broken line, `NOT TESTED`), find i
 | [Programs of several files](LANGUAGE.md#programs-of-several-files) and [Refinement and twins](LANGUAGE.md#refinement-and-twins) | you use a neighboring module or write a twin |
 | [Calling .NET: `foreign`](LANGUAGE.md#calling-net-foreign) in `LANGUAGE.md` | you call a .NET method |
 | [Waiting: `async` and `await`](LANGUAGE.md#waiting-async-and-await) in `LANGUAGE.md` | a function waits for something slow |
+| [Database access](DATABASE.md#set-up-a-project) in `DATABASE.md` | you open a database or write a `sql"..."` command |
 | [Absent values and failures](LANGUAGE.md#absent-values-and-failures-t-and-result) in `LANGUAGE.md` | you use `T?`, `Result`, `?` or `.unwrap()` |
 | [Records, choices and `match`](LANGUAGE.md#records-choices-and-match) in `LANGUAGE.md` | you write a `record`, a `choice` or a `match` |
 | [Lists, maps and generic functions](LANGUAGE.md#lists-maps-and-generic-functions) in `LANGUAGE.md` | you use a list, a map, a set or `fn name<T>` |
@@ -379,6 +381,7 @@ test "squares a negative number" {
 | `agni audit` | List approvals, approved promises that changed or are missing, examples answered no, promises added by assist and waiting for review, flags and trusted facts, including bindings, proof holes and calls that rely on unproved promises. Guarded library promises are shown separately from the trust total. Use `--stability` to compare verdicts across three extra fixed proof orders, `--stops <file>` to import a report recorded with `AGNI_STOP_REPORT`, and `--report <file>` for SARIF 2.1.0. |
 | `agni explain` | Give `file.agni:12` for goals at a checked line (`type ... where` and `keeper` `invariant` declaration lines have no goal of their own) or `file.agni:<id>` for a goal from verification output. Shows known facts, verdicts, reasons and breaking inputs when available. An ID alone works in a folder with one Agni entry file. Goals in a dependency are judged in the program that uses it. |
 | `agni add` | Give a NuGet package name to add or update in the nearest project. A dependency change also refreshes `agni.lock`. Use `--version <v>` to pin an exact version. The default is the latest stable version. |
+| `agni database` | Give `check` and a file. It checks each `sql"..."` command of the program against the database named by `DATABASE_URL`, without running it, and writes `agni.database.json` beside `agni.toml`. A person then approves the commands with `agni contracts <file> --approve` ([DATABASE.md](DATABASE.md#set-up-a-project)). |
 | `agni doc` | Generate the Markdown reference for the public declarations and rules of a file and its dependencies, with intent, promises and verdicts. The default is `doc/<name>.md` beside the file. Use `--out <path>` to choose the output file; a program, approval or project file is never overwritten. JSON mode writes the reference to standard output and conflicts with an output path. Source errors prevent generation. |
 | `agni assist` | Give one file and a quoted task for the model configured by `AGNI_MODEL_A`. Agni checks each reply and writes only when check is clean, verification finds nothing newly Broken and the approval lock allows it. Assist can add promises on new functions and rules on new types. The baseline marks these as waiting for review until a person runs `agni contracts --approve`. The lock still refuses new or stronger contracts on existing functions. A stopped proposal can be saved as `file.agni.assist`. At the start of a run, an old `file.agni.assist` is removed when it looks like a proposal assist wrote (Agni code in UTF-8 without a byte order mark); with any other file there, assist stops before asking the model (exit 2) and asks you to move it away, because it would overwrite it. In repair rounds the model may correct a new type it added in an earlier round. Use `--rounds <n>` to limit repair rounds (1 to 8, default 8). Use `agni assist --tasks <folder>` instead of a file and task to run a task set in temporary copies and write `assist-results.json`. Each task folder supplies `task.txt`, `check.json` and any starting files. In `check.json`, give the target `file`, `noLockRefusal: true`, and the expected run `output` and `exitCode`, or a `verdicts` array of objects with `function`, `verdict` and an optional `promise`. Use `--runs <n>` in task-set mode (1 to 100, default 1). A final reply line `cost: <number>` is removed and counted. Assist exits 0 on success, 1 when stopped or any task is unsolved, and 2 on usage errors. The program configured by `AGNI_MODEL_A` reads one UTF-8 JSON object from standard input. For assist, `purpose` is `"assist"` and `replyShape` is `"agni-items"`. The `texts` array contains labeled strings for the task, reply rules, target file, files it uses and the Agni kit. Repair rounds include feedback from the previous reply, such as a placement problem or the JSON output of `agni check` and `agni verify`. The program writes plain Agni declarations to standard output, one complete declaration for each item it changes. |
 | `agni mcp` | Serve `check`, `verify`, `test`, `explain`, `audit` and `edit` to MCP clients over standard input and output. Tool results carry the CLI JSON and `edit` applies the approval lock. |

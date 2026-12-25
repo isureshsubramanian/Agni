@@ -115,7 +115,7 @@ internal sealed partial class CodeGenBody
     private static bool MayBeNull(CoreType type) =>
         type.IsData || type.IsComposite
         || type.Kind is CoreTypeKind.Text or CoreTypeKind.Function or CoreTypeKind.Interface or CoreTypeKind.TypeParameter
-            or CoreTypeKind.Seq or CoreTypeKind.ForeignObject;
+            or CoreTypeKind.Seq or CoreTypeKind.ForeignObject or CoreTypeKind.Database;
 
     private void WriteNullChecks()
     {

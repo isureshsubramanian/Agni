@@ -1,0 +1,10 @@
+record Item { id: Int, name: Text }
+
+async fn count_items(db: Database) -> Result<Int, DbError> {
+    let items = await db.read(sql"select id, name from item", most: 100)?
+    return Ok(items.length)
+}
+
+fn main() {
+    print("hi")
+}

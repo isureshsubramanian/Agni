@@ -23,6 +23,11 @@ internal sealed partial class FileChecker
         foreach (SyntaxNode block in blocks)
         {
             var syntax = new ForeignSyntax(block);
+            if (RefuseDatabaseForeignBlock(syntax))
+            {
+                continue;
+            }
+
             SyntaxNode[] declarations = [.. syntax.Body?.ChildNodes().Where(n => n.Kind == SyntaxKind.ForeignObjectDeclaration) ?? []];
             if (declarations.Length == 0)
             {
@@ -38,7 +43,7 @@ internal sealed partial class FileChecker
 
             string name = TextOf(token);
             if (declarations.Length != 1 || AgniType.FromName(name) is not null || LaterFeatureTypes.Contains(name)
-                || name == ForeignErrorName || declaredNames.Contains(name) || _foreignObjectNames.ContainsKey(name))
+                || name == ForeignErrorName || IsDatabaseTypeName(name) || declaredNames.Contains(name) || _foreignObjectNames.ContainsKey(name))
             {
                 Report(DiagnosticCodes.ForeignObjectDeclarationWrong, declarations[^1].Span,
                     "A foreign block may declare one opaque type, and its name must be unused in this file.");
@@ -165,6 +170,11 @@ internal sealed partial class FileChecker
         {
             Report(DiagnosticCodes.ForeignNoMatchingOverload, parameterList?.Span ?? header.Span,
                 $"More than one .NET overload of '{TextOf(nameToken)}' matches this binding's delegate signature.");
+            return null;
+        }
+
+        if (RefuseDatabaseSignature(nameToken, match, candidates))
+        {
             return null;
         }
 

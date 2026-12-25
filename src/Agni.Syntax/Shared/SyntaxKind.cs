@@ -96,4 +96,7 @@ public enum SyntaxKind
     InterfaceBody,
     InterfaceMember,
     ProvidedInterfaces,
+
+    SqlExpression,
+    TransactionExpression,
 }

@@ -49,6 +49,14 @@ public sealed class CheckedFile
     internal bool? EvaluateRule(RangeTypeSymbol range, object value) =>
         new RuleEvaluator(_symbols, _types).Holds(range.Rule, range.Value, value);
 
+    public IReadOnlyDictionary<SyntaxNode, DatabaseCall> DatabaseCalls { get; init; } = new Dictionary<SyntaxNode, DatabaseCall>(ReferenceEqualityComparer.Instance);
+
+    public IReadOnlyList<DatabaseCommandUse> DatabaseCommands { get; init; } = [];
+
+    internal IReadOnlySet<FunctionSymbol> DatabaseUsers { get; init; } = new HashSet<FunctionSymbol>();
+
+    public DatabaseSettings? DatabaseSettings { get; init; }
+
     public string? ModuleName { get; internal set; }
 
     internal PackageContractModule? PackageContract { get; set; }

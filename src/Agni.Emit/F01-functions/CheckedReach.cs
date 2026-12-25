@@ -225,6 +225,12 @@ internal static class CheckedReach
                 case CoreForeignCall foreign:
                     parts = foreign.Arguments;
                     break;
+                case CoreDatabaseCall database:
+                    parts = database.Parts;
+                    break;
+                case CoreDatabaseValue database:
+                    parts = database.Arguments;
+                    break;
                 case CoreAwait awaited:
                     parts = [awaited.Call];
                     break;

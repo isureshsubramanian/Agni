@@ -1,0 +1,1 @@
+{"command":"check","ok":false,"status":"usage-error","exitCode":2,"formatVersion":1,"diagnostics":[],"problems":["AGNI3767: agni.toml:3:11: Write changes = true or changes = false."]}

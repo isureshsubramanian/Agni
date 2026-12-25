@@ -1,0 +1,1 @@
+{"command":"check","ok":false,"status":"usage-error","exitCode":2,"formatVersion":1,"diagnostics":[],"problems":["AGNI3765: agni.toml:3:1: Use changes here. The settings under [database] are kind and changes."]}

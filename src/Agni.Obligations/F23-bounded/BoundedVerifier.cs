@@ -81,6 +81,7 @@ public static class BoundedVerifier
         var tallies = new Dictionary<string, BoundedTally>(StringComparer.Ordinal);
         var trusts = new List<ProofTrust>();
         ParallelTasks tasks = ParallelTasks.Of(program, cancellationToken);
+        DatabaseUse databases = DatabaseUse.Of(program);
         foreach (CoreFunction function in tasks.WalkOrder(program.Functions))
         {
             if (CoreWalk.IsPromiseHelper(function.Name) || CoreDataNames.IsHelper(function.Name) || tasks.SkipsWalk(function.Name, summaries))
@@ -89,6 +90,12 @@ public static class BoundedVerifier
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            if (databases.Uses(function.Name))
+            {
+                summaries.Add(new FunctionSummary(function.Name, null, Limits.DatabaseNotFollowed));
+                continue;
+            }
+
             bool split = BoundedTwins.SplitsLists(program, facts, function, bound);
             if (split)
             {
@@ -201,6 +208,7 @@ public static class BoundedVerifier
         ArgumentNullException.ThrowIfNull(bounded);
         var promises = new List<PromiseVerdict>();
         var facts = new ProgramFacts(program);
+        DatabaseUse databases = DatabaseUse.Of(program);
         foreach (PromiseVerdict before in plain.Promises)
         {
             PromiseVerdict? found = bounded.Report.Promises.FirstOrDefault(p => string.Equals(p.Function, before.Function, StringComparison.Ordinal)
@@ -316,7 +324,11 @@ public static class BoundedVerifier
         foreach (OverflowVerdict before in plain.Overflows)
         {
             OverflowVerdict? found = bounded.Report.Overflows.FirstOrDefault(o => ReferenceEquals(o.Operation, before.Operation));
-            if (before.Proved || before.IsBroken || found is null)
+            if (found is null && !before.Proved && !before.IsBroken && databases.Uses(before.Function))
+            {
+                overflows.Add(before with { Reason = before.Reason + WithBound(bounded.Bound, Limits.DatabaseNotFollowed) });
+            }
+            else if (before.Proved || before.IsBroken || found is null)
             {
                 overflows.Add(before);
             }
@@ -479,7 +491,8 @@ public static class BoundedVerifier
 
     private static bool Untried(string reason) =>
         string.Equals(reason, TooMuchToProve, StringComparison.Ordinal) || string.Equals(reason, Limits.TooManyPaths, StringComparison.Ordinal)
-        || string.Equals(reason, Verifier.FileBudgetUsed, StringComparison.Ordinal);
+        || string.Equals(reason, Verifier.FileBudgetUsed, StringComparison.Ordinal)
+        || string.Equals(reason, Limits.DatabaseNotFollowed, StringComparison.Ordinal);
 
     internal static string WithBound(int bound, string reason) =>
         "; with --bounded " + bound.ToString(CultureInfo.InvariantCulture) + ": " + reason;

@@ -1,0 +1,7 @@
+foreign "System.Data.Common.DbProviderFactories" {
+    fn GetProviderInvariantNames() -> List<Text>
+}
+
+fn main() {
+    print("hi")
+}

@@ -31,6 +31,7 @@ internal static class PackageTests
         CaseRows.RunAsync(
             [
                 ("found", A_listed_package_runs_interpreted_and_built),
+                ("dependency-only package with portable runtime assets", PortableRuntimeAsync),
                 ("unreadable runtime asset is a build failure", UnreadableRuntimeAsync),
                 ("unreadable runtime asset leaves the failing promise visible", static async token =>
                 {
@@ -103,6 +104,7 @@ internal static class PackageTests
         Check.Equal(0, built.ExitCode, "agni build " + built.Error);
         string bin = Path.Combine(kit.Folder, "bin");
         Check.True(File.Exists(Path.Combine(bin, Fixture + ".dll")), "agni build copies the package library into bin");
+        Check.True(!File.Exists(Path.Combine(bin, "main.deps.json")), "plain packages keep the existing build layout");
         using (var image = new PEReader(File.OpenRead(Path.Combine(bin, "main.dll"))))
         {
             MetadataReader reader = image.GetMetadataReader();
@@ -129,6 +131,57 @@ internal static class PackageTests
         CoreRunResult interpreted = await CoreInterpreter.RunMainAsync(CoreLowering.Lower(program), printed, null, cancellationToken).ConfigureAwait(false);
         Check.Equal(CoreRunOutcome.Finished, interpreted.Outcome, "interpreted run " + interpreted.StopMessage);
         Check.Equal("Hello, Ana!\n42\n", printed.ToString().ReplaceLineEndings("\n"), "the interpreter loads the package library by path");
+    }
+
+    private static async Task PortableRuntimeAsync(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await PackageKitAsync("f34-portable-runtime", cancellationToken).ConfigureAwait(false);
+        string packed = await PackAsync(kit, "Package", Fixture, "1.0.0", cancellationToken).ConfigureAwait(false);
+        string parent = await PackAsync(kit, "PackageExtra", null, "1.0.0", cancellationToken).ConfigureAwait(false);
+        using (ZipArchive package = ZipFile.Open(parent, ZipArchiveMode.Update))
+        {
+            ZipArchiveEntry library = package.GetEntry("lib/net11.0/" + Fixture + ".Extra.dll")
+                ?? throw new CheckFailedException("The dependency-only fixture has no library to replace.");
+            library.Delete();
+            package.CreateEntry("lib/net11.0/_._");
+        }
+
+        string suffix = "lib/net11.0/" + Fixture + ".dll";
+        using (ZipArchive package = ZipFile.Open(packed, ZipArchiveMode.Update))
+        {
+            ZipArchiveEntry library = package.GetEntry(suffix) ?? throw new CheckFailedException("The package fixture has no library.");
+            foreach (string rid in new[] { "unix", "win" })
+            {
+                await using Stream source = library.Open();
+                await using Stream variant = package.CreateEntry($"runtimes/{rid}/{suffix}").Open();
+                await source.CopyToAsync(variant, cancellationToken).ConfigureAwait(false);
+                await using Stream native = package.CreateEntry($"runtimes/{rid}/native/portable.fixture").Open();
+                await native.WriteAsync(new byte[] { 42 }, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        await kit.WriteAsync("agni.toml", Listed.Replace(Fixture, Fixture + ".Extra", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+        string program = Program.Replace("use package \"" + Fixture + "\"", "use package \"" + Fixture + ".Extra\"", StringComparison.Ordinal);
+        await kit.WriteAsync("main.agni", program + "\ntest \"package binding\" { assert Twice(21) == 42 }\n", cancellationToken).ConfigureAwait(false);
+        foreach (string command in new[] { "run", "test", "build" })
+        {
+            ProcessResult result = await kit.AgniAsync(cancellationToken, command, "main.agni").ConfigureAwait(false);
+            Check.Equal(0, result.ExitCode, result.Output + result.Error);
+        }
+
+        string bin = Path.Combine(kit.Folder, "bin");
+        Check.True(File.Exists(Path.Combine(bin, "main.deps.json")), "the portable build has a dependency manifest");
+        foreach (string rid in new[] { "unix", "win" })
+        {
+            Check.True(File.Exists(Path.Combine(bin, "runtimes", rid, suffix)), "the managed variant is available for " + rid);
+            Check.True(File.Exists(Path.Combine(bin, "runtimes", rid, "native", "portable.fixture")), "the native asset is available for " + rid);
+        }
+
+        File.Delete(Path.Combine(bin, Fixture + ".dll"));
+        ProcessResult copied = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [Path.Combine(bin, "main.dll")],
+            kit.Folder, null, cancellationToken).ConfigureAwait(false);
+        Check.Equal(0, copied.ExitCode, copied.Output + copied.Error);
+        Check.Equal("Hello, Ana!\n42\n", copied.Output.ReplaceLineEndings("\n"), "the host selects a managed RID fallback");
     }
 
     private static async Task UnreadableRuntimeAsync(CancellationToken cancellationToken)

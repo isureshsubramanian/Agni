@@ -1,0 +1,5 @@
+name = "database_shop"
+
+[database]
+kind = "sqlite"
+changes = true

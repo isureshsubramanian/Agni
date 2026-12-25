@@ -51,6 +51,7 @@ internal sealed partial class FileChecker
     {
         var bodies = new List<(SyntaxNode Body, BodyContext Context, IReadOnlyList<ParameterSymbol> Parameters)>();
         CollectUnsupportedTypeNames();
+        CheckDatabasePackageUses();
         DeclareForeignObjectNames();
         DeclareRangeTypes();
         DeclareInterfaceNames();
@@ -98,6 +99,7 @@ internal sealed partial class FileChecker
         CheckProofCode();
         CheckWrittenNumbers();
         CheckNothingInstantiations();
+        CheckDatabaseRules();
 
         RenameBySymbol();
         AddLabelRenames();
@@ -115,7 +117,7 @@ internal sealed partial class FileChecker
         _diagnostics.RemoveAll(_returnedBranchValues.Contains);
 
         var result = new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { GenericTypeRequirements = _genericRules, ParallelProviders = _parallelProviders, ParallelInterfaceUses = _parallelInterfaceUses, Effects = _effects, OwnershipLaps = _ownershipLaps, Visits = _visitReasons, Bindings = _bindings, ForeignTypeNames = [.. _foreignObjects.Where(entry => entry.Value is not null)
-            .Select(entry => (new ForeignSyntax(entry.Key).TypeNameText!, entry.Value!.Name))], DataTypes = [.. _dataTypes.Values], Interfaces = [.. _interfaces.Values], TypeArguments = _typeArguments, GenericComparisons = _genericComparisons, RangeTypes = [.. _rangeTypes.Values.OrderBy(r => r.Declaration!.Span.Start)], RangeChecks = _rangeChecks, RangeCheckedAbove = _rangeCheckedAbove, RangeConversions = _rangeConversions, Captures = _captures, SnapshotLoops = _snapshotLoops, ParallelItemTypes = _parallelItemTypes, LetPatternSymbols = _letPatternSymbols };
+            .Select(entry => (new ForeignSyntax(entry.Key).TypeNameText!, entry.Value!.Name))], DataTypes = [.. _dataTypes.Values], Interfaces = [.. _interfaces.Values], TypeArguments = _typeArguments, GenericComparisons = _genericComparisons, RangeTypes = [.. _rangeTypes.Values.OrderBy(r => r.Declaration!.Span.Start)], RangeChecks = _rangeChecks, RangeCheckedAbove = _rangeCheckedAbove, RangeConversions = _rangeConversions, Captures = _captures, SnapshotLoops = _snapshotLoops, ParallelItemTypes = _parallelItemTypes, LetPatternSymbols = _letPatternSymbols, DatabaseCalls = _databaseCalls, DatabaseSettings = Database, DatabaseUsers = _databaseUsers, DatabaseCommands = [.. _databaseCommands.Values.OrderBy(static c => c.Span.Start)] };
         if (_fileScope.Modules is null)
         {
             ParallelInterfaces.Check([result], _cancellationToken);
@@ -443,6 +445,11 @@ internal sealed partial class FileChecker
             return BuiltInTypes.ForeignError;
         }
 
+        if (IsDatabaseTypeName(name))
+        {
+            return string.Equals(name, DatabaseTypes.DatabaseName, StringComparison.Ordinal) ? AgniType.Database : BuiltInTypes.DatabaseError;
+        }
+
         if (AgniType.FromName(name) is { } builtIn)
         {
             return builtIn;
@@ -497,7 +504,7 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
-        IReadOnlyList<string> closest = NameDistance.Closest(name, AgniType.Named.Select(t => t.Name).Concat(LaterFeatureTypes).Concat(_dataTypes.Keys).Concat(_rangeTypes.Keys).Concat(_interfaces.Keys));
+        IReadOnlyList<string> closest = NameDistance.Closest(name, AgniType.Named.Select(t => t.Name).Concat(LaterFeatureTypes).Append(DatabaseTypes.DatabaseName).Concat(_dataTypes.Keys).Concat(_rangeTypes.Keys).Concat(_interfaces.Keys));
         string message = $"There is no type named '{name}'.";
         SuggestedFix? fix = null;
         if (closest.Count == 1)

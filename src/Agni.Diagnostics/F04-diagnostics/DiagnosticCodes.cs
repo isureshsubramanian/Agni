@@ -1781,6 +1781,224 @@ public static class DiagnosticCodes
         "Invalid generic .NET binding",
         "Match the .NET generic signature and use supported type arguments.");
 
+    public static readonly DiagnosticCodeInfo DatabaseSectionMissing = new(
+        "AGNI3700",
+        "The program does not say which database it uses",
+        "A program that uses a database names its kind in agni.toml, under [database], as in kind = \"sqlite\". The kind is sqlite, postgresql or sqlserver. The address is never written there; it comes from DATABASE_URL.");
+
+    public static readonly DiagnosticCodeInfo DatabaseCommandNotSql = new(
+        "AGNI3701",
+        "A database command is written sql\"...\"",
+        "The first thing given to a database function is the command itself, written in the code as sql\"...\". Ordinary text and variables are refused, because a value from outside could then become part of the command. Mark each value $1, $2 and give it after the command.");
+
+    public static readonly DiagnosticCodeInfo SqlCommandMisplaced = new(
+        "AGNI3702",
+        "A database command stands on its own",
+        "sql\"...\" is not a text. It can only be written as the first thing given to a database function such as db.read or db.change.");
+
+    public static readonly DiagnosticCodeInfo SqlCommandHasBraces = new(
+        "AGNI3703",
+        "A value is inserted into a database command",
+        "Nothing is inserted into a command with { }. Write $1, $2 where the values belong, and give the values after the command in that order.");
+
+    public static readonly DiagnosticCodeInfo SqlCommandRefused = new(
+        "AGNI3704",
+        "Database command not allowed",
+        "A read is one select, and a change is one insert, update or delete. The message says which part of the command is not allowed and what to write instead.");
+
+    public static readonly DiagnosticCodeInfo DatabaseValueCount = new(
+        "AGNI3705",
+        "Wrong number of values for a command",
+        "Every $1, $2 in the command needs one value after the command, in that order. The same $1 may be used more than once.");
+
+    public static readonly DiagnosticCodeInfo DatabaseValueWrong = new(
+        "AGNI3706",
+        "This cannot be given to a command as a value",
+        "A value is an Int, Float, Bool or Text, a type with a rule over one of them, or such a type with '?'. A List<Int> or List<Text> is allowed only where the command says in ($1). Values have no names, and 'most:' comes last.");
+
+    public static readonly DiagnosticCodeInfo DatabaseMostWrong = new(
+        "AGNI3707",
+        "'most:' is missing or not allowed",
+        "read, change, change_many and change_read say with 'most:' how many rows they may touch, so that a mistake cannot read or change a whole table. The number is at least 1. read_one never takes more than one row, so it has no 'most:'.");
+
+    public static readonly DiagnosticCodeInfo DatabaseRowTypeUnknown = new(
+        "AGNI3708",
+        "The type of the rows is not written",
+        "Agni puts each row into a record of the program, so the record's type must be written where the result is kept, as in let items: List<Item> = await db.read(...)?.");
+
+    public static readonly DiagnosticCodeInfo DatabaseRowTypeWrong = new(
+        "AGNI3709",
+        "Rows do not fit this type",
+        "A row goes into a record whose fields are Int, Float, Bool or Text, a type with a rule over one of them, or such a type with '?'.");
+
+    public static readonly DiagnosticCodeInfo DatabaseChangesOff = new(
+        "AGNI3710",
+        "This program may not change the database",
+        "A program only reads unless agni.toml says changes = true under [database]. Add that line if the program is meant to change data.");
+
+    public static readonly DiagnosticCodeInfo DatabaseCommandNotDescribed = new(
+        "AGNI3711",
+        "The command was not checked against the database",
+        "Every command is checked against the real database once, and the answer is saved in agni.database.json. Run 'agni database check' after a command is new or changed.");
+
+    public static readonly DiagnosticCodeInfo DatabaseCommandDoesNotFit = new(
+        "AGNI3712",
+        "The command does not fit the program's types",
+        "The database gives or expects another type than the program uses. The message names the value or the column. Change the type in the program, or convert the value in the command.");
+
+    public static readonly DiagnosticCodeInfo DatabaseChangeRecordMissing = new(
+        "AGNI3713",
+        "The database has no table for the record of changes",
+        "Every change is recorded in a table of the same database. Run 'agni database check'; it shows the command that creates this table. A person runs it once.");
+
+    public static readonly DiagnosticCodeInfo DatabaseMisplaced = new(
+        "AGNI3714",
+        "A Database cannot be kept here",
+        "A Database can be a parameter, a local value or the success part of a Result. It cannot be kept in a record, a list, a map or another type.");
+
+    public static readonly DiagnosticCodeInfo DatabaseUsedAsValue = new(
+        "AGNI3715",
+        "This cannot be done with a Database or DbError",
+        "A Database comes only from open_database(), and a DbError only from a database function. They cannot be made by hand, and a Database cannot be compared or inserted into a text.");
+
+    public static readonly DiagnosticCodeInfo DatabaseLimitWrong = new(
+        "AGNI3716",
+        "The time limit is too small or too large",
+        "with_limit takes the number of seconds a command may take, from 1 to 3,600 (one hour). A command that runs longer can make others wait.");
+
+    public static readonly DiagnosticCodeInfo DatabaseReadInLoop = new(
+        "AGNI3717",
+        "A read inside a loop",
+        "A read inside a loop asks the database once for every turn, which is slow. Read all the rows with one command before the loop, for example with in ($1) and a list.");
+
+    public static readonly DiagnosticCodeInfo DatabaseMostVeryLarge = new(
+        "AGNI3718",
+        "Very many rows at once",
+        "All rows of one read are held in memory, and a change of very many rows makes others wait. Work in parts of at most 100,000 rows.");
+
+    public static readonly DiagnosticCodeInfo DatabaseInParallel = new(
+        "AGNI3719",
+        "The database is used in parallel work",
+        "A task of a parallel block cannot use the database, not even through a function it calls. Read from the database "
+        + "first, then calculate in parallel.");
+
+    public static readonly DiagnosticCodeInfo TransactionNeedsDatabase = new(
+        "AGNI3730",
+        "Transaction without a database",
+        "Write a local or a parameter of type Database after 'transaction', as in 'await transaction db { ... }?'.");
+
+    public static readonly DiagnosticCodeInfo TransactionWithoutAwait = new(
+        "AGNI3731",
+        "Transaction without await",
+        "A transaction waits for the database, so write 'await transaction db { ... }?'.");
+
+    public static readonly DiagnosticCodeInfo TransactionNeedsChanges = new(
+        "AGNI3732",
+        "Transaction in a program that may not change data",
+        "Write 'changes = true' under [database] in agni.toml if this program may change data.");
+
+    public static readonly DiagnosticCodeInfo TransactionInsideTransaction = new(
+        "AGNI3733",
+        "Transaction inside another transaction",
+        "Put the work into one transaction, or write the second one after the first.");
+
+    public static readonly DiagnosticCodeInfo LeavingTransaction = new(
+        "AGNI3734",
+        "Leaving a transaction block early",
+        "'return', 'break' and 'continue' cannot leave a transaction block. Decide after the block, or use '?' on a database call to undo everything.");
+
+    public static readonly DiagnosticCodeInfo TransactionWait = new(
+        "AGNI3735",
+        "Waiting for something else inside a transaction",
+        "Inside a transaction block only calls on its own database may wait. Do the other waiting before or after the block.");
+
+    public static readonly DiagnosticCodeInfo TransactionFailureType = new(
+        "AGNI3736",
+        "Wrong failure type inside a transaction",
+        "'?' inside a transaction block passes on only a DbError. Handle other failures and absent values with 'match'.");
+
+    public static readonly DiagnosticCodeInfo TransactionDatabaseView = new(
+        "AGNI3737",
+        "Database settings changed inside a transaction",
+        "Use 'for_user' and 'with_limit' before the block, then write 'transaction' with the database they give.");
+
+    public static readonly DiagnosticCodeInfo DatabaseProjectRequired = new(
+        "AGNI3740",
+        "Add a [database] section to agni.toml",
+        "'agni database check' works for a program whose agni.toml has a [database] section. Add [database] and a line such as kind = \"sqlite\" below it.");
+
+    public static readonly DiagnosticCodeInfo DatabaseCheckConnection = new(
+        "AGNI3741",
+        "Check DATABASE_URL and make sure the database is available",
+        "'agni database check' opens the real database. The machine setting DATABASE_URL holds its address and password; they never stand in the code or in agni.toml. Set it, make sure the database is running, and try again.");
+
+    public static readonly DiagnosticCodeInfo DatabaseCommandMismatch = new(
+        "AGNI3742",
+        "Check the command and its types against the database",
+        "The database was asked about this command and does not accept it, or its values or columns do not fit the Agni types. Correct the command, the values or the record, and check again.");
+
+    public static readonly DiagnosticCodeInfo DatabaseChangeRecordRequired = new(
+        "AGNI3743",
+        "Ask the database owner to set up agni_changes",
+        "Every change is recorded in the table agni_changes in the same transaction. The commands that create it are shown. A person who owns the database runs them once; Agni never changes the structure of a database.");
+
+    public static readonly DiagnosticCodeInfo DatabaseDescriptionNotWritten = new(
+        "AGNI3744",
+        "Check that Agni can write agni.database.json",
+        "The answers of the database are saved in agni.database.json next to agni.toml. Make sure this file and its folder can be written, and run the check again.");
+
+    public static readonly DiagnosticCodeInfo DatabaseCommandNotApproved = new(
+        "AGNI3755",
+        "Database command not approved",
+        "A person approves every database command once, before agni build, run or test uses it. This one is new, or its text or "
+        + "use changed since the approval. Ask a person to read the command shown and to run 'agni contracts name.agni --approve'. "
+        + "Moving an approved command to another place needs no new approval.");
+
+    public static readonly DiagnosticCodeInfo ProjectDatabaseInLibrary = new(
+        "AGNI3764",
+        "Database settings in a library",
+        "Only a program can use a database. Remove [database] from the library's agni.toml, and put it in the agni.toml of the program that uses the library.");
+
+    public static readonly DiagnosticCodeInfo ProjectDatabaseUnknownKey = new(
+        "AGNI3765",
+        "Use kind or changes under [database]",
+        "The [database] section has two settings: kind, the kind of database, and changes, whether the program may change data.");
+
+    public static readonly DiagnosticCodeInfo ProjectDatabaseKindInvalid = new(
+        "AGNI3766",
+        "Set kind to \"sqlite\", \"postgresql\" or \"sqlserver\" under [database]",
+        "kind says which database the program uses: \"sqlite\", \"postgresql\" or \"sqlserver\".");
+
+    public static readonly DiagnosticCodeInfo ProjectDatabaseChangesInvalid = new(
+        "AGNI3767",
+        "Write changes = true or changes = false",
+        "changes = true lets the program change data. Without this line, or with false, it may only read.");
+
+    public static readonly DiagnosticCodeInfo ProjectDatabaseSectionRepeated = new(
+        "AGNI3768",
+        "Keep one [database] section",
+        "A program uses one kind of database, so agni.toml has one [database] section with each setting once.");
+
+    public static readonly DiagnosticCodeInfo ProjectDatabaseCredentials = new(
+        "AGNI3769",
+        "Put the connection address in DATABASE_URL",
+        "An address often holds a password, and agni.toml is shared with others. Set the machine setting DATABASE_URL instead and remove this line.");
+
+    public static readonly DiagnosticCodeInfo DatabaseForeignBlock = new(
+        "AGNI3770",
+        "Database library in a foreign block",
+        "Use open_database() and db to access the database.");
+
+    public static readonly DiagnosticCodeInfo DatabasePackageUse = new(
+        "AGNI3771",
+        "Database library in a package use",
+        "Use open_database() and db to access the database.");
+
+    public static readonly DiagnosticCodeInfo DatabaseForeignSignature = new(
+        "AGNI3772",
+        "Database library in a foreign signature",
+        "Use open_database() and db to access the database.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -2066,6 +2284,49 @@ public static class DiagnosticCodes
         FileNotWritten,
         RuntimeVersionMixed,
         ForeignGenericBinding,
+        DatabaseSectionMissing,
+        DatabaseCommandNotSql,
+        SqlCommandMisplaced,
+        SqlCommandHasBraces,
+        SqlCommandRefused,
+        DatabaseValueCount,
+        DatabaseValueWrong,
+        DatabaseMostWrong,
+        DatabaseRowTypeUnknown,
+        DatabaseRowTypeWrong,
+        DatabaseChangesOff,
+        DatabaseCommandNotDescribed,
+        DatabaseCommandDoesNotFit,
+        DatabaseChangeRecordMissing,
+        DatabaseMisplaced,
+        DatabaseUsedAsValue,
+        DatabaseLimitWrong,
+        DatabaseReadInLoop,
+        DatabaseMostVeryLarge,
+        DatabaseInParallel,
+        TransactionNeedsDatabase,
+        TransactionWithoutAwait,
+        TransactionNeedsChanges,
+        TransactionInsideTransaction,
+        LeavingTransaction,
+        TransactionWait,
+        TransactionFailureType,
+        TransactionDatabaseView,
+        DatabaseProjectRequired,
+        DatabaseCheckConnection,
+        DatabaseCommandMismatch,
+        DatabaseChangeRecordRequired,
+        DatabaseDescriptionNotWritten,
+        DatabaseCommandNotApproved,
+        ProjectDatabaseInLibrary,
+        ProjectDatabaseUnknownKey,
+        ProjectDatabaseKindInvalid,
+        ProjectDatabaseChangesInvalid,
+        ProjectDatabaseSectionRepeated,
+        ProjectDatabaseCredentials,
+        DatabaseForeignBlock,
+        DatabasePackageUse,
+        DatabaseForeignSignature,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

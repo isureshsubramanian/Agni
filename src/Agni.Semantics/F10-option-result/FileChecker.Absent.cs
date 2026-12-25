@@ -328,6 +328,11 @@ internal sealed partial class FileChecker
             return type;
         }
 
+        if (InTransaction)
+        {
+            return PassOutOfTransaction(type, mark);
+        }
+
         AgniType target = _body.ReturnType;
         AgniType value = type.Element!;
         if (target.IsError)
@@ -444,8 +449,8 @@ internal sealed partial class FileChecker
     private void ReportUnhandled(SyntaxNode value, AgniType type, string message)
     {
         bool absent = type.Kind == TypeKind.Option;
-        bool canPassOn = _body is { IsTest: false } body
-            && (absent ? body.ReturnType.Kind == TypeKind.Option : body.ReturnType.Kind == TypeKind.Result && body.ReturnType.Failure == type.Failure);
+        bool canPassOn = PassOnType is { } target
+            && (absent ? target.Kind == TypeKind.Option : target.Kind == TypeKind.Result && target.Failure == type.Failure);
         var fixes = new List<SuggestedFix>();
         if (canPassOn)
         {
@@ -477,7 +482,7 @@ internal sealed partial class FileChecker
         string what = inner.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(inner, out Symbol? called)
             ? $"'{called.Name}' can fail, and its result ({type}) is not used"
             : $"This can fail, and its result ({type}) is not used";
-        bool canPassOn = _body is { IsTest: false } body && body.ReturnType.Kind == TypeKind.Result && body.ReturnType.Failure == type.Failure
+        bool canPassOn = PassOnType is { Kind: TypeKind.Result } target && target.Failure == type.Failure
             && type.Element!.Kind == TypeKind.Nothing;
         var fixes = new List<SuggestedFix>();
         if (canPassOn)

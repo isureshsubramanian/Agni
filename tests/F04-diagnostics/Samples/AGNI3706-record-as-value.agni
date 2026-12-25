@@ -1,0 +1,9 @@
+record Item { id: Int, name: Text }
+
+async fn remove_item(db: Database, item: Item) -> Result<Int, DbError> {
+    return await db.change(sql"delete from item where id = $1", item, most: 1)
+}
+
+fn main() {
+    print("hi")
+}

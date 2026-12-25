@@ -275,6 +275,8 @@ internal sealed partial class FileChecker
                     ? $"A {noun} cannot call the function value '{value.Name}': Agni cannot see what it does, so it may have side effects."
                     : function == BuiltIns.Print
                     ? $"A {noun} cannot write output with 'print': checking a {noun} must not change what the program does."
+                    : DatabaseFunctions.Contains(function)
+                        ? $"A {noun} cannot use the database: checking a {noun} must not read or change what is saved outside the program."
                     : function.Foreign is not null
                         ? $"A {noun} cannot call the .NET method '{function.Name}' through 'foreign', because Agni cannot see whether it has side effects."
                         : effects.TryGetValue(function, out string? reason)
@@ -373,6 +375,7 @@ internal sealed partial class FileChecker
                         ? $"calls '{iface.Name}.{callee.Name}' through an interface, which may have side effects"
                         : callee.ValueOf is { } value ? $"calls the function value '{value.Name}', which may have side effects"
                         : callee == BuiltIns.Print ? "writes output with 'print'"
+                        : DatabaseFunctions.Contains(callee) ? "uses the database"
                         : callee.Foreign is not null ? $"calls the .NET method '{callee.Name}' through 'foreign', which Agni cannot look into"
                         : effects.TryGetValue(callee, out string? inner) ? $"calls '{callee.Name}', which {inner}"
                         : null;

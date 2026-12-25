@@ -1,0 +1,1 @@
+{"command":"check","ok":false,"status":"usage-error","exitCode":2,"formatVersion":1,"diagnostics":[],"problems":["AGNI3766: agni.toml:2:8: Set kind to \u0022sqlite\u0022, \u0022postgresql\u0022 or \u0022sqlserver\u0022 under [database]."]}

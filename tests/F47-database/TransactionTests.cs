@@ -1,0 +1,139 @@
+using Agni.Core;
+using Agni.Diagnostics;
+using Agni.Semantics;
+using Agni.Syntax;
+using Agni.TestRunner;
+using static Agni.Tests.DatabaseGroup.TransactionKit;
+using static Agni.Tests.Functions.CheckerKit;
+
+namespace Agni.Tests.DatabaseGroup;
+
+internal static class TransactionTests
+{
+    private const string Change = "await db.change(sql\"update a set v = 1 where v = 2\", most: 1)?";
+    private const string Pair = "record Pair { v: Int }\n";
+    private const string Other = "async fn other() -> Int { return 1 }\n";
+
+    [Test]
+    private static async Task Transaction_parses_and_formats(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        (string Label, string Source, string Formatted, int Blocks)[] rows =
+        [
+            ("a block over several lines",
+                "async fn work() {\n    await transaction db {\n        save()\n    }?\n}\n",
+                "async fn work() {\n    await transaction db {\n        save()\n    }?\n}\n", 1),
+            ("spaces and indentation are put right",
+                "async fn work() {\n    await transaction   db{\n    save()\n  }?\n}\n",
+                "async fn work() {\n    await transaction db {\n        save()\n    }?\n}\n", 1),
+            ("the result kept in a name",
+                "async fn work() {\n    let saved = await transaction db {\n        save()\n    }\n}\n",
+                "async fn work() {\n    let saved = await transaction db {\n        save()\n    }\n}\n", 1),
+            ("transaction is an ordinary name elsewhere",
+                "fn work(transaction: Int) -> Int {\n    if transaction > 1 {\n        return transaction\n    }\n    transaction + 1\n}\n",
+                "fn work(transaction: Int) -> Int {\n    if transaction > 1 {\n        return transaction\n    }\n    transaction + 1\n}\n", 0),
+            ("a condition and a function named transaction",
+                "fn work(ready: Bool) {\n    let transaction = ready\n    if transaction {\n        print(transaction)\n    }\n    transaction(1)\n}\n",
+                "fn work(ready: Bool) {\n    let transaction = ready\n    if transaction {\n        print(transaction)\n    }\n    transaction(1)\n}\n", 0),
+        ];
+        AllRows(
+            rows.Select(row => (row.Label, (Action)(() =>
+            {
+                SyntaxTree tree = Parser.Parse(new SourceFile("transaction.agni", row.Source));
+                Check.True(tree.Diagnostics.Count == 0, "no diagnostics: " + DiagnosticText.Format(tree.Diagnostics));
+                Check.Equal(row.Source, tree.Rebuild(), "the tree keeps every character");
+                SyntaxNode[] found = [.. tree.Root.DescendantNodesAndSelf().Where(node => node.Kind == SyntaxKind.TransactionExpression)];
+                Check.Equal(row.Blocks, found.Length, "transactions");
+                foreach (SyntaxNode node in found)
+                {
+                    Check.Equal("db", tree.TextOf(new TransactionSyntax(node).Database), "database");
+                }
+
+                FormatResult formatted = Formatter.FormatText(row.Source);
+                Check.True(formatted.IsFormatted, "formatted: " + formatted.Reason);
+                Check.Equal(row.Formatted, formatted.Text, "formatted text");
+                Check.Equal(row.Formatted, Formatter.FormatText(row.Formatted).Text, "formatting twice changes nothing");
+            }))),
+            cancellationToken);
+    }
+
+    [Test]
+    private static async Task Transaction_rules_are_checked(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        (string Label, string Text, DatabaseSettings? Settings, DiagnosticCodeInfo? Code, string Says)[] rows =
+        [
+            ("changes and an outside var", Work("await transaction db {", "    total = " + Change, "}?"), MayChange, null, ""),
+            ("change_many is an ordinary call", Pair + Work("await transaction db {", "    total = await db.change_many(sql\"insert into a (v) values ($1)\", [Pair(v: 1), Pair(v: 2)], most: 2)?", "}?"), MayChange, null, ""),
+            ("a loop of its own may be left", Work("await transaction db {", "    for i in 1..3 {", "        if i == 2 { break }", "        total = " + Change, "    }", "}?"), MayChange, null, ""),
+            ("for_user before the block", Work("let mine = db.for_user(\"ann\")", "await transaction mine {", "    total = await mine.change(sql\"update a set v = 1 where v = 2\", most: 1)?", "}?"), MayChange, null, ""),
+            ("the result handled with match", Work("match await transaction db {", "    total = " + Change, "} {", "    Ok() => print(\"saved\")", "    Err(e) => print(e.message)", "}"), MayChange, null, ""),
+            ("two blocks after each other", Work("await transaction db {", "    total = " + Change, "}?", "await transaction db {", "    total = " + Change, "}?"), MayChange, null, ""),
+            ("not a database", Work("let n = 1", "await transaction n {", "    print(\"x\")", "}?"), MayChange, DiagnosticCodes.TransactionNeedsDatabase, "'n' is an Int"),
+            ("without await", Work("let r = transaction db {", "    total = " + Change, "}"), MayChange, DiagnosticCodes.TransactionWithoutAwait, "await transaction db"),
+            ("changes are not allowed", Work("await transaction db {", "    print(\"x\")", "}?"), MayOnlyRead, DiagnosticCodes.TransactionNeedsChanges, "changes = true"),
+            ("no database settings", Work("await transaction db {", "    print(\"x\")", "}?"), null, DiagnosticCodes.TransactionNeedsChanges, "agni.toml"),
+            ("a block inside a block", Work("await transaction db {", "    await transaction db {", "        total = " + Change, "    }?", "}?"), MayChange, DiagnosticCodes.TransactionInsideTransaction, "inside another"),
+            ("return", Work("await transaction db {", "    if total == 0 {", "        return Ok(1)", "    }", "    total = " + Change, "}?"), MayChange, DiagnosticCodes.LeavingTransaction, "'return'"),
+            ("break of the loop around", Work("for i in 1..3 {", "    await transaction db {", "        if i == 2 { break }", "        total = " + Change, "    }?", "}"), MayChange, DiagnosticCodes.LeavingTransaction, "'break'"),
+            ("continue of the loop around", Work("for i in 1..3 {", "    await transaction db {", "        if i == 2 { continue }", "        total = " + Change, "    }?", "}"), MayChange, DiagnosticCodes.LeavingTransaction, "'continue'"),
+            ("waiting for an own function", Other + Work("await transaction db {", "    total = await other()", "}?"), MayChange, DiagnosticCodes.TransactionWait, "its own database 'db'"),
+            ("waiting for parallel work", Other + Work("await transaction db {", "    let (a, b) = await parallel { other(), other() }", "    total = a + b", "}?"), MayChange, DiagnosticCodes.TransactionWait, "its own database 'db'"),
+            ("another database", Work("let again = db.for_user(\"ann\")", "await transaction db {", "    total = await again.change(sql\"update a set v = 1 where v = 2\", most: 1)?", "}?"), MayChange, DiagnosticCodes.TransactionWait, "its own database 'db'"),
+            ("for_user inside", Work("await transaction db {", "    let mine = db.for_user(\"ann\")", "}?"), MayChange, DiagnosticCodes.TransactionDatabaseView, "let mine = db.for_user(\"ann\")"),
+            ("with_limit inside", Work("await transaction db {", "    let mine = db.with_limit(5)", "}?"), MayChange, DiagnosticCodes.TransactionDatabaseView, "transaction mine { ... }"),
+            ("another failure type", "fn name() -> Result<Int, Text> { return Err(\"x\") }\n" + Work("await transaction db {", "    total = name()?", "}?"), MayChange, DiagnosticCodes.TransactionFailureType, "fails with Text"),
+            ("an absent value", "fn name() -> Int? { return None }\n" + Work("await transaction db {", "    total = name()?", "}?"), MayChange, DiagnosticCodes.TransactionFailureType, "absent value"),
+            ("changing the database itself", "async fn work(first: Database) -> Result<Nothing, DbError> {\n    var db = first\n    await transaction db {\n        db = first\n    }?\n    return Ok()\n}\n", MayChange, DiagnosticCodes.CannotChange, "block's own database"),
+            ("in a function that cannot wait", "fn work(db: Database) -> Result<Nothing, DbError> {\n    return await transaction db {\n        print(\"x\")\n    }\n}\n", MayChange, DiagnosticCodes.AwaitOutsideAsync, "async fn work"),
+        ];
+        AllRows(
+            rows.Select(row => (row.Label, (Action)(() =>
+            {
+                CheckedFile file = CheckWith(row.Text, row.Settings);
+                if (row.Code is null)
+                {
+                    Accepted(file);
+                    return;
+                }
+
+                Check.Contains(row.Says, Only(file, row.Code).Message);
+                if (row.Code == DiagnosticCodes.TransactionWithoutAwait)
+                {
+                    Accepted(CheckWith(ApplySafeFixes(file).Replace("    return Ok(total)", "    r?\n    return Ok(total)", StringComparison.Ordinal), row.Settings));
+                }
+            }))),
+            cancellationToken);
+    }
+
+    [Test]
+    private static async Task Transaction_saves_everything_or_nothing(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        string two = Work("await transaction db {", "    total = await db.change(sql\"update a set v = 1 where v = 2\", most: 1)?", "    total = total + await db.change(sql\"update b set v = 1 where v = 2\", most: 1)?", "}?");
+        string kept = Work("let r = await transaction db {", "    total = await db.change(sql\"update a set v = 1 where v = 2\", most: 1)?", "    total = total + await db.change(sql\"update b set v = 1 where v = 2\", most: 1)?", "}", "match r {", "    Ok() => print_nothing()", "    Err(_) => { total = total + 10 }", "}")
+            + "fn print_nothing() { }\n";
+        string loops = Work("await transaction db {", "    for i in 1..3 {", "        for j in 1..3 {", "            total = total + await db.change(sql\"update a set v = 1 where v = 2\", most: 1)?", "            if j == 2 { total = total + await db.change(sql\"update b set v = 1 where v = 2\", most: 1)? }", "        }", "    }", "}?");
+        string stops = Work("await transaction db {", "    total = await db.change(sql\"update a set v = 1 where v = 2\", most: 1)?", "    assert total == 2", "    total = await db.change(sql\"update b set v = 1 where v = 2\", most: 1)?", "}?");
+        string twice = Work("for i in 1..3 {", "    await transaction db {", "        total = total + await db.change(sql\"update a set v = 1 where v = 2\", most: 1)?", "    }?", "}", "total = total + await db.change(sql\"update c set v = 1 where v = 2\", most: 1)?");
+        (string Label, string Text, string[] Failures, string Expected)[] rows =
+        [
+            ("everything is saved at the end", two, [], "db.Begin; inside.a; inside.b; inside.Save; Ok(2)"),
+            ("the first failure undoes and is given back", two, ["a"], "db.Begin; inside.a; inside.Undo; Err(a failed)"),
+            ("a later failure undoes all", two, ["b"], "db.Begin; inside.a; inside.b; inside.Undo; Err(b failed)"),
+            ("a failed undo keeps the first failure", two, ["b", "Undo"], "db.Begin; inside.a; inside.b; inside.Undo; Err(b failed)"),
+            ("a failed begin runs nothing", two, ["Begin"], "db.Begin; Err(Begin failed)"),
+            ("a failed save is the failure", two, ["Save"], "db.Begin; inside.a; inside.b; inside.Save; Err(Save failed)"),
+            ("only the block is left", kept, ["b"], "db.Begin; inside.a; inside.b; inside.Undo; Ok(11)"),
+            ("a failure leaves loops inside the block", loops, ["b"], "db.Begin; inside.a; inside.a; inside.b; inside.Undo; Err(b failed)"),
+            ("a stop inside saves nothing", stops, [], "db.Begin; inside.a; stop: total == 2"),
+            ("a block in a loop, then the outside database again", twice, [], "db.Begin; inside.a; inside.Save; db.Begin; inside.a; inside.Save; db.c; Ok(3)"),
+        ];
+        AllRows(
+            rows.Select(row => (row.Label, (Action)(() =>
+            {
+                Check.Equal(row.Expected, Run(row.Text, row.Failures), "steps");
+            }))),
+            cancellationToken);
+    }
+}

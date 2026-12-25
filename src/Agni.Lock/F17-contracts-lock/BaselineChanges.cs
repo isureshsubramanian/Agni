@@ -44,6 +44,8 @@ public static class BaselineChanges
         lines.AddRange(sheet.LibraryAssumptions.Except(priorLibraries).Select(static item => "added library assumption: " + item.Reading));
         lines.AddRange(priorLibraries.Except(sheet.LibraryAssumptions).Select(static item => "removed library assumption: " + item.Reading));
 
+        DatabaseApprovals.Describe(sheet, old, lines);
+
         int before2 = old?.AssumptionCount ?? 0;
         if (sheet.AssumptionCount != before2)
         {

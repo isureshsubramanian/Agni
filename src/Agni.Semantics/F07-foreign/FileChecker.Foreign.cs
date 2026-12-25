@@ -17,6 +17,11 @@ internal sealed partial class FileChecker
 
     private void DeclareForeign(SyntaxNode node)
     {
+        if (_refusedDatabaseBlocks.Contains(node))
+        {
+            return;
+        }
+
         var syntax = new ForeignSyntax(node);
         bool headerBroken = node.Children.Any(c => c is SyntaxNode { Kind: SyntaxKind.SkippedTokens } or SyntaxToken { IsMissing: true });
         string? typeName = headerBroken ? null : syntax.TypeNameText;
@@ -149,7 +154,7 @@ internal sealed partial class FileChecker
             leavesOutCancel = matched?.LeavesOutCancel ?? false;
         }
 
-        if (name.Length > 0 && (typeName is null || headerBroken))
+        if (name.Length > 0 && (typeName is null || headerBroken || _refusedDatabaseBindings.Contains(nameToken!)))
         {
             var unusable = new FunctionSymbol(name, parameters, AgniType.Error, isPublic: false, header, nameToken!.Span) { IsAsync = isAsync };
             _symbols[header] = unusable;
@@ -409,6 +414,11 @@ internal sealed partial class FileChecker
         {
             Report(DiagnosticCodes.ForeignNoMatchingOverload, parameterList?.Span ?? header.Span,
                 $"More than one static overload of '{typeName}.{name}' matches this binding's delegate signature.");
+            return null;
+        }
+
+        if (RefuseDatabaseSignature(nameToken, exact, statics))
+        {
             return null;
         }
 

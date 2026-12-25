@@ -93,7 +93,7 @@ internal static class SpecCommand
 
         var spec = new SpecSource(source.Path, source.Text)
         {
-            Check = static (probeTree, token) => ForeignCheck.CheckAsync(probeTree, ProjectTarget.Current, SingleFileCommands.CompileRoot(), token),
+            Check = static (probeTree, token) => ForeignCheck.CheckAsync(probeTree, ProjectTarget.Current, SingleFileCommands.CompileRoot(), token, ProjectTarget.DatabaseSettings),
             CheckProgram = ProgramCommands.LoadAsync,
             PrepareVerification = static program => LibraryProvided.ForProjectVerification(program, ProjectTarget.Project),
         };
@@ -236,7 +236,7 @@ internal static class SpecCommand
         ArgumentNullException.ThrowIfNull(source);
         var spec = new SpecSource(source.Path, source.Text)
         {
-            Check = static (probeTree, token) => ForeignCheck.CheckAsync(probeTree, ProjectTarget.Current, SingleFileCommands.CompileRoot(), token),
+            Check = static (probeTree, token) => ForeignCheck.CheckAsync(probeTree, ProjectTarget.Current, SingleFileCommands.CompileRoot(), token, ProjectTarget.DatabaseSettings),
             CheckProgram = ProgramCommands.LoadAsync,
             PrepareVerification = static program => LibraryProvided.ForProjectVerification(program, ProjectTarget.Project),
         };

@@ -25,7 +25,9 @@ internal static class ContractsCommand
         + "person approves the new sheet. Open re-review flags refuse --approve. After re-reading, a person uses --clear <function>; "
         + "important functions need current specification checks, a second opinion, and --by <name> from two different people. "
         + "Use --seen <finding id> with --approve --by <name> after reading a finding; several ids go separated by commas, "
-        + "and --seen all marks every open finding of the file except impossible requirements, which stay open. Agents never pass --clear.";
+        + "and --seen all marks every open finding of the file except impossible requirements, which stay open. Agents never pass --clear. "
+        + "The sheet also shows each database command in full, whether it reads or changes data, and the functions that use it; "
+        + "agni build, run and test refuse a new or changed database command until a person approves it, also when no approval file exists yet.";
 
     public static string? UsageProblem(CommandLineInput input)
     {
@@ -404,7 +406,7 @@ internal static class ContractsCommand
             return (null, await RefuseAsync(source, refusal.Code.Code, refusal.Message, json, output, error, cancellationToken, location).ConfigureAwait(false));
         }
 
-        ContractSheet approved = ApprovalLock.Accept(sheet, old);
+        ContractSheet approved = await DatabaseApprovals.KeepUsedElsewhereAsync(ApprovalLock.Accept(sheet, old), old, source.Path, cancellationToken).ConfigureAwait(false);
         var approvals = NamedApprovals.Accept(approved, old, reviewer);
         foreach (string function in old?.Important ?? [])
         {

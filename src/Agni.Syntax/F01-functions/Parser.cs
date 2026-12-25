@@ -471,6 +471,7 @@ public sealed partial class Parser
         TokenKind.Name => "A name",
         TokenKind.TypeName => "A type name",
         TokenKind.TextLiteral => "A text in quotes",
+        TokenKind.SqlLiteral => "A database command",
         TokenKind.TextEnd => "The end of the text",
         TokenKind.NewLine => "The end of the line",
         TokenKind.EndOfFile => "The end of the file",

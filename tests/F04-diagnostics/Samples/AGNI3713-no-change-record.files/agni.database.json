@@ -1,0 +1,15 @@
+{
+  "kind": "sqlite",
+  "changeRecord": false,
+  "commands": [
+    {
+      "use": "change",
+      "command": "delete from item where id = $1",
+      "sent": "delete from item where id = @p1",
+      "values": [
+        ""
+      ],
+      "columns": []
+    }
+  ]
+}

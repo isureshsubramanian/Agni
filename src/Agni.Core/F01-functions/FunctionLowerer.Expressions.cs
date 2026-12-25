@@ -243,6 +243,11 @@ internal sealed partial class FunctionLowerer
 
     private CoreExpression LowerCall(SyntaxNode call, List<CoreStatement> into)
     {
+        if (_file.DatabaseCalls.TryGetValue(call, out DatabaseCall? database))
+        {
+            return LowerDatabaseChoice(call, database, into);
+        }
+
         var syntax = new CallSyntax(call);
         if (_file.SymbolOf(call) is CaseSymbol made)
         {

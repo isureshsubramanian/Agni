@@ -3,12 +3,13 @@ namespace Agni.Syntax;
 public static class SyntaxFacts
 {
     public static bool IsExpression(SyntaxKind kind) => kind is
-        SyntaxKind.LiteralExpression or SyntaxKind.TextExpression or SyntaxKind.NameExpression
+        SyntaxKind.LiteralExpression or SyntaxKind.TextExpression or SyntaxKind.SqlExpression or SyntaxKind.NameExpression
         or SyntaxKind.ParenthesizedExpression or SyntaxKind.ListExpression or SyntaxKind.MapExpression
         or SyntaxKind.BinaryExpression or SyntaxKind.UnaryExpression or SyntaxKind.CallExpression
         or SyntaxKind.FieldAccessExpression or SyntaxKind.IndexExpression or SyntaxKind.TryExpression
         or SyntaxKind.IfExpression or SyntaxKind.OldExpression or SyntaxKind.MatchExpression
         or SyntaxKind.QuantifierExpression or SyntaxKind.ParallelExpression or SyntaxKind.ParallelForExpression or SyntaxKind.FunctionExpression or SyntaxKind.WithExpression
+        or SyntaxKind.TransactionExpression
         or SyntaxKind.NotYetSupported or SyntaxKind.SkippedTokens;
 
     public static bool IsStatement(SyntaxKind kind) => kind is

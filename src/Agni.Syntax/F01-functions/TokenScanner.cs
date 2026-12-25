@@ -145,6 +145,12 @@ internal sealed partial class TokenScanner
                 _pos++;
             }
 
+            if (At(_pos, '"') && _text.AsSpan(start, _pos - start).SequenceEqual("sql"))
+            {
+                ScanDatabaseCommand();
+                return;
+            }
+
             _kind = TokenFacts.WordKind(_text.AsSpan(start, _pos - start));
         }
         else if (char.IsAsciiDigit(c))

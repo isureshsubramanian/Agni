@@ -11,6 +11,8 @@ public enum CoreRunOutcome
     TooDeep,
 
     PackageCall,
+
+    DatabaseCall,
 }
 
 public sealed record CoreRunResult(CoreRunOutcome Outcome, int? ExitCode, string? StopMessage, object? Value, long Steps)
@@ -57,7 +59,8 @@ public static partial class CoreInterpreter
     {
         ArgumentNullException.ThrowIfNull(program);
         CoreFunction test = program.FindTest(testName) ?? throw new ArgumentException($"There is no test named '{testName}'.", nameof(testName));
-        return RunAsync(program, test, [], output, limits, isMain: false, observeEnsures: false, cancellationToken);
+        return Agni.Runtime.DatabaseTests.InTestAsync(
+            () => RunAsync(program, test, [], output, limits, isMain: false, observeEnsures: false, cancellationToken), cancellationToken);
     }
 
     public static Task<CoreRunResult> CallAsync(

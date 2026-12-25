@@ -573,6 +573,8 @@ internal sealed partial class Replay
         CoreInterfaceCall call => [call.Target, .. call.Arguments],
         CoreForeignCall call => call.Arguments,
         CoreAwait awaited => [awaited.Call],
+        CoreDatabaseCall call => [.. new[] { call.Database, call.Values, call.Most }.OfType<CoreExpression>()],
+        CoreDatabaseValue value => value.Arguments,
         CoreConstruct made => made.Fields,
         CoreGetField field => [field.Value],
         CoreIsCase check => [check.Value],

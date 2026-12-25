@@ -195,6 +195,9 @@ internal static class KeeperInputs
             CoreConstruct construct => construct.Fields,
             CoreIsCase isCase => [isCase.Value],
             CoreGetField field => [field.Value],
+            CoreAwait awaited => [awaited.Call],
+            CoreDatabaseCall call => [.. new[] { call.Database, call.Values, call.Most }.OfType<CoreExpression>()],
+            CoreDatabaseValue value => value.Arguments,
             _ => [],
         };
         foreach (CoreExpression part in parts)

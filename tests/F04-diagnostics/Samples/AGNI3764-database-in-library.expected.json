@@ -1,0 +1,1 @@
+{"command":"check","ok":false,"status":"usage-error","exitCode":2,"formatVersion":1,"diagnostics":[],"problems":["AGNI3764: agni.toml:4:1: A library cannot use a database. Remove [database] here and put it in the agni.toml of the program that uses the library."]}

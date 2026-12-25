@@ -12,6 +12,7 @@ internal static class OutputFiles
     private const string Pending = ".pending";
     private const string Previous = "previous";
     private const string Written = "written";
+    private const string Deleted = "deleted";
 
     public static string Stage(string outputFolder) => Guard(outputFolder, () =>
     {
@@ -50,6 +51,7 @@ internal static class OutputFiles
         await using FileStream source = OpenRuntimeAsset(sourcePath);
         await WriteAsync(targetPath, async token =>
         {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(targetPath))!);
             var target = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true);
             await using (target.ConfigureAwait(false))
             {
@@ -65,10 +67,15 @@ internal static class OutputFiles
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    public static void Commit(string staging, string outputFolder)
+    public static void Commit(string staging, string outputFolder, string? remove = null)
     {
         string[] staged = Guard(outputFolder, () =>
-            Directory.GetFiles(staging).Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal).ToArray());
+            Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories)
+                .Select(path => Path.GetRelativePath(staging, path)).Order(StringComparer.Ordinal).ToArray());
+        if (remove is not null && File.Exists(Path.Combine(outputFolder, remove)))
+        {
+            staged = [.. staged, remove];
+        }
         string journal = Path.Combine(staging, ".prepare");
         string pending = Path.Combine(staging, Pending);
         string current = outputFolder;
@@ -82,8 +89,16 @@ internal static class OutputFiles
                     throw new IOException("a directory occupies the output file's path");
                 }
 
-                Directory.CreateDirectory(Path.Combine(journal, name));
-                File.WriteAllText(Path.Combine(journal, name, Written), Fingerprint(Path.Combine(staging, name)));
+                string entry = Path.Combine(journal, name);
+                Directory.CreateDirectory(entry);
+                if (string.Equals(name, remove, StringComparison.Ordinal))
+                {
+                    File.WriteAllText(Path.Combine(entry, Deleted), string.Empty);
+                }
+                else
+                {
+                    File.WriteAllText(Path.Combine(entry, Written), Fingerprint(Path.Combine(staging, name)));
+                }
             }
 
             Directory.Move(journal, pending);
@@ -95,7 +110,11 @@ internal static class OutputFiles
                     File.Move(current, Path.Combine(pending, name, Previous));
                 }
 
-                File.Move(Path.Combine(staging, name), current);
+                if (!string.Equals(name, remove, StringComparison.Ordinal))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(current)!);
+                    File.Move(Path.Combine(staging, name), current);
+                }
             }
 
             Directory.Move(pending, Path.Combine(staging, ".committed"));
@@ -139,14 +158,16 @@ internal static class OutputFiles
         string current = pending;
         try
         {
-            foreach (string entry in Directory.EnumerateDirectories(pending))
+            string[] entries = [.. Directory.EnumerateDirectories(pending, "*", SearchOption.AllDirectories)
+                .Where(static folder => !Directory.EnumerateDirectories(folder).Any())];
+            foreach (string entry in entries)
             {
-                string name = Path.GetFileName(entry);
+                string name = Path.GetRelativePath(pending, entry);
                 string next = Path.Combine(staging, name);
                 string output = Path.Combine(outputFolder, name);
                 current = output;
                 string previous = Path.Combine(entry, Previous);
-                if (!File.Exists(next))
+                if (!File.Exists(Path.Combine(entry, Deleted)) && !File.Exists(next))
                 {
                     try
                     {

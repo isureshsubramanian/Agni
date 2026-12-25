@@ -1,4 +1,5 @@
 using Agni.Core;
+using Agni.Obligations;
 
 namespace Agni.Fallbacks;
 
@@ -11,6 +12,13 @@ public sealed record WrongVersionExamples(IReadOnlyList<WrongVersionInput> Input
 
 public static class WrongVersionInputs
 {
+    public static string? DatabaseReason(CoreProgram program, CoreFunction function)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        ArgumentNullException.ThrowIfNull(function);
+        return DatabaseUse.Of(program).Uses(function.Name) ? DatabaseUse.NotRun : null;
+    }
+
     public static bool CanRun(CoreProgram program, CoreFunction function)
     {
         ArgumentNullException.ThrowIfNull(program);
