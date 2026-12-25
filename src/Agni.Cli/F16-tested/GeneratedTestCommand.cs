@@ -62,6 +62,22 @@ internal static class GeneratedTestCommand
             return await ReportEmptyAsync(source.Path, diagnostics, message, limit, SeedOf(input), input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
+        var saved = new Dictionary<GeneratedFunctionReport, Saving>();
+        bool saveTwins = input.Options.ContainsKey(SaveOption);
+        bool savedBefore = false;
+        async Task SaveBrokenAsync(IReadOnlyList<GeneratedFunctionReport> functions)
+        {
+            foreach (var group in functions.Where(f => f.Outcome == GeneratedOutcome.Broken && (f.TwinSource is null || saveTwins) && !saved.ContainsKey(f))
+                .GroupBy(f => f.TwinSource ?? source.Path, StringComparer.Ordinal).ToArray())
+            {
+                SingleFileCommands.SourceInput owner = group.Key == source.Path && !savedBefore ? source
+                    : new SingleFileCommands.SourceInput(group.Key, await File.ReadAllBytesAsync(group.Key, cancellationToken).ConfigureAwait(false));
+                await SaveAsync(owner, program, group, saved, timer.Token, cancellationToken).ConfigureAwait(false);
+            }
+
+            savedBefore = true;
+        }
+
         string current = string.Empty;
         bool mainCalled = false;
         int inputsTried = 0;
@@ -75,6 +91,7 @@ internal static class GeneratedTestCommand
                 Seed = SeedOf(input),
                 MainCalled = () => mainCalled = true,
                 RetryRejectedRequirements = true,
+                FirstRoundDone = SaveBrokenAsync,
                 InputProgress = (tried, tooDeep) => (inputsTried, depthSkipped) = (tried, tooDeep),
             };
             report = await GeneratedTests.RunAsync(program, options, name =>
@@ -97,15 +114,7 @@ internal static class GeneratedTestCommand
             return await ReportTimedOutAsync(source.Path, diagnostics, current, message, inputsTried, limit, SeedOf(input), mainCalled, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        var saved = new Dictionary<GeneratedFunctionReport, Saving>();
-        bool saveTwins = input.Options.ContainsKey(SaveOption);
-        foreach (var group in report.Functions.Where(f => f.Outcome == GeneratedOutcome.Broken && (f.TwinSource is null || saveTwins))
-            .GroupBy(f => f.TwinSource ?? source.Path, StringComparer.Ordinal))
-        {
-            SingleFileCommands.SourceInput owner = group.Key == source.Path ? source
-                : new SingleFileCommands.SourceInput(group.Key, await File.ReadAllBytesAsync(group.Key, cancellationToken).ConfigureAwait(false));
-            await SaveAsync(owner, program, group, saved, timer.Token, cancellationToken).ConfigureAwait(false);
-        }
+        await SaveBrokenAsync(report.Functions).ConfigureAwait(false);
 
         foreach (GeneratedFunctionReport twin in report.Functions.Where(f => f.Outcome == GeneratedOutcome.Broken && !saveTwins))
         {
@@ -321,7 +330,7 @@ internal static class GeneratedTestCommand
             if (build.Refused || build.Files is null)
             {
                 Diagnostic? first = build.Diagnostics.FirstOrDefault(static d => d.Severity == Severity.Error);
-                if (first?.Code == DiagnosticCodes.JsonErrorMade.Code)
+                if (build.Diagnostics.Any(static d => d.Code == DiagnosticCodes.JsonErrorMade.Code))
                 {
                     return (null, "it was not run as a compiled test, because a JsonError or JsonProblem is made only by 'from_json' and 'to_json', so no test can hold this input");
                 }
@@ -368,6 +377,15 @@ internal static class GeneratedTestCommand
         {
             case GeneratedOutcome.Tested:
                 text.Append(CultureInfo.InvariantCulture, $"TESTED      {name}  ({Inputs(function.InputsTried)}");
+                if (function.InputsWithJsonError is { } held)
+                {
+                    text.Append(CultureInfo.InvariantCulture, $", {(held == 0 ? "none" : held)} with a JsonError");
+                    if (function.JsonErrorNote.Length > 0)
+                    {
+                        text.Append(" because ").Append(function.JsonErrorNote);
+                    }
+                }
+
                 if (function.InputsSkipped > 0)
                 {
                     text.Append(CultureInfo.InvariantCulture, $"; {function.InputsSkipped} more did not meet {function.InputRules}");
@@ -408,6 +426,12 @@ internal static class GeneratedTestCommand
                 text.Append('\n').Append(Indent).Append("input: ").Append(slowInput.Length == 0 ? "none (it takes no parameters)" : slowInput);
                 text.Append('\n').Append(Indent).Append(function.Message);
                 text.Append('\n').Append(Indent).Append(SlowCount(function));
+                if (function.InputsWithJsonError is { } slowHeld)
+                {
+                    text.Append(CultureInfo.InvariantCulture, $" {(slowHeld == 0 ? "None" : slowHeld)} of all inputs tried {(slowHeld == 1 ? "was" : "were")} with a JsonError");
+                    text.Append(function.JsonErrorNote.Length > 0 ? ", because " + function.JsonErrorNote + "." : ".");
+                }
+
                 break;
             default:
                 text.Append(CultureInfo.InvariantCulture, $"NOT TESTED  {name}: {function.Reason}");
@@ -616,6 +640,15 @@ internal static class GeneratedTestCommand
         {
             w.WriteNumber("inputsReachingPackageCode", function.PackageSkipped);
         }
+        if (function.InputsWithJsonError is { } withError)
+        {
+            w.WriteNumber("inputsWithJsonError", withError);
+            if (function.JsonErrorNote.Length > 0)
+            {
+                w.WriteString("jsonErrorNote", function.JsonErrorNote);
+            }
+        }
+
         if (function.DepthSkipped > 0)
         {
             w.WriteNumber("inputsTooDeep", function.DepthSkipped);

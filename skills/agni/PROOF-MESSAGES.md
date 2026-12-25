@@ -330,6 +330,10 @@ of them is a bug report.
   `searchInputCount` gives the total number of tuples in the displayed note and appears only
   when the reason includes that note.
 - `the candidate inputs ... do not meet '...', so they are not reported as broken`.
+- `the prover found a case that needs a JsonError, but no error that 'from_json' or 'to_json' really
+  gave made it happen, so it is not reported as broken`: the case may be impossible. If the promise
+  relies on how such errors look, handle the other case too instead of relying on it. When trying
+  every such error would take too long, the message says that only some were tried.
 - `the candidate inputs ... were not run, because the limit of 200 runs for this file was reached`
   (also for a test or `main()`): move some functions to another file, or write a test.
 - `the candidate inputs ... were not run, because checking '...' calls package code the checker
@@ -391,6 +395,12 @@ Result: 1 tested, 1 broken, 1 too slow, 1 not tested, 4 total in 0.4 s (seed 1, 
   top-level JSON `"outcome"`.
 - `TESTED` may add `; 12 more did not meet its type rules` and `; m more reached package code,
   which the checker does not run`. Tested is not a proof.
+- When an input can hold a `JsonError`, Agni first tries 100 inputs without one and then up to 100
+  more with errors that `from_json` and `to_json` really gave for damaged texts and for this
+  program's own types. The line counts them: `(200 inputs, 75 with a JsonError)`, or
+  `none with a JsonError because ...` with the reason. JSON: `inputsWithJsonError`, and
+  `jsonErrorNote` for the reason. An input with a `JsonProblem` alone counts too. A failing input
+  that holds such an error is shown but `not saved`, because a test cannot make one.
 - `BROKEN` shows the smallest failing input (`input: none (it takes no parameters)` for none) and
   the stop. The last line is `saved as the test "..." at the end of ...; 'agni test' repeats it`,
   `already saved as a test in ...`, or `not saved: ...` with why: `it was found by checking ... against
