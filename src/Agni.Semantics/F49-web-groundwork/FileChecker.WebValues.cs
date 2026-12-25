@@ -215,6 +215,7 @@ internal sealed partial class FileChecker
         CheckSecretTypeArguments();
         CheckSecretsGivenToDotnet();
         CheckWebCallRules();
+        CheckPagePlaces();
     }
 
     private void CheckTestSecretPlaces()
@@ -244,10 +245,10 @@ internal sealed partial class FileChecker
         }
     }
 
-    private HashSet<FunctionSymbol> ReachedFromOutside(FunctionSymbol[] functions)
+    private HashSet<FunctionSymbol> ReachedFromOutside(FunctionSymbol[] functions, IEnumerable<FunctionSymbol>? also = null)
     {
         var reached = new HashSet<FunctionSymbol>(ReferenceEqualityComparer.Instance);
-        var waiting = new Stack<FunctionSymbol>(functions.Where(static f => f.IsPublic || string.Equals(f.Name, MainName, StringComparison.Ordinal)));
+        var waiting = new Stack<FunctionSymbol>(functions.Where(static f => f.IsPublic || string.Equals(f.Name, MainName, StringComparison.Ordinal)).Concat(also ?? []));
         while (waiting.Count > 0)
         {
             FunctionSymbol function = waiting.Pop();

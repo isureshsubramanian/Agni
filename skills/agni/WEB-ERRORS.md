@@ -1,7 +1,7 @@
 # Mistakes in web programs
 
 This file goes with [WEB.md](WEB.md): it holds the codes of checked values such as `Secret` and
-`Date`, route lines, `read_settings()`, failures with a status, `serve`, calls to other sites, files, links and redirects. Every other code, the exit
+`Date`, route lines, `read_settings()`, failures with a status, `serve`, calls to other sites, files, links, redirects and pages of a list. Every other code, the exit
 codes and the `--json` answers are in [ERRORS.md](ERRORS.md#additional-diagnostic-codes).
 
 ## Checked values and secrets
@@ -149,3 +149,14 @@ How static lines, links, redirects, uploads and downloads work is in [WEB.md](WE
 | `AGNI4010` | Ask for `files: Files` or `photo: Upload` as a parameter of a route function; the framework hands them in. |
 | `AGNI4011` | Write `await files.keep(photo, kinds: [Jpeg, Png])` and `files.remove(path)`. |
 | `AGNI4012` | Rename your own type `FileError`. |
+
+## Pages of a list
+
+How a route gives a list one page at a time is in [WEB.md](WEB.md#give-a-list-one-page-at-a-time).
+
+| Code | Fix |
+|---|---|
+| `AGNI4030` | `with rows:` limits a page: ask for `page: PageRequest` in the route function, read `most: page.fetch` rows and give back `page.cut(rows, ...)`, or remove `rows:`. |
+| `AGNI4031` | Never make a `PageRequest` or a `Page` yourself: the route gets the `PageRequest`, and `page.cut` makes the `Page`. Only a `test` block, or a function that only tests reach, makes them by hand. Their fields are only read, and `from_json`, `read_settings`, a table row or a `form` never makes one. |
+| `AGNI4032` | Ask for one `PageRequest`, and give a query value named `after` or `rows` another name: the visitor writes `?after=...&rows=...` for the page. |
+| `AGNI4033` | Write `page.cut(rows, fn(item: Item) -> Int { return item.id })`: a list of rows read with `most: page.fetch` and a function that gives the rising marker of one row, in a function without type parameters. |

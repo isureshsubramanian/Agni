@@ -45,7 +45,7 @@ internal sealed partial class RouteHelpers(LiftedFunctions lifted, CoreNames nam
         WebInputSource.Service when BuiltInTypes.IsFrameworkValue(input.Parameter.Type) => lifted.Json.From(input.Parameter.Type),
         WebInputSource.Service => null,
         WebInputSource.Upload => lifted.Json.From(input.Parameter.Type),
-        WebInputSource.Json => lifted.Json.From(input.Parameter.Type),
+        WebInputSource.Json or WebInputSource.Page => lifted.Json.From(input.Parameter.Type),
         _ => lifted.Json.FromWords(input.Parameter.Type),
     };
 

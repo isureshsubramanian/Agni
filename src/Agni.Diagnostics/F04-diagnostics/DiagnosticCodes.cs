@@ -2592,6 +2592,7 @@ public static class DiagnosticCodes
         WebCallCodes.CallErrorHidden,
         .. RouteRuleCodes.Third,
         .. FileRouteCodes.All,
+        .. PageCodes.All,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

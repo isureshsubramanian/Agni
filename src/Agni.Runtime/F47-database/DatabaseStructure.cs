@@ -189,9 +189,18 @@ public static partial class DatabaseStructure
         {
             look.CommandText = returning is null ? sent : LiteReturningSelect(sent, returning);
             IReadOnlyList<DbColumn> found;
-            await using (DbDataReader reader = await Patiently(look, () => look.ExecuteReaderAsync(CommandBehavior.SchemaOnly, stop), stop).ConfigureAwait(false))
+            try
             {
-                found = await reader.GetColumnSchemaAsync(stop).ConfigureAwait(false);
+                found = await LiteColumns(look, stop).ConfigureAwait(false);
+            }
+            catch (DbException) when (values > 0)
+            {
+                foreach (DbParameter parameter in look.Parameters)
+                {
+                    parameter.Value = 0L;
+                }
+
+                found = await LiteColumns(look, stop).ConfigureAwait(false);
             }
 
             foreach (DbColumn column in found)
@@ -203,6 +212,12 @@ public static partial class DatabaseStructure
         }
 
         return new DatabaseShape([.. Enumerable.Repeat("unknown", values)], columns);
+    }
+
+    private static async Task<IReadOnlyList<DbColumn>> LiteColumns(DbCommand look, CancellationToken stop)
+    {
+        await using DbDataReader reader = await Patiently(look, () => look.ExecuteReaderAsync(CommandBehavior.SchemaOnly, stop), stop).ConfigureAwait(false);
+        return await reader.GetColumnSchemaAsync(stop).ConfigureAwait(false);
     }
 
     private static Task<T> Patiently<T>(DbCommand command, Func<Task<T>> work, CancellationToken stop) =>

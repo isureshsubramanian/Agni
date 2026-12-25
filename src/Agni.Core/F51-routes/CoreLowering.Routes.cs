@@ -47,7 +47,7 @@ public static partial class CoreLowering
     private static WebValueKind KindOf(RouteInput input) => input.Source switch
     {
         WebInputSource.Service => WebValueKind.Service,
-        WebInputSource.Json or WebInputSource.Form => WebValueKind.Record,
+        WebInputSource.Json or WebInputSource.Form or WebInputSource.Page => WebValueKind.Record,
         _ => input.ValueType.Plain.Kind switch
         {
             TypeKind.IntType => WebValueKind.WholeNumber,

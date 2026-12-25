@@ -58,6 +58,7 @@ internal sealed partial class FileChecker
         bool shaped = CheckRouteFunction(node, function);
         IReadOnlyList<RouteInput> inputs = address.Problem is null && shaped ? CheckInputs(line, method, address, function) : [];
         RouteAnswer? answer = shaped ? CheckRouteAnswer(node, function) : null;
+        CheckRoutePages(line, address, inputs);
         if (address.Problem is null && answer is not null && _diagnostics.Count == before)
         {
             _routes.Add(new CheckedRoute(function, node, method, address.Pieces, address.Query, inputs, access, fresh, device, limits, line.Node.Span)
@@ -330,6 +331,10 @@ internal sealed partial class FileChecker
             else if (source is null && _serve?.Settings is { } settings && parameter.Type == settings)
             {
                 inputs.Add(new RouteInput(parameter, WebInputSource.Service, WebSiteNames.SettingsKey, parameter.Type, IsOptional: false));
+            }
+            else if (PageInput(parameter, source) is { } page)
+            {
+                inputs.Add(page);
             }
             else if (source is { IsForm: true } || IsBodyRecord(parameter.Type))
             {

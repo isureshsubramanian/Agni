@@ -26,5 +26,6 @@
     <EmbeddedResource Include="F53-access-lines/Samples/*.agni" LogicalName="F53-lines/%(Filename)%(Extension)" />
     <EmbeddedResource Include="F55-files-calls/Samples/*.agni" LogicalName="F55/%(Filename)%(Extension)" />
     <EmbeddedResource Include="F55-files-routes/Samples/*.agni" LogicalName="F55-routes/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="F57-web-tools/Samples/*.agni" LogicalName="F57/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

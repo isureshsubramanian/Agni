@@ -15,4 +15,6 @@ public enum WebInputSource
     Service,
 
     Upload,
+
+    Page,
 }

@@ -30,8 +30,8 @@ fn get_item(id: Int) -> Item {
 
 // Finds items by a word.
 get "/items?word={word}" access public with rows: 200
-fn find_items(word: Text?) -> Int {
-    return 0
+fn find_items(word: Text?, page: PageRequest) -> Int {
+    return page.rows
 }
 
 // Takes an item out of the shop.
@@ -61,7 +61,7 @@ fn contact(body: ContactForm form, language: Text? header "Accept-Language") -> 
 - Path, query and header values are `Int`, `Float`, `Bool`, `Text`, range types, choices without fields or checked types such as `Email`, `Date`, `Moment`, `FilePath` and `SitePath`. A `Secret` may come in a header or the body, never in the address. A path value is never optional; a query or header value written `T?` may be missing, and a missing one that is not `T?` is refused with status 400 (`AGNI3889`).
 - A route has at most one body; `get` and `delete` have none (`AGNI3890`).
 - `access public` stands alone. Otherwise `signed_in`, roles (cases without fields of one choice, the same for all routes) and `key Name` (a case of another choice) are joined by `or`. `signed_in` and a role do not stand together, because every signed-in person already gets in (`AGNI3884`). When two choices the file can see both have a case of that name, rename one. `needs fresh` and `needs device` only where every caller is a signed-in person (`AGNI3885`).
-- `with` sets `body:` in bytes (usually 1_048_576, at most 104_857_600), `seconds:` (30, at most 300), `rows:` (50, at most 1000) and `per_minute:` (300, at most 6000), each once (`AGNI3886`). `rows:` is read and stored but does not limit anything yet; that comes with paging, so give `most:` in the database call.
+- `with` sets `body:` in bytes (usually 1_048_576, at most 104_857_600), `seconds:` (30, at most 300), `rows:` (50, at most 1000) and `per_minute:` (300, at most 6000), each once (`AGNI3886`). `rows:` is the most rows one page of a list holds, so it needs a `page: PageRequest` parameter (`AGNI4030`, see [Give a list one page at a time](#give-a-list-one-page-at-a-time)).
 - A route function counts as `pub`: it needs an intent line (`AGNI3080`), and its range rules and `requires` are checked each time a request comes in, even when they are proved inside the program. It is not generic, a sequence or a lemma, has no `mut` parameters and no function values as parameters (`AGNI3891`).
 - Two routes with the same method and the same address shape, such as `/items/{id}` and `/items/{name}`, are refused (`AGNI3892`). A fixed word wins over `{name}` wherever the routes stand in the file: the matcher goes piece by piece from the left, fixed words first. A request that writes a fixed word with percent codes, such as `/items/n%65w`, finds nothing.
 - Routes stand in any file of a program with `[web]`; a library, a `.proof.agni` file or a program without it has none (`AGNI3893`). `form` and `header` belong only to route functions (`AGNI3894`).
@@ -176,6 +176,35 @@ async fn my_orders(db: Database) -> Result<List<Order>, DbError> {
 - A `shared` line lets every caller reach every row, so a person approves each new one, like a public route (`AGNI3981`). An `owned` line made `shared` is a new shared line. Other changes of an `owned` line need no approval, and a removed `shared` line needs none either.
 - Tables whose name starts with `agni_`, such as `agni_sessions`, belong to the framework. In a program with routes no command reads or changes them, also not from `main` or a test (`AGNI3980`). A fixed text in a command that names one is refused too; pass such a text as a value, `$1`.
 - `agni contracts` lists the lines and what they mean.
+
+## Give a list one page at a time
+
+A route that gives a long list asks for `page: PageRequest` and gives back a `Page<T>`, also inside a `Result`. The visitor writes `?after=...&rows=...`; neither stands in the route line.
+
+```agni
+// Lists the items, one page at a time.
+get "/items" access public with rows: 200
+async fn list_items(db: Database, page: PageRequest) -> Result<Page<Item>, ShopProblem> {
+    let rows: List<Item> = await db.read(sql"select id, name from item where id > $1 order by id limit $2", page.after, page.fetch, most: page.fetch)?
+    return Ok(page.cut(rows, fn(item: Item) -> Int { return item.id }))
+}
+```
+
+- `page.after` is the marker where the page starts: 0 for the first page. `page.rows` is how many rows the visitor asked for: 50 when `rows` is left out, never more than `with rows:` (at most 1000). A route with a `PageRequest` and no `with rows:` allows 50. `page.fetch` is `rows` + 1, and `most:` takes it.
+- `after` must be a whole number of 0 or more and `rows` a whole number from 1 to the route's `rows:`; anything else, or one given twice, is status 400 that names the place, as for other inputs.
+- `page.cut(rows, fn(item: Item) -> Int { return item.id })` keeps `page.rows` rows and gives the marker of the last kept row as `next` when there was one row more. The answer is `{"items": [...], "next": 57}`; `next` is `null` on the last page. The visitor asks for the next page with `?after=57`.
+- Read the rows ordered by the marker, after `page.after`, as above. Then a row that stays in the list is never skipped or repeated while others are added or removed. When the markers of `rows` do not rise, also past `page.after`, `cut` stops the request with status 500 and the log names the two markers and the place of the call.
+- `with rows:` needs a `PageRequest` (`AGNI4030`). A route that gives a plain `List<T>` is still allowed.
+- Only the framework makes a `PageRequest` and `page.cut` makes a `Page`; a `test` block, or a function that only tests reach, may write `PageRequest(after: 0, rows: 2, fetch: 3)` and `Page<Item>(items: [], next: None)` by hand. Elsewhere their fields are only read, and `from_json`, `read_settings`, a table row or a `form` never makes one (`AGNI4031`). One `PageRequest` per route, and no query value named `after` or `rows` beside it (`AGNI4032`). `cut` is its only function (`AGNI4033`).
+
+## Look at a web program: `agni web`
+
+Three commands read a web program and change nothing in it, not even `agni.lock`:
+
+- `agni web routes main.agni` writes one line per route, sorted by address: method and address, who may call, `needs`, the limits, the inputs, the answer and the failure statuses, the tables with their line (`owned`, `shared`), the labels (`reads database`, `changes database`, `network`, `files`) and whether a public route still waits for a person's approval. A static line is one line too: `STATIC /app | access public | folder site | files 3 | approval given`. A changed route changes only its own line, so two lists can be compared line by line. `--json` gives the same as the lists `routes` and `staticLines`.
+- `agni web check main.agni` tests the settings of this installation without starting the server: every `WEB_` setting, the program's own settings record, the certificate file (readable, not run out, made for `WEB_SITE_NAMES`), whether each listen address can be used, `WEB_FILES` when a route asks for `Files`, the copies of the static files that `agni build` put in `bin`, the database of `DATABASE_URL` and its tables against `agni.database.json`, and the .NET run-time. It names every problem at once, never shows a value, and gives 0 when all is ready, 1 otherwise.
+- `agni web describe main.agni` writes `main.openapi.json` beside the program (`--out <file>` writes elsewhere): OpenAPI 3.1 with every route, its inputs and their range rules, the body, the answers with their status codes, the failure texts and who may call (`x-agni-access`). The same program always gives the same file. A redirect is 303 with `Location`, a `Download` an attachment, and an `Upload` a body of the picture kinds that `keep` names (`image/*` when they cannot be read from the route). Static lines stand under `x-agni-static` with address and access. It lists the rules OpenAPI cannot hold, such as `requires`, roles, `needs`, `per_minute:` and owned rows; the server still checks them.
+- `agni web describe main.agni --compare old.json` also names each change against an older file: breaking are a removed route or static address, a new required input, a narrower range or new rule for an input, a wider range of an answer, a removed or changed answer field, a failure with another status and stricter access; harmless are, for example, a new route, a new optional input and a new answer field. It gives 1 when one change is breaking.
 
 ## Checked values: `Secret`, `Email`, `Date` and friends
 

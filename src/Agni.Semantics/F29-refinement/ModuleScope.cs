@@ -3,9 +3,11 @@ using Agni.Syntax;
 
 namespace Agni.Semantics;
 
-internal sealed class ModuleScope(Dictionary<string, CheckedFile?> imports, Dictionary<SyntaxNode, CheckedFile> declarations, SyntaxNode? refines)
+internal sealed class ModuleScope(Dictionary<string, CheckedFile?> imports, Dictionary<SyntaxNode, CheckedFile> declarations, SyntaxNode? refines, Dictionary<string, CaseSymbol> builtInRecords)
 {
     public SyntaxNode? Refines { get; } = refines;
+
+    public Dictionary<string, CaseSymbol> BuiltInRecords { get; } = builtInRecords;
 
     public bool Contains(string name) => imports.ContainsKey(name);
 

@@ -43,6 +43,7 @@ public static class ProgramLoader
         string entryName = Path.GetFileNameWithoutExtension(path);
         var checkedFiles = new Dictionary<string, CheckedFile>(StringComparer.Ordinal);
         var declarations = new Dictionary<SyntaxNode, CheckedFile>(ReferenceEqualityComparer.Instance);
+        var builtInRecords = new Dictionary<string, CaseSymbol>(StringComparer.Ordinal);
         var contractModules = new Dictionary<string, PackageContractModule>(StringComparer.Ordinal);
         foreach (PackageContractModule contract in contracts ?? [])
         {
@@ -58,7 +59,7 @@ public static class ProgramLoader
                 }
             }
 
-            CheckedFile file = Checker.Run(tree, references, new ModuleScope(imports, declarations, null), database, isWeb, cancellationToken);
+            CheckedFile file = Checker.Run(tree, references, new ModuleScope(imports, declarations, null, builtInRecords), database, isWeb, cancellationToken);
             file.ModuleName = name;
             file.PackageContract = contract;
             checkedFiles.Add(name, file);
@@ -120,7 +121,7 @@ public static class ProgramLoader
                 CheckedFile file = await DeepWork.RunAsync(
                     () => entryText is not null && current.Name == entryName && current.Imports.Count == 0 && current.Uses.All(use => use.ChildNodes().Any())
                         ? Checker.CheckAndValidateFixes(current.Tree, references, cancellationToken, database, isWeb)
-                        : Checker.Run(current.Tree, references, new ModuleScope(current.Imports, declarations, current.Refines), database, isWeb, cancellationToken),
+                        : Checker.Run(current.Tree, references, new ModuleScope(current.Imports, declarations, current.Refines, builtInRecords), database, isWeb, cancellationToken),
                     cancellationToken).ConfigureAwait(false);
                 file.ModuleName = current.Name;
                 file.Diagnostics = [.. current.Diagnostics, .. file.Diagnostics];

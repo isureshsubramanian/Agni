@@ -1,0 +1,9 @@
+// Gives the rows of a page.
+get "/items" access public
+fn items() -> Int {
+    return made().rows
+}
+
+fn made() -> PageRequest {
+    return PageRequest(after: 0, rows: 1, fetch: 2)
+}

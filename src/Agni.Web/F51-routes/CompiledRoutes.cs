@@ -17,7 +17,7 @@ internal static class CompiledRoutes
             WebInputSource.Form => BodyKind.Form,
             _ => BodyKind.None,
         };
-        List<RouteInput> inputs = [.. route.Inputs.Where(static input => input.Source != WebInputSource.Service).Select(Input)];
+        List<RouteInput> inputs = [.. route.Inputs.Where(static input => input.Source is not (WebInputSource.Service or WebInputSource.Page)).Select(Input)];
         return new WebRoute(route.Number, route.Method, address, Access(route.Access), inputs, body, route.NeedsFresh, route.NeedsDevice, Limits(route.Limits), route, parts);
     }
 

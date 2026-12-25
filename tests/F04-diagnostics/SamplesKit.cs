@@ -382,6 +382,10 @@ internal static class SamplesKit
         ["AGNI4010"] = (2, 17, "Files"),
         ["AGNI4011"] = (8, 27, "keep"),
         ["AGNI4012"] = (12, 28, "keep"),
+        ["AGNI4030"] = (2, 33, "rows: 20"),
+        ["AGNI4031"] = (8, 12, "PageRequest"),
+        ["AGNI4032"] = (2, 5, "\"/items?after={after}\""),
+        ["AGNI4033"] = (4, 17, "size"),
     };
 
     public static readonly IReadOnlyDictionary<string, string[]> EditArguments = new Dictionary<string, string[]>(StringComparer.Ordinal)

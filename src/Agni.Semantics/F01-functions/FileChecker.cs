@@ -58,6 +58,7 @@ internal sealed partial class FileChecker
         DeclareDataTypes(bodies);
         DeclareCreated();
         DeclareFileRouteNames();
+        DeclarePages();
         foreach (SyntaxNode item in _tree.Root.ChildNodes())
         {
             _cancellationToken.ThrowIfCancellationRequested();

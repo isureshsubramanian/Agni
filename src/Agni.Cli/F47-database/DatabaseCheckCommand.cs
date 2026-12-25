@@ -311,11 +311,11 @@ internal static class DatabaseCheckCommand
         }
     }
 
-    private static bool WithoutCultures =>
+    internal static bool WithoutCultures =>
         AppContext.TryGetSwitch(CultureSwitch, out bool invariant) && invariant
         && Assembly.GetEntryAssembly() == typeof(DatabaseCheckCommand).Assembly;
 
-    private static async Task<int> RunWithCulturesAsync(TextWriter output, TextWriter error, CancellationToken stop)
+    internal static async Task<int> RunWithCulturesAsync(TextWriter output, TextWriter error, CancellationToken stop)
     {
         string tool = typeof(DatabaseCheckCommand).Assembly.Location;
         JsonNode settings = JsonNode.Parse(await File.ReadAllTextAsync(Path.ChangeExtension(tool, ".runtimeconfig.json"), stop).ConfigureAwait(false))!;
