@@ -9,7 +9,7 @@ project reference an Agni project. It carries its own copy of the Agni compiler.
 such as `shop.agniproj` beside `agni.toml` and your `.agni` files:
 
 ```xml
-<Project Sdk="Agni.Sdk/1.3.0" />
+<Project Sdk="Agni.Sdk/1.4.0" />
 ```
 
 The SDK runs Agni from the folder containing the `.agniproj`. MSBuild diagnostic source paths
