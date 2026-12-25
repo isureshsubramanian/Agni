@@ -528,7 +528,7 @@ reports the codes of the first two tables. `AGNI3717` and `AGNI3718` are warning
 | `AGNI3704` | Read what the message says about the command. A read is one `select`; a change is one `insert`, `update` or `delete`, and the last two need `where`. |
 | `AGNI3705` | Give one value for each `$1`, `$2` of the command, in that order. |
 | `AGNI3706` | Give an `Int`, `Float`, `Bool` or `Text`, such as `item.id` instead of `item`, without a name in front. A `List<Int>` or `List<Text>` goes only into `in ($1)`. |
-| `AGNI3707` | Write `most:` last, as in `most: 100`. Leave it out of `read_one`. |
+| `AGNI3707` | Write `most:` last with 1 or more, as in `most: 100`. Leave it out of `read_one`. |
 | `AGNI3708` | Write the type where the rows are kept: `let items: List<Item> = await db.read(...)?`. |
 | `AGNI3709` | Read into a record whose fields are `Int`, `Float`, `Bool` or `Text`, a type with a rule over one of them, or such a type with `?`. |
 | `AGNI3710` | If the program is meant to change data, write `changes = true` under `[database]`. |
@@ -537,7 +537,7 @@ reports the codes of the first two tables. `AGNI3717` and `AGNI3718` are warning
 | `AGNI3713` | Run `agni database check <file>`; it shows the command that creates the table `agni_changes`. A person runs that command. |
 | `AGNI3714` | Pass the `Database` as a parameter. A function that opens it returns `Result<Database, DbError>`. |
 | `AGNI3715` | Get a `Database` from `open_database()`. Do not make, compare or print one, and do not make a `DbError`. |
-| `AGNI3716` | Give `with_limit` at least 1 second. |
+| `AGNI3716` | Give `with_limit` 1 to 3,600 seconds. |
 | `AGNI3717` | Read all the rows with one command before the loop, for example with `in ($1)` and a list. |
 | `AGNI3718` | Work in parts of at most 100,000 rows. |
 | `AGNI3719` | Read from the database before the `parallel` block and pass the rows in. |

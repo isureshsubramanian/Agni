@@ -7,6 +7,7 @@ namespace Agni.Semantics;
 internal sealed partial class FileChecker
 {
     private const ulong ManyRows = 100_000;
+    private const ulong LongestLimit = 3_600;
 
     private readonly Dictionary<SyntaxNode, DatabaseCall> _databaseCalls = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SyntaxNode, DatabaseCommandUse> _databaseCommands = new(ReferenceEqualityComparer.Instance);
@@ -122,9 +123,16 @@ internal sealed partial class FileChecker
     {
         CheckArguments(call, method, arguments, call.ChildNode(SyntaxKind.ArgumentList));
         SyntaxNode[] values = [.. arguments.Select(TreeReader.FirstExpression).OfType<SyntaxNode>()];
-        if (kind == DatabaseCallKind.WithLimit && values is [{ } seconds] && WrittenNumber(seconds) is { } written && (written.Negative || written.Value == 0))
+        if (kind == DatabaseCallKind.WithLimit && values is [{ } seconds] && WrittenNumber(seconds) is { } written)
         {
-            Report(DiagnosticCodes.DatabaseLimitTooSmall, seconds.Span, "A time limit is at least 1 second. Write 1 or more, as in 'db.with_limit(120)'.");
+            if (written.Negative || written.Value == 0)
+            {
+                Report(DiagnosticCodes.DatabaseLimitWrong, seconds.Span, "A time limit is at least 1 second. Write 1 or more, as in 'db.with_limit(120)'.");
+            }
+            else if (written.Value > LongestLimit)
+            {
+                Report(DiagnosticCodes.DatabaseLimitWrong, seconds.Span, "A time limit is at most 3,600 seconds, which is one hour. Write 3600 or less, as in 'db.with_limit(120)'.");
+            }
         }
 
         _databaseCalls[call] = new DatabaseCall(kind, null, receiver, values, null, null);
@@ -303,7 +311,12 @@ internal sealed partial class FileChecker
         }
 
         ExpectType(AgniType.IntType, CheckValue(most, AgniType.IntType), most, "'most:' is a number of rows, an Int");
-        if (WrittenNumber(most) is { Negative: false, Value: > ManyRows })
+        (bool Negative, ulong Value)? number = WrittenNumber(most);
+        if (number is { Negative: true } or { Value: 0 })
+        {
+            Report(DiagnosticCodes.DatabaseMostWrong, most.Span, $"'most:' is at least 1 row. Write the largest number of rows this may {(reads ? "read" : "change")}, as in 'most: 100'.");
+        }
+        else if (number is { Value: > ManyRows })
         {
             Warn(
                 DiagnosticCodes.DatabaseMostVeryLarge,
@@ -474,7 +487,7 @@ internal sealed partial class FileChecker
                 continue;
             }
 
-            string? name = IsListValue(type) ? type.Element!.Name : DatabaseTypeName(type);
+            string? name = IsListValue(type) ? type.Element!.Plain.Name : DatabaseTypeName(type);
             if (name is null)
             {
                 right = false;
@@ -491,7 +504,7 @@ internal sealed partial class FileChecker
         return right ? [.. names] : null;
     }
 
-    private static bool IsListValue(AgniType type) => type is { Kind: TypeKind.List, Element.Kind: TypeKind.IntType or TypeKind.Text };
+    private static bool IsListValue(AgniType type) => type is { Kind: TypeKind.List, Element.Plain.Kind: TypeKind.IntType or TypeKind.Text };
 
     private static Dictionary<int, bool>? ListsOfNumbers(List<AgniType> types)
     {
@@ -500,7 +513,7 @@ internal sealed partial class FileChecker
         {
             if (IsListValue(types[i]))
             {
-                lists.Add(i + 1, types[i].Element!.Kind == TypeKind.IntType);
+                lists.Add(i + 1, types[i].Element!.Plain.Kind == TypeKind.IntType);
             }
         }
 

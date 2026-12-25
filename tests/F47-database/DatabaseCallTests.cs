@@ -34,7 +34,7 @@ internal static class DatabaseCallTests
             return await db.read_one(sql"select id, name, price, weight, sold, \"limit\" from item where id = $1", id)
         }
 
-        async fn change(db: Database, a: Int, e: Price?, f: Text?, g: List<Int>, most: Int) -> Result<Int, DbError> {
+        async fn change(db: Database, a: Int, e: Price?, f: Text?, g: List<Price>, most: Int) -> Result<Int, DbError> {
             return await db.change(sql"update item set price = $1, weight = $2, sold = $3, name = $4, \"limit\" = $5, note = $6 where id in ($7) and name in ($8)", a, 2.5, true, "ann", e, f, g, ["x", "y"], most: most)
         }
 

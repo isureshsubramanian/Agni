@@ -67,6 +67,7 @@ internal static class DatabaseSourceTests
             ("a change that gives rows", $"let made: List<Item> = await db.change_read(sql\"insert into item (name) values ($1) returning id, name, price\", word, most: 1)?", "ChangeRead|1|Item|Text|id Int,name Text,price Int?"),
             ("many rows", "let n = await db.change_many(sql\"insert into item (name, price) values ($1, $2)\", fresh, most: 1000)?\nprint(\"{n}\")", "ChangeMany|1|NewItem|Text,Int|"),
             ("a list as a value", "let items: List<Item> = await db.read(sql\"select id, name, price from item where id in ($1)\", ids, most: 10)?", "Read|1|Item|Int|id Int,name Text,price Int?"),
+            ("a list of a type with a rule", "let prices: List<Price> = [1, 2]\nlet items: List<Item> = await db.with_limit(3_600).read(sql\"select id, name, price from item where price in ($1)\", prices, most: 1)?", "Read|1|Item|Int|id Int,name Text,price Int?"),
             ("a value that may be absent, and $1 twice", "let p: Price? = None\nlet items: List<Item> = await db.read(sql\"select id, name, price from item where price = $1 or $1 = $2\", p, 1, most: 10)?", "Read|2|Item|Int?,Int|id Int,name Text,price Int?"),
         ])
         {
@@ -75,7 +76,7 @@ internal static class DatabaseSourceTests
             {
                 CheckedFile file = CheckWith(Function(body), Describing);
                 Check.True(!file.AllDiagnostics.Any(), label + ": expected no diagnostics but got:\n" + DiagnosticText.Format(file.AllDiagnostics));
-                DatabaseCall call = file.DatabaseCalls.Values.Single();
+                DatabaseCall call = file.DatabaseCalls.Values.Single(static c => c.Kind != DatabaseCallKind.WithLimit);
                 DatabaseCommandUse use = file.DatabaseCommands.Single();
                 Check.Equal(expected, $"{call.Kind}|{call.Values.Count}|{call.Row}|{string.Join(",", use.Values)}|{string.Join(",", (use.Fields ?? []).Select(static f => f.Name + " " + f.Type))}", label);
                 Check.Equal(call.Kind == DatabaseCallKind.ReadOne, call.Most is null, label + ": most");
@@ -122,8 +123,12 @@ internal static class DatabaseSourceTests
             ("a field a row cannot hold", "let items: List<Tagged> = await db.read(sql\"select 1\", most: 1)?", DiagnosticCodes.DatabaseRowTypeWrong, "db.read(sql\"select 1\", most: 1)", "The field 'tags' of 'Tagged' is a List<Text>"),
             ("many rows with another number of fields", "let n = await db.change_many(sql\"insert into item (name) values ($1)\", fresh, most: 1)?\nprint(\"{n}\")", DiagnosticCodes.DatabaseValueCount, "(sql\"insert into item (name) values ($1)\", fresh, most: 1)", "'NewItem' has 2 fields"),
             ("many rows that are no records", "let n = await db.change_many(sql\"insert into item (id) values ($1)\", ids, most: 1)?\nprint(\"{n}\")", DiagnosticCodes.DatabaseRowTypeWrong, "ids", "Each item of the list is a record"),
-            ("a time limit of zero", "let slow = db.with_limit(0)", DiagnosticCodes.DatabaseLimitTooSmall, "0", "at least 1 second"),
-            ("a time limit below zero", "let slow = db.with_limit(-5)", DiagnosticCodes.DatabaseLimitTooSmall, "-5", "at least 1 second"),
+            ("a time limit of zero", "let slow = db.with_limit(0)", DiagnosticCodes.DatabaseLimitWrong, "0", "at least 1 second"),
+            ("a time limit below zero", "let slow = db.with_limit(-5)", DiagnosticCodes.DatabaseLimitWrong, "-5", "at least 1 second"),
+            ("a time limit above one hour", "let slow = db.with_limit(3_601)", DiagnosticCodes.DatabaseLimitWrong, "3_601", "at most 3,600 seconds"),
+            ("most is zero", Rows + "sql\"select 1\", most: 0)?", DiagnosticCodes.DatabaseMostWrong, "0", "at least 1 row"),
+            ("most below zero in a change", "let n = await db.change(sql\"delete from item where id = 1\", most: -5)?\nprint(\"{n}\")", DiagnosticCodes.DatabaseMostWrong, "-5", "this may change"),
+            ("a list of Floats as a value", "let floats = [1.5]\n" + Rows + "sql\"select a from b where c in ($1)\", floats, most: 1)?", DiagnosticCodes.DatabaseValueWrong, "floats", "A List<Float> cannot be given to a command"),
             ("a user who is a number", "let mine = db.for_user(5)", DiagnosticCodes.TypeMismatch, "5", "Parameter 'name' of 'for_user' is Text"),
             ("an unknown function", "let x = db.raed(1)", DiagnosticCodes.UnknownName, "raed", "Did you mean '.read(...)'?"),
         ])

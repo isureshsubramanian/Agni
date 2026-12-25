@@ -90,8 +90,9 @@ message names the place: `row 40, column price: the value does not fit Price
 where value >= 0`. After `change_read`, or inside a transaction, nothing is
 saved then.
 
-A list can fill one parameter in `in ($1)`. For example, pass `ids: List<Int>`
-to the command below. An empty list matches no rows.
+A list of `Int` or `Text`, or of a type with a rule on one of them such as
+`List<Price>`, can fill one parameter in `in ($1)`. For example, pass
+`ids: List<Int>` to the command below. An empty list matches no rows.
 
 ```agni
 async fn find_ids(db: Database, ids: List<Int>) -> Result<List<Item>, DbError> {
@@ -133,7 +134,7 @@ async fn add_items(db: Database, items: List<NewItem>) -> Result<Int, DbError> {
 Every change is recorded in the table `agni_changes`: time, command, number of
 rows and user, never the values. `let mine = db.for_user("ann")` names the user
 for changes through `mine`. A command has 30 seconds; `let slow = db.with_limit(120)`
-gives the calls through `slow` 120 seconds. Use both before a transaction, not
+gives the calls through `slow` 120 seconds, and 3,600 is the most. Use both before a transaction, not
 inside: `await transaction mine { ... }?`.
 
 A row count that is not needed is thrown away with `let _ = ` in front of the

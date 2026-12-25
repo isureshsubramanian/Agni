@@ -1819,7 +1819,7 @@ public static class DiagnosticCodes
     public static readonly DiagnosticCodeInfo DatabaseMostWrong = new(
         "AGNI3707",
         "'most:' is missing or not allowed",
-        "read, change, change_many and change_read say with 'most:' how many rows they may touch, so that a mistake cannot read or change a whole table. read_one never takes more than one row, so it has no 'most:'.");
+        "read, change, change_many and change_read say with 'most:' how many rows they may touch, so that a mistake cannot read or change a whole table. The number is at least 1. read_one never takes more than one row, so it has no 'most:'.");
 
     public static readonly DiagnosticCodeInfo DatabaseRowTypeUnknown = new(
         "AGNI3708",
@@ -1861,10 +1861,10 @@ public static class DiagnosticCodes
         "This cannot be done with a Database or DbError",
         "A Database comes only from open_database(), and a DbError only from a database function. They cannot be made by hand, and a Database cannot be compared or inserted into a text.");
 
-    public static readonly DiagnosticCodeInfo DatabaseLimitTooSmall = new(
+    public static readonly DiagnosticCodeInfo DatabaseLimitWrong = new(
         "AGNI3716",
-        "The time limit is too small",
-        "with_limit takes the number of seconds a command may take, and that is at least 1.");
+        "The time limit is too small or too large",
+        "with_limit takes the number of seconds a command may take, from 1 to 3,600 (one hour). A command that runs longer can make others wait.");
 
     public static readonly DiagnosticCodeInfo DatabaseReadInLoop = new(
         "AGNI3717",
@@ -2300,7 +2300,7 @@ public static class DiagnosticCodes
         DatabaseChangeRecordMissing,
         DatabaseMisplaced,
         DatabaseUsedAsValue,
-        DatabaseLimitTooSmall,
+        DatabaseLimitWrong,
         DatabaseReadInLoop,
         DatabaseMostVeryLarge,
         DatabaseInParallel,

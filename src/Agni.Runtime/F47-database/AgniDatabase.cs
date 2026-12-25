@@ -258,7 +258,7 @@ public sealed partial class AgniDatabase
 
     public AgniDatabase ForUser(string user) => new(session, binding, user, seconds);
 
-    public AgniDatabase WithLimit(long seconds) => new(session, binding, user, (int)Math.Clamp(seconds, 1, int.MaxValue / 1000));
+    public AgniDatabase WithLimit(long seconds) => new(session, binding, user, (int)Math.Clamp(seconds, 1, 3_600));
 
     public AgniDatabase Fail(string kind, string message)
     {
