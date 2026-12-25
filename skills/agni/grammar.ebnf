@@ -218,7 +218,8 @@ function      = [ route_line NL ] [ "pub" ] [ "async" ] "fn" NAME [ type_params 
    header are ordinary NAMEs everywhere else. The address is plain text without escapes: "/", or
    pieces after "/" that are a fixed word (a .. z, 0 .. 9, - _ . ~, not . or ..) or one {name},
    then optionally ?name={name} pairs joined by &. Not below /account or /health. A role is a case
-   without fields of one choice; a key is a case of another. needs only where every caller is
+   without fields of one choice; a key is a case of another. signed_in and a role do not stand
+   together. needs only where every caller is
    signed in. with sets body: (bytes, at most 104_857_600, else 1_048_576), seconds: (at most 300,
    else 30), rows: (at most 1000, else 50) and per_minute: (at most 6000, else 300), each once. *)
 route_line    = ( "get" | "post" | "put" | "delete" ) TEXT "access" callers [ "needs" need { "," need } ]

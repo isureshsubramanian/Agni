@@ -50,6 +50,8 @@ internal static class RouteCheckTests
             ("AGNI3884", "get \"/a\" access public or signed_in", "fn a() {\n}"),
             ("AGNI3884", "get \"/a\" access Staff or public", "fn a() {\n}"),
             ("AGNI3884", "get \"/a\" access Staff or Staff", "fn a() {\n}"),
+            ("AGNI3884", "get \"/a\" access signed_in or Staff", "fn a() {\n}"),
+            ("AGNI3884", "get \"/a\" access Staff or key StockFeed or signed_in", "fn a() {\n}"),
             ("AGNI3884", "get \"/a\" access Unknown", "fn a() {\n}"),
             ("AGNI3884", "get \"/a\" access Boss", "fn a() {\n}"),
             ("AGNI3884", "get \"/a\" access Item", "fn a() {\n}"),
@@ -107,6 +109,19 @@ internal static class RouteCheckTests
             string[] errors = RouteCode.Errors(file.AllDiagnostics);
             Check.True(errors.Length > 0 && errors.All(found => found == code), route + function + ": expected only " + code + "\n" + RouteCode.Shown(file.AllDiagnostics));
         }
+
+        (string Access, string Says)[] advice =
+        [
+            ("signed_in or Staff", "remove 'Staff' if every"),
+            ("Staff or key StockFeed or signed_in or Manager", "remove 'Staff' and 'Manager' if every"),
+            ("public or signed_in or Staff", "stands alone"),
+        ];
+        foreach ((string access, string says) in advice)
+        {
+            CheckedFile file = await RouteCode.CheckAsync(RouteCode.Kinds + RouteCode.Intent + "get \"/a\" access " + access + "\nfn a() {\n}\n", cancellationToken).ConfigureAwait(false);
+            Check.Equal(1, RouteCode.Errors(file.AllDiagnostics).Length, access + "\n" + RouteCode.Shown(file.AllDiagnostics));
+            Check.Contains(says, RouteCode.Shown(file.AllDiagnostics));
+        }
     }
 
     [Test]
@@ -117,6 +132,7 @@ internal static class RouteCheckTests
             ("get \"/\" access public", "fn a() {\n}"),
             ("get \"/items/{id}\" access public", "fn a(id: ItemId) -> Text {\n    return \"x\"\n}"),
             ("get \"/items/{id}/parts/{part}\" access signed_in", "fn a(part: Text, id: Int) {\n}"),
+            ("get \"/feed\" access signed_in or key StockFeed", "fn a() {\n}"),
             ("get \"/a-b_c.d~e/0x\" access public", "fn a() {\n}"),
             ("get \"/accounts/healthy\" access public", "fn a() {\n}"),
             ("get \"/items?word={word}&sort={order}&page={page}\" access public with rows: 1000", "fn a(word: Text?, order: Sort?, page: Int) {\n}"),

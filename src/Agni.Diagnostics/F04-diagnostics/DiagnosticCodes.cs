@@ -2131,7 +2131,7 @@ public static class DiagnosticCodes
     public static readonly DiagnosticCodeInfo RouteAccessWrong = new(
         "AGNI3884",
         "Route access not usable",
-        "After 'access' stands 'public' alone, or 'signed_in', roles and 'key Name' joined by 'or'. Roles are cases without fields of one choice used by every route; keys are cases without fields of one other choice.");
+        "After 'access' stands 'public' alone, or 'signed_in', roles and 'key Name' joined by 'or'. 'signed_in' and a role do not stand together, because every signed-in person already gets in. Roles are cases without fields of one choice used by every route; keys are cases without fields of one other choice.");
 
     public static readonly DiagnosticCodeInfo RouteNeedsWrong = new(
         "AGNI3885",

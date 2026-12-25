@@ -621,7 +621,7 @@ How route lines are written is in [WEB.md](WEB.md#write-a-route).
 | `AGNI3881` | Write the method, the address, `access` and who may call, then `needs`, then `with`, in this order. |
 | `AGNI3882` | Write the address as `/` and pieces of `a`-`z`, `0`-`9`, `-_.~` or one `{name}`, with no empty, `.` or `..` piece and no `/` at the end; after `?` write `name={parameter}` pairs joined by `&`. |
 | `AGNI3883` | Choose an address that is not below `/account` or `/health`; the framework answers those. |
-| `AGNI3884` | Write `access public` alone, or join `signed_in`, roles and `key Name` with `or`. Roles are cases without fields of one choice, keys of another. |
+| `AGNI3884` | Write `access public` alone, or join `signed_in`, roles and `key Name` with `or`. Remove `signed_in` or the role when both stand there: every signed-in person already gets in. Roles are cases without fields of one choice, keys of another. |
 | `AGNI3885` | Write `needs fresh` or `needs device` only on a route without `public` and `key`, each once. |
 | `AGNI3886` | Use only `body:`, `seconds:`, `rows:` and `per_minute:`, each once, from 1 to 104_857_600, 300, 1000 and 6000. |
 | `AGNI3887` | Give every `{name}` of the address a parameter of that name, and use each name once. |

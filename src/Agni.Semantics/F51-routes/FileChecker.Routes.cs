@@ -116,6 +116,14 @@ internal sealed partial class FileChecker
             Report(DiagnosticCodes.RouteAccessWrong, open.Span, "'public' lets everyone call this route, so it stands alone after 'access'.");
         }
 
+        RouteAccessTerm[] idle = [.. terms.Where(static t => t.Kind == WebAccessKind.Role).DistinctBy(static t => t.Case)];
+        if (idle.Length > 0 && terms.Any(static t => t.Kind == WebAccessKind.SignedIn) && terms.All(static t => t.Kind != WebAccessKind.Public))
+        {
+            string names = JoinNames(idle.Select(static t => $"'{t.Case!.Name}'"));
+            Report(DiagnosticCodes.RouteAccessWrong, idle[0].Span,
+                $"'signed_in' already lets every signed-in person call this route, so {names} {(idle.Length == 1 ? "has" : "have")} no effect. Remove 'signed_in' if a person needs a role here, or remove {names} if every signed-in person may call it.");
+        }
+
         foreach (IGrouping<(WebAccessKind, CaseSymbol?), RouteAccessTerm> twice in terms.GroupBy(static t => (t.Kind, t.Case)).Where(static g => g.Count() > 1))
         {
             Report(DiagnosticCodes.RouteAccessWrong, twice.Last().Span, "This caller is already named after 'access'; name each once.");
