@@ -264,6 +264,13 @@ To use a NuGet package, add it to the project and declare it in your file:
 agni add Humanizer
 ```
 
+`agni add` shows the package and everything it brings along, and a person types yes to approve
+them. The approvals are kept in `agni.packages.json`; commit it with your project. If you already
+have a project with packages, run `agni add <package> --version <its version>` once for one of them.
+Agni refuses packages that are not approved, that changed, or that have a serious known security
+hole, and it never runs code a package brings for the build. The driver versions named in the
+[database guide](https://github.com/isureshsubramanian/Agni/blob/main/skills/agni/DATABASE.md) need no approval.
+
 ```agni
 use package "Humanizer"
 

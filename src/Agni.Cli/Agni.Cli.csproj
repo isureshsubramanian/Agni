@@ -14,6 +14,10 @@
     <None Include="../../skills/agni/**/*" LinkBase="skills/agni" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="F56-package-safety/starting-packages.json" LogicalName="starting-packages.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Agni.Web.Tests" />
     <ProjectReference Include="../Agni.Diagnostics/Agni.Diagnostics.csproj" />
     <ProjectReference Include="../Agni.Syntax/Agni.Syntax.csproj" />
     <ProjectReference Include="../Agni.Semantics/Agni.Semantics.csproj" />

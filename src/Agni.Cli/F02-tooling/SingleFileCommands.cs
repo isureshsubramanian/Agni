@@ -226,7 +226,7 @@ internal static class SingleFileCommands
 
         if (project is not null)
         {
-            ProjectTarget.UseProject(project.File, project.FullPath, project.ShownPath, project.Text, project.DatabaseSettings);
+            ProjectTarget.UseProject(project.File, project.FullPath, project.ShownPath, project.Text, project.DatabaseSettings, checkUnusedPackages: command.Name == "build");
         }
 
         if (command.Name == "build" && LibraryBuild.UsageProblem(input, project is null ? null : ProjectTarget.Project) is { } libraryProblem)
@@ -269,6 +269,14 @@ internal static class SingleFileCommands
         }
         catch (PackageProblemsException refused)
         {
+            if (ProjectTarget.Project is { } usedProject)
+            {
+                foreach (string notice in usedProject.SafetyNotices)
+                {
+                    await error.WriteLineAsync(notice.AsMemory(), cancellationToken).ConfigureAwait(false);
+                }
+            }
+
             return await ReportInputProblemsAsync(project?.FullPath ?? path, refused.Problems, msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
     }
@@ -327,6 +335,14 @@ internal static class SingleFileCommands
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 return await ReportInputProblemsAsync(path, [exception.Message], msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        if (ProjectTarget.Project is { } usedProject)
+        {
+            foreach (string notice in usedProject.SafetyNotices)
+            {
+                await error.WriteLineAsync(notice.AsMemory(), cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -518,7 +534,8 @@ internal static class SingleFileCommands
         {
             string shownFolder = FileProblem.Shown(folder);
             result = await CompileAsync(source, modules, folder, allowLibrary: true, store, input.Options.GetValueOrDefault("--assembly-name"), cancellationToken,
-                waiting: () => error.WriteLine($"Waiting for another agni build that is writing {shownFolder} to finish.")).ConfigureAwait(false);
+                waiting: () => error.WriteLine($"Waiting for another agni build that is writing {shownFolder} to finish."),
+                writeSidecar: PackageBillOfMaterials.WriteForBuildAsync).ConfigureAwait(false);
         }
         finally
         {
@@ -550,6 +567,7 @@ internal static class SingleFileCommands
                 w.WriteString("outputFolder", folder);
                 w.WriteStartObject("files");
                 w.WriteString("program", files.ProgramPath);
+                w.WriteString("bom", PackageBillOfMaterials.PathFor(files.ProgramPath));
                 w.WriteString("debug", files.PdbPath);
                 w.WriteString("runtimeConfig", files.RuntimeConfigPath);
                 w.WriteString("runtimeLibrary", result.RuntimeLibraryPath);
@@ -792,7 +810,7 @@ internal static class SingleFileCommands
 
     private static Task<CompileResult> CompileAsync(SourceInput source, CheckedProgram? modules, string folder,
         bool allowLibrary, Agni.Cache.ICertificateStore? store, string? assemblyName, CancellationToken cancellationToken,
-        string? lockPath = null, Action? waiting = null)
+        string? lockPath = null, Action? waiting = null, Func<ProgramFiles, CancellationToken, Task>? writeSidecar = null)
     {
         var options = new CompileOptions
         {
@@ -802,6 +820,7 @@ internal static class SingleFileCommands
             AssemblyName = assemblyName,
             LockPath = lockPath,
             Waiting = waiting,
+            WriteSidecarAsync = writeSidecar,
         };
         return modules is null
             ? AgniCompiler.CompileAsync(source.Text, source.Path, folder, ProjectTarget.Current, options, CompileRoot(), cancellationToken)

@@ -48,6 +48,8 @@ public sealed record CompileOptions
     public Action? Waiting { get; init; }
 
     public string? RuntimeFolder { get; init; }
+
+    public Func<ProgramFiles, CancellationToken, Task>? WriteSidecarAsync { get; init; }
 }
 
 public sealed record LibraryOutput(string AssemblyName, IReadOnlyList<EmbeddedResource> Resources);
@@ -306,6 +308,11 @@ public static class AgniCompiler
 
             await WebLibraries.CopyAsync(profile, staging, cancellationToken).ConfigureAwait(false);
             await PackageLibraries.CopyRuntimeAsync(publicationFolder, staging, staged.ProgramPath, profile, libraries, cancellationToken).ConfigureAwait(false);
+            if (options.WriteSidecarAsync is { } writeSidecar)
+            {
+                await writeSidecar(staged, cancellationToken).ConfigureAwait(false);
+            }
+
             OutputFiles.Commit(staging, publicationFolder, libraries.PortableRuntime.Count == 0 ? PackageRuntime.ManifestName(staged.ProgramPath) : null);
             var files = new ProgramFiles(
                 Path.Combine(outputFolder, Path.GetFileName(staged.ProgramPath)),

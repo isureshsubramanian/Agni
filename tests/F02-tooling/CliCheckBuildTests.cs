@@ -121,7 +121,7 @@ internal static class CliCheckBuildTests
                 Check.Contains("sub/shop.agni(3,", msbuild.Error);
                 Check.DoesNotContain(kit.Folder, msbuild.Error);
             }),
-            ("build writes the program its debug file its settings and the runtime", static async cancellationToken =>
+            ("build writes the program its debug file its settings the runtime and the parts list", static async cancellationToken =>
             {
                 using CliKit kit = CliKit.Open("build-ok");
                 await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
@@ -130,7 +130,7 @@ internal static class CliCheckBuildTests
                 Check.Equal("Built cli-hello.agni into bin/cli-hello.dll.\n", result.Output, "standard output");
                 string bin = Path.Combine(kit.Folder, "bin");
                 Check.SameItems(
-                    ["Agni.Runtime.dll", "cli-hello.dll", "cli-hello.pdb", "cli-hello.runtimeconfig.json"],
+                    ["Agni.Runtime.dll", "cli-hello.bom.json", "cli-hello.dll", "cli-hello.pdb", "cli-hello.runtimeconfig.json"],
                     Directory.EnumerateFiles(bin).Select(p => Path.GetFileName(p)).Order(StringComparer.Ordinal).ToList(),
                     "files in bin");
                 string sample = await File.ReadAllTextAsync(CliKit.SamplePath("cli-hello.agni"), cancellationToken).ConfigureAwait(false);
@@ -508,7 +508,7 @@ internal static class CliCheckBuildTests
 
                 string bin = Path.Combine(kit.Folder, "bin");
                 Check.SameItems(
-                    ["Agni.Runtime.dll", "cli-hello.dll", "cli-hello.pdb", "cli-hello.runtimeconfig.json"],
+                    ["Agni.Runtime.dll", "cli-hello.bom.json", "cli-hello.dll", "cli-hello.pdb", "cli-hello.runtimeconfig.json"],
                     Directory.EnumerateFiles(bin).Select(p => Path.GetFileName(p)).Order(StringComparer.Ordinal),
                     "only the program's files are in bin/");
                 Check.SameItems([], Directory.EnumerateDirectories(bin), "no staging folder is left in bin/");

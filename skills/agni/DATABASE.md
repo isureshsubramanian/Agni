@@ -13,9 +13,14 @@ changes = true
 
 | `kind` | Install the driver |
 |---|---|
-| `sqlite` | `agni add Microsoft.Data.Sqlite` |
-| `postgresql` | `agni add Npgsql` |
-| `sqlserver` | `agni add Microsoft.Data.SqlClient` |
+| `sqlite` | `agni add Microsoft.Data.Sqlite --version 11.0.1` |
+| `postgresql` | `agni add Npgsql --version 11.0.0` |
+| `sqlserver` | `agni add Microsoft.Data.SqlClient --version 7.1.2` |
+
+`agni add` picks the same version when you leave `--version` out. These exact versions, and the packages they bring, are on the starting list
+delivered with Agni, so they need no approval. Any other version needs a person
+to approve it ([Packages](LANGUAGE.md#packages)). A listed version with a serious
+known hole is refused like any other package.
 
 Have a person set up the database and put its address in `DATABASE_URL`. Keep
 the address and credentials out of the project and the source. For SQLite, use

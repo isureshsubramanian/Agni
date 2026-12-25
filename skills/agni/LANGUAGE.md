@@ -26,12 +26,16 @@ Each line is blank, a `#` comment, the header `[packages]` or `[database]`, or `
 
 ## Packages
 
-Run `agni add <name> [--version <v>]` from the project or a subfolder to add or update a NuGet package. A dependency change also refreshes `agni.lock`. Omit the version to resolve the latest stable release from the configured sources.
+Run `agni add <name> [--version <v>]` from the project or a subfolder to add or update a NuGet package. A dependency change also refreshes `agni.lock`. Without `--version`, a [database driver](DATABASE.md#set-up-a-project) gets the version on the list delivered with Agni. Any other package gets the newest stable version that has no serious known hole, also in the packages it brings, and is at least 7 days old; `agni add` names each newer version it passed over and why.
 
 Put `use package "Humanizer"` at the top of a file to use the Humanizer dependency from the project above. A .NET package's methods are bound with `foreign` and checked against its restored DLL. Agni packages expose a module as described in [Libraries](#libraries).
 
 - The installed .NET SDK restores packages from the configured NuGet sources. The restore work folder is `.agni/restore/` beside `agni.toml`. So `agni add`, and every command on a file that uses a package (`check`, `verify`, `test`, `run`, `build` and the others), needs a working .NET SDK, even when `agni.lock` is complete; `dotnet build` of an `.agniproj` does too. A file with no package use needs only the .NET runtime.
 - Keep `agni.lock` with the project. It records exact versions and content hashes, including dependencies. A content hash mismatch stops the command (`AGNI3674`), and new package entries are added as needed. Build and run copy the package libraries next to the program.
+- A person approves every package, also the ones a package brings along. `agni add` shows them with version, age, owner, content hash and the source they came from, and the person types yes at a terminal. There is no option that says yes. The approvals are in `agni.packages.json`; commit it with the project. For an existing project, run `agni add <package> --version <its version>` once with a package already listed in `agni.toml`: it approves everything together.
+- Every command that uses packages refuses one that is not approved, has a changed content hash or has a known hole rated high or critical. A lower rating gives a warning. A version younger than 7 days needs a second yes and a reason. The list of known holes comes from nuget.org; without a network Agni uses the last saved list and says how old it is, so the first use needs a network.
+- Agni never runs code that a package brings for a build (`.props`, `.targets`, tools, analyzers, scripts). `agni add` names those files. A package that depends on them may need extra steps.
+- `agni build` writes `<program>.bom.json` beside the program: a list of all its packages with version, content hash and licence (CycloneDX 1.6).
 - A package use without a project file (`AGNI3670`), a matching declaration (`AGNI3671`) or a library for the target (`AGNI3675`) is a source error. Restore and lock problems stop the command with exit code `2`.
 
 ## Calling Agni from C#

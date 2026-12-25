@@ -72,7 +72,7 @@
   </Target>
 
   <Target Name="Clean" DependsOnTargets="_AgniResolveTarget">
-    <Delete Files="$(TargetPath);$(_AgniOutputStem).pdb;$(_AgniOutputStem).runtimeconfig.json;$(MSBuildProjectDirectory)/bin/Agni.Runtime.dll;$(MSBuildProjectDirectory)/bin/Agni.Web.dll" />
+    <Delete Files="$(TargetPath);$(_AgniOutputStem).bom.json;$(_AgniOutputStem).pdb;$(_AgniOutputStem).runtimeconfig.json;$(MSBuildProjectDirectory)/bin/Agni.Runtime.dll;$(MSBuildProjectDirectory)/bin/Agni.Web.dll" />
   </Target>
 
   <Target Name="Rebuild" DependsOnTargets="Clean;Build" Returns="@(_AgniTargetPath)" />
