@@ -52,6 +52,7 @@ public static class LibraryAssemblies
     public static LibraryContractRead ReadContract(ReadOnlyMemory<byte> library)
     {
         byte[]? json;
+        byte[]? labels;
         bool olderMarker;
         try
         {
@@ -61,7 +62,8 @@ public static class LibraryAssemblies
                 return Refused(DiagnosticCodes.LibraryContractUnreadable, "The file is not a .NET library.");
             }
 
-            json = FindContract(reader);
+            json = FindResource(reader, ContractResourceName);
+            labels = FindResource(reader, LibraryLabels.ResourceName);
             olderMarker = MarksDataWithoutRuntimeAccess(reader.GetMetadataReader());
         }
         catch (Exception exception) when (exception is BadImageFormatException or InvalidOperationException or ArgumentException)
@@ -87,7 +89,7 @@ public static class LibraryAssemblies
 
         LibraryContractRead read = LibraryContracts.Read(json);
         return read.Contract is not null && read.Problems.Count == 0
-            ? read with { StoredContract = json }
+            ? read with { Contract = labels is null ? read.Contract : LibraryLabels.Join(read.Contract, labels), StoredContract = json }
             : new LibraryContractRead(null, [.. read.Problems.Select(static p => DiagnosticCodes.LibraryContractUnreadable.Code + ": " + p)]);
     }
 
@@ -96,7 +98,7 @@ public static class LibraryAssemblies
         try
         {
             using var reader = new PEReader(ImmutableArray.Create(library.Span));
-            return reader.HasMetadata ? FindContract(reader) : null;
+            return reader.HasMetadata ? FindResource(reader, ContractResourceName) : null;
         }
         catch (Exception exception) when (exception is BadImageFormatException or InvalidOperationException or ArgumentException)
         {
@@ -104,13 +106,13 @@ public static class LibraryAssemblies
         }
     }
 
-    private static byte[]? FindContract(PEReader reader)
+    private static byte[]? FindResource(PEReader reader, string name)
     {
         MetadataReader metadata = reader.GetMetadataReader();
         foreach (ManifestResourceHandle handle in metadata.ManifestResources)
         {
             ManifestResource resource = metadata.GetManifestResource(handle);
-            if (!metadata.StringComparer.Equals(resource.Name, ContractResourceName) || !resource.Implementation.IsNil)
+            if (!metadata.StringComparer.Equals(resource.Name, name) || !resource.Implementation.IsNil)
             {
                 continue;
             }

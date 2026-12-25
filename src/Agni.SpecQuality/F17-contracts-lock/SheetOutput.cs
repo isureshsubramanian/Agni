@@ -211,6 +211,7 @@ public static class SheetOutput
             }
         }
 
+        LabelSheet.WriteText(text, function.Labels, indent);
         if (!interfaceMember)
         {
             text.Append(indent).Append("Reading. ").Append(function.Reading).Append('\n');
@@ -237,6 +238,7 @@ public static class SheetOutput
         {
             writer.WriteBoolean("providerPromises", true);
             writer.WriteBoolean("checksPromiseText", true);
+            LabelSheet.WriteMark(writer, sheet);
         }
         if (sheet.Refinement is { } refinement)
         {
@@ -388,6 +390,7 @@ public static class SheetOutput
         }
 
         writer.WriteEndArray();
+        LabelSheet.Write(writer, function.Labels, forBaseline);
         if (!forBaseline && function.InheritedPromises.Count > 0)
         {
             WriteInherited(writer, function.InheritedPromises);

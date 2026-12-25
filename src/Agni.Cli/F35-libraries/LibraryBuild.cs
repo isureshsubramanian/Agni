@@ -188,7 +188,7 @@ internal static class LibraryBuild
             return locked;
         }
 
-        byte[] contract = [];
+        EmbeddedResource[] contract = [];
         LibraryPackageFile[] certificates = [];
         if (!checkedProgram.HasErrors)
         {
@@ -223,7 +223,11 @@ internal static class LibraryBuild
                     .ConfigureAwait(false);
             }
 
-            contract = LibraryContracts.Write(published);
+            contract =
+            [
+                new EmbeddedResource(LibraryAssemblies.ContractResourceName, [.. LibraryContracts.Write(published)]),
+                new EmbeddedResource(LibraryLabels.ResourceName, [.. LibraryLabels.Write(published)]),
+            ];
             certificates = Certificates(report);
         }
 
@@ -396,10 +400,10 @@ internal static class LibraryBuild
 
     private static async Task<int> BuildAsync(
         SingleFileCommands.SourceInput source, CheckedProgram checkedProgram, ProjectPackages project, string name, string folder, string staging,
-        byte[] contract, LibraryPackageFile[] certificates, bool json, bool msbuild, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        EmbeddedResource[] contract, LibraryPackageFile[] certificates, bool json, bool msbuild, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         bool pack = !string.Equals(staging, folder, StringComparison.Ordinal);
-        var library = new LibraryOutput(name, [new EmbeddedResource(LibraryAssemblies.ContractResourceName, [.. contract])]);
+        var library = new LibraryOutput(name, contract);
         var options = new CompileOptions
         {
             NamespaceName = ProjectTarget.Namespace,

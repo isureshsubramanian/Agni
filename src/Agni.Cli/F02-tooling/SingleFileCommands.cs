@@ -38,7 +38,7 @@ internal static class SingleFileCommands
         "audit" => AuditCommand.Detail,
         "verify" => VerifyCommand.Detail,
         "edit" => EditCommand.Detail,
-        "explain" => ExplainCommand.Detail,
+        "explain" => ExplainCommand.HelpDetail,
         "doc" => DocCommand.Detail,
         "assist" => AssistCommand.Detail,
         NewCommand.Name => NewCommand.Detail,

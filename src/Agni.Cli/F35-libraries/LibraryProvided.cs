@@ -37,6 +37,7 @@ internal static class LibraryProvided
             .ToLookup(static i => Simple(i.Name), StringComparer.Ordinal);
         var publicRecords = program.DataTypes.Where(static t => t.IsPublic && !t.IsChoice && !IsImported(t.Name))
             .ToLookup(static t => Simple(t.Name), StringComparer.Ordinal);
+        FunctionReach reach = FunctionReach.Of(program);
         var recordProofs = new Dictionary<string, List<LibraryFunction>>(StringComparer.Ordinal);
 
         LibraryInterface[] interfaces = [.. contract.Interfaces.Select(iface => iface with
@@ -73,12 +74,15 @@ internal static class LibraryProvided
                         }
 
                         LibraryFunction proof = WithVerdicts(member, p => ForProvider(provider.Value, p));
-                        proofs.Add(proof with { Name = iface.Name + "." + name, Promises = [.. proof.Promises.Where(static p => p.Kind == "ensures")] });
+                        proofs.Add(proof with { Name = iface.Name + "." + name, Promises = [.. proof.Promises.Where(static p => p.Kind == "ensures")], Labels = reach.LabelsOf(provider.Value) });
                     }
                 }
 
                 return WithVerdicts(member, promise => providers.Length == 0
-                    ? Verdict.Guarded : providers.Min(p => ForProvider(p.Value, promise)));
+                    ? Verdict.Guarded : providers.Min(p => ForProvider(p.Value, promise))) with
+                {
+                    Labels = providers.Aggregate(FunctionLabels.None, (labels, provider) => labels | reach.LabelsOf(provider.Value)),
+                };
             })],
         })];
 

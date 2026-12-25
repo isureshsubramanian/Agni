@@ -896,6 +896,7 @@ public static class DiagnosticCodes
         "A person approved the promises of this file, and the approved sheet is kept in the baseline file next to it "
         + "(name.baseline.json). This promise no longer reads as approved. A changed 'requires' can ask more of every "
         + "caller, and a changed 'ensures' can guarantee less, so no tool or AI agent may change a promise on its own. "
+        + "The same code is used when a public function can now touch more than was approved, for example when it starts to change the database. "
         + "Put the approved promise back, or ask a person to review the new one and approve it by saving the new sheet "
         + "('agni contracts name.agni --json', written to name.baseline.json) in a reviewed commit.");
 

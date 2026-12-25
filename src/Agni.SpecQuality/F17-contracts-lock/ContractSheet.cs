@@ -73,6 +73,8 @@ public sealed record SheetFunction(
 {
     public string? ApprovalIntent { get; init; }
 
+    public SheetLabels? Labels { get; init; }
+
     public SheetTwin? Twin { get; init; }
 
     public IReadOnlyList<SheetPromise> ProviderPromises { get; init; } = [];
@@ -140,6 +142,8 @@ public sealed record ContractSheet(
         }).ToHashSet(StringComparer.Ordinal);
         return DeclaredTypeRules.Where(fact => !represented.Contains(fact.Name));
     }
+
+    public bool HasLabels { get; init; }
 
     public int AcceptedLowerCount => Functions.Sum(static f => f.Promises.Count(static p => p.AcceptedLower));
 

@@ -221,6 +221,7 @@ internal static class LibraryImports
         var declarations = new Dictionary<string, (string Header, IReadOnlyList<string> Fields, List<string> Methods, IReadOnlyList<string> Provided, IReadOnlyList<LibraryFunction> Proofs)>(StringComparer.Ordinal);
         var providers = new List<PackageInterfaceProvider>();
         var interfaceEnsures = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+        var interfaceLabels = new Dictionary<string, FunctionLabels>(StringComparer.Ordinal);
         var types = new Dictionary<string, PackageContractType>(StringComparer.Ordinal);
         var namesInContract = new HashSet<string>(StringComparer.Ordinal);
         var interfaceMembers = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
@@ -255,6 +256,11 @@ internal static class LibraryImports
             interfaceMembers.Add(iface.Name, [.. iface.Members.Select(static m => m.Header)]);
             foreach (LibraryFunction member in iface.Members)
             {
+                if (member.Labels is { } labels)
+                {
+                    interfaceLabels[iface.Name + "." + member.Name[(member.Name.LastIndexOf('.') + 1)..]] = labels;
+                }
+
                 interfaceEnsures[iface.Name + "." + member.Name[(member.Name.LastIndexOf('.') + 1)..]] =
                     [.. member.Promises.Where(static p => p.Kind == "ensures" && p.Verdict == Verdict.Proved && p.Broken is null).Select(static p => p.Text)];
             }
@@ -379,7 +385,7 @@ internal static class LibraryImports
                 throw new InvalidDataException(describeEntryClash?.Invoke(member, clrName) ?? $"'{member}' is declared pub in more than one file of the library. Give each public function its own name.");
             }
 
-            if (entries is not [var entry] || !functions.TryAdd(member, new PackageContractFunction(assembly, entry.Owner, proved, entry.Name)))
+            if (entries is not [var entry] || !functions.TryAdd(member, new PackageContractFunction(assembly, entry.Owner, proved, entry.Name) { Labels = function.Labels }))
             {
                 throw new InvalidDataException($"The public function '{member}' is missing from the DLL; build the library again with agni build --pack.");
             }
@@ -449,6 +455,7 @@ internal static class LibraryImports
                     functions.Add(key, new PackageContractFunction(interfaceAssembly, owner, inherited, key)
                     {
                         ThroughInterface = true,
+                        Labels = declaration.Proofs.FirstOrDefault(f => f.Name == provided + "." + memberName)?.Labels,
                     });
                     declaration.Methods.Add(StubBody(tree, syntax));
                 }
@@ -512,6 +519,7 @@ internal static class LibraryImports
             Providers = providers,
             ExternalInterfaces = contract.ExternalInterfaces,
             InterfaceEnsures = interfaceEnsures,
+            InterfaceLabels = interfaceLabels,
         };
     }
 

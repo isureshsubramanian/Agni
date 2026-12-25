@@ -608,8 +608,8 @@ internal static class LibraryPackTests
         string runtime = Path.Combine(kit.Folder, "bin", "Agni.Runtime.dll");
         Check.True(LibraryAssemblies.ReadContract(runtime).Problems.Single().StartsWith("AGNI3623: ", StringComparison.Ordinal), "a library without a contract is refused");
         using var pe = new PEReader(new MemoryStream(image));
-        Check.SameItems([LibraryAssemblies.ContractResourceName],
-            pe.GetMetadataReader().ManifestResources.Select(h => pe.GetMetadataReader().GetString(pe.GetMetadataReader().GetManifestResource(h).Name)), "one embedded resource");
+        Check.SameItems([LibraryAssemblies.ContractResourceName, LibraryLabels.ResourceName],
+            pe.GetMetadataReader().ManifestResources.Select(h => pe.GetMetadataReader().GetString(pe.GetMetadataReader().GetManifestResource(h).Name)), "the contract and what each function touches");
     }
 
     private static async Task Broken_promise_refuses_the_library_build(CancellationToken cancellationToken)
