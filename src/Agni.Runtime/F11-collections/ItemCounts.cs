@@ -9,7 +9,7 @@ public static class ItemCounts
         _ => value?.GetHashCode() ?? 0,
     };
 
-    private static int HashBits(long bits) => HashCode.Combine((int)bits, (int)(bits >> 32));
+    private static int HashBits(long bits) => WholeNumberHash.Of(bits);
 
     public static long CombineItemHashes(long first, long second) => HashCode.Combine(first, second);
 

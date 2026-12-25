@@ -3,48 +3,75 @@ namespace Agni.Runtime;
 public sealed class AgniSet<T> : ISharedValue, TextBoundary.ICollection, TextBoundary.IMemberItems
     where T : notnull
 {
+    private const int LargestSpare = 64;
     private static readonly bool s_mayHoldReferences = !typeof(T).IsValueType;
-    private readonly HashSet<T> _members;
-    private readonly List<T> _order;
+    private SetStore<T> _store;
+    private int _version;
+    private int _count;
     private volatile bool _shared;
 
     public AgniSet(AgniList<T> items)
     {
         ArgumentNullException.ThrowIfNull(items);
-        _members = [];
-        _order = [];
+        _store = new SetStore<T>((int)items.Length);
         for (int i = 0; i < items.Length; i++)
         {
-            T item = items.ItemAt(i);
-            if (_members.Add(item))
-            {
-                _order.Add(item);
-            }
+            Put(items.ItemAt(i));
         }
+
+        if (_store.Capacity > LargestSpare && _store.Used < _store.Capacity / 4)
+        {
+            _store = Copy(_count)._store;
+        }
+    }
+
+    private AgniSet(SetStore<T> store, int version, int count)
+    {
+        _store = store;
+        _version = version;
+        _count = count;
     }
 
     public AgniSet<T> Add(T item)
     {
-        if (_order.Count >= SizeLimit.LargestCollection && !_members.Contains(item))
+        if (Contains(item))
+        {
+            return this;
+        }
+
+        if (_count >= SizeLimit.LargestCollection)
         {
             SizeLimit.TooLarge("set", "items", SizeLimit.LargestCollection);
         }
 
-        var result = new AgniSet<T>(Items());
-        if (result._members.Add(item))
+        if (!_store.IsWorn && _store.TryAdd(item, _version))
         {
-            result._order.Add(item);
+            return new AgniSet<T>(_store, _version + 1, _count + 1);
         }
 
-        return result;
+        AgniSet<T> copy = Copy(SizeLimit.Grown(_count));
+        copy.Put(item);
+        return copy;
     }
 
     public AgniSet<T> Remove(T item)
     {
-        var result = new AgniSet<T>(Items());
-        result._members.Remove(item);
-        result._order.Remove(item);
-        return result;
+        if (!Contains(item))
+        {
+            return this;
+        }
+
+        if (!_store.IsWorn && _store.TryRemove(item, _version))
+        {
+            var left = new AgniSet<T>(_store, _version + 1, _count - 1);
+            return _store.IsWorn ? left.Copy(_count) : left;
+        }
+
+        AgniSet<T> copy = Copy(_count);
+        copy._store.TryRemove(item, copy._version);
+        copy._version++;
+        copy._count--;
+        return copy;
     }
 
     bool TextBoundary.ICollection.MayHoldReferences => s_mayHoldReferences;
@@ -53,10 +80,10 @@ public sealed class AgniSet<T> : ISharedValue, TextBoundary.ICollection, TextBou
 
     TextBoundary.ICollection TextBoundary.ICollection.CloneFlat() => this;
 
-    bool TextBoundary.IMemberItems.Has(object? item) => item is T typed && _members.Contains(typed);
+    bool TextBoundary.IMemberItems.Has(object? item) => item is T typed && Contains(typed);
 
     object?[] TextBoundary.ICollection.BoundaryItems() =>
-        [.. _order.Select(static item => (object?)item)];
+        Array.ConvertAll(_store.Items(_version, _count), static item => (object?)item);
 
     TextBoundary.ICollection TextBoundary.ICollection.EmptyCopy() => new AgniSet<T>(new AgniList<T>(0));
 
@@ -64,27 +91,22 @@ public sealed class AgniSet<T> : ISharedValue, TextBoundary.ICollection, TextBou
     {
         foreach (object? value in items)
         {
-            var item = (T)value!;
-            if (_members.Add(item))
-            {
-                _order.Add(item);
-            }
+            Put((T)value!);
         }
     }
 
-    public long Length => _order.Count;
+    public long Length => _count;
 
     public bool IsShared => _shared;
 
-    public bool Contains(T item) => _members.Contains(item);
+    public bool Contains(T item) => _store.Contains(item, _version);
 
     void ISharedValue.MarkShared() => _shared = true;
 
     void ISharedValue.EnqueueChildren(Stack<object> pending)
     {
-        for (int i = 0; i < _order.Count; i++)
+        foreach (T item in _store.Items(_version, _count))
         {
-            T item = _order[i];
             if (DeepShare.CanHoldCollections(item))
             {
                 pending.Push(item);
@@ -98,14 +120,34 @@ public sealed class AgniSet<T> : ISharedValue, TextBoundary.ICollection, TextBou
         return this;
     }
 
-    public AgniList<T> Items()
+    public AgniList<T> Items() => AgniList<T>.Holding(_store.Items(_version, _count));
+
+    private AgniSet<T> Copy(int capacity)
     {
-        var items = new AgniList<T>(_order.Count);
-        foreach (T item in _order)
+        var copy = new AgniSet<T>(new SetStore<T>(capacity), 0, 0);
+        foreach (T item in _store.Items(_version, _count))
         {
-            items.Add(item);
+            copy.Put(item);
         }
 
-        return items;
+        return copy;
+    }
+
+    private void Put(T item)
+    {
+        if (Contains(item))
+        {
+            return;
+        }
+
+        if (!_store.TryAdd(item, _version))
+        {
+            _store = Copy(SizeLimit.Grown(_count))._store;
+            _version = _count;
+            _store.TryAdd(item, _version);
+        }
+
+        _version++;
+        _count++;
     }
 }
