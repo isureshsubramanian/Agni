@@ -1,0 +1,62 @@
+// === shop main.agni
+pub record Note {
+    text: Text
+}
+
+choice Role {
+    Manager
+    Staff
+}
+
+// Gives one item.
+get "/items/{id}" access public
+fn get_item(id: Int) -> Text
+    requires id != 13
+{
+    return "item {id}"
+}
+
+// Shows the stock of the shop.
+get "/stock" access Manager
+fn stock() -> Int {
+    return 3
+}
+
+// Takes a message from a visitor.
+post "/contact" access public
+fn contact(note: Note) -> Int {
+    return 1
+}
+
+fn main() {
+    print(get_item(5))
+}
+// === two-modules main.agni
+use items
+
+// Shows the start page.
+get "/" access public
+fn show() -> Text {
+    return "start"
+}
+
+fn main() {
+    print(show())
+}
+// === two-modules items.agni
+// Shows the list of items.
+get "/items" access public
+pub fn show() -> Text {
+    return "items"
+}
+// === plain main.agni
+// Adds one to a number.
+fn next(n: Int) -> Int
+    requires n < 1000
+{
+    return n + 1
+}
+
+fn main() {
+    print("{next(1)}")
+}

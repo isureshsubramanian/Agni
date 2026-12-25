@@ -1,0 +1,178 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Agni.SpecQuality;
+
+namespace Agni.Lock;
+
+public static class OpenApprovals
+{
+    public const string Field = "openToEverybody";
+
+    private const string KindField = "kind";
+
+    private const string ProgramField = "program";
+
+    private const string FunctionField = "function";
+
+    private const string ApprovedByField = "approvedBy";
+
+    public static IReadOnlyList<OpenApproval> InOrder(IEnumerable<OpenApproval> approvals) =>
+        [.. approvals
+            .OrderBy(static approval => approval.Kind.Name, StringComparer.Ordinal)
+            .ThenBy(static approval => approval.Subject, StringComparer.Ordinal)
+            .ThenBy(static approval => approval.Program, StringComparer.Ordinal)
+            .ThenBy(static approval => approval.Function, StringComparer.Ordinal)];
+
+    public static void Put(JsonNode root, IReadOnlyList<OpenApproval> approvals)
+    {
+        ArgumentNullException.ThrowIfNull(root);
+        ArgumentNullException.ThrowIfNull(approvals);
+        JsonObject written = root.AsObject();
+        written.Remove(Field);
+        if (approvals.Count == 0)
+        {
+            return;
+        }
+
+        var list = new JsonArray();
+        foreach (OpenApproval approval in InOrder(approvals))
+        {
+            list.Add(new JsonObject
+            {
+                [KindField] = approval.Kind.Name,
+                [ProgramField] = approval.Program,
+                [approval.Kind.SubjectField] = approval.Subject,
+                [FunctionField] = approval.Function,
+                [ApprovedByField] = approval.ApprovedBy,
+            });
+        }
+
+        written[Field] = list;
+    }
+
+    public static string Added(OpenApproval approval)
+    {
+        ArgumentNullException.ThrowIfNull(approval);
+        return $"added {approval.Kind.Name} {approval.Subject} that everybody can call, answered by {approval.Function}, approved by {approval.ApprovedBy}";
+    }
+
+    public static string Removed(OpenApproval approval)
+    {
+        ArgumentNullException.ThrowIfNull(approval);
+        string program = approval.Program.Length == 0 ? string.Empty : $" of the program {approval.Program}";
+        return $"removed {approval.Kind.Name} {approval.Subject}{program} answered by {approval.Function}: "
+            + "no public route of this file matches it any more, so its approval is removed";
+    }
+
+    internal static IReadOnlyList<OpenApproval> Read(JsonElement root, List<string> problems)
+    {
+        if (!root.TryGetProperty(Field, out JsonElement list))
+        {
+            return [];
+        }
+
+        if (list.ValueKind != JsonValueKind.Array)
+        {
+            problems.Add($"its \"{Field}\" is not a list");
+            return [];
+        }
+
+        var approvals = new List<OpenApproval>();
+        foreach (JsonElement item in list.EnumerateArray())
+        {
+            if (ReadEntry(item, problems) is not { } approval)
+            {
+                continue;
+            }
+
+            if (approvals.Any(other => other.Kind == approval.Kind
+                && string.Equals(other.Program, approval.Program, StringComparison.Ordinal)
+                && string.Equals(other.Subject, approval.Subject, StringComparison.Ordinal)))
+            {
+                problems.Add($"the {approval.Kind.Name} {approval.Subject} is listed twice in \"{Field}\"");
+                continue;
+            }
+
+            approvals.Add(approval);
+        }
+
+        return approvals;
+    }
+
+    private static OpenApproval? ReadEntry(JsonElement item, List<string> problems)
+    {
+        if (item.ValueKind != JsonValueKind.Object)
+        {
+            problems.Add($"an entry in \"{Field}\" is not an object");
+            return null;
+        }
+
+        string? kindName = TextOf(item, KindField);
+        if (OpenKind.Find(kindName) is not { } kind)
+        {
+            problems.Add(kindName is null
+                ? $"an entry in \"{Field}\" has no \"{KindField}\""
+                : $"an entry in \"{Field}\" has the unknown kind '{DatabaseSheet.Shown(kindName)}', which may come from a newer version of Agni");
+            return null;
+        }
+
+        string[] known = [KindField, ProgramField, kind.SubjectField, FunctionField, ApprovedByField];
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        bool sound = true;
+        foreach (JsonProperty property in item.EnumerateObject())
+        {
+            if (!known.Contains(property.Name, StringComparer.Ordinal))
+            {
+                problems.Add($"a {kind.Name} entry in \"{Field}\" has the unknown field '{property.Name}'");
+                sound = false;
+            }
+            else if (!seen.Add(property.Name))
+            {
+                problems.Add($"a {kind.Name} entry in \"{Field}\" has the field '{property.Name}' twice");
+                sound = false;
+            }
+        }
+
+        string? program = TextOf(item, ProgramField);
+        string? subject = TextOf(item, kind.SubjectField);
+        string? function = TextOf(item, FunctionField);
+        string? approvedBy = TextOf(item, ApprovedByField);
+        if (program is null || subject is null || function is null || approvedBy is null)
+        {
+            problems.Add($"a {kind.Name} entry in \"{Field}\" needs \"{ProgramField}\", \"{kind.SubjectField}\", \"{FunctionField}\" and \"{ApprovedByField}\" as texts");
+            return null;
+        }
+
+        if (!kind.IsValidSubject(subject))
+        {
+            problems.Add($"the {kind.Name} entry '{subject}' in \"{Field}\" is not a method and an address shape such as GET /items/{{}}");
+            return null;
+        }
+
+        if (!IsFunctionName(function))
+        {
+            problems.Add($"the {kind.Name} {subject} in \"{Field}\" names '{function}', which is not a full function name such as main.get_item");
+            return null;
+        }
+
+        if (!NamedApprovals.Valid(approvedBy) || !IsShown(program))
+        {
+            problems.Add($"the {kind.Name} {subject} in \"{Field}\" has no usable \"{ApprovedByField}\" or \"{ProgramField}\"");
+            return null;
+        }
+
+        return sound ? new OpenApproval(kind, program, subject, function, approvedBy) : null;
+    }
+
+    public static bool IsFunctionName(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        int dot = name.LastIndexOf('.');
+        return dot > 0 && dot < name.Length - 1 && IsShown(name);
+    }
+
+    private static bool IsShown(string text) => string.Equals(DatabaseSheet.Shown(text), text, StringComparison.Ordinal);
+
+    private static string? TextOf(JsonElement item, string name) =>
+        item.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+}

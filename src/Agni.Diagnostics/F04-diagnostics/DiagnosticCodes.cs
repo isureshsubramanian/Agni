@@ -2547,6 +2547,8 @@ public static class DiagnosticCodes
         RouteClash,
         RouteOutsideWebProgram,
         RouteMarkWithoutRoute,
+        PublicRouteCodes.PublicRouteNotApproved,
+        PublicRouteCodes.PublicRouteApprovalRefused,
         FailureChoiceCodes.ChoiceFromField,
         FailureChoiceCodes.ChoiceFromTwice,
         FailureChoiceCodes.ChoiceFromSelf,

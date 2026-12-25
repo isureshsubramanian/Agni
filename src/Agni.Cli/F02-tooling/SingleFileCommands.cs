@@ -444,6 +444,11 @@ internal static class SingleFileCommands
             diagnostics = [.. diagnostics, .. await ProgramCommands.LockAsync(checkedProgram, program, null, cancellationToken, includeWarnings: true).ConfigureAwait(false)];
         }
 
+        bool othersPassed = !HasErrors(diagnostics, problems);
+        Diagnostic[] found = diagnostics;
+        IReadOnlyList<Diagnostic> routes = await PublicRouteCheck.UnapprovedAsync(checkedProgram, cancellationToken).ConfigureAwait(false);
+        diagnostics = [.. found, .. routes.Where(d => !found.Any(r => r.Code == d.Code && r.Message == d.Message))];
+
         if (reportPath is not null)
         {
             List<SarifEntry> entries = [.. diagnostics.Select(SarifEntry.FromDiagnostic)];
@@ -458,7 +463,7 @@ internal static class SingleFileCommands
         bool failed = HasErrors(diagnostics, problems);
         int code = failed ? ExitCodes.Failures : ExitCodes.Success;
         (string Counts, bool Broken)? proofs = null;
-        if (!failed)
+        if (othersPassed)
         {
             Agni.Cache.FolderCertificateStore? store = ProofCache.Open(input, source.Path);
             try
@@ -643,6 +648,8 @@ internal static class SingleFileCommands
         IReadOnlyList<Diagnostic> refused = await ProgramCommands.LockAsync(program, null, null, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<Diagnostic> database = await ProgramCommands.DatabaseApprovalsAsync(program, cancellationToken).ConfigureAwait(false);
         refused = [.. refused, .. database.Where(d => !refused.Any(r => r.Code == d.Code && r.Message == d.Message))];
+        IReadOnlyList<Diagnostic> routes = await PublicRouteCheck.UnapprovedAsync(program, cancellationToken).ConfigureAwait(false);
+        refused = [.. refused, .. routes.Where(d => !refused.Any(r => r.Code == d.Code && r.Message == d.Message))];
         if (refused.Count == 0)
         {
             return null;

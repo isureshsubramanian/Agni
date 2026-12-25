@@ -553,11 +553,6 @@ internal sealed class PackageSafety(NuGetSafetyFeed feed, TimeProvider clock, St
             && Convert.TryFromBase64String(hash[7..], bytes, out int length) && length == bytes.Length;
     }
 
-    private static async Task<string?> AskAsync(string prompt, TextReader terminal, TextWriter display, CancellationToken cancellationToken)
-    {
-        await display.WriteLineAsync(prompt.AsMemory(), cancellationToken).ConfigureAwait(false);
-        await display.FlushAsync(cancellationToken).ConfigureAwait(false);
-        return (await Task.Run(async () => await terminal.ReadLineAsync(cancellationToken).ConfigureAwait(false), cancellationToken)
-            .WaitAsync(cancellationToken).ConfigureAwait(false))?.Trim();
-    }
+    private static Task<string?> AskAsync(string prompt, TextReader terminal, TextWriter display, CancellationToken cancellationToken) =>
+        PersonAtTerminal.AskAsync(prompt, terminal, display, cancellationToken);
 }

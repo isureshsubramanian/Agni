@@ -314,6 +314,8 @@ internal static class SamplesKit
         ["AGNI3892"] = (8, 1, "get \"/items/{name}\" access public"),
         ["AGNI3893"] = (2, 1, "get"),
         ["AGNI3894"] = (5, 26, "form"),
+        ["AGNI3895"] = (2, 1, "get \"/hello\" access public"),
+        ["AGNI3896"] = (null, null, null),
         ["AGNI3900"] = (1, 27, "Text"),
         ["AGNI3901"] = (1, 74, "Text"),
         ["AGNI3902"] = (1, 45, "Problem"),
@@ -423,6 +425,7 @@ internal static class SamplesKit
             }
 
             string[] command = CodeOf(sampleName) == "AGNI3740" ? ["database", "check", sampleName, .. options]
+                : CodeOf(sampleName) == "AGNI3896" ? ["contracts", sampleName, "--approve", .. options]
                 : BuildArguments.TryGetValue(CodeOf(sampleName), out string[]? build) ? ["build", sampleName, .. build, .. options] : ["check", sampleName, .. options];
             ProcessResult result = await moduleKit.AgniAsync(cancellationToken, command).ConfigureAwait(false);
             string prefix = JsonEncodedText.Encode(moduleKit.Folder + Path.DirectorySeparatorChar).ToString();
