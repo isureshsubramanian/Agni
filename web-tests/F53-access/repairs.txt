@@ -1,0 +1,257 @@
+no	Sqlite	Me	insert into orders (id, customer_id, ref_id) values (900, $owner, $1)	Fill ref_id with null or with (select id from orders where
+no	Postgres	Me	insert into orders (id, customer_id, ref_id) values (900, $owner, $1)	Fill ref_id with null or with (select id from orders where
+no	SqlServer	Me	insert into orders (id, customer_id, ref_id) values (900, $owner, $1)	Fill ref_id with null or with (select id from orders where
+no	Sqlite	Me	update orders set ref_id = $1 where customer_id = $owner and id = 1	Fill ref_id with null
+no	Postgres	Me	update orders set ref_id = $1 where customer_id = $owner and id = 1	Fill ref_id with null
+no	SqlServer	Me	update orders set ref_id = $1 where customer_id = $owner and id = 1	Fill ref_id with null
+no	Sqlite	Me	insert into orders (customer_id, ref_id) select $owner, $1 from item where id = 1	Fill ref_id with null
+no	Postgres	Me	insert into orders (customer_id, ref_id) select $owner, $1 from item where id = 1	Fill ref_id with null
+no	SqlServer	Me	insert into orders (customer_id, ref_id) select $owner, $1 from item where id = 1	Fill ref_id with null
+no	Sqlite	Me	insert into orders (customer_id, ref_id) select $owner, id from item	Fill ref_id with null
+no	Postgres	Me	insert into orders (customer_id, ref_id) select $owner, id from item	Fill ref_id with null
+no	SqlServer	Me	insert into orders (customer_id, ref_id) select $owner, id from item	Fill ref_id with null
+no	Sqlite	Me	insert into orders (customer_id, ref_id) values ($owner, null), ($owner, 3)	Fill ref_id with null
+no	Postgres	Me	insert into orders (customer_id, ref_id) values ($owner, null), ($owner, 3)	Fill ref_id with null
+no	SqlServer	Me	insert into orders (customer_id, ref_id) values ($owner, null), ($owner, 3)	Fill ref_id with null
+no	Sqlite	Me	update orders set ref_id = quantity where customer_id = $owner	Fill ref_id with null
+no	Postgres	Me	update orders set ref_id = quantity where customer_id = $owner	Fill ref_id with null
+no	SqlServer	Me	update orders set ref_id = quantity where customer_id = $owner	Fill ref_id with null
+no	Sqlite	Me	update orders set ref_id = coalesce((select id from orders where id = $1 and customer_id = $owner), 3) where customer_id = $owner	Fill ref_id with null
+no	Postgres	Me	update orders set ref_id = coalesce((select id from orders where id = $1 and customer_id = $owner), 3) where customer_id = $owner	Fill ref_id with null
+no	SqlServer	Me	update orders set ref_id = coalesce((select id from orders where id = $1 and customer_id = $owner), 3) where customer_id = $owner	Fill ref_id with null
+no	Sqlite	Me	update item set best_order_id = $1 where id = 1	Fill best_order_id with null
+no	Postgres	Me	update item set best_order_id = $1 where id = 1	Fill best_order_id with null
+no	SqlServer	Me	update item set best_order_id = $1 where id = 1	Fill best_order_id with null
+no	Sqlite	Public	update item set best_order_id = $1 where id = 1	Fill best_order_id with null
+no	Postgres	Public	update item set best_order_id = $1 where id = 1	Fill best_order_id with null
+no	SqlServer	Public	update item set best_order_id = $1 where id = 1	Fill best_order_id with null
+yes	Sqlite	Public	update item set best_order_id = null where id = 1	null
+yes	Postgres	Public	update item set best_order_id = null where id = 1	null
+yes	SqlServer	Public	update item set best_order_id = null where id = 1	null
+yes	Sqlite	Me	insert into orders (customer_id, ref_id) values ($owner, null)	null
+yes	Postgres	Me	insert into orders (customer_id, ref_id) values ($owner, null)	null
+yes	SqlServer	Me	insert into orders (customer_id, ref_id) values ($owner, null)	null
+yes	Sqlite	Me	insert into orders (customer_id, ref_id) values ($owner, (select id from orders where id = $1 and customer_id = $owner))	customer_id
+yes	Postgres	Me	insert into orders (customer_id, ref_id) values ($owner, (select id from orders where id = $1 and customer_id = $owner))	customer_id
+yes	SqlServer	Me	insert into orders (customer_id, ref_id) values ($owner, (select id from orders where id = $1 and customer_id = $owner))	customer_id
+yes	Sqlite	Me	insert into orders (customer_id, ref_id) select $owner, o.id from orders o where o.customer_id = $owner	
+yes	Postgres	Me	insert into orders (customer_id, ref_id) select $owner, o.id from orders o where o.customer_id = $owner	
+yes	SqlServer	Me	insert into orders (customer_id, ref_id) select $owner, o.id from orders o where o.customer_id = $owner	
+yes	Sqlite	Me	update orders set ref_id = (select id from orders where id = $1 and customer_id = $owner) where customer_id = $owner and id = 1	
+yes	Postgres	Me	update orders set ref_id = (select id from orders where id = $1 and customer_id = $owner) where customer_id = $owner and id = 1	
+yes	SqlServer	Me	update orders set ref_id = (select id from orders where id = $1 and customer_id = $owner) where customer_id = $owner and id = 1	
+yes	Sqlite	Me	insert into order_line (order_id, item_id, pieces) select id, $1, 1 from orders where customer_id = $owner	
+yes	Postgres	Me	insert into order_line (order_id, item_id, pieces) select id, $1, 1 from orders where customer_id = $owner	
+yes	SqlServer	Me	insert into order_line (order_id, item_id, pieces) select id, $1, 1 from orders where customer_id = $owner	
+yes	Sqlite	Reader	update item set best_order_id = $1 where id = 1	
+yes	Postgres	Reader	update item set best_order_id = $1 where id = 1	
+yes	SqlServer	Reader	update item set best_order_id = $1 where id = 1	
+no	Sqlite	Writer	update orders set quantity = quantity where id > 0 returning id, note	Guard orders
+no	Postgres	Writer	update orders set quantity = quantity where id > 0 returning id, note	Guard orders
+no	SqlServer	Writer	update orders set quantity = quantity where id > 0 returning id, note	Guard orders
+no	Sqlite	Writer	update orders set quantity = 1 where note = $1	Guard orders
+no	Postgres	Writer	update orders set quantity = 1 where note = $1	Guard orders
+no	SqlServer	Writer	update orders set quantity = 1 where note = $1	Guard orders
+no	Sqlite	Writer	delete from order_line where pieces > 0 returning order_id	parent orders
+no	Postgres	Writer	delete from order_line where pieces > 0 returning order_id	parent orders
+no	SqlServer	Writer	delete from order_line where pieces > 0 returning order_id	parent orders
+no	Sqlite	Writer	insert into orders (customer_id, note) values (5, 'a') returning id	read
+no	Postgres	Writer	insert into orders (customer_id, note) values (5, 'a') returning id	read
+no	SqlServer	Writer	insert into orders (customer_id, note) values (5, 'a') returning id	read
+no	Sqlite	Writer	insert into order_line (order_id, pieces) values ($1, 1)	
+no	Postgres	Writer	insert into order_line (order_id, pieces) values ($1, 1)	
+no	SqlServer	Writer	insert into order_line (order_id, pieces) values ($1, 1)	
+yes	Sqlite	Writer	insert into orders (customer_id, note) values (5, 'a')	
+yes	Postgres	Writer	insert into orders (customer_id, note) values (5, 'a')	
+yes	SqlServer	Writer	insert into orders (customer_id, note) values (5, 'a')	
+yes	Sqlite	Writer	update orders set quantity = 1 where customer_id = $owner returning id	customer_id
+yes	Postgres	Writer	update orders set quantity = 1 where customer_id = $owner returning id	customer_id
+yes	SqlServer	Writer	update orders set quantity = 1 where customer_id = $owner returning id	customer_id
+yes	Sqlite	Manager	update orders set quantity = 1 where note = $1 returning id, note	
+yes	Postgres	Manager	update orders set quantity = 1 where note = $1 returning id, note	
+yes	SqlServer	Manager	update orders set quantity = 1 where note = $1 returning id, note	
+yes	Sqlite	Manager	delete from order_line where pieces > 0 returning order_id	
+yes	Postgres	Manager	delete from order_line where pieces > 0 returning order_id	
+yes	SqlServer	Manager	delete from order_line where pieces > 0 returning order_id	
+yes	Sqlite	Manager	insert into orders (customer_id, note) values (5, 'a') returning id	
+yes	Postgres	Manager	insert into orders (customer_id, note) values (5, 'a') returning id	
+yes	SqlServer	Manager	insert into orders (customer_id, note) values (5, 'a') returning id	
+no	Sqlite	Me	insert into orders (id, customer_id) values ($1, $owner) on conflict (id) do nothing returning id	on conflict
+no	Postgres	Me	insert into orders (id, customer_id) values ($1, $owner) on conflict (id) do nothing returning id	on conflict
+no	Sqlite	Me	insert into orders (id, customer_id) values ($1, $owner) on conflict do nothing	on conflict
+no	Postgres	Me	insert into orders (id, customer_id) values ($1, $owner) on conflict do nothing	on conflict
+no	Sqlite	Me	insert into order_line (id, order_id) select $1, id from orders where customer_id = $owner on conflict do nothing	on conflict
+no	Postgres	Me	insert into order_line (id, order_id) select $1, id from orders where customer_id = $owner on conflict do nothing	on conflict
+no	Sqlite	Manager	insert into orders (id, customer_id) values ($1, 5) on conflict do nothing	on conflict
+no	Postgres	Manager	insert into orders (id, customer_id) values ($1, 5) on conflict do nothing	on conflict
+yes	Sqlite	Me	insert into item (id, name) values ($1, $2) on conflict (id) do nothing returning id	on conflict
+yes	Postgres	Me	insert into item (id, name) values ($1, $2) on conflict (id) do nothing returning id	on conflict
+yes	Postgres	Me	select trim(name) as n from item	pg_catalog.btrim(
+yes	Sqlite	Me	select trim(name) as n from item	 trim(
+yes	SqlServer	Me	select trim(name) as n from item	 trim(
+yes	SqlServer	Me	update order_line set pieces = pieces * 500000000 where order_id in (select id from orders where customer_id = $owner)	with [agni_0] as (select top (9223372036854775807) 
+yes	SqlServer	Me	update orders set quantity = quantity + $1 where customer_id = $owner returning id	with [agni_0] as (select top (9223372036854775807) 
+yes	SqlServer	Me	update orders set quantity = cast($1 as int) where customer_id = $owner	with [agni_0] as (select top (9223372036854775807) 
+yes	SqlServer	Me	update orders set total = $1 where customer_id = $owner and total > $2	with [agni_0] as (select top (9223372036854775807) 
+yes	SqlServer	Me	delete from orders where customer_id = $owner and total > $2 returning id	with [agni_0] as (select top (9223372036854775807) 
+yes	SqlServer	Me	update orders set quantity = $1 where customer_id = $owner	update [orders] set [quantity] = @p1 where
+yes	SqlServer	Manager	update orders set quantity = quantity * 2 where id = $1	update [orders] set
+yes	Sqlite	Me	select id, placed from orders where customer_id = $owner and placed = $1	
+yes	Postgres	Me	select id, placed from orders where customer_id = $owner and placed = $1	
+yes	SqlServer	Me	select id, placed from orders where customer_id = $owner and placed = $1	
+yes	Sqlite	Me	insert into orders (customer_id, placed) values ($owner, $1)	
+yes	Postgres	Me	insert into orders (customer_id, placed) values ($owner, $1)	
+yes	SqlServer	Me	insert into orders (customer_id, placed) values ($owner, $1)	
+yes	Sqlite	Me	update orders set placed = $1 where customer_id = $owner and placed is not null	
+yes	Postgres	Me	update orders set placed = $1 where customer_id = $owner and placed is not null	
+yes	SqlServer	Me	update orders set placed = $1 where customer_id = $owner and placed is not null	
+yes	Sqlite	Me	select max(placed) as x from orders where customer_id = $owner and placed between $1 and $2	
+yes	Postgres	Me	select max(placed) as x from orders where customer_id = $owner and placed between $1 and $2	
+yes	SqlServer	Me	select max(placed) as x from orders where customer_id = $owner and placed between $1 and $2	
+no	Sqlite	Me	select id from orders where customer_id = $owner and placed = 1	AGNI3862
+no	Postgres	Me	select id from orders where customer_id = $owner and placed = 1	AGNI3862
+no	SqlServer	Me	select id from orders where customer_id = $owner and placed = 1	AGNI3862
+no	Sqlite	Me	select id from orders where customer_id = $owner and placed = 'a'	AGNI3862
+no	Postgres	Me	select id from orders where customer_id = $owner and placed = 'a'	AGNI3862
+no	SqlServer	Me	select id from orders where customer_id = $owner and placed = 'a'	AGNI3862
+no	Sqlite	Me	select placed + 1 as x from orders where customer_id = $owner	AGNI3862
+no	Postgres	Me	select placed + 1 as x from orders where customer_id = $owner	AGNI3862
+no	SqlServer	Me	select placed + 1 as x from orders where customer_id = $owner	AGNI3862
+no	Sqlite	Me	select id from orders where customer_id = $owner and placed like $1	AGNI3862
+no	Postgres	Me	select id from orders where customer_id = $owner and placed like $1	AGNI3862
+no	SqlServer	Me	select id from orders where customer_id = $owner and placed like $1	AGNI3862
+no	Sqlite	Me	select id from orders where placed = $1	Guard orders
+no	Postgres	Me	select id from orders where placed = $1	Guard orders
+no	SqlServer	Me	select id from orders where placed = $1	Guard orders
+yes	Sqlite	Me	select id, shipped from orders where customer_id = $owner and shipped = $1	
+yes	Postgres	Me	select id, shipped from orders where customer_id = $owner and shipped = $1	
+yes	SqlServer	Me	select id, shipped from orders where customer_id = $owner and shipped = $1	
+yes	Sqlite	Me	insert into orders (customer_id, shipped) values ($owner, $1)	
+yes	Postgres	Me	insert into orders (customer_id, shipped) values ($owner, $1)	
+yes	SqlServer	Me	insert into orders (customer_id, shipped) values ($owner, $1)	
+yes	Sqlite	Me	update orders set shipped = $1 where customer_id = $owner and shipped is not null	
+yes	Postgres	Me	update orders set shipped = $1 where customer_id = $owner and shipped is not null	
+yes	SqlServer	Me	update orders set shipped = $1 where customer_id = $owner and shipped is not null	
+yes	Sqlite	Me	select max(shipped) as x from orders where customer_id = $owner and shipped between $1 and $2	
+yes	Postgres	Me	select max(shipped) as x from orders where customer_id = $owner and shipped between $1 and $2	
+yes	SqlServer	Me	select max(shipped) as x from orders where customer_id = $owner and shipped between $1 and $2	
+no	Sqlite	Me	select id from orders where customer_id = $owner and shipped = 1	AGNI3862
+no	Postgres	Me	select id from orders where customer_id = $owner and shipped = 1	AGNI3862
+no	SqlServer	Me	select id from orders where customer_id = $owner and shipped = 1	AGNI3862
+no	Sqlite	Me	select id from orders where customer_id = $owner and shipped = 'a'	AGNI3862
+no	Postgres	Me	select id from orders where customer_id = $owner and shipped = 'a'	AGNI3862
+no	SqlServer	Me	select id from orders where customer_id = $owner and shipped = 'a'	AGNI3862
+no	Sqlite	Me	select shipped + 1 as x from orders where customer_id = $owner	AGNI3862
+no	Postgres	Me	select shipped + 1 as x from orders where customer_id = $owner	AGNI3862
+no	SqlServer	Me	select shipped + 1 as x from orders where customer_id = $owner	AGNI3862
+no	Sqlite	Me	select id from orders where customer_id = $owner and shipped like $1	AGNI3862
+no	Postgres	Me	select id from orders where customer_id = $owner and shipped like $1	AGNI3862
+no	SqlServer	Me	select id from orders where customer_id = $owner and shipped like $1	AGNI3862
+no	Sqlite	Me	select id from orders where shipped = $1	Guard orders
+no	Postgres	Me	select id from orders where shipped = $1	Guard orders
+no	SqlServer	Me	select id from orders where shipped = $1	Guard orders
+yes	Sqlite	Me	select id, total from orders where customer_id = $owner and total = $1	
+yes	Postgres	Me	select id, total from orders where customer_id = $owner and total = $1	
+yes	SqlServer	Me	select id, total from orders where customer_id = $owner and total = $1	
+yes	Sqlite	Me	insert into orders (customer_id, total) values ($owner, $1)	
+yes	Postgres	Me	insert into orders (customer_id, total) values ($owner, $1)	
+yes	SqlServer	Me	insert into orders (customer_id, total) values ($owner, $1)	
+yes	Sqlite	Me	update orders set total = $1 where customer_id = $owner and total is not null	
+yes	Postgres	Me	update orders set total = $1 where customer_id = $owner and total is not null	
+yes	SqlServer	Me	update orders set total = $1 where customer_id = $owner and total is not null	
+yes	Sqlite	Me	select max(total) as x from orders where customer_id = $owner and total between $1 and $2	
+yes	Postgres	Me	select max(total) as x from orders where customer_id = $owner and total between $1 and $2	
+yes	SqlServer	Me	select max(total) as x from orders where customer_id = $owner and total between $1 and $2	
+no	Sqlite	Me	select id from orders where customer_id = $owner and total like $1	AGNI3862
+no	Postgres	Me	select id from orders where customer_id = $owner and total like $1	AGNI3862
+no	SqlServer	Me	select id from orders where customer_id = $owner and total like $1	AGNI3862
+no	Sqlite	Me	select id from orders where total = $1	Guard orders
+no	Postgres	Me	select id from orders where total = $1	Guard orders
+no	SqlServer	Me	select id from orders where total = $1	Guard orders
+yes	Sqlite	Me	select id, public_key from orders where customer_id = $owner and public_key = $1	
+yes	Postgres	Me	select id, public_key from orders where customer_id = $owner and public_key = $1	
+yes	SqlServer	Me	select id, public_key from orders where customer_id = $owner and public_key = $1	
+yes	Sqlite	Me	insert into orders (customer_id, public_key) values ($owner, $1)	
+yes	Postgres	Me	insert into orders (customer_id, public_key) values ($owner, $1)	
+yes	SqlServer	Me	insert into orders (customer_id, public_key) values ($owner, $1)	
+yes	Sqlite	Me	update orders set public_key = $1 where customer_id = $owner and public_key is not null	
+yes	Postgres	Me	update orders set public_key = $1 where customer_id = $owner and public_key is not null	
+yes	SqlServer	Me	update orders set public_key = $1 where customer_id = $owner and public_key is not null	
+yes	Sqlite	Me	select max(public_key) as x from orders where customer_id = $owner and public_key between $1 and $2	
+yes	Postgres	Me	select max(public_key) as x from orders where customer_id = $owner and public_key between $1 and $2	
+yes	SqlServer	Me	select max(public_key) as x from orders where customer_id = $owner and public_key between $1 and $2	
+no	Sqlite	Me	select id from orders where customer_id = $owner and public_key = 1	AGNI3862
+no	Postgres	Me	select id from orders where customer_id = $owner and public_key = 1	AGNI3862
+no	SqlServer	Me	select id from orders where customer_id = $owner and public_key = 1	AGNI3862
+no	Sqlite	Me	select id from orders where customer_id = $owner and public_key = 'a'	AGNI3862
+no	Postgres	Me	select id from orders where customer_id = $owner and public_key = 'a'	AGNI3862
+no	SqlServer	Me	select id from orders where customer_id = $owner and public_key = 'a'	AGNI3862
+no	Sqlite	Me	select public_key + 1 as x from orders where customer_id = $owner	AGNI3862
+no	Postgres	Me	select public_key + 1 as x from orders where customer_id = $owner	AGNI3862
+no	SqlServer	Me	select public_key + 1 as x from orders where customer_id = $owner	AGNI3862
+no	Sqlite	Me	select id from orders where customer_id = $owner and public_key like $1	AGNI3862
+no	Postgres	Me	select id from orders where customer_id = $owner and public_key like $1	AGNI3862
+no	SqlServer	Me	select id from orders where customer_id = $owner and public_key like $1	AGNI3862
+no	Sqlite	Me	select id from orders where public_key = $1	Guard orders
+no	Postgres	Me	select id from orders where public_key = $1	Guard orders
+no	SqlServer	Me	select id from orders where public_key = $1	Guard orders
+no	Sqlite	Me	select id from orders where customer_id = $owner and placed = shipped	AGNI3862
+no	Postgres	Me	select id from orders where customer_id = $owner and placed = shipped	AGNI3862
+no	SqlServer	Me	select id from orders where customer_id = $owner and placed = shipped	AGNI3862
+yes	Sqlite	Me	select * from orders where customer_id = $owner	doc
+yes	Postgres	Me	select * from orders where customer_id = $owner	doc
+yes	SqlServer	Me	select * from orders where customer_id = $owner	doc
+yes	Sqlite	Me	select id from orders where customer_id = $owner and doc is not null	doc
+yes	Postgres	Me	select id from orders where customer_id = $owner and doc is not null	doc
+yes	SqlServer	Me	select id from orders where customer_id = $owner and doc is not null	doc
+yes	Sqlite	Me	insert into orders (customer_id, doc) values ($owner, null)	doc
+yes	Postgres	Me	insert into orders (customer_id, doc) values ($owner, null)	doc
+yes	SqlServer	Me	insert into orders (customer_id, doc) values ($owner, null)	doc
+no	Sqlite	Me	select id from orders where customer_id = $owner and doc = $1	AGNI3862
+no	Postgres	Me	select id from orders where customer_id = $owner and doc = $1	AGNI3862
+no	SqlServer	Me	select id from orders where customer_id = $owner and doc = $1	AGNI3862
+no	Sqlite	Me	select id from orders where customer_id = $owner and coalesce(doc, $1) is null	AGNI3862
+no	Postgres	Me	select id from orders where customer_id = $owner and coalesce(doc, $1) is null	AGNI3862
+no	SqlServer	Me	select id from orders where customer_id = $owner and coalesce(doc, $1) is null	AGNI3862
+yes	Sqlite	Public	select name from item where price > 5 and price < $1 and added <= $2	
+yes	Postgres	Public	select name from item where price > 5 and price < $1 and added <= $2	
+yes	SqlServer	Public	select name from item where price > 5 and price < $1 and added <= $2	
+yes	Sqlite	Me	insert into orders (customer_id, total) values ($owner, 12.50)	12.50
+yes	Postgres	Me	insert into orders (customer_id, total) values ($owner, 12.50)	12.50
+yes	SqlServer	Me	insert into orders (customer_id, total) values ($owner, 12.50)	12.50
+yes	Sqlite	Me	update orders set total = total * 1.5 where customer_id = $owner	
+yes	Postgres	Me	update orders set total = total * 1.5 where customer_id = $owner	
+yes	SqlServer	Me	update orders set total = total * 1.5 where customer_id = $owner	
+yes	Sqlite	Me	select id from orders where customer_id = $owner and total > quantity	
+yes	Postgres	Me	select id from orders where customer_id = $owner and total > quantity	
+yes	SqlServer	Me	select id from orders where customer_id = $owner and total > quantity	
+yes	SqlServer	Me	select id from orders where customer_id = $owner and total > $1	top (9223372036854775807)
+yes	Postgres	Me	select id from orders where customer_id = $owner and total > weight	offset 0
+no	Postgres	Me	delete from orders where customer_id = $owner and total > weight	decimal
+yes	Sqlite	Me	update item set stock = stock - 1 where id = $1 and stock - 1 >= 0	
+yes	Postgres	Me	update item set stock = stock - 1 where id = $1 and stock - 1 >= 0	
+yes	SqlServer	Me	update item set stock = stock - 1 where id = $1 and stock - 1 >= 0	
+yes	Sqlite	Me	update item set stock = 0 where name like $1 returning id	like
+yes	Postgres	Me	update item set stock = 0 where name like $1 returning id	like
+yes	SqlServer	Me	update item set stock = 0 where name like $1 returning id	like
+yes	Sqlite	Public	delete from item where lower(name) = $1	lower
+yes	Postgres	Public	delete from item where lower(name) = $1	lower
+yes	SqlServer	Public	delete from item where lower(name) = $1	lower
+yes	Sqlite	Me	update item set stock = 0 where (select max(quantity) from orders where customer_id = $owner) > 3	limit -1
+no	Sqlite	Me	update item set stock = 0 where (select max(quantity) from orders) > 3	Guard orders
+no	Postgres	Me	update item set stock = 0 where (select max(quantity) from orders) > 3	Guard orders
+no	SqlServer	Me	update item set stock = 0 where (select max(quantity) from orders) > 3	Guard orders
+no	Sqlite	Me	update orders set quantity = 0 where note like $1 and customer_id = $owner	plain
+no	Postgres	Me	update orders set quantity = 0 where note like $1 and customer_id = $owner	plain
+no	SqlServer	Me	update orders set quantity = 0 where note like $1 and customer_id = $owner	plain
+no	Sqlite	Company:Me	update item set stock = 0 where name like $1	plain
+no	Postgres	Company:Me	update item set stock = 0 where name like $1	plain
+no	SqlServer	Company:Me	update item set stock = 0 where name like $1	plain
+no	Sqlite	Company:Me	insert into item (id, name) values ($1, $2) on conflict do nothing	on conflict
+no	Postgres	Company:Me	insert into item (id, name) values ($1, $2) on conflict do nothing	on conflict
+no	Sqlite	Company:Manager	insert into orders (customer_id, ref_id) values (5, $1)	Fill ref_id with null
+no	Postgres	Company:Manager	insert into orders (customer_id, ref_id) values (5, $1)	Fill ref_id with null
+no	SqlServer	Company:Manager	insert into orders (customer_id, ref_id) values (5, $1)	Fill ref_id with null
+yes	Sqlite	Company:Manager	insert into orders (customer_id, ref_id) values (5, (select id from orders where id = $1))	company
+yes	Postgres	Company:Manager	insert into orders (customer_id, ref_id) values (5, (select id from orders where id = $1))	company
+yes	SqlServer	Company:Manager	insert into orders (customer_id, ref_id) values (5, (select id from orders where id = $1))	company

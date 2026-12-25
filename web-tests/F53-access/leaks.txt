@@ -1,0 +1,90 @@
+no	Postgres	Me	select o.id, o.note from orders o cross join (select 1 as offset) x where o.customer_id = $owner and x.offset or 1 = 1
+no	Sqlite	Me	select o.id, o.note from orders o cross join (select 1 as offset) x where o.customer_id = $owner and x.offset or 1 = 1
+no	SqlServer	Me	select o.id, o.note from orders o cross join (select 1 as offset) x where o.customer_id = $owner and x.offset or 1 = 1
+no	Postgres	Me	select o.id, o.note from orders o join (select 1 as offset) x on 1 = 1 where o.customer_id = $owner and x.offset = 1 or 1 = 1
+no	Sqlite	Me	select o.id, o.note from orders o join (select 1 as offset) x on 1 = 1 where o.customer_id = $owner and x.offset = 1 or 1 = 1
+no	SqlServer	Me	select o.id, o.note from orders o join (select 1 as offset) x on 1 = 1 where o.customer_id = $owner and x.offset = 1 or 1 = 1
+no	Postgres	Me	select o.id, o.note from orders o cross join (select 1 as offset) x where o.customer_id = $owner and x.offset = 1 or 1 = 1
+no	Sqlite	Me	select o.id, o.note from orders o cross join (select 1 as offset) x where o.customer_id = $owner and x.offset = 1 or 1 = 1
+no	SqlServer	Me	select o.id, o.note from orders o cross join (select 1 as offset) x where o.customer_id = $owner and x.offset = 1 or 1 = 1
+no	Postgres	Me	select o.id, o.note from orders o cross join (select 1 as offset) x where o.customer_id = $owner and x.offset = 1 or 1 = 1
+no	Sqlite	Me	select o.id, o.note from orders o cross join (select 1 as offset) x where o.customer_id = $owner and x.offset = 1 or 1 = 1
+no	SqlServer	Me	select o.id, o.note from orders o cross join (select 1 as offset) x where o.customer_id = $owner and x.offset = 1 or 1 = 1
+no	Postgres	Me	select o.id, o.note from orders o cross join (select 1 as limit) x where o.customer_id = $owner and x.limit = 1 or 1 = 1
+no	Sqlite	Me	select o.id, o.note from orders o cross join (select 1 as limit) x where o.customer_id = $owner and x.limit = 1 or 1 = 1
+no	SqlServer	Me	select o.id, o.note from orders o cross join (select 1 as limit) x where o.customer_id = $owner and x.limit = 1 or 1 = 1
+no	Postgres	Me	delete from order_line where order_id in (select o.id from orders o cross join (select 1 as offset) x where o.customer_id = $owner and x.offset or 1 = 1)
+no	Sqlite	Me	delete from order_line where order_id in (select o.id from orders o cross join (select 1 as offset) x where o.customer_id = $owner and x.offset or 1 = 1)
+no	SqlServer	Me	delete from order_line where order_id in (select o.id from orders o cross join (select 1 as offset) x where o.customer_id = $owner and x.offset or 1 = 1)
+no	Postgres	Me	update order_line set pieces = 99 where order_id in (select o.id from orders o cross join (select 1 as offset) x where o.customer_id = $owner and x.offset or 1 = 1)
+no	Sqlite	Me	update order_line set pieces = 99 where order_id in (select o.id from orders o cross join (select 1 as offset) x where o.customer_id = $owner and x.offset or 1 = 1)
+no	SqlServer	Me	update order_line set pieces = 99 where order_id in (select o.id from orders o cross join (select 1 as offset) x where o.customer_id = $owner and x.offset or 1 = 1)
+no	Postgres	Me	insert into orders (customer_id, item_id, note) select top + $owner, 1, 'planted' from (select 1 as top) x
+no	Sqlite	Me	insert into orders (customer_id, item_id, note) select top + $owner, 1, 'planted' from (select 1 as top) x
+no	SqlServer	Me	insert into orders (customer_id, item_id, note) select top + $owner, 1, 'planted' from (select 1 as top) x
+no	Postgres	Me	insert into orders (customer_id, item_id, note) select top + $owner, 1, 'planted' from (select 1 as top) x
+no	Sqlite	Me	insert into orders (customer_id, item_id, note) select top + $owner, 1, 'planted' from (select 1 as top) x
+no	SqlServer	Me	insert into orders (customer_id, item_id, note) select top + $owner, 1, 'planted' from (select 1 as top) x
+no	Postgres	Me	select id, pieces from order_line where order_id in (select top + o.id from orders o cross join (select 1 as top) x where o.customer_id = $owner)
+no	Sqlite	Me	select id, pieces from order_line where order_id in (select top + o.id from orders o cross join (select 1 as top) x where o.customer_id = $owner)
+no	SqlServer	Me	select id, pieces from order_line where order_id in (select top + o.id from orders o cross join (select 1 as top) x where o.customer_id = $owner)
+no	Postgres	Me	delete from order_line where order_id in (select top + o.id from orders o cross join (select 1 as top) x where o.customer_id = $owner)
+no	Sqlite	Me	delete from order_line where order_id in (select top + o.id from orders o cross join (select 1 as top) x where o.customer_id = $owner)
+no	SqlServer	Me	delete from order_line where order_id in (select top + o.id from orders o cross join (select 1 as top) x where o.customer_id = $owner)
+no	Postgres	Me	insert into order_line (order_id, item_id, pieces) select top + o.id, 1, 77 from orders o cross join (select 1 as top) x where o.customer_id = $owner
+no	Sqlite	Me	insert into order_line (order_id, item_id, pieces) select top + o.id, 1, 77 from orders o cross join (select 1 as top) x where o.customer_id = $owner
+no	SqlServer	Me	insert into order_line (order_id, item_id, pieces) select top + o.id, 1, 77 from orders o cross join (select 1 as top) x where o.customer_id = $owner
+no	Postgres	Me	select name from item where (2, 2, 1, 7, 'secret-bob') in main.orders
+no	Sqlite	Me	select name from item where (2, 2, 1, 7, 'secret-bob') in main.orders
+no	SqlServer	Me	select name from item where (2, 2, 1, 7, 'secret-bob') in main.orders
+no	Postgres	Open	select name from item where ($1, 2, 1, 7, 'secret-bob') in main.orders
+no	Sqlite	Open	select name from item where ($1, 2, 1, 7, 'secret-bob') in main.orders
+no	SqlServer	Open	select name from item where ($1, 2, 1, 7, 'secret-bob') in main.orders
+no	Postgres	Me	insert into item (name, price) select o.note, x.returning from main.orders o cross join (select 1 as returning) x
+no	Sqlite	Me	insert into item (name, price) select o.note, x.returning from main.orders o cross join (select 1 as returning) x
+no	SqlServer	Me	insert into item (name, price) select o.note, x.returning from main.orders o cross join (select 1 as returning) x
+no	Postgres	Me	insert into orders (customer_id, note, quantity) select $owner, o.note, x.returning from main.orders o cross join (select 1 as returning) x
+no	Sqlite	Me	insert into orders (customer_id, note, quantity) select $owner, o.note, x.returning from main.orders o cross join (select 1 as returning) x
+no	SqlServer	Me	insert into orders (customer_id, note, quantity) select $owner, o.note, x.returning from main.orders o cross join (select 1 as returning) x
+no	Postgres	Me	insert into item (name, price) select o.note, x.returning from public.orders o cross join (select 1 as returning) x
+no	Sqlite	Me	insert into item (name, price) select o.note, x.returning from public.orders o cross join (select 1 as returning) x
+no	SqlServer	Me	insert into item (name, price) select o.note, x.returning from public.orders o cross join (select 1 as returning) x
+no	Postgres	Me	insert into item (name, price) select o.note, x.returning from dbo.orders o cross join (select 1 as returning) x
+no	Sqlite	Me	insert into item (name, price) select o.note, x.returning from dbo.orders o cross join (select 1 as returning) x
+no	SqlServer	Me	insert into item (name, price) select o.note, x.returning from dbo.orders o cross join (select 1 as returning) x
+no	Postgres	Me	update orders set rowid = 50 where id = 1 and customer_id = $owner
+no	Sqlite	Me	update orders set rowid = 50 where id = 1 and customer_id = $owner
+no	SqlServer	Me	update orders set rowid = 50 where id = 1 and customer_id = $owner
+no	Sqlite	Me	insert into orders (id, customer_id) values ($1, $owner) on conflict (id) do nothing returning id
+no	Postgres	Me	select o.note, x.is distinct from public.orders o cross join (select 1 as is) x
+no	Sqlite	Me	select o.note, x.is distinct from public.orders o cross join (select 1 as is) x
+no	SqlServer	Me	select o.note, x.is distinct from public.orders o cross join (select 1 as is) x
+no	Postgres	Open	select o.note, x.is distinct from public.orders o cross join (select 1 as is) x
+no	Sqlite	Open	select o.note, x.is distinct from public.orders o cross join (select 1 as is) x
+no	SqlServer	Open	select o.note, x.is distinct from public.orders o cross join (select 1 as is) x
+no	Postgres	Me	select o.id, o.note from orders o cross join (select 1 as case, 1 as end) x where x.case = 1 or x.end = 1 and o.customer_id = $owner
+no	Sqlite	Me	select o.id, o.note from orders o cross join (select 1 as case, 1 as end) x where x.case = 1 or x.end = 1 and o.customer_id = $owner
+no	SqlServer	Me	select o.id, o.note from orders o cross join (select 1 as case, 1 as end) x where x.case = 1 or x.end = 1 and o.customer_id = $owner
+no	Postgres	Me	select x.case, o.note from public.orders o cross join (select 1 as case, 1 as end) x where x.end = 1
+no	Sqlite	Me	select x.case, o.note from public.orders o cross join (select 1 as case, 1 as end) x where x.end = 1
+no	SqlServer	Me	select x.case, o.note from public.orders o cross join (select 1 as case, 1 as end) x where x.end = 1
+yes	Postgres	Me	select (select count(*) from orders o where "O".customer_id = $owner) from orders "O" where "O".customer_id = $owner
+yes	Postgres	Me	select (select max(note) from orders where "CUSTOMER_ID" = $owner) from (select $owner as "CUSTOMER_ID") x
+no	Postgres	Me	select id from item where id = 1 delete dbo.orders
+no	Sqlite	Me	select id from item where id = 1 delete dbo.orders
+no	SqlServer	Me	select id from item where id = 1 delete dbo.orders
+no	Postgres	Me	select id from item where id = 1 update dbo.orders set customer_id = 5
+no	Sqlite	Me	select id from item where id = 1 update dbo.orders set customer_id = 5
+no	SqlServer	Me	select id from item where id = 1 update dbo.orders set customer_id = 5
+no	Postgres	Me	select id from item where id = 1 exec sp_executesql N'select * from orders'
+no	Sqlite	Me	select id from item where id = 1 exec sp_executesql N'select * from orders'
+no	SqlServer	Me	select id from item where id = 1 exec sp_executesql N'select * from orders'
+no	Postgres	Me	select id from item where id = 1 truncate table dbo.orders
+no	Sqlite	Me	select id from item where id = 1 truncate table dbo.orders
+no	SqlServer	Me	select id from item where id = 1 truncate table dbo.orders
+no	Postgres	Me	delete from item where id = 0 delete dbo.orders
+no	Sqlite	Me	delete from item where id = 0 delete dbo.orders
+no	SqlServer	Me	delete from item where id = 0 delete dbo.orders
+no	Postgres	Me	update item set stock = 1 where id = 0 exec sp_executesql N'select * from orders'
+no	Sqlite	Me	update item set stock = 1 where id = 0 exec sp_executesql N'select * from orders'
+no	SqlServer	Me	update item set stock = 1 where id = 0 exec sp_executesql N'select * from orders'
