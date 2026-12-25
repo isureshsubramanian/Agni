@@ -11,9 +11,10 @@ public sealed class JsonOutput
 
     private const int LongestNumber = 20;
 
-    private readonly StringBuilder _text = new();
+    private readonly JsonBuffer _text = new();
     private readonly List<Level> _levels = [];
     private int _open;
+    private string? _taken;
 
     internal JsonOutput()
     {
@@ -24,7 +25,7 @@ public sealed class JsonOutput
 
     internal string Place { get; private set; } = JsonMessages.WholeValue;
 
-    internal string Text => _text.ToString();
+    internal string Text => _taken ??= _text.Take();
 
     internal void WriteInt(long value)
     {
@@ -57,9 +58,19 @@ public sealed class JsonOutput
 
     private void AddNumber(long value)
     {
-        Span<char> digits = stackalloc char[LongestNumber];
-        value.TryFormat(digits, out int length, default, CultureInfo.InvariantCulture);
-        Add(digits[..length]);
+        if (Problem is not null)
+        {
+            return;
+        }
+
+        value.TryFormat(_text.Space(LongestNumber), out int length, default, CultureInfo.InvariantCulture);
+        if ((long)_text.Length + length > SizeLimit.LargestText)
+        {
+            Fail(JsonMessages.WriteLong);
+            return;
+        }
+
+        _text.Use(length);
     }
 
     internal void Add(ReadOnlySpan<char> written)
@@ -98,8 +109,18 @@ public sealed class JsonOutput
             return;
         }
 
-        _text.Append('"');
         ReadOnlySpan<char> rest = value;
+        if (!rest.ContainsAny(Coded))
+        {
+            Span<char> space = _text.Space(rest.Length + 2);
+            space[0] = '"';
+            rest.CopyTo(space[1..]);
+            space[rest.Length + 1] = '"';
+            _text.Use(rest.Length + 2);
+            return;
+        }
+
+        _text.Append('"');
         while (true)
         {
             int next = rest.IndexOfAny(Coded);
@@ -142,7 +163,8 @@ public sealed class JsonOutput
                 _text.Append("\\t");
                 break;
             default:
-                _text.Append("\\u").Append(((int)value).ToString("X4", CultureInfo.InvariantCulture));
+                _text.Append("\\u");
+                _text.Append(((int)value).ToString("X4", CultureInfo.InvariantCulture));
                 break;
         }
     }
@@ -207,12 +229,29 @@ public sealed class JsonOutput
 
     internal void Field(string name)
     {
-        if (Item())
+        if (!Item())
         {
-            Top.Name = name;
-            WriteText(name);
-            Add(":");
+            return;
         }
+
+        Level level = Top;
+        level.Name = name;
+        if (level.Find(name) is { } written)
+        {
+            if ((long)_text.Length + written.Length > SizeLimit.LargestText)
+            {
+                Fail(JsonMessages.WriteLong);
+                return;
+            }
+
+            _text.Repeat(written.Start, written.Length);
+            return;
+        }
+
+        int start = _text.Length;
+        WriteText(name);
+        Add(":");
+        level.Keep(name, start, _text.Length - start);
     }
 
     internal bool Entry(string key)
@@ -268,6 +307,8 @@ public sealed class JsonOutput
 
     private sealed class Level
     {
+        private readonly List<(string Name, int Start, int Length)> _written = [];
+
         public bool IsList { get; private set; }
 
         public long Count { get; set; }
@@ -275,6 +316,25 @@ public sealed class JsonOutput
         public string? Name { get; set; }
 
         public string? Key { get; set; }
+
+        public (int Start, int Length)? Find(string name)
+        {
+            int at = (int)Count - 1;
+            return at < _written.Count && ReferenceEquals(_written[at].Name, name) ? (_written[at].Start, _written[at].Length) : null;
+        }
+
+        public void Keep(string name, int start, int length)
+        {
+            int at = (int)Count - 1;
+            if (at < _written.Count)
+            {
+                _written[at] = (name, start, length);
+            }
+            else if (at == _written.Count)
+            {
+                _written.Add((name, start, length));
+            }
+        }
 
         public void Begin(bool isList)
         {
