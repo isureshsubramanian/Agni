@@ -1,6 +1,6 @@
 namespace Agni.Runtime;
 
-public abstract class AgniKeeper
+public abstract partial class AgniKeeper
 {
     private static long s_nextCreationNumber;
 
@@ -14,6 +14,43 @@ public abstract class AgniKeeper
     public static void Enter(AgniKeeper[] keepers)
     {
         ArgumentNullException.ThrowIfNull(keepers);
+        if (ContainedWork.Current is null)
+        {
+            Acquire(keepers);
+            return;
+        }
+
+        ContainedWork.Continue();
+        Acquire(keepers);
+        bool entered = false;
+        try
+        {
+            ContainedWork.Scope.Entered(keepers);
+            entered = true;
+        }
+        finally
+        {
+            if (!entered)
+            {
+                Unlock(keepers);
+            }
+        }
+    }
+
+    public static void Leave(AgniKeeper[] keepers)
+    {
+        ArgumentNullException.ThrowIfNull(keepers);
+        if (ContainedWork.Current is { } scope)
+        {
+            ContainedWork.Continue();
+            scope.Left();
+        }
+
+        Unlock(keepers);
+    }
+
+    private static void Acquire(AgniKeeper[] keepers)
+    {
         switch (keepers.Length)
         {
             case 0:
@@ -78,9 +115,8 @@ public abstract class AgniKeeper
         }
     }
 
-    public static void Leave(AgniKeeper[] keepers)
+    internal static void Unlock(AgniKeeper[] keepers)
     {
-        ArgumentNullException.ThrowIfNull(keepers);
         switch (keepers.Length)
         {
             case 0:

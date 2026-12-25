@@ -1,0 +1,47 @@
+foreign "System.Threading.Tasks.Task" {
+    async fn Delay(milliseconds: Int)
+}
+
+pub type Quantity = Int where value >= 1 and value <= 1000
+
+pub record Order {
+    item: Text
+    quantity: Quantity
+}
+
+// Says hello.
+pub fn hello() -> Text {
+    return "hello"
+}
+
+// Adds after waiting.
+pub async fn add(a: Int, b: Int) -> Int {
+    await Delay(5)
+    return a + b
+}
+
+// Takes an order.
+pub async fn place(order: Order, urgent: Bool) -> Result<Order, Text> {
+    await Delay(1)
+    if urgent {
+        return Err("no")
+    }
+    return Ok(order)
+}
+
+// Gives nothing back.
+pub async fn quiet(text: Text) {
+    await Delay(1)
+}
+
+// Shares out.
+pub fn share(total: Int, people: Int) -> Int
+    requires people >= 1
+{
+    return total / people
+}
+
+// The sixth.
+pub fn half(quantity: Quantity) -> Int {
+    return 1000 / quantity
+}

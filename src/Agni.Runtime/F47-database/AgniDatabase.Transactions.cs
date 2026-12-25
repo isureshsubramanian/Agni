@@ -8,6 +8,7 @@ public sealed partial class AgniDatabase
 {
     private async Task<DatabaseAnswer> Run(DatabaseCommand command, DatabaseValues values, long most, bool reads, bool changes, bool many)
     {
+        ContainedWork.Continue();
         return await Timed(async stop =>
         {
             if (binding is { } bound)
@@ -96,6 +97,7 @@ public sealed partial class AgniDatabase
 
     public Task<DatabaseOpening> Begin() => Timed(async stop =>
     {
+        ContainedWork.Continue();
         if (binding is not null || session.Ended)
         {
             return new DatabaseOpening(null, NotAllowed());
@@ -103,6 +105,7 @@ public sealed partial class AgniDatabase
 
         long started = Stopwatch.GetTimestamp();
         Lease lease = await Take("agni_work", stop).ConfigureAwait(false);
+        ContainedWork.Current?.AtEnd(lease.Abandon);
         return new DatabaseOpening(new(session, new Binding(lease, started, TimeSpan.FromSeconds(seconds)), user, seconds), null);
     }, static failure => new DatabaseOpening(null, failure));
 
@@ -388,6 +391,11 @@ public sealed partial class AgniDatabase
             if (closed)
             {
                 return Failure(NotAllowed());
+            }
+
+            if (ContainedWork.Current?.Stop is not null)
+            {
+                MarkFailed(NotAllowed());
             }
 
             closed = true;

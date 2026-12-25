@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Agni.Web</RootNamespace>
+    <Description>The web server library that compiled Agni web programs reference.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Agni.Runtime/Agni.Runtime.csproj" />
+    <InternalsVisibleTo Include="Agni.Web.Tests" />
+  </ItemGroup>
+</Project>

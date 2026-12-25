@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Agni.Web.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../src/Agni.Emit/Agni.Emit.csproj" />
+    <ProjectReference Include="../src/Agni.Runtime/Agni.Runtime.csproj" />
+    <ProjectReference Include="../src/Agni.Web/Agni.Web.csproj" />
+    <ProjectReference Include="../src/Agni.TestRunner/Agni.TestRunner.csproj" />
+    <Compile Include="../tests/F47-database/PretendDatabase.cs" Link="Shared/PretendDatabase.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="F49-web-groundwork/Samples/*.agni" LogicalName="F49/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

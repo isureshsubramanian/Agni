@@ -56,6 +56,14 @@ public static class ProgramStop
             throw new InvalidOperationException("The exit action returned; a program stop must end the process.");
         }
 
+        string message = Format(kind, location, details);
+        ContainedWork.Current?.StopHere(kind, message);
+        StopProcess(message);
+    }
+
+    [DoesNotReturn]
+    internal static void StopProcess(string message)
+    {
         if (Interlocked.CompareExchange(ref s_stopping, 1, 0) != 0)
         {
             while (true)
@@ -64,16 +72,19 @@ public static class ProgramStop
             }
         }
 
-        string message = Format(kind, location, details);
         Console.Error.Write(message);
         Console.Error.Flush();
+        Report(message);
+        Environment.Exit(ExitCode);
+    }
+
+    internal static void Report(string message)
+    {
         if (StopReport.TryAppend(message) is string reportProblem)
         {
             Console.Error.Write(reportProblem);
             Console.Error.Flush();
         }
-
-        Environment.Exit(ExitCode);
     }
 
     public static IDisposable Redirected(Action<string> write, Action<int> exit)
