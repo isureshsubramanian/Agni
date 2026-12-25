@@ -382,7 +382,7 @@ internal sealed partial class FileChecker
             return;
         }
 
-        var flow = new OwnershipFlow(_symbols, _file, (code, span, message, related) => Report(code, span, message, related));
+        var flow = new OwnershipFlow(_symbols, _types, _file, (code, span, message, related) => Report(code, span, message, related));
         flow.Run(body);
         _ownershipLaps += flow.Laps;
     }

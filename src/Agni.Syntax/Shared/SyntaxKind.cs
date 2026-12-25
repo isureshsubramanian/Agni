@@ -22,6 +22,8 @@ public enum SyntaxKind
     Field,
     ChoiceDeclaration,
     ChoiceCase,
+    ChoiceFrom,
+    ChoiceStatus,
     InterfaceDeclaration,
     TypeDeclaration,
     KeeperDeclaration,

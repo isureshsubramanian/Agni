@@ -1122,7 +1122,9 @@ internal sealed partial class FileChecker
         }
 
         string name = TextOf(nameToken);
-        AgniType known = CheckValue(receiver);
+        AgniType known = name == BuiltIns.OrErr.Name && expected is { Kind: TypeKind.Result, Element: { Kind: not TypeKind.Nothing } item }
+            ? CheckValue(receiver, BuiltInTypes.OptionOf(item))
+            : CheckValue(receiver);
         if (CheckKeeperCallOutsideWith(call, receiver, nameToken, arguments, known) is { } refused)
         {
             return refused;
@@ -1141,6 +1143,11 @@ internal sealed partial class FileChecker
         if (known.Interface is { } iface)
         {
             return CheckInterfaceCall(call, iface, nameToken, arguments);
+        }
+
+        if (known.Kind == TypeKind.Option && name == BuiltIns.OrErr.Name)
+        {
+            return CheckOrErr(call, callee, arguments, known, expected);
         }
 
         if (string.Equals(name, BuiltIns.Unwrap.Name, StringComparison.Ordinal))

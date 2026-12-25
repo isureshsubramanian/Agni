@@ -25,7 +25,7 @@ public static partial class CoreLowering
                 ? [.. new KeeperSyntax(keeperNode).Invariants.Select((_, i) => FunctionLowerer.KeeperInvariantName(type.Name, i + 1))]
                 : [];
             var cases = data.Cases
-                .Select((c, i) => new CoreCase(c.Name, i, [.. c.Fields.Select(f => new CoreField(f.Name, names.TypeOf(f.Type)) { RangeType = names.Range(f.Type), RangeShape = names.RangeShapeOf(f.Type) })]))
+                .Select((c, i) => new CoreCase(c.Name, i, [.. c.Fields.Select(f => new CoreField(f.Name, names.TypeOf(f.Type)) { RangeType = names.Range(f.Type), RangeShape = names.RangeShapeOf(f.Type) })]) { HttpStatus = c.HttpStatus })
                 .ToList();
             yield return new CoreDataType(type.Name, data.IsChoice, data.IsPublic, cases, span)
             {

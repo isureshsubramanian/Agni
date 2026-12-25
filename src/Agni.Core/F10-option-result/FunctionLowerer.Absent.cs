@@ -15,16 +15,15 @@ internal sealed partial class FunctionLowerer
         bool absent = type.Kind == TypeKind.Option;
         TextSpan mark = expression.LastToken.Span;
         CoreRead held = Hold(LowerValue(operand, into), operand.Span, into);
+        bool staysInTransaction = _transaction is not null && type.Failure == BuiltInTypes.DatabaseError
+            && _file.SymbolOf(expression) is not CaseSymbol;
+        CoreType target = staysInTransaction ? _transaction!.Result.Type : _returnType;
         CoreExpression passed = absent
-            ? new CoreConstruct(PassedOnType, BuiltInTypes.None, [], mark)
-            : new CoreConstruct(
-                PassedOnType,
-                BuiltInTypes.Err,
-                [new CoreGetField(held, BuiltInTypes.Err, 0, Names.TypeOf(type.Failure!), mark)],
-                mark);
+            ? new CoreConstruct(target, BuiltInTypes.None, [], mark)
+            : LowerPassedFailure(expression, held, type, target, mark);
         into.Add(new CoreIf(
             new CoreIsCase(held, absent ? BuiltInTypes.None : BuiltInTypes.Err, mark),
-            PassOn(passed, mark),
+            PassOn(passed, staysInTransaction, mark),
             [],
             mark));
         AgniType kept = type.Element!;

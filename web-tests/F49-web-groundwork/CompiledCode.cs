@@ -41,11 +41,14 @@ internal sealed class CompiledCode : IDisposable
         return new CompiledCode(folder, result.Files!.ProgramPath);
     }
 
-    public static async Task<CompiledCode> CompileHandlers(string name, string source, string[] handlers, CancellationToken cancellationToken)
+    public static Task<CompiledCode> CompileHandlers(string name, string source, string[] handlers, CancellationToken cancellationToken) =>
+        CompileHandlers(name, source, handlers, null, cancellationToken);
+
+    public static async Task<CompiledCode> CompileHandlers(string name, string source, string[] handlers, DatabaseSettings? database, CancellationToken cancellationToken)
     {
         string root = ProcessRun.DotnetRoot() ?? throw new CheckFailedException("The .NET folder of this machine was not found.");
         CheckedFile file = await ForeignCheck
-            .CheckAsync(Parser.Parse(new SourceFile(name + ".agni", source)), TargetProfiles.Default, root, cancellationToken).ConfigureAwait(false);
+            .CheckAsync(Parser.Parse(new SourceFile(name + ".agni", source)), TargetProfiles.Default, root, cancellationToken, database).ConfigureAwait(false);
         Check.True(!file.HasErrors, DiagnosticText.Format(file.AllDiagnostics));
         CoreProgram program = CoreLowering.Lower(file);
         program = program with { ProvedSafe = Verifier.VerifyForBuild(program, null, cancellationToken).ProvedSafe, Handlers = handlers };

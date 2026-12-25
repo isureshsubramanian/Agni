@@ -581,7 +581,7 @@ public static class DiagnosticCodes
         "'?' cannot pass this on here",
         "'?' ends the function early and hands an absent value or a failure to the caller. That only works when the "
         + "function's own result can carry it: a 'T?' function can pass on an absent value, and a function giving back "
-        + "'Result<U, E>' can pass on a failure of the same type E. Otherwise handle the value here with 'match'.");
+        + "'Result<U, E>' can pass on a failure of the same type E or convert it with a matching 'from' case. Otherwise handle the value here with 'match'.");
 
     public static readonly DiagnosticCodeInfo NothingToPassOn = new(
         "AGNI2404",
@@ -1924,7 +1924,7 @@ public static class DiagnosticCodes
     public static readonly DiagnosticCodeInfo TransactionFailureType = new(
         "AGNI3736",
         "Wrong failure type inside a transaction",
-        "'?' inside a transaction block passes on only a DbError. Handle other failures and absent values with 'match'.");
+        "'?' inside a transaction block passes on a DbError or a failure or absence the surrounding function can return. Handle other cases with 'match'.");
 
     public static readonly DiagnosticCodeInfo TransactionDatabaseView = new(
         "AGNI3737",
@@ -2409,6 +2409,13 @@ public static class DiagnosticCodes
         OwnerSqlCommand,
         OwnerSqlStructure,
         OwnerSqlType,
+        FailureChoiceCodes.ChoiceFromField,
+        FailureChoiceCodes.ChoiceFromTwice,
+        FailureChoiceCodes.ChoiceFromSelf,
+        FailureChoiceCodes.ChoiceStatusNeedsWeb,
+        FailureChoiceCodes.ChoiceStatusNumber,
+        FailureChoiceCodes.ChoiceStatusText,
+        FailureChoiceCodes.ChoiceStatusMissing,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

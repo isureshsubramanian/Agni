@@ -1059,9 +1059,13 @@ public sealed partial class Parser
 
             if (canStartElement(Kind))
             {
+                int before = _position;
                 into.Add(Missing(TokenKind.Comma, null));
                 into.Add(parseElement());
-                continue;
+                if (_position > before)
+                {
+                    continue;
+                }
             }
 
             int firstIndex = _position;

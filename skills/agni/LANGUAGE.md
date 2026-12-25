@@ -225,7 +225,7 @@ async fn rename(db: Database, id: Int, name: Text) -> Result<Item?, DbError> {
 ```
 
 - `await open_database()` gives a `Result<Database, DbError>`. The calls on it are `db.read`, `db.read_one`, `db.change`, `db.change_read` and `db.change_many`, each with `await` and, except `read_one`, with `most:` last. `db.for_user("ann")` and `db.with_limit(120)` give the same database with another setting.
-- `await transaction db { ... }?` saves all changes of its block together, or none when a `?` inside passes on a `DbError`.
+- `await transaction db { ... }?` saves all changes of its block together, or none when a `?` inside passes on a database failure, a failure the function can return, or an absence in a function returning `T?`.
 - `Database`, `DbError` and `open_database` are built-in names, so no type or function of yours can have them. `sql` and `transaction` stay free for your own names.
 - The project setup, the check against the database and the approval by a person are in the [database guide](DATABASE.md#set-up-a-project).
 
@@ -238,8 +238,10 @@ async fn rename(db: Database, id: Int, name: Text) -> Result<Item?, DbError> {
 Agni has no `null` and no exceptions. A value that may be missing has type `T?`: it is `Some(x)` or `None`. Something that can fail gives back `Result<T, E>`: `Ok(x)` or `Err(e)`. Neither can be used as a plain value; handle it first:
 
 - `match` on it: `Some(x) => ...`, `None => ...`, `Ok(x) => ...`, `Err(e) => ...`.
-- `?` after it passes `None` or `Err(e)` straight back to the caller. It is allowed only in a function that gives back the same kind: `?` on a `T?` inside a function that gives back a `U?`, `?` on a `Result<T, E>` inside one that gives back a `Result<U, E>` with the same `E`. It never turns one into the other, and `main` and tests cannot use it.
+- `?` on a `T?` can pass `None` back from a function returning `U?`. On a `Result<T, E>`, it can pass `Err(e)` back from a function returning `Result<U, E>`. When the function returns a different error type that is a choice, a case marked `from E` wraps the error before returning it. That case must have exactly one field of type `E`, and only one case can convert each type. A choice cannot convert itself. `main` and tests have no result to carry these early returns.
+- `value.or_err(problem)` turns a `T?` into a `Result<T, E>`. `Some(x)` becomes `Ok(x)`, and `None` becomes `Err(problem)`. The receiver and the argument are evaluated once in that order, including when the receiver is `Some`. The expected result type supplies the error type for an argument such as a bare case of a generic choice.
 - `.unwrap()` takes the value out of a `T?` and stops the program if it is absent. On a `Result` it takes the success value and, on a failure, stops with `Agni stopped the program: unwrapped a failure: <the failure> at file:line:col` (exit 70). An error type that cannot be shown, such as one that can hold a keeper, a function or a .NET object, is refused (`AGNI2005`): use `match`, and pass a keeper from `Err(k)` to a function to visit it.
+- In a web project (`[web]` in `agni.toml`) every case of a choice can carry a status and a fixed message: `ItemNotFound status 404 "There is no such item"`, or with `from` first `StorageFailed(problem: DbError) from DbError status 500 "The shop could not save or read"`. Give all cases a status or none. Use 400 to 599 except 401 and 403, and 1 to 200 characters without line breaks or inserted values. Construction, `match`, printing and JSON do not change. `from` and `status` stay free for your own names.
 - `?` may stand on its own line when the success is not needed: `check(n)?`.
 
 ```agni
