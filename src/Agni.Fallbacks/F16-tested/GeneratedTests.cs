@@ -152,7 +152,7 @@ public static partial class GeneratedTests
             {
                 string name = program.NameInFile(function);
                 starting?.Invoke(name);
-                reports.Add(await TestAsync(program, function, null, options, unchecked(options.Seed ^ NameSeed(name)), reach, VerifyProgramAsync, null, cancellationToken, FirstRoundWork(program, function), steps => firstWork += steps).ConfigureAwait(false)
+                reports.Add(await TestAsync(program, function, null, options, unchecked(options.Seed ^ NameSeed(name)), reach, VerifyProgramAsync, null, cancellationToken, worked: steps => firstWork += steps).ConfigureAwait(false)
                     with { Target = function.Name });
                 Note(function, null, unchecked(options.Seed ^ NameSeed(name)));
             }
@@ -160,7 +160,7 @@ public static partial class GeneratedTests
             if (TwinPromises.SimpleOf(program, function) is { } simple)
             {
                 starting?.Invoke(function.Name);
-                reports.Add(await TestAsync(program, function, simple, options, unchecked(options.Seed ^ NameSeed(function.Name)), reach, VerifyProgramAsync, null, cancellationToken, FirstRoundWork(program, function), steps => firstWork += steps).ConfigureAwait(false)
+                reports.Add(await TestAsync(program, function, simple, options, unchecked(options.Seed ^ NameSeed(function.Name)), reach, VerifyProgramAsync, null, cancellationToken, worked: steps => firstWork += steps).ConfigureAwait(false)
                     with { Target = function.Name });
                 Note(function, simple, unchecked(options.Seed ^ NameSeed(function.Name)));
             }
@@ -202,14 +202,11 @@ public static partial class GeneratedTests
         return new GeneratedReport(options.Seed, options.Inputs, reports);
     }
 
-    private const string OutOfWork = "the limit for the work with JsonErrors was reached before an input met every rule";
+    private const string OutOfWork = "the limit for the work with JsonErrors was reached before an input with a JsonError met every rule";
 
     private const long MostSecondRoundWork = 75_000_000;
 
     private const long LeastSecondRoundWork = 2_000_000;
-
-    private static long FirstRoundWork(CoreProgram program, CoreFunction function) =>
-        function.Parameters.Any(p => JsonNeeds.Of(program).HasOnlyEmptyLists(p.Type)) ? LeastSecondRoundWork : long.MaxValue;
 
     private static GeneratedFunctionReport WithoutError(CoreProgram program, CoreFunction function, GeneratedFunctionReport report, string note)
     {

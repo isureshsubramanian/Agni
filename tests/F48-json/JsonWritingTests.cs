@@ -188,7 +188,7 @@ internal static class JsonWritingTests
             + "keeper Log {\n    var e: JsonError\n    var n: Int\n\n    invariant n >= 0\n}\n\nfn logged(k: Log) -> Bool\n    ensures result\n{\n    with k {\n        return k.n < 5\n    }\n}\n\n"
             + "fn huge(xs: List<JsonError>) -> Bool\n    requires xs.length >= 500\n    ensures result\n{\n    return xs[400].problems.length > 0\n}\n\n"
             + "fn slow(n: Int) -> Bool {\n    var i = 0\n    while n > 500 and i < 10_000_000 {\n        i += 1\n    }\n    return true\n}\n\n"
-            + "fn medium() -> Bool {\n    var i = 0\n    while i < 60_000 {\n        i += 1\n    }\n    return true\n}\n\n";
+            + "choice Answer { Good(n: Int), Bad(e: JsonError, more: List<JsonError>) }\n\nfn medium() -> Bool {\n    var i = 0\n    while i < 60_000 {\n        i += 1\n    }\n    return true\n}\n\n";
         const string Shapes = "interface Shape {\n    fn size() -> Int\n}\n\nrecord Empty: Shape {\n    fn size() -> Int {\n        return 0\n    }\n}\n\nrecord Flag: Shape {\n    on: Bool\n    fn size() -> Int {\n        return if on { 1 } else { 2 }\n    }\n}\n\nfn check(s: Shape) -> Bool\n    ensures result\n{\n    return s.size() <= 2\n}\n" + Main;
         (string Name, string Input, string Rule, string Body, string Tested, string Verified)[] rows =
         [
@@ -207,8 +207,8 @@ internal static class JsonWritingTests
             ("late", "n: Int, r: Result<Int, JsonError>", "", "slow(n) and not failed(r)", "BROKEN late ", ""),
             ("slower", "n: Int, r: Result<Int, JsonError>", "", "slow(n)", "with a JsonError.", ""),
             ("costly", "e: JsonError, n: Int", "slow(n * 0 + 501) and n < n", "true", "NOT TESTED costly: the limit for the work with JsonErrors was reached", ""),
-            ("hard", "xs: List<JsonError>, n: Int", "slow(n * 0 + 501) and xs.length >= 2", "true", "NOT TESTED hard: the limit for the work with JsonErrors was reached", ""),
             ("busy", "r: Result<Int, JsonError>", "", "medium()", "TESTED busy (", ""),
+            ("picked", "a: Answer, n: Int", "", "medium() and (n < 60 or n > 75)", "BROKEN picked ", ""),
             ("logged_too", "k: Log", "", "true", "TESTED logged_too (", "Broken logged "),
             ("small", "n: Int, r: Result<Int, JsonError>", "", "n < 5", "BROKEN small ", "Broken small "),
         ];

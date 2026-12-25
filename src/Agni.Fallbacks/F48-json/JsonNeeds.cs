@@ -27,13 +27,6 @@ internal sealed class JsonNeeds
 
     public bool CanHoldError(CoreType type) => CanHoldError(type, new HashSet<string>(StringComparer.Ordinal));
 
-    public bool HasOnlyEmptyLists(CoreType type) => HasOnlyEmptyLists(type, new HashSet<string>(StringComparer.Ordinal));
-
-    private bool HasOnlyEmptyLists(CoreType type, HashSet<string> seen) =>
-        type.Arguments.Any(a => (type.Kind is CoreTypeKind.List or CoreTypeKind.Set or CoreTypeKind.Map && NeedsError(a)) || HasOnlyEmptyLists(a, seen))
-        || InputShapes.ConcreteTypes(type, _program).Any(one => one.IsData && seen.Add(one.Name) && _program.FindDataType(one.Name) is { } data
-            && data.Origin != CoreDataOrigin.Json && data.Cases.SelectMany(static c => c.Fields).Any(f => HasOnlyEmptyLists(f.Type, seen)));
-
     private bool CanHoldError(CoreType type, HashSet<string> seen) =>
         type.Arguments.Any(a => CanHoldError(a, seen))
         || InputShapes.ConcreteTypes(type, _program).Any(one => one.IsData && seen.Add(one.Name) && _program.FindDataType(one.Name) is { } data
