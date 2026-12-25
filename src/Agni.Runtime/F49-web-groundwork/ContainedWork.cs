@@ -1,17 +1,22 @@
-namespace Agni.Runtime;
+using System.Runtime.CompilerServices;
 
-public sealed record ContainedStop(StopKind Kind, string Message);
+namespace Agni.Runtime;
 
 public static class ContainedWork
 {
-    private static readonly AsyncLocal<Piece?> s_piece = new();
+    private static readonly AsyncLocal<Piece?> s_piece = new(static change => WorkSignal.Use(change.CurrentValue?.Scope.Signal));
 
     [ThreadStatic]
     private static Visit? t_visit;
 
     internal static Scope? Current => s_piece.Value?.Scope;
 
-    public static async Task<ContainedStop?> Run(Func<Task> work)
+    public static CancellationToken Token => Current?.Token ?? CancellationToken.None;
+
+    public static async Task<ContainedStop?> Run(Func<Task> work) =>
+        (await Run(work, Timeout.InfiniteTimeSpan, CancellationToken.None).ConfigureAwait(false)).Stop;
+
+    public static async Task<ContainedResult> Run(Func<Task> work, TimeSpan limit, CancellationToken visitorLeft)
     {
         ArgumentNullException.ThrowIfNull(work);
         if (Current is not null)
@@ -19,50 +24,99 @@ public static class ContainedWork
             throw new InvalidOperationException("Contained work cannot start inside other contained work.");
         }
 
-        var scope = new Scope();
+        using var clock = new CancellationTokenSource(limit);
+        using var scope = new Scope();
         try
         {
-            await scope.Part(work).ConfigureAwait(false);
-        }
-        catch (Exception) when (scope.Stop is not null)
-        {
+            await using ConfiguredAsyncDisposable left = visitorLeft.UnsafeRegister(EndWith(ContainedEnding.VisitorLeft), scope).ConfigureAwait(false);
+            await using ConfiguredAsyncDisposable timeUp = clock.Token.UnsafeRegister(EndWith(ContainedEnding.TimeUp), scope).ConfigureAwait(false);
+            try
+            {
+                await scope.Part(work).ConfigureAwait(false);
+            }
+            catch (Exception) when (scope.Ended)
+            {
+            }
+            finally
+            {
+                await scope.AllParts().ConfigureAwait(false);
+            }
         }
         finally
         {
-            await scope.End().ConfigureAwait(false);
+            await scope.Close().ConfigureAwait(false);
         }
 
-        return scope.Stop;
+        return scope.Result;
+    }
+
+    public static Task Until(Task work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        Observe(work);
+        return work.WaitAsync(Token);
+    }
+
+    public static Task<T> Until<T>(Task<T> work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        Observe(work);
+        return work.WaitAsync(Token);
     }
 
     public static void Continue()
     {
-        if (Current is { Stop: not null } scope)
+        if (Current is { Ended: true } scope)
         {
             scope.Leave();
         }
     }
 
-    internal sealed class Scope
+    private static void Observe(Task work) =>
+        _ = work.ContinueWith(static late => _ = late.Exception, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+
+    private static Action<object?> EndWith(ContainedEnding ending) =>
+        scope => ((Scope)scope!).EndWork(new ContainedResult(ending, null));
+
+    internal sealed class Scope : IDisposable
     {
         private readonly TaskCompletionSource _quiet = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly Lock _gate = new();
         private readonly List<Func<Task>> _waiting = [];
         private readonly List<Task> _endings = [];
-        private ContainedStop? _stop;
+        private readonly CancellationTokenSource _source = new();
+        private Task _cancelling = Task.CompletedTask;
+        private ContainedResult? _result;
         private int _running = 1;
 
-        internal ContainedStop? Stop => Volatile.Read(ref _stop);
+        internal Scope() => Token = _source.Token;
+
+        internal WorkSignal Signal { get; } = new();
+
+        internal CancellationToken Token { get; }
+
+        internal bool Ended => Volatile.Read(ref _result) is { Ending: not ContainedEnding.Finished };
+
+        internal ContainedResult Result => Volatile.Read(ref _result) ?? throw new InvalidOperationException("The contained work is still running.");
+
+        public void Dispose() => _source.Dispose();
 
         [System.Diagnostics.CodeAnalysis.DoesNotReturn]
         internal void StopHere(StopKind kind, string message)
         {
-            if (Interlocked.CompareExchange(ref _stop, new ContainedStop(kind, message), null) is null)
+            EndWork(new ContainedResult(ContainedEnding.CheckFailed, new ContainedStop(kind, message)));
+            Leave();
+        }
+
+        internal void EndWork(ContainedResult result)
+        {
+            if (Interlocked.CompareExchange(ref _result, result, null) is null)
             {
+                Signal.TurnOn();
+                Volatile.Write(ref _cancelling, _source.CancelAsync());
                 StartEndings();
             }
-
-            Leave();
         }
 
         [System.Diagnostics.CodeAnalysis.DoesNotReturn]
@@ -100,6 +154,7 @@ public static class ContainedWork
             s_piece.Value = piece;
             try
             {
+                Continue();
                 await work().ConfigureAwait(false);
             }
             finally
@@ -111,7 +166,7 @@ public static class ContainedWork
         internal Task Start(Func<Task> work)
         {
             Interlocked.Increment(ref _running);
-            return Task.Run(async () =>
+            Task part = Task.Run(async () =>
             {
                 try
                 {
@@ -122,13 +177,22 @@ public static class ContainedWork
                     OneDone();
                 }
             });
+            Observe(part);
+            return part;
         }
 
-        internal async Task<T> Start<T>(Func<Task<T>> work)
+        internal Task<T> Start<T>(Func<Task<T>> work)
         {
-            T answer = default!;
-            await Start(async () => { answer = await work().ConfigureAwait(false); }).ConfigureAwait(false);
-            return answer;
+            Task<T> part = Answer();
+            Observe(part);
+            return part;
+
+            async Task<T> Answer()
+            {
+                T answer = default!;
+                await Start(async () => { answer = await work().ConfigureAwait(false); }).ConfigureAwait(false);
+                return answer;
+            }
         }
 
         internal void AtEnd(Func<Task> ending)
@@ -138,7 +202,7 @@ public static class ContainedWork
                 _waiting.Add(ending);
             }
 
-            if (Stop is not null)
+            if (Ended)
             {
                 StartEndings();
             }
@@ -153,13 +217,19 @@ public static class ContainedWork
             }
         }
 
-        internal async Task End()
+        internal async Task AllParts()
         {
             OneDone();
             await _quiet.Task.ConfigureAwait(false);
+            Interlocked.CompareExchange(ref _result, new ContainedResult(ContainedEnding.Finished, null), null);
+        }
+
+        internal async Task Close()
+        {
             StartEndings();
             await Task.WhenAll(_endings).ConfigureAwait(false);
-            if (Stop is { } stop && StopReport.Target() is not null)
+            await Volatile.Read(ref _cancelling).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (Result.Stop is { } stop && StopReport.Target() is not null)
             {
                 await Task.Run(() => ProgramStop.Report(stop.Message)).ConfigureAwait(false);
             }

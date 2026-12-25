@@ -242,6 +242,8 @@ internal sealed record CodeGenContext(
 
     private IReadOnlySet<string>? callsItself;
 
+    private IReadOnlySet<string>? stopsEarly;
+
     public RuntimeLocation Locate(TextSpan span)
     {
         CoreModuleSource? module = Program.ModuleAt(span);
@@ -259,6 +261,8 @@ internal sealed record CodeGenContext(
     public bool MayComeFromDotNet(CoreType function) => LeavingFunctions.Leaves(leaving ??= LeavingFunctions.From(Program), function);
 
     public bool CallsItself(string function) => (callsItself ??= CheckedReach.InCallCycles(Program)).Contains(function);
+
+    public bool StopsEarly(string function) => (stopsEarly ??= HandlerReach.From(Program)).Contains(function);
 
     public bool KeepsChecks(string function) => (keepsChecks ??= CheckedReach.From(Program)).Contains(function);
 }

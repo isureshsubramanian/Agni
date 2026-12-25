@@ -182,14 +182,14 @@ public static partial class DatabaseStructure
         }
 
         look.CommandText = $"explain {sent}";
-        await look.ExecuteScalarAsync(stop).ConfigureAwait(false);
+        await Patiently(look, () => look.ExecuteScalarAsync(stop), stop).ConfigureAwait(false);
         List<DatabaseColumn> columns = [];
         Match? returning = isChange ? TopLevelWord(sent, "sqlite", "returning") : null;
         if (!isChange || returning is not null)
         {
             look.CommandText = returning is null ? sent : LiteReturningSelect(sent, returning);
             IReadOnlyList<DbColumn> found;
-            await using (DbDataReader reader = await look.ExecuteReaderAsync(CommandBehavior.SchemaOnly, stop).ConfigureAwait(false))
+            await using (DbDataReader reader = await Patiently(look, () => look.ExecuteReaderAsync(CommandBehavior.SchemaOnly, stop), stop).ConfigureAwait(false))
             {
                 found = await reader.GetColumnSchemaAsync(stop).ConfigureAwait(false);
             }
@@ -204,6 +204,9 @@ public static partial class DatabaseStructure
 
         return new DatabaseShape([.. Enumerable.Repeat("unknown", values)], columns);
     }
+
+    private static Task<T> Patiently<T>(DbCommand command, Func<Task<T>> work, CancellationToken stop) =>
+        command.CommandTimeout == BusyDatabase.DriverSeconds ? BusyDatabase.Wait(work, stop) : work();
 
     private static bool IsSqliteCommand(string sent, bool isChange)
     {
@@ -230,7 +233,7 @@ public static partial class DatabaseStructure
         ask.CommandText = "select \"notnull\" = 1 or (pk = 1 and lower(type) = 'integer' and (select count(*) from pragma_table_info(@p1) where pk > 0) = 1) from pragma_table_info(@p1) where lower(name) = lower(@p2)";
         ask.Parameters.Add(Parameter(ask, "@p1", column.BaseTableName));
         ask.Parameters.Add(Parameter(ask, "@p2", column.BaseColumnName));
-        return await ask.ExecuteScalarAsync(stop).ConfigureAwait(false) is not 1L;
+        return await Patiently(ask, () => ask.ExecuteScalarAsync(stop), stop).ConfigureAwait(false) is not 1L;
     }
 
     private static Match? TopLevelWord(string sql, string engine, params string[] words)

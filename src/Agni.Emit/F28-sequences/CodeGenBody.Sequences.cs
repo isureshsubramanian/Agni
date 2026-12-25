@@ -38,6 +38,7 @@ internal sealed partial class CodeGenBody
         if (_context.CallsItself(_function.Name))
         {
             WriteSequenceDepthCheck();
+            WriteCallCheck();
         }
 
         _method.Branch(ILOpCode.Br, dispatch);
@@ -93,6 +94,7 @@ internal sealed partial class CodeGenBody
         Place(resume);
         _method.MarkHiddenSequencePoint();
         _method.RestoreSequenceLocals(resume);
+        WriteSignalReadAfterYield();
     }
 
     private void WriteSequenceLoop(CoreSequenceLoop loop)
@@ -110,6 +112,7 @@ internal sealed partial class CodeGenBody
         CodeLabel top = _method.DefineLabel();
         CodeLabel end = _method.DefineLabel();
         _loops[loop.Id] = (end, top);
+        OpenLoop();
         Place(top);
         WriteStatements(loop.Before);
         if (_reachable)
@@ -118,6 +121,7 @@ internal sealed partial class CodeGenBody
             _method.LoadLocal(enumerator);
             _method.Call(SequenceWriter.EnumeratorMoveNext);
             _method.Branch(ILOpCode.Brfalse, end);
+            WriteTurnCheck();
             if (loop.Item is { } item)
             {
                 _method.LoadLocal(enumerator);
@@ -132,6 +136,7 @@ internal sealed partial class CodeGenBody
             }
         }
 
+        CloseLoop();
         Place(end);
         _method.LoadLocal(enumerator);
         _method.Call(SequenceWriter.EnumeratorDispose);

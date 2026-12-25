@@ -73,6 +73,8 @@ internal sealed class CompiledCode : IDisposable
     public object? Call(string function, params object?[] arguments) =>
         _functions[function].Invoke(null, BindingFlags.DoNotWrapExceptions, null, arguments, null);
 
+    public int CodeSize(string function) => _functions[function].GetMethodBody()!.GetILAsByteArray()!.Length;
+
     public async Task CallAsync(string function, params object?[] arguments)
     {
         if (Call(function, arguments) is Task waiting)
