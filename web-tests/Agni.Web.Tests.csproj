@@ -14,6 +14,7 @@
     <Compile Include="../tests/F47-database/PretendDatabase.cs" Link="Shared/PretendDatabase.cs" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="F53-access/*.txt" LogicalName="F53-access.%(Filename)%(Extension)" />
     <EmbeddedResource Include="F49-web-groundwork/Samples/*.agni" LogicalName="F49/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

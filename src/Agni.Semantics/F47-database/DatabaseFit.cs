@@ -64,7 +64,7 @@ public static class DatabaseFit
             : null;
     }
 
-    private static string? Holds(DatabaseEngine engine, string type, bool writing)
+    internal static string? Holds(DatabaseEngine engine, string type, bool writing)
     {
         string bare = type.Split('(')[0].Trim().ToLowerInvariant();
         return engine switch

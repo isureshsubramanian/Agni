@@ -2052,6 +2052,21 @@ public static class DiagnosticCodes
         "JsonError made by hand",
         "Declare a record or a choice for your own failures.");
 
+    public static readonly DiagnosticCodeInfo OwnerSqlCommand = new(
+        "AGNI3860",
+        "Command does not establish row ownership",
+        "Write a supported database command and guard every owned table.");
+
+    public static readonly DiagnosticCodeInfo OwnerSqlStructure = new(
+        "AGNI3861",
+        "Database structure does not support the owner rule",
+        "Use saved tables and columns, and add a matching foreign key for each through rule.");
+
+    public static readonly DiagnosticCodeInfo OwnerSqlType = new(
+        "AGNI3862",
+        "Database values have incompatible types",
+        "Compare or store values with matching types.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -2390,6 +2405,9 @@ public static class DiagnosticCodes
         JsonAsTextWrong,
         JsonOptionWrong,
         JsonErrorMade,
+        OwnerSqlCommand,
+        OwnerSqlStructure,
+        OwnerSqlType,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

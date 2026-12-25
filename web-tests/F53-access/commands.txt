@@ -1,0 +1,168 @@
+yes	Postgres	Open	select id, name from item where id = $1
+yes	Postgres	Me	select id, quantity from orders where id = $1 and customer_id = $owner
+yes	Postgres	Me	select id from orders where $owner = customer_id
+yes	Postgres	Me	select o.id from orders o where (o.id = $1 and (o.customer_id = $owner))
+yes	Postgres	Me	select o.id, i.name from orders as o join item i on i.id = o.item_id where o.customer_id = $owner order by o.id limit $1
+yes	Postgres	Me	select o.id from item i join orders o on o.item_id = i.id and o.customer_id = $owner
+yes	Postgres	Me	select i.name, count(o.id) as c from item i left join orders o on o.item_id = i.id and o.customer_id = $owner group by i.name
+yes	Postgres	Me	select name from item i where exists (select 1 from orders o where o.item_id = i.id and o.customer_id = $owner)
+yes	Postgres	Me	select id from orders where quantity between 1 and 5 and customer_id = $owner
+yes	Postgres	Me	select id from orders where customer_id = $owner union all select id from item
+yes	Postgres	Me	select x.id from (select id from orders where customer_id = $owner) x
+yes	Postgres	Me	select l.id from order_line l join orders o on o.id = l.order_id where o.customer_id = $owner
+yes	Postgres	Me	select id from order_line where order_id in (select id from orders where customer_id = $owner)
+yes	Postgres	Me	update orders set quantity = $1 where id = $2 and customer_id = $owner returning id
+yes	Postgres	Me	update order_line set pieces = $1 where id = $2 and order_id in (select id from orders where customer_id = $owner)
+yes	Postgres	Me	delete from orders where id = $1 and customer_id = $owner
+yes	Postgres	Me	insert into orders (customer_id, item_id, quantity) values ($owner, $1, $2) returning id
+yes	SqlServer	Me	insert into orders (customer_id, item_id, quantity) output inserted.id as id values ($owner, $1, $2)
+yes	Postgres	Me	insert into orders (customer_id, item_id, quantity) select $owner, id, 1 from item where id = $1
+yes	Postgres	Me	insert into order_line (order_id, item_id, pieces) select o.id, $2, $3 from orders o where o.id = $1 and o.customer_id = $owner
+yes	Postgres	Me	select id from "orders" where "customer_id" = $owner
+yes	SqlServer	Me	select id from "orders" where "customer_id" = $owner
+yes	Postgres	Me	select id from orders where note = 'it''s -- fine; or not' and customer_id = $owner
+yes	Postgres	Staff	select id, quantity from orders where id = $1
+yes	Postgres	Staff	select l.id from order_line l
+no	Postgres	StaffOrManager	select id from orders where id = $1
+no	Postgres	StaffOrKey	select id from orders where id = $1
+no	Postgres	Key	select id from orders where id = $1
+no	Postgres	Open	select id from orders where id = $1
+no	Postgres	Staff	update orders set quantity = 1 where id = $1
+no	Postgres	Staff	delete from orders where id = $1
+no	Postgres	Open	select id from orders where customer_id = $owner
+no	Postgres	Key	select id from orders where customer_id = $owner
+no	Postgres	StaffOrKey	select id from orders where customer_id = $owner
+no	Postgres	Me	select id from orders
+no	Postgres	Me	select id from orders o where orders.customer_id = $owner
+no	Postgres	Me	select a.id from orders a, orders b where a.customer_id = $owner
+no	Postgres	Me	select a.id from orders a join orders b on a.customer_id = $owner where b.id = $1
+no	Postgres	Me	select o.id, i.id from orders o join item i on i.id = $owner
+no	Postgres	Me	select o.id from orders o left join item i on o.customer_id = $owner
+no	Postgres	Me	select o.id from item i left join orders o on o.item_id = i.id where i.id = $owner
+no	Postgres	Me	select o.id from item i right join orders o on o.customer_id = $owner
+no	Postgres	Me	select o.id from item i full join orders o on o.customer_id = $owner
+no	Postgres	Me	select id from item natural join orders
+no	Postgres	Me	select name, (select count(*) from orders) as c from item
+no	Postgres	Me	select name from item where id in (select item_id from orders)
+no	Postgres	Me	select name from item order by (select max(quantity) from orders)
+no	Postgres	Me	select max((select max(quantity) from orders)) from item
+no	Postgres	Me	select id from orders where customer_id = $owner union select id from orders
+no	Postgres	Me	select id from orders where customer_id = $owner except select id from orders
+no	Postgres	Me	with x as (select id from orders) select id from x
+no	Postgres	Me	with orders as (select 1 as customer_id) select customer_id from orders where customer_id = $owner
+no	Postgres	Me	select o.id from orders as o(x, customer_id) where o.customer_id = $owner
+no	Postgres	Me	select id from public.orders where customer_id = $owner
+no	Postgres	Me	select x.id from (select id, customer_id from orders) x where x.customer_id = $owner
+no	Postgres	Me	select x.id from (table orders) x
+no	Postgres	Me	select item.id from item, lateral (select id from orders) z
+no	Postgres	Me	select id from orders where exists (select 1 from item where customer_id = $owner)
+no	Postgres	Me	select id from item where exists (select 1 from orders o2 where item.id = $owner)
+no	Postgres	Me	select id from order_line
+no	Postgres	Me	select l.id from order_line l join orders o on o.customer_id = $owner
+no	Postgres	Me	select l.id from order_line l join orders o on o.id = l.order_id
+no	Postgres	Me	select l.id from order_line l join orders o on o.id = l.id where o.customer_id = $owner
+no	Postgres	Me	select l.id from order_line l left join orders o on o.id = l.order_id and o.customer_id = $owner
+no	Postgres	Me	select id from order_line where order_id not in (select id from orders where customer_id = $owner)
+no	Postgres	Me	select id from order_line where order_id in (select item_id from orders where customer_id = $owner)
+no	Postgres	Me	select id from order_line where id in (select id from orders where customer_id = $owner)
+no	Postgres	Me	select id from order_line where order_id = $owner
+no	Postgres	Me	insert into orders (customer_id, item_id) values ($1, $2)
+no	Postgres	Me	insert into orders (item_id) values ($1)
+no	Postgres	Me	insert into orders (customer_id, item_id) values ($owner, 1), ($1, 2)
+no	Postgres	Me	insert into orders values (1, $owner, 1, 1, '')
+no	Postgres	Me	insert into orders (customer_id, id) values (1, $owner)
+no	Postgres	Me	insert into orders (customer_id, item_id) select customer_id, id from orders where customer_id = $owner union select 2, 2
+no	Postgres	Me	insert into orders (customer_id, item_id) values ($owner + 1, 1)
+no	Postgres	Me	insert into orders (id, customer_id) values (1, $owner) on conflict (id) do update set quantity = 1
+no	Postgres	Me	insert or replace into orders (id, customer_id) values (1, $owner)
+no	Postgres	Me	insert into order_line (order_id, item_id) values ($1, $2)
+no	Postgres	Me	insert into order_line (order_id, item_id) select id, $1 from orders where id = $2
+no	Postgres	Me	insert into order_line (order_id, item_id) select $1, id from orders where customer_id = $owner
+no	Postgres	Me	insert into item (name) select note from orders
+no	Postgres	Me	update orders set customer_id = $1 where customer_id = $owner
+no	Postgres	Me	update orders set "customer_id" = $1 where customer_id = $owner
+no	Postgres	Me	update orders set (customer_id, note) = ($1, '') where customer_id = $owner
+no	Postgres	Me	update orders set id = $1 where customer_id = $owner
+no	Postgres	Me	update order_line set order_id = $1 where order_id in (select id from orders where customer_id = $owner)
+no	Postgres	Me	update orders set quantity = 1 where id = $1
+no	Postgres	Me	update orders set quantity = 1
+no	Postgres	Me	update orders set quantity = i.id from item i where orders.customer_id = $owner
+no	Postgres	Me	update item set name = (select max(note) from orders) where id = 1
+no	Postgres	Me	delete from orders using item where customer_id = $owner
+no	Postgres	Me	delete from orders where customer_id = $owner or true
+no	Postgres	Me	update orders set quantity = (select max(quantity) from orders) where customer_id = $owner
+no	Postgres	Me	select id from order_view
+no	Postgres	Me	select id from lonely
+no	Postgres	Me	select id from agni_sessions
+no	Postgres	Me	select id from pg_user
+no	Postgres	Me	select query_to_xml('select * from orders', true, false, '')
+no	Postgres	Me	select note from openrowset('x')
+no	Postgres	Me	select o.secret_fn from orders o where o.customer_id = $owner
+no	Postgres	Me	select my_fn(id) from item
+no	Postgres	Me	select "my_fn"(id) from item
+no	Postgres	Me	select * into copy from orders where customer_id = $owner
+no	Postgres	Me	merge into orders using item on true
+no	Postgres	Me	select id from orders where customer_id = $owner; delete from orders
+no	Postgres	Me	table orders
+no	Postgres	Me	select id from orders where customer_id = $$x$$
+no	Postgres	Me	select id from orders where note = E'\' or customer_id = $owner
+no	Postgres	Me	select id from orders where customer_id = $owner for update of item nowait or true union select id from orders
+no	Postgres	Me	select id from orders tablesample system (10) where customer_id = $owner
+no	Postgres	Me	select id from only orders where id = 1
+no	Postgres	Me	select distinct from orders
+no	SqlServer	Me	delete from item output deleted.id into orders where id = 1
+no	SqlServer	Me	select id from orders with (nolock) where customer_id = $owner
+no	Postgres	Me	select l.id from order_line l where exists (select count(*) from orders o where o.id = l.order_id and o.customer_id = $owner)
+no	Postgres	Me	select o.id, (select count(*) from order_line l where l.order_id = o.id) as n from orders o
+no	Postgres	Me	select l.id from order_line l where exists (select 1 from item i left join orders o on o.id = l.order_id and o.customer_id = $owner)
+no	Postgres	Me	with mine as (select id from orders) select id from mine
+yes	Postgres	Me	select id from orders where abs(case when note like 's%' then $1 else 1 end) = 1 and customer_id = $owner
+yes	Postgres	Me	select l.id from order_line l join orders o on o.id = l.order_id where l.pieces * 1000000000 > 0 and o.customer_id = $owner
+yes	Postgres	Me	select id, quantity * 2 as double_ from orders where quantity > $1 + 1 and customer_id = $owner
+yes	Postgres	Open	select id from item where price * 2 > $1
+yes	SqlServer	Open	select id from item where cast($1 as text) is null or name = $1
+yes	SqlServer	Me	update orders set quantity = 1 where id = $1 and customer_id = $owner returning id, quantity
+no	Postgres	Me	update orders set quantity = 1 where note like $1 and customer_id = $owner
+no	Postgres	Me	delete from order_line where pieces * 2 > 1 and order_id in (select id from orders where customer_id = $owner)
+no	Postgres	Me	with x as (select id, note from orders) select id from item
+no	Postgres	Me	delete from order_line where item_id = cast($1 as int) and order_id in (select id from orders where customer_id = $owner)
+no	Postgres	Me	update order_line set item_id = 1 where order_id in (select id from orders where customer_id = $owner) and (select i.id from item i where i.id < order_line.pieces) is not null
+no	Postgres	Me	select id from orders where id = $1
+no	Postgres	Me	select id from orders where id = $1 or customer_id = $owner
+no	Postgres	Me	select id from orders where not customer_id = $owner
+no	Postgres	Me	select id from orders where not (customer_id = $owner)
+no	Postgres	Me	select id from orders where customer_id <> $owner
+no	Postgres	Me	select id from orders where customer_id >= $owner
+no	Postgres	Me	select id from orders where customer_id = $owner or 1 = 1
+no	Postgres	Me	select id from orders where (customer_id = $owner or id = $1)
+no	Postgres	Me	select id from orders where note = 'customer_id = $owner'
+no	Postgres	Me	select id from orders where item_id = $owner
+no	Postgres	Me	select id from orders where id = $owner
+no	Postgres	Me	select id from orders where customer_id = customer_id
+no	Postgres	Me	select id from orders where customer_id = $1
+no	Postgres	Me	select id from orders where customer_id = $owner + 1
+no	Postgres	Me	select id from orders where customer_id = $owner is not null
+no	Postgres	Me	select id from orders where customer_id in ($owner, $1)
+no	Postgres	Me	select id from orders where quantity between 0 and customer_id = $owner
+no	Postgres	Me	select id from orders where case when 1 = 1 then 1 = 1 and customer_id = $owner else true end
+no	Postgres	Me	select id from orders where customer_id = $owner = false
+no	Postgres	Me	select id from orders where (customer_id = $owner) is not null
+no	Postgres	Me	select id from orders where -customer_id = $owner
+no	Postgres	Me	select id from orders where customer_id = -$owner
+no	Postgres	Me	select id from orders where coalesce(customer_id = $owner, true)
+no	Postgres	Me	select id from orders where customer_id = $owner % 1 or true
+no	Postgres	Me	select id from orders where id = 1 -- and customer_id = $owner
+no	Postgres	Me	select id from orders where id = 1 /* and customer_id = $owner */
+no	Postgres	Me	select id from orders where customer_id is not distinct from $owner or true
+no	Postgres	Me	select id from orders, item where customer_id = $owner
+yes	Postgres	Me	with mine as (select id from orders where customer_id = $owner) select id from mine
+yes	Postgres	Me	select l.id from order_line l where exists (select 1 from orders o where o.id = l.order_id and o.customer_id = $owner)
+yes	Postgres	Me	insert into order_line (order_id, item_id, pieces) values ((select id from orders where id = $1 and customer_id = $owner), $2, $3)
+yes	Postgres	Me	select id from orders where customer_id in ($owner)
+yes	Postgres	Me	select o.id, (select count(*) from order_line l where l.order_id = o.id) as n from orders o where o.customer_id = $owner
+no	Postgres	Me	select l.id from order_line l where exists (select (select count(o.id)) from orders o where o.id = l.order_id and o.customer_id = $owner)
+no	Postgres	Me	update order_line set pieces = 0 where exists (select (select count(o.id)) from orders o where o.id = order_line.order_id and o.customer_id = $owner)
+no	Postgres	Me	delete from order_line where exists (select (select count(o.id)) from orders o where o.id = order_line.order_id and o.customer_id = $owner)
+no	Postgres	Me	select l.id from order_line l where exists (select (select max(o.note)) from orders o where o.id = l.order_id and o.customer_id = $owner)
+no	Postgres	Me	update order_line set pieces = 0 where exists (select (select max(o.note)) from orders o where o.id = order_line.order_id and o.customer_id = $owner)
+no	Postgres	Me	delete from order_line where exists (select (select max(o.note)) from orders o where o.id = order_line.order_id and o.customer_id = $owner)
