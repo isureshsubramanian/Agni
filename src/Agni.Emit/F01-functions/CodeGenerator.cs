@@ -52,6 +52,11 @@ public static class CodeGenerator
             problems.Add("'main' must be written 'fn main()' or 'fn main() -> Int', with or without 'async'.");
         }
 
+        if (WebEntry.Problem(program) is { } handler)
+        {
+            problems.Add(handler);
+        }
+
         return problems;
     }
 
@@ -116,6 +121,7 @@ public static class CodeGenerator
         var context = new CodeGenContext(program, type.Document!, library.Value, methods, ShownPath) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog, Runtime = runtime, Entries = entries };
         InterfaceWriter.Define(writer, context);
         CodeGenBody.WriteFunctions(context, entries, imports.Value);
+        WebEntry.Write(context, writer, type);
 
         if (program.Main is not { } main)
         {

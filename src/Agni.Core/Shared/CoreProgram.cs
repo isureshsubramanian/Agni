@@ -96,6 +96,8 @@ public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> 
 
     public DatabaseSettings? Database { get; init; }
 
+    public IReadOnlyList<string> Handlers { get; init; } = [];
+
     public IReadOnlyList<CoreDataType> DataTypes { get; init; } = [];
 
     public IReadOnlyList<CoreRangeType> RangeTypes { get; init; } = [];
