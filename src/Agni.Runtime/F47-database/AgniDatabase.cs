@@ -121,7 +121,24 @@ public sealed partial class AgniDatabase
 
     public static async Task<DatabaseOpening> Open(string engine, string description)
     {
-        await Opening.WaitAsync().ConfigureAwait(false);
+        ContainedWork.Continue();
+        CancellationToken stop = ContainedWork.Token;
+        try
+        {
+            DatabaseOpening opening = await OpenOnce(engine, description, stop).ConfigureAwait(false);
+            ContainedWork.Continue();
+            return opening;
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            ContainedWork.Continue();
+            throw;
+        }
+    }
+
+    private static async Task<DatabaseOpening> OpenOnce(string engine, string description, CancellationToken stop)
+    {
+        await Opening.WaitAsync(stop).ConfigureAwait(false);
         try
         {
             if (opened is not null)
@@ -149,7 +166,8 @@ public sealed partial class AgniDatabase
                 return new(null, StructureChanged());
             }
 
-            using var clock = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            using var clock = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            clock.CancelAfter(TimeSpan.FromSeconds(30));
             (DbConnection? connection, DatabaseFailure? failure) = await ConnectForOpen(engine, address, clock.Token).ConfigureAwait(false);
             if (connection is null)
             {
@@ -210,7 +228,7 @@ public sealed partial class AgniDatabase
 
         async Task<bool> Work()
         {
-            using var interrupt = driver.Interrupt(connection, 30, stop);
+            using var interrupt = driver.Interrupt(connection, stop);
             foreach (SavedCommand command in saved.Commands)
             {
                 (DatabaseShape? shape, DatabaseFailure? problem) = await DatabaseStructure.Describe(
@@ -231,8 +249,8 @@ public sealed partial class AgniDatabase
     {
         async Task<DbTransaction> Work()
         {
-            using var interrupt = driver.Interrupt(connection, 30, stop);
-            return await connection.BeginTransactionAsync(stop).ConfigureAwait(false);
+            using var interrupt = driver.Interrupt(connection, stop);
+            return await BusyDatabase.Wait(() => connection.BeginTransactionAsync(stop).AsTask(), stop).ConfigureAwait(false);
         }
 
         return driver.Engine == "sqlite" ? Task.Run(Work) : Work();
@@ -295,7 +313,7 @@ public sealed partial class AgniDatabase
             limit = left < limit ? left : limit;
         }
 
-        using var clock = new CancellationTokenSource();
+        using var clock = CancellationTokenSource.CreateLinkedTokenSource(ContainedWork.Token);
         if (limit <= TimeSpan.Zero)
         {
             clock.Cancel();
@@ -305,13 +323,17 @@ public sealed partial class AgniDatabase
             clock.CancelAfter(limit);
         }
 
+        T answer;
         try
         {
-            return Engine == "sqlite" ? await Task.Run(() => work(clock.Token)).ConfigureAwait(false) : await work(clock.Token).ConfigureAwait(false);
+            answer = Engine == "sqlite" ? await Task.Run(() => work(clock.Token)).ConfigureAwait(false) : await work(clock.Token).ConfigureAwait(false);
         }
         catch (Exception error) when (DatabaseErrors.Known(error))
         {
-            return failure(DatabaseErrors.From(error, clock.Token));
+            answer = failure(DatabaseErrors.From(error, clock.Token));
         }
+
+        ContainedWork.Continue();
+        return answer;
     }
 }

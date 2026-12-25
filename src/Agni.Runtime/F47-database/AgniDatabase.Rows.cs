@@ -6,7 +6,7 @@ public sealed partial class AgniDatabase
 {
     private async Task<DatabaseAnswer> ReadRows(DbCommand command, IReadOnlyList<string> columns, long most, bool changes, CancellationToken stop)
     {
-        await using DbDataReader reader = await command.ExecuteReaderAsync(stop).ConfigureAwait(false);
+        await using DbDataReader reader = await BusyDatabase.Wait(() => command.ExecuteReaderAsync(stop), stop).ConfigureAwait(false);
         var fields = new (string Name, string Type, bool Optional, int Place)[columns.Count];
         var places = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < reader.FieldCount; i++)

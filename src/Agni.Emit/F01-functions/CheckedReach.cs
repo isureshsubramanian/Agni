@@ -56,7 +56,9 @@ internal static class CheckedReach
         return Reach(uncheckedWaysIn, uses, allValues);
     }
 
-    public static IReadOnlySet<string> InCallCycles(CoreProgram program)
+    public static IReadOnlySet<string> InCallCycles(CoreProgram program) => CallCycles.Find(Edges(program));
+
+    public static IReadOnlyDictionary<string, List<string>> Edges(CoreProgram program)
     {
         var edges = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var uses = program.Functions.ToDictionary(static f => f.Name, Collect, StringComparer.Ordinal);
@@ -83,7 +85,7 @@ internal static class CheckedReach
             edges[name] = [.. next.Where(uses.ContainsKey).Distinct(StringComparer.Ordinal)];
         }
 
-        return CallCycles.Find(edges);
+        return edges;
     }
 
     public static IReadOnlySet<string> ReachableFromDotNet(CoreProgram program)

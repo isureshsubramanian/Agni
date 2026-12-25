@@ -44,7 +44,7 @@ internal static class ForeignWrappers
                 string.Join(" ", failed.Problems.Concat(notAbsent.Problems).Concat(toInt32.Problems).Concat(errorKind.Problems)));
         }
 
-        var helpers = new Helpers(exception.Value, library, failed.Value, notAbsent.Value, toInt32.Value, errorKind.Value, data) { Catalog = catalog };
+        var helpers = new Helpers(exception.Value, library, failed.Value, notAbsent.Value, toInt32.Value, errorKind.Value, data) { Catalog = catalog, AnswersRequests = program.Handlers.Count > 0 };
 
         var problems = new List<string>();
         for (int i = 0; i < targets.Count; i++)
@@ -225,6 +225,15 @@ internal static class ForeignWrappers
     private static MethodWriter Write(ClassWriter type, string name, CoreForeignTarget target, MethodTarget method, Helpers helpers)
     {
         CodeGenLibrary library = helpers.Library;
+        bool endsWithRequest = helpers.AnswersRequests && target.Wait != CoreWait.None;
+        CoreWait wait = target.Wait;
+        bool passesCancel = target.PassesNoCancel;
+        if (endsWithRequest && !passesCancel && RequestWaits.CancelOverload(helpers.Catalog!, method, wait) is { } overload)
+        {
+            (method, wait) = overload;
+            passesCancel = true;
+        }
+
         ClrType rawType = CodeGenerator.ClrTypeOf(target.ReturnType);
         ClrType givesBack = CodeGenerator.ClrTypeOf(target.GivesBack);
         var parameters = new List<NamedParameter>();
@@ -292,7 +301,17 @@ internal static class ForeignWrappers
             writer.StoreArgument(i);
         }
 
-        LocalSlot? noCancel = target.PassesNoCancel ? writer.DeclareLocal(helpers.Catalog!.FindType(CancelName).Value, null) : null;
+        LocalSlot? cancel = passesCancel ? writer.DeclareLocal(helpers.Catalog!.FindType(CancelName).Value, null) : null;
+        if (endsWithRequest)
+        {
+            writer.Call(RequestWaits.ContinueMethod(helpers.Catalog!));
+            if (cancel is not null)
+            {
+                writer.Call(RequestWaits.TokenMethod(helpers.Catalog!));
+                writer.StoreLocal(cancel);
+            }
+        }
+
         CodeLabel tryStart = writer.DefineLabel();
         CodeLabel handler = writer.DefineLabel();
         CodeLabel afterTry = writer.DefineLabel();
@@ -326,9 +345,9 @@ internal static class ForeignWrappers
             }
         }
 
-        if (noCancel is not null)
+        if (cancel is not null)
         {
-            writer.LoadLocal(noCancel);
+            writer.LoadLocal(cancel);
         }
 
         if (target.IsConstructor)
@@ -345,7 +364,7 @@ internal static class ForeignWrappers
             : ClrAnswer(target, method.DeclaringType);
         if (target.Wait != CoreWait.None)
         {
-            AsyncCode.WriteWait(writer, helpers.Catalog!, target.Wait, returnsArray ? heldType : answer);
+            AsyncCode.WriteWait(writer, helpers.Catalog!, wait, returnsArray ? heldType : answer, endsWithRequest);
         }
 
         if (raw is not null)
@@ -389,6 +408,11 @@ internal static class ForeignWrappers
         }
 
         writer.MarkLabel(afterTry);
+        if (endsWithRequest)
+        {
+            writer.Call(RequestWaits.ContinueMethod(helpers.Catalog!));
+        }
+
         if (raw is not null && rawType.Equals(ClrType.AgniText))
         {
             writer.LoadLocal(raw);
@@ -464,6 +488,8 @@ internal static class ForeignWrappers
         RuntimeData Data)
     {
         public ReferenceCatalog? Catalog { get; init; }
+
+        public bool AnswersRequests { get; init; }
 
         public DataCaseWriter Case(CoreType type, string caseName) => Data.Case(type, caseName);
     }

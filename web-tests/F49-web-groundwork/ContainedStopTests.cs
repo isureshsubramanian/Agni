@@ -228,66 +228,55 @@ internal static class ContainedStopTests
     [Test]
     private static async Task A_stop_undoes_the_open_transaction(CancellationToken cancellationToken)
     {
-        PretendDatabase provider = new();
-        DatabaseDriver.Use("postgresql", provider);
-        string? before = Environment.GetEnvironmentVariable("DATABASE_URL");
-        Environment.SetEnvironmentVariable("DATABASE_URL", "postgresql://u:p@localhost/db");
-        try
+        PretendDatabase provider = SharedDatabase.Provider;
+        AgniDatabase database = await SharedDatabase.Open().ConfigureAwait(false);
+        foreach (bool hidden in new[] { false, true })
         {
-            DatabaseOpening opening = await AgniDatabase.Open("postgresql", "{\"kind\":\"postgresql\",\"changeRecord\":true,\"commands\":[]}").ConfigureAwait(false);
-            Check.True(!opening.Failed, opening.FailureMessage);
-            foreach (bool hidden in new[] { false, true })
-            {
-                provider.Events.Clear();
-                ContainedStop? stop = await Bounded(ContainedWork.Run(async () =>
-                {
-                    DatabaseOpening begun = await opening.Database.Begin().ConfigureAwait(false);
-                    void Fail() => ProgramStop.Stop(StopKind.AssertFailed, new SourceLocation("a.agni", 1, 1), string.Empty);
-                    if (hidden)
-                    {
-                        Swallow(Fail);
-                    }
-                    else
-                    {
-                        Fail();
-                    }
-
-                    await begun.Database.Save().ConfigureAwait(false);
-                }), cancellationToken).ConfigureAwait(false);
-                Check.Equal(StopKind.AssertFailed, stop?.Kind, "the stop");
-                string events = string.Join(" ", provider.Events);
-                Check.Contains("rollback", events);
-                Check.True(!events.Contains("commit", StringComparison.Ordinal), events);
-                Check.Contains("close", events);
-            }
-
             provider.Events.Clear();
-            var undone = new TaskCompletionSource();
-            Task<ContainedStop?> slow = ContainedWork.Run(async () =>
+            ContainedStop? stop = await Bounded(ContainedWork.Run(async () =>
             {
-                Task<long> failing = AgniParallel.StartAsync<long>(async () =>
+                DatabaseOpening begun = await database.Begin().ConfigureAwait(false);
+                void Fail() => ProgramStop.Stop(StopKind.AssertFailed, new SourceLocation("a.agni", 1, 1), string.Empty);
+                if (hidden)
                 {
-                    await opening.Database.Begin().ConfigureAwait(false);
-                    ProgramStop.Stop(StopKind.AssertFailed, new SourceLocation("a.agni", 1, 1), string.Empty);
-                    return 1;
-                });
-                Task waiting = AgniParallel.StartAsync(() => undone.Task);
-                await Task.WhenAll(failing, waiting).ConfigureAwait(false);
-            });
-            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            while (!provider.Events.Contains("rollback") && !limit.IsCancellationRequested)
-            {
-                await Task.Delay(5, cancellationToken).ConfigureAwait(false);
-            }
+                    Swallow(Fail);
+                }
+                else
+                {
+                    Fail();
+                }
 
-            Check.True(!limit.IsCancellationRequested, "the transaction is undone while another part of the request still works");
-            undone.SetResult();
-            Check.Equal(StopKind.AssertFailed, (await Bounded(slow, cancellationToken).ConfigureAwait(false))?.Kind, "the stop");
+                await begun.Database.Save().ConfigureAwait(false);
+            }), cancellationToken).ConfigureAwait(false);
+            Check.Equal(StopKind.AssertFailed, stop?.Kind, "the stop");
+            string events = string.Join(" ", provider.Events);
+            Check.Contains("rollback", events);
+            Check.True(!events.Contains("commit", StringComparison.Ordinal), events);
+            Check.Contains("close", events);
         }
-        finally
+
+        provider.Events.Clear();
+        var undone = new TaskCompletionSource();
+        Task<ContainedStop?> slow = ContainedWork.Run(async () =>
         {
-            Environment.SetEnvironmentVariable("DATABASE_URL", before);
+            Task<long> failing = AgniParallel.StartAsync<long>(async () =>
+            {
+                await database.Begin().ConfigureAwait(false);
+                ProgramStop.Stop(StopKind.AssertFailed, new SourceLocation("a.agni", 1, 1), string.Empty);
+                return 1;
+            });
+            Task waiting = AgniParallel.StartAsync(() => undone.Task);
+            await Task.WhenAll(failing, waiting).ConfigureAwait(false);
+        });
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (!provider.Events.Contains("rollback") && !limit.IsCancellationRequested)
+        {
+            await Task.Delay(5, cancellationToken).ConfigureAwait(false);
         }
+
+        Check.True(!limit.IsCancellationRequested, "the transaction is undone while another part of the request still works");
+        undone.SetResult();
+        Check.Equal(StopKind.AssertFailed, (await Bounded(slow, cancellationToken).ConfigureAwait(false))?.Kind, "the stop");
     }
 
     [Test]

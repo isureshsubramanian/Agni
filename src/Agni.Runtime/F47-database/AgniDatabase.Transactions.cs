@@ -86,7 +86,7 @@ public sealed partial class AgniDatabase
         try
         {
             await using DbConnection connection = await ConnectWork(session.ReadAddress, stop).ConfigureAwait(false);
-            using var interrupt = session.Driver.Interrupt(connection, seconds, stop);
+            using var interrupt = session.Driver.Interrupt(connection, stop);
             return await Execute(connection, null, command, values, most, reads: true, changes: false, many: false, stop).ConfigureAwait(false);
         }
         finally
@@ -171,19 +171,19 @@ public sealed partial class AgniDatabase
             }
 
             connection = session.TestConnection ?? await ConnectWork(session.WriteAddress, stop).ConfigureAwait(false);
-            using var interrupt = session.Driver.Interrupt(connection, seconds, stop);
+            using var interrupt = session.Driver.Interrupt(connection, stop);
             DbTransaction transaction;
             if (session.Outer is { } outer)
             {
-                await outer.SaveAsync(mark, stop).ConfigureAwait(false);
+                await BusyDatabase.Wait(() => outer.SaveAsync(mark, stop), stop).ConfigureAwait(false);
                 transaction = outer;
             }
             else
             {
-                transaction = await connection.BeginTransactionAsync(stop).ConfigureAwait(false);
+                transaction = await BusyDatabase.Wait(() => connection.BeginTransactionAsync(stop).AsTask(), stop).ConfigureAwait(false);
             }
 
-            Lease lease = new(session, connection, transaction, mark, seconds);
+            Lease lease = new(session, connection, transaction, mark);
             session.SetTestLease(lease);
             taken = true;
             return lease;
@@ -217,7 +217,7 @@ public sealed partial class AgniDatabase
         DatabaseAnswer answer;
         try
         {
-            using var interrupt = session.Driver.Interrupt(lease.Connection, seconds, stop);
+            using var interrupt = session.Driver.Interrupt(lease.Connection, stop);
             bool guarded = !changes && Engine == "postgresql";
             if (guarded)
             {
@@ -361,7 +361,7 @@ public sealed partial class AgniDatabase
         }
     }
 
-    private sealed class Lease(Session session, DbConnection connection, DbTransaction transaction, string mark, int seconds)
+    private sealed class Lease(Session session, DbConnection connection, DbTransaction transaction, string mark)
     {
         private volatile bool closed;
         private DatabaseFailure? failed;
@@ -393,7 +393,7 @@ public sealed partial class AgniDatabase
                 return Failure(NotAllowed());
             }
 
-            if (ContainedWork.Current?.Stop is not null)
+            if (ContainedWork.Current is { Ended: true })
             {
                 MarkFailed(NotAllowed());
             }
@@ -404,15 +404,15 @@ public sealed partial class AgniDatabase
             {
                 if (commit)
                 {
-                    using var interrupt = session.Driver.Interrupt(Connection, seconds, stop);
+                    using var interrupt = session.Driver.Interrupt(Connection, stop);
                     stop.ThrowIfCancellationRequested();
                     if (session.Outer is null)
                     {
-                        await Transaction.CommitAsync(stop).ConfigureAwait(false);
+                        await BusyDatabase.Wait(() => Transaction.CommitAsync(stop), stop).ConfigureAwait(false);
                     }
                     else if (session.Driver.Engine != "sqlserver")
                     {
-                        await Transaction.ReleaseAsync(mark, stop).ConfigureAwait(false);
+                        await BusyDatabase.Wait(() => Transaction.ReleaseAsync(mark, stop), stop).ConfigureAwait(false);
                     }
                 }
                 else

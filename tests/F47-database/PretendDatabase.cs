@@ -15,6 +15,8 @@ internal sealed class PretendDatabase : DbProviderFactory
     internal Func<Execution, DbDataReader> Read { get; set; } = static _ => Rows(["id"], [1L]);
     internal Exception? OpenError { get; set; }
     internal Exception? SaveError { get; set; }
+    internal Action<int> Starting { get; set; } = static _ => { };
+    internal object? Handle { get; set; }
 
     internal sealed record Execution(string Text, object?[] Values, string[] Names, int Timeout, DbTransaction? Transaction);
 
@@ -48,6 +50,8 @@ internal sealed class PretendDatabase : DbProviderFactory
         public override string DataSource => "test";
         public override string ServerVersion => "1";
         public override ConnectionState State => state;
+        public int DefaultTimeout { get; set; } = 30;
+        public object? Handle => owner.Handle;
 
         public override void Open()
         {
@@ -84,6 +88,7 @@ internal sealed class PretendDatabase : DbProviderFactory
 
         protected override DbTransaction BeginDbTransaction(IsolationLevel isolationLevel)
         {
+            owner.Starting(DefaultTimeout);
             owner.Events.Enqueue("begin");
             return new Transaction(owner, this, isolationLevel);
         }

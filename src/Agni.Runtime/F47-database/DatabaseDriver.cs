@@ -255,18 +255,18 @@ public sealed partial class DatabaseDriver
         return parameter;
     }
 
-    internal CancellationTokenRegistration Interrupt(DbConnection connection, int seconds, CancellationToken stop)
+    internal StatementInterrupt? Interrupt(DbConnection connection, CancellationToken stop)
     {
         if (Engine != "sqlite")
         {
-            return default;
+            return null;
         }
 
         Type type = connection.GetType();
-        type.GetProperty("DefaultTimeout")?.SetValue(connection, seconds);
+        type.GetProperty("DefaultTimeout")?.SetValue(connection, BusyDatabase.DriverSeconds);
         if (type.GetProperty("Handle")?.GetValue(connection) is not { } handle)
         {
-            return default;
+            return null;
         }
 
         MethodInfo? interrupt = handle.GetType().Assembly.GetType("SQLitePCL.raw")?.GetMethod("sqlite3_interrupt");
@@ -275,6 +275,6 @@ public sealed partial class DatabaseDriver
             throw DatabaseErrors.Stop("CannotConnect", "Install the SQLite driver with agni add Microsoft.Data.Sqlite.");
         }
 
-        return stop.Register(() => interrupt.Invoke(null, [handle]));
+        return new StatementInterrupt(() => interrupt.Invoke(null, [handle]), stop);
     }
 }

@@ -1,0 +1,11 @@
+foreign "System.Net.WebClient" {
+    type WebClient
+    fn new() -> WebClient
+    async fn DownloadStringTaskAsync(client: WebClient, address: Text) -> Result<Text, ForeignError>
+}
+
+// Waits for a method that cannot be told to stop.
+pub async fn wait(how: Text, address: Text) -> Text {
+    let page = await DownloadStringTaskAsync(new(), address)
+    return "{how} {page}"
+}
