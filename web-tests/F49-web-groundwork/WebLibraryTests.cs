@@ -94,7 +94,7 @@ internal static class WebLibraryTests
             Check.Equal(0, plain.ExitCode, plain.Output + plain.Error);
             string built = Path.Combine(folder, "bin");
             string[] names = [.. Directory.GetFiles(baseline).Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal)];
-            Check.SameItems(names, Directory.GetFiles(built).Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal), "non-web files");
+            Check.SameItems([.. names.Append("main.bom.json").Order(StringComparer.Ordinal)], Directory.GetFiles(built).Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal), "non-web files");
             foreach (string name in names)
             {
                 byte[] original = await File.ReadAllBytesAsync(Path.Combine(baseline, name), cancellationToken).ConfigureAwait(false);
@@ -105,7 +105,7 @@ internal static class WebLibraryTests
             await File.WriteAllTextAsync(settings, "[web]", cancellationToken).ConfigureAwait(false);
             ProcessResult web = await CliAsync(folder, ["build", source], cancellationToken).ConfigureAwait(false);
             Check.Equal(0, web.ExitCode, web.Output + web.Error);
-            Check.SameItems(names.Append("Agni.Web.dll").Order(StringComparer.Ordinal), Directory.GetFiles(built).Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal), "web files");
+            Check.SameItems([.. names.Concat(["Agni.Web.dll", "main.bom.json"]).Order(StringComparer.Ordinal)], Directory.GetFiles(built).Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal), "web files");
             using JsonDocument config = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(built, "main.runtimeconfig.json"), cancellationToken).ConfigureAwait(false));
             Check.True(config.RootElement.GetProperty("runtimeOptions").GetProperty("frameworks").EnumerateArray()
                 .Select(static framework => framework.GetProperty("name").GetString())

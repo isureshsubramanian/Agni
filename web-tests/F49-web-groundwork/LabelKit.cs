@@ -9,6 +9,7 @@ using Agni.Semantics;
 using Agni.SpecQuality;
 using Agni.Syntax;
 using Agni.TestRunner;
+using Agni.Tests.NugetBuild;
 
 namespace Agni.Web.Tests.Groundwork;
 
@@ -91,6 +92,8 @@ internal sealed class LabelKit : IDisposable
         {
             await RemoveLabelsAsync(archive, cancellationToken).ConfigureAwait(false);
         }
+
+        await PackageApprovals.WriteAsync(Folder, cancellationToken).ConfigureAwait(false);
     }
 
     public void Dispose()
