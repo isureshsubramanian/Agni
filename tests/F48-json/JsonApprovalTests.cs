@@ -16,6 +16,10 @@ internal static class JsonApprovalTests
 
     private const string Used = "\nfn read(text: Text) -> Result<Order, JsonError> {\n    return from_json(text)\n}\n";
 
+    private const string Plain = "pub record R {\n    a: Int\n}\n";
+
+    private const string Used2 = "\nfn write(r: R) -> Result<Text, JsonError> {\n    return to_json(r)\n}\n";
+
     [Test]
     private static Task Approved_json_names_are_watched(CancellationToken cancellationToken)
     {
@@ -30,10 +34,15 @@ internal static class JsonApprovalTests
             ("no longer a text", Approved, Approved.Replace(" as text", string.Empty, StringComparison.Ordinal), ["\"orderId\" as text is gone; \"orderId\" is new"]),
             ("a field with its usual name", Approved, Approved.Replace("note:", "remark:", StringComparison.Ordinal), ["\"note\" is gone; \"remark\" is new", "@remark"]),
             ("a new field", Approved, Approved.Replace("    note: Text?\n", "    note: Text?\n    more: Int\n", StringComparison.Ordinal), ["\"more\" is new"]),
-            ("a case", Approved, Approved.Replace("\"cash\"", "\"money\"", StringComparison.Ordinal), ["JSON names of Pay changed", "\"cash\" is gone; \"money\" is new"]),
+            ("a case", Approved, Approved.Replace("\"cash\"", "\"money\"", StringComparison.Ordinal), ["JSON names of Pay changed", "case \"cash\" is gone; case \"money\" is new"]),
             ("a field of a case", Approved, Approved.Replace("last: Text", "last: Text json \"lastFour\"", StringComparison.Ordinal), ["\"last\" in \"card\" is gone; \"lastFour\" in \"card\" is new"]),
             ("a choice that gets its first field", "pub choice Way { Slow, Fast json \"fast\" }\n", "pub choice Way { Slow(days: Int), Fast json \"fast\" }\n", ["\"kind\" is new; \"days\" in \"Slow\" is new"]),
-            ("the type is gone", Approved, Order.Replace("pub record Order", "record Order", StringComparison.Ordinal) + Used, ["approved JSON of Order"]),
+            ("the type is gone", Approved, Order.Replace("pub record Order", "record Order", StringComparison.Ordinal) + Used, ["The approved JSON names of Order (\"orderId\" as text, \"note\") are not watched any more", "is not pub any more"]),
+            ("no JSON call uses the type any more", Plain + Used2, Plain, ["The approved JSON names of R (\"a\") are not watched any more", "is not used with JSON in this file any more"]),
+            ("the last mark is gone", "pub record R {\n    a: Int json \"b\"\n}\n", Plain, ["\"b\" is gone; \"a\" is new"]),
+            ("a record that becomes a plain choice", "pub record F {\n    on: Bool\n    off: Bool\n}\n" + Used2.Replace("R)", "F)", StringComparison.Ordinal), "pub choice F { On json \"on\", Off json \"off\" }\n" + Used2.Replace("R)", "F)", StringComparison.Ordinal), ["\"on\" is gone", "case \"on\" is new"]),
+            ("a mark that repeats the Agni name", "pub record R {\n    a: Int json \"a\"\n}\n", "pub record R {\n    b: Int\n}\n", ["\"a\" is gone; \"b\" is new"]),
+            ("a record without fields", Approved, Approved + "\npub record Empty {}\n" + Used2.Replace("R)", "Empty)", StringComparison.Ordinal), ["JSON names of Empty (no names) are not approved yet"]),
             ("a new type", Approved, Approved + "\npub record More {\n    a: Int json \"b\"\n}\n", ["JSON names of More (\"b\") are not approved yet"]),
             ("a type that is not pub", "record A {\n    a: Int json \"b\"\n}\n", "record A {\n    a: Int json \"c\"\n}\n", []),
             ("a type without JSON", "pub record A {\n    a: Int\n}\n", "pub record A {\n    b: Int\n}\n", []),
@@ -93,10 +102,24 @@ internal static class JsonApprovalTests
         Check.Equal(1, audit.ExitCode, audit.Output + audit.Error);
         Check.Contains("JSON names of types.Order changed", audit.Output);
 
+        string item = await kit.WriteAsync("item.agni", "use types\n\npub record Item {\n    id: Int json \"itemId\"\n}\n", cancellationToken).ConfigureAwait(false);
+        _ = await kit.AgniAsync(cancellationToken, "contracts", item, "--approve").ConfigureAwait(false);
+        await File.WriteAllTextAsync(item, "pub record Item {\n    id: Int json \"other\"\n}\n", cancellationToken).ConfigureAwait(false);
+        await File.WriteAllTextAsync(main, "use item\n" + await File.ReadAllTextAsync(main, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+        Check.Contains("item.agni: The JSON names of Item changed", (await kit.AgniAsync(cancellationToken, "audit", main).ConfigureAwait(false)).Output);
+        _ = await kit.AgniAsync(cancellationToken, "contracts", item, "--approve").ConfigureAwait(false);
+
         ProcessResult again = await kit.AgniAsync(cancellationToken, "contracts", main, "--approve").ConfigureAwait(false);
         Check.Contains("changed JSON names of types.Order: \"orderId\" as text is gone; \"id\" as text is new", again.Output);
         Check.DoesNotContain("AGNI3049", (await kit.AgniAsync(cancellationToken, "check", main).ConfigureAwait(false)).Error);
         Check.Equal(0, (await kit.AgniAsync(cancellationToken, "audit", main).ConfigureAwait(false)).ExitCode, "nothing waits after the approval");
+        await File.WriteAllTextAsync(main, "fn main() {}\n", cancellationToken).ConfigureAwait(false);
+        Check.Contains("removed JSON names of types.Order: \"id\" as text, \"note\"", (await kit.AgniAsync(cancellationToken, "contracts", main, "--approve").ConfigureAwait(false)).Output);
+
+        string own = await kit.WriteAsync("own.agni", Plain + Used2, cancellationToken).ConfigureAwait(false);
+        _ = await kit.AgniAsync(cancellationToken, "contracts", own, "--approve").ConfigureAwait(false);
+        await File.WriteAllTextAsync(own, Plain, cancellationToken).ConfigureAwait(false);
+        Check.Contains("removed JSON names of R: \"a\"", (await kit.AgniAsync(cancellationToken, "contracts", own, "--approve").ConfigureAwait(false)).Output);
     }
 
     private static IReadOnlyList<Diagnostic> Compared(string baseline, string now)

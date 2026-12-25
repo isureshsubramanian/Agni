@@ -116,7 +116,7 @@ internal static class AuditCommand
             status = "waiting";
             code = ExitCodes.Failures;
             header = (header.Length == 0 || baseline?.Flags.Count == 0 && baseline.AssistReview.Count == 0 ? string.Empty : header + "\n")
-                + string.Join("\n", warnings.Select(static d => d.Message));
+                + string.Join("\n", warnings.Select(d => d.Location.File == checkedProgram.EntryFile.Tree.File ? d.Message : ShownPaths.Diagnostic(d.Location.File.Path) + ": " + d.Message));
         }
 
         Diagnostic[] approvalErrors = [.. errors.Where(static d => d.Severity == Severity.Error)];

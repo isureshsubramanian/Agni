@@ -14,19 +14,20 @@ internal static class JsonApprovals
     {
         foreach ((SheetJsonType? now, BaselineJsonType? before) in Matched(sheet, baseline))
         {
-            if (now is null)
+            if (before is not null && now is not { IsInJson: true } && (now is null || Changes(now, before) is null))
             {
                 diagnostics.Add(new Diagnostic(DiagnosticCodes.JsonNamesNotApproved.Code, Severity.Warning,
-                    $"The approved JSON of {before!.Name} ({JsonNameSheet.Shown(before.Names)}) is no longer in this file. Programs that send or read this JSON may stop working. {Advice}",
+                    $"The approved JSON names of {JsonNameSheet.Shown([before.Name])} ({JsonNameSheet.Shown(before.Names)}) are not watched any more: the type is gone, is not pub any more, or is not used with JSON in this file any more. "
+                    + "Put it back, or ask a person to approve the file again with contracts --approve.",
                     new SourceLocation(file, new TextSpan(0, 0))) { HasPosition = false });
             }
-            else if (before is null)
+            else if (now is not null && before is null)
             {
                 diagnostics.Add(new Diagnostic(DiagnosticCodes.JsonNamesNotApproved.Code, Severity.Warning,
                     $"The JSON names of {now.Name} ({now.Shown}) are not approved yet. Ask a person to approve the file with contracts --approve.",
                     new SourceLocation(file, now.Span)));
             }
-            else if (Changes(now, before) is { } changes)
+            else if (now is not null && before is not null && Changes(now, before) is { } changes)
             {
                 TextSpan span = now.Names.FirstOrDefault(name => !before.Names.Contains(name.Text, StringComparer.Ordinal))?.Span ?? now.Span;
                 diagnostics.Add(new Diagnostic(DiagnosticCodes.JsonNamesNotApproved.Code, Severity.Warning,
@@ -40,9 +41,9 @@ internal static class JsonApprovals
     {
         foreach ((SheetJsonType? now, BaselineJsonType? before) in Matched(sheet, old))
         {
-            if (now is null)
+            if (now is not { IsInJson: true })
             {
-                lines.Add($"removed JSON names of {before!.Name}: {JsonNameSheet.Shown(before.Names)}");
+                lines.Add($"removed JSON names of {JsonNameSheet.Shown([before!.Name])}: {JsonNameSheet.Shown(before.Names)}");
             }
             else if (before is null)
             {

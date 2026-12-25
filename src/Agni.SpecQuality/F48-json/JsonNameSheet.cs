@@ -56,11 +56,12 @@ public static class JsonNameSheet
 
         string? ModuleOf(DataTypeSymbol data) =>
             data.Declaration is { } declaration && program?.FileOf(declaration) is { ModuleName: { } module } owner && !ReferenceEquals(owner, file)
-                ? PackageContractModule.WithoutMark(module)
+                ? PackageContractModule.WithoutMark(module) is var plain && plain == module ? module : "package " + plain
                 : null;
     }
 
-    public static string Shown(IEnumerable<string> names) => DatabaseSheet.Shown(string.Join(", ", names));
+    public static string Shown(IEnumerable<string> names) =>
+        string.Join(", ", names) is { Length: > 0 } text ? DatabaseSheet.Shown(text) : "no names";
 
     internal static void WriteText(StringBuilder text, IReadOnlyList<SheetJsonType> types)
     {
@@ -106,7 +107,7 @@ public static class JsonNameSheet
     private static bool IsPublicData(DataTypeSymbol data) => data is { IsPublic: true, IsBuiltIn: false, IsKeeper: false };
 
     private static bool HasMark(DataTypeSymbol data) =>
-        data.Cases.Any(made => made.JsonName != made.Name || made.Fields.Any(static f => f.JsonName != f.Name || f.IsJsonText));
+        data.Cases.Any(made => made.HasJsonMark || made.Fields.Any(static f => f.HasJsonMark));
 
     private static SheetJsonType Describe(DataTypeSymbol data, string? module, TextSpan span, bool isInJson)
     {
@@ -122,7 +123,7 @@ public static class JsonNameSheet
             string inside = string.Empty;
             if (data.IsChoice)
             {
-                names.Add(new SheetJsonName(Quoted(made.JsonName), At(made.NameSpan)));
+                names.Add(new SheetJsonName("case " + Quoted(made.JsonName), At(made.NameSpan)));
                 inside = " in " + Quoted(made.JsonName);
             }
 
