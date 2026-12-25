@@ -59,6 +59,8 @@ public sealed class CheckedFile
 
     public DatabaseSettings? DatabaseSettings { get; init; }
 
+    public IReadOnlyList<CheckedRoute> Routes { get; init; } = [];
+
     public string? ModuleName { get; internal set; }
 
     internal PackageContractModule? PackageContract { get; set; }

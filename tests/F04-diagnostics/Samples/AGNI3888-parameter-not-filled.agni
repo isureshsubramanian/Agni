@@ -1,0 +1,5 @@
+// Gives some items.
+get "/items" access public
+fn items(count: Int) -> Int {
+    return count
+}

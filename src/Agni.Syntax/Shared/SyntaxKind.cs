@@ -102,4 +102,11 @@ public enum SyntaxKind
     SqlExpression,
     TransactionExpression,
     JsonMark,
+
+    RouteLine,
+    RouteAccess,
+    RouteNeeds,
+    RouteLimits,
+    RouteLimit,
+    ParameterSource,
 }

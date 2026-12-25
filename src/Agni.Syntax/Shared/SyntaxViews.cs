@@ -197,7 +197,7 @@ public readonly record struct ParameterSyntax
 
     public SyntaxToken Name => Node.ChildTokens().First(t => t.Kind is TokenKind.Name or TokenKind.TypeName);
 
-    public SyntaxNode Type => SyntaxFacts.NodeAt(Node, -1);
+    public SyntaxNode Type => SyntaxFacts.NodeAt(Node, Node.Children[^1] is SyntaxNode { Kind: SyntaxKind.ParameterSource } ? -2 : -1);
 }
 
 public readonly record struct TypeSyntax

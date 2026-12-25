@@ -261,7 +261,7 @@ internal sealed partial class FileChecker
         }
 
         SourceFile source = module.Tree.File;
-        var insertion = new SourceLocation(source, new TextSpan(declaration.Declaration!.FirstToken.Span.Start, 0));
+        var insertion = new SourceLocation(source, new TextSpan(RouteLineSyntax.AfterRoute(declaration.Declaration!), 0));
         Report(DiagnosticCodes.ModuleMemberPrivate, token.Span, $"'{moduleName}.{(owner is null ? string.Empty : owner + ".")}{symbol.Name}' is private.",
             [new RelatedLocation(new SourceLocation(source, declaration.NameSpan), "declared here")],
             [new SuggestedFix($"Add 'pub' to '{declaration.Name}' in {Path.GetFileName(source.Path)}"

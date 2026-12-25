@@ -227,7 +227,7 @@ public static class SheetBuilder
             reading,
             nameToken.Span)
         {
-            ApprovalIntent = publicInterfaceMember || node.Kind == SyntaxKind.FunctionDeclaration && new FunctionSyntax(node).IsPublic
+            ApprovalIntent = publicInterfaceMember || node.Kind == SyntaxKind.FunctionDeclaration && (new FunctionSyntax(node).IsPublic || RouteLineSyntax.Of(node) is not null)
                 ? string.Join(' ', intent.SelectMany(static line => line[CommentStart.Length..]
                     .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))
                 : null,

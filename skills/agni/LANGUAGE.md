@@ -235,7 +235,7 @@ async fn rename(db: Database, id: Int, name: Text) -> Result<Item?, DbError> {
 
 ## JSON
 
-`from_json(text)` reads a JSON text into a declared type and gives a `Result<T, JsonError>`; `to_json(value)` writes one and gives a `Result<Text, JsonError>`. `json "itemId"` after a field gives it another name in JSON. The rules are in the [JSON guide](JSON.md#call-it). The types `Secret`, `Email`, `Date`, `Moment`, `FilePath`, `HeaderValue`, `SitePath` and `WebAddress` hold a text that was checked; see the [web guide](WEB.md#checked-values-secret-email-date-and-friends).
+`from_json(text)` reads a JSON text into a declared type and gives a `Result<T, JsonError>`; `to_json(value)` writes one and gives a `Result<Text, JsonError>`. `json "itemId"` after a field gives it another name in JSON. The rules are in the [JSON guide](JSON.md#call-it). The types `Secret`, `Email`, `Date`, `Moment`, `FilePath`, `HeaderValue`, `SitePath` and `WebAddress` hold a text that was checked; see the [web guide](WEB.md#checked-values-secret-email-date-and-friends). In a program with `[web]`, a route line such as `get "/items/{id}" access public` stands directly above a function; see [routes](WEB.md#write-a-route).
 
 ## Absent values and failures: `T?` and `Result`
 

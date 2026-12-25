@@ -19,6 +19,14 @@ public static class ForeignCheck
     internal static async Task<CheckedFile> CheckAsync(SyntaxTree tree, TargetProfile profile, string dotnetRoot,
         PackageLibrarySet libraries, CancellationToken cancellationToken, DatabaseSettings? database = null)
     {
+        CheckedFile file = await CheckBindingsAsync(tree, profile, dotnetRoot, libraries, database, cancellationToken).ConfigureAwait(false);
+        RouteRules.Check(file, profile.IsWeb);
+        return file;
+    }
+
+    private static async Task<CheckedFile> CheckBindingsAsync(SyntaxTree tree, TargetProfile profile, string dotnetRoot,
+        PackageLibrarySet libraries, DatabaseSettings? database, CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(profile);
         if (!HasBindings(tree))

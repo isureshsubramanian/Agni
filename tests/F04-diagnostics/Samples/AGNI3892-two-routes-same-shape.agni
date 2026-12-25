@@ -1,0 +1,11 @@
+// Gives one item by number.
+get "/items/{id}" access public
+fn by_number(id: Int) -> Int {
+    return id
+}
+
+// Gives one item by name.
+get "/items/{name}" access public
+fn by_name(name: Text) -> Text {
+    return name
+}

@@ -1,0 +1,5 @@
+// Gives one item.
+get "/items/{id}" access public
+fn item(id: Int?) -> Int {
+    return 3
+}

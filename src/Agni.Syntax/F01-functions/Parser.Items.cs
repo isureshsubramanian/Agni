@@ -94,7 +94,11 @@ public sealed partial class Parser
         string message = $"Expected a declaration such as 'fn' or 'test' here; found {DescribeCurrent()}.";
         SuggestedFix? fix = null;
         IReadOnlyList<RelatedLocation>? related = null;
-        if (Kind is TokenKind.Name or TokenKind.TypeName && CloseWord(TextOf(Current), DeclarationWords) is { } word)
+        if (NearRouteHint() is { } hint)
+        {
+            message += hint;
+        }
+        else if (Kind is TokenKind.Name or TokenKind.TypeName && CloseWord(TextOf(Current), DeclarationWords) is { } word)
         {
             message += $" Did you mean '{word}'?";
             fix = new SuggestedFix($"Write '{word}'", [new TextEdit(new SourceLocation(_file, Current.Span), word)], false);
@@ -247,6 +251,7 @@ public sealed partial class Parser
 
     private bool IsItemStart() => Kind switch
     {
+        TokenKind.Name => IsRouteStart(),
         TokenKind.FnKeyword => PeekKind(1) != TokenKind.OpenParen,
         TokenKind.PubKeyword or TokenKind.TestKeyword or TokenKind.AsyncKeyword
             or TokenKind.RecordKeyword or TokenKind.ChoiceKeyword or TokenKind.InterfaceKeyword or TokenKind.TypeKeyword
@@ -341,6 +346,11 @@ public sealed partial class Parser
 
     private SyntaxNode ParseItem()
     {
+        if (IsRouteStart())
+        {
+            return ParseRoutedFunction();
+        }
+
         SyntaxToken? pub = TakeIf(TokenKind.PubKeyword);
         switch (Kind)
         {
@@ -900,6 +910,7 @@ public sealed partial class Parser
 
         children.Add(Expect(TokenKind.Colon));
         children.Add(ParseType());
+        ParseParameterSource(children);
         return new SyntaxNode(SyntaxKind.Parameter, children);
     }
 

@@ -136,6 +136,15 @@ public static class AgniCompiler
         PackageLibrarySet libraries, CancellationToken cancellationToken, IReadOnlyList<PackageContractModule>? contracts = null,
         IReadOnlyDictionary<string, string>? sources = null, DatabaseSettings? databaseSettings = null)
     {
+        CheckedProgram program = await LoadWithBindingsAsync(entry, profile, dotnetRoot, libraries, contracts, sources, databaseSettings, cancellationToken).ConfigureAwait(false);
+        RouteRules.Check(program, profile.IsWeb);
+        return program;
+    }
+
+    private static async Task<CheckedProgram> LoadWithBindingsAsync(SourceFile entry, TargetProfile profile, string dotnetRoot,
+        PackageLibrarySet libraries, IReadOnlyList<PackageContractModule>? contracts,
+        IReadOnlyDictionary<string, string>? sources, DatabaseSettings? databaseSettings, CancellationToken cancellationToken)
+    {
         CheckedProgram program = await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, contracts: contracts, sources: sources, database: databaseSettings, isWeb: profile.IsWeb).ConfigureAwait(false);
         if (!program.Files.Values.Any(file => ForeignCheck.HasBindings(file.Tree)))
         {

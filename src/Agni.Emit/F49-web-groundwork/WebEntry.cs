@@ -51,6 +51,7 @@ internal static class WebEntry
         ClrType call = Found(catalog.FindType(CallName));
         ClrType task = AsyncCode.TaskOf(catalog, ClrType.Void);
         ClassWriter type = writer.DefineStaticClass(writer.RootNamespace, ClassName, main.Document!);
+        RouteTableWriter.Write(context, type);
         var routes = new List<MethodWriter>();
         foreach (string name in program.Handlers)
         {

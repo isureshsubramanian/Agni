@@ -1,0 +1,5 @@
+// Says hello.
+get "/hello" access signed_in with seconds: 5 needs fresh
+fn hello() -> Text {
+    return "hello"
+}

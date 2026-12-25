@@ -1,5 +1,73 @@
 # Web programs
 
+## Write a route
+
+In a program whose `agni.toml` has a `[web]` part, a route line on the line directly above a function, below its intent comment, says which requests the function answers. How requests reach the program is not built yet; today the compiler checks the routes and writes them into the program as a table.
+
+```agni
+pub record Item {
+    name: Text
+}
+
+pub record ContactForm {
+    text: Text
+}
+
+choice Role {
+    Manager
+    Staff
+}
+
+choice Feed {
+    StockFeed
+}
+
+// Gives one item.
+get "/items/{id}" access public
+fn get_item(id: Int) -> Item {
+    return Item(name: "tea")
+}
+
+// Finds items by a word.
+get "/items?word={word}" access public with rows: 200
+fn find_items(word: Text?) -> Int {
+    return 0
+}
+
+// Takes an item out of the shop.
+delete "/items/{id}" access Manager needs fresh, device
+fn remove_item(id: Int) -> Int {
+    return id
+}
+
+// Changes the stock of an item.
+put "/items/{id}/stock" access Staff or key StockFeed
+fn set_stock(id: Int, item: Item) -> Int {
+    return id
+}
+
+// Takes a message from a visitor.
+post "/contact" access public with per_minute: 10
+fn contact(body: ContactForm form, language: Text? header "Accept-Language") -> Int {
+    return 1
+}
+```
+
+### Rules of a route line
+
+- The method is `get`, `post`, `put` or `delete`. `access` comes next and is always written; then `needs`, then `with`, in this order (`AGNI3881`). These words are special only there: `get`, `form` and `access` stay free as names. A function answers one route.
+- The address starts with `/`; its pieces are fixed words of `a`-`z`, `0`-`9` and `-_.~`, or exactly one `{name}`. After `?` stand pairs `name={parameter}` joined by `&`. No empty piece, no `/` at the end (except `/` alone), no `.` or `..` (`AGNI3882`). Addresses below `/account` and `/health` belong to the framework (`AGNI3883`); a route that starts with `{name}` never gets them.
+- Every `{name}` fills the parameter of that name (`AGNI3887`). A parameter marked `header "Name"` comes from that request header, an unmarked record is the body as JSON, a record marked `form` is the body sent as a form and has only plain values as fields, and `Database` is handed over. Any other parameter is an error (`AGNI3888`).
+- Path, query and header values are `Int`, `Float`, `Bool`, `Text`, range types or choices without fields. A path value is never optional; a query or header value written `T?` may be missing, and a missing one that is not `T?` is refused with status 400 (`AGNI3889`).
+- A route has at most one body; `get` and `delete` have none (`AGNI3890`).
+- `access public` stands alone. Otherwise `signed_in`, roles (cases without fields of one choice, the same for all routes) and `key Name` (a case of another choice) are joined by `or` (`AGNI3884`). When two choices the file can see both have a case of that name, rename one. `needs fresh` and `needs device` only where every caller is a signed-in person (`AGNI3885`).
+- `with` sets `body:` in bytes (usually 1_048_576, at most 104_857_600), `seconds:` (30, at most 300), `rows:` (50, at most 1000) and `per_minute:` (300, at most 6000), each once (`AGNI3886`).
+- A route function counts as `pub`: it needs an intent line (`AGNI3080`), and its range rules and `requires` are checked each time a request comes in, even when they are proved inside the program. It is not generic, a sequence or a lemma, has no `mut` parameters and no function values as parameters (`AGNI3891`).
+- Two routes with the same method and the same address shape, such as `/items/{id}` and `/items/{name}`, are refused (`AGNI3892`). A fixed word wins over `{name}` wherever the routes stand in the file: the matcher goes piece by piece from the left, fixed words first. A request that writes a fixed word with percent codes, such as `/items/n%65w`, finds nothing.
+- Routes stand in any file of a program with `[web]`; a library, a `.proof.agni` file or a program without it has none (`AGNI3893`). `form` and `header` belong only to route functions (`AGNI3894`).
+
+What each code means and how to fix it is in [ERRORS.md](ERRORS.md#web-routes).
+
 ## Checked values: `Secret`, `Email`, `Date` and friends
 
 These types work in every program, not only in web programs. A text is checked once, when it enters

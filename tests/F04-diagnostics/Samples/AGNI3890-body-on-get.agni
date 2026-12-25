@@ -1,0 +1,9 @@
+pub record Filter {
+    word: Text
+}
+
+// Finds items.
+get "/items" access public
+fn find(filter: Filter) -> Text {
+    return filter.word
+}
