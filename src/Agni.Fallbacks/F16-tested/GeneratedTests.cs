@@ -25,6 +25,8 @@ public sealed record GeneratedTestOptions
 
     public const int DiscardFactor = 10;
 
+    public Func<IReadOnlyList<GeneratedFunctionReport>, Task>? FirstRoundDone { get; init; }
+
     public const long DefaultStepBudget = 1_000_000;
 
     public const int MaxShrinkTries = 2_000;
@@ -55,6 +57,10 @@ public sealed record GeneratedFunctionReport(
     public int PackageSkipped { get; init; }
 
     public int DepthSkipped { get; init; }
+
+    public int? InputsWithJsonError { get; init; }
+
+    public string JsonErrorNote { get; init; } = string.Empty;
 
     public IReadOnlyList<GeneratedInput> FailingInput { get; init; } = [];
 
@@ -128,26 +134,82 @@ public static partial class GeneratedTests
         VerificationReport? verified = null;
         async Task<VerificationReport> VerifyProgramAsync() =>
             verified ??= await Diagnostics.DeepWork.RunAsync(() => Verifier.Verify(program, cancellationToken), cancellationToken).ConfigureAwait(false);
+        var again = new List<(int At, CoreFunction Function, CoreFunction? Simple, ulong Seed)>();
+        void Note(CoreFunction function, CoreFunction? simple, ulong seed)
+        {
+            if (reports[^1].Outcome is GeneratedOutcome.Tested or GeneratedOutcome.NotTested && function.Parameters.Any(p => JsonNeeds.Of(program).CanHoldError(p.Type)))
+            {
+                again.Add((reports.Count - 1, function, simple, seed));
+            }
+        }
+
         foreach (CoreFunction function in Candidates(program))
         {
             if (HasGeneratedChecks(program, function))
             {
                 string name = program.NameInFile(function);
                 starting?.Invoke(name);
-                reports.Add(await TestAsync(program, function, null, options, unchecked(options.Seed ^ NameSeed(name)), reach, VerifyProgramAsync, cancellationToken).ConfigureAwait(false)
+                reports.Add(await TestAsync(program, function, null, options, unchecked(options.Seed ^ NameSeed(name)), reach, VerifyProgramAsync, null, cancellationToken).ConfigureAwait(false)
                     with { Target = function.Name });
+                Note(function, null, unchecked(options.Seed ^ NameSeed(name)));
             }
 
             if (TwinPromises.SimpleOf(program, function) is { } simple)
             {
                 starting?.Invoke(function.Name);
-                reports.Add(await TestAsync(program, function, simple, options, unchecked(options.Seed ^ NameSeed(function.Name)), reach, VerifyProgramAsync, cancellationToken).ConfigureAwait(false)
+                reports.Add(await TestAsync(program, function, simple, options, unchecked(options.Seed ^ NameSeed(function.Name)), reach, VerifyProgramAsync, null, cancellationToken).ConfigureAwait(false)
                     with { Target = function.Name });
+                Note(function, simple, unchecked(options.Seed ^ NameSeed(function.Name)));
+            }
+        }
+
+        if (again.Count > 0 && options.FirstRoundDone is { } done)
+        {
+            await done(reports).ConfigureAwait(false);
+        }
+
+        for (int i = 0; i < again.Count; i++)
+        {
+            (int at, CoreFunction function, CoreFunction? simple, ulong seed) = again[i];
+            try
+            {
+                starting?.Invoke(simple is null ? program.NameInFile(function) : function.Name);
+                RealErrors errors = await RealErrors.ForAsync(program, cancellationToken).ConfigureAwait(false);
+                if (errors.Errors.Count == 0)
+                {
+                    reports[at] = reports[at] with { InputsWithJsonError = 0, JsonErrorNote = "no JsonError could be made with this version of .NET" };
+                    continue;
+                }
+
+                GeneratedFunctionReport second = await TestAsync(program, function, simple, options, unchecked(seed + 1), reach, VerifyProgramAsync, errors, cancellationToken).ConfigureAwait(false);
+                reports[at] = Together(reports[at], second with { Target = function.Name });
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                foreach ((int late, _, _, _) in again.Skip(i))
+                {
+                    reports[late] = reports[late] with { InputsWithJsonError = 0, JsonErrorNote = "the time limit ran out" };
+                }
+
+                break;
             }
         }
 
         return new GeneratedReport(options.Seed, options.Inputs, reports);
     }
+
+    private static GeneratedFunctionReport Together(GeneratedFunctionReport first, GeneratedFunctionReport second) => (first.Outcome, second.Outcome) switch
+    {
+        (GeneratedOutcome.Tested, GeneratedOutcome.Tested) => second with
+        {
+            InputsTried = first.InputsTried + second.InputsTried,
+            InputsSkipped = first.InputsSkipped + second.InputsSkipped,
+            PackageSkipped = first.PackageSkipped + second.PackageSkipped,
+            DepthSkipped = first.DepthSkipped + second.DepthSkipped,
+        },
+        (GeneratedOutcome.Tested, GeneratedOutcome.NotTested) => first with { InputsWithJsonError = 0, JsonErrorNote = second.Reason },
+        _ => second,
+    };
 
     private static ulong NameSeed(string name)
     {
@@ -161,7 +223,7 @@ public static partial class GeneratedTests
     }
 
     private static async Task<GeneratedFunctionReport> TestAsync(
-        CoreProgram program, CoreFunction function, CoreFunction? simple, GeneratedTestOptions options, ulong seed, ForeignReach reach, Func<Task<VerificationReport>> verifyProgram, CancellationToken cancellationToken)
+        CoreProgram program, CoreFunction function, CoreFunction? simple, GeneratedTestOptions options, ulong seed, ForeignReach reach, Func<Task<VerificationReport>> verifyProgram, RealErrors? errors, CancellationToken cancellationToken)
     {
         string[] promises = simple is null ? [.. function.Promises.Concat(function.InheritedPromises).Select(static p => p.Text)]
             : ["same answers as " + simple.Name];
@@ -199,20 +261,21 @@ public static partial class GeneratedTests
 
         foreach (CoreLocal parameter in function.Parameters)
         {
-            if (ValueMaker.Unsupported(parameter.Type, program) is { } why)
+            if (ValueMaker.Unsupported(parameter.Type, program, errors is not null) is { } why)
             {
                 return Skip(why);
             }
         }
 
         var random = new SplitMix(seed);
-        var maker = new ValueMaker(program, random) { WrittenNumbers = WrittenNumbers(program, function) };
+        var maker = new ValueMaker(program, random) { Errors = errors, WrittenNumbers = WrittenNumbers(program, function) };
         bool hasRangeMembers = maker.HasRangeMembers(function);
         var limits = new CoreRunLimits { StepBudget = options.StepBudget, MainCalled = options.MainCalled };
         CorePromise[] requires = [.. function.Promises.Concat(function.InheritedPromises).Where(static p => p.Kind == CorePromiseKind.Requires)];
         string inputRules = requires.Length > 0 ? "its requires lines or type rules" : "its type rules";
         bool requiresAny = requires.Length > 0;
         int tried = 0;
+        int withError = 0;
         int depthSkipped = 0;
         int rejectedRequirements = 0;
         int skipped = 0;
@@ -282,6 +345,12 @@ public static partial class GeneratedTests
                 continue;
             }
 
+            bool holdsError = errors is not null && inputs.Any(RealErrors.Holds);
+            if (errors is not null && !holdsError && tried - withError >= options.Inputs / 4 && attempts < most / 2)
+            {
+                continue;
+            }
+
             object[] values = [.. inputs.Select(static i => i.Value!)];
             if (!await RangeInputs.MeetsAsync(program, function, values, limits, null, rangeBudget, cancellationToken).ConfigureAwait(false)
                 || !await KeeperInputs.MeetAsync(program, values, limits, cancellationToken).ConfigureAwait(false))
@@ -342,6 +411,7 @@ public static partial class GeneratedTests
                 continue;
             }
 
+            withError += holdsError ? 1 : 0;
             tried++;
             options.InputProgress?.Invoke(tried, depthSkipped);
             if (largeTextPlans.Length > 0 && textSlots.Any(slot => lengths[slot] > MostOrdinaryLength))
@@ -359,7 +429,7 @@ public static partial class GeneratedTests
                 slowInputs++;
                 if (slow is null)
                 {
-                    (Generated[] slowest, _) = await ShrinkAsync(
+                    (Generated[] slowest, _) = await ShrinkAsync(errors,
                         program, function, simple, requires, inputs, run, limits, cancellationToken).ConfigureAwait(false);
                     slow = Broken(program, function with { Name = name }, promises, tried, skipped, slowest, SlowMessage(options.StepBudget)) with
                     {
@@ -374,7 +444,7 @@ public static partial class GeneratedTests
 
             if (run.Outcome != CoreRunOutcome.Finished)
             {
-                (Generated[] smallest, string message) = await ShrinkAsync(
+                (Generated[] smallest, string message) = await ShrinkAsync(errors,
                     program, function, simple, requires, inputs, run, limits, cancellationToken).ConfigureAwait(false);
                 string difference = simple is null ? message : message.Split('\n', 2)[1];
                 return Broken(program, function with { Name = name }, promises, tried, skipped, smallest, difference) with
@@ -421,7 +491,7 @@ public static partial class GeneratedTests
                     : $"none of the {skipped} generated inputs met {inputRules}") { TwinSource = twinSource, PackageSkipped = packageSkips, DepthSkipped = depthSkipped };
         }
 
-        return new GeneratedFunctionReport(name, GeneratedOutcome.Tested, promises, tried, skipped, string.Empty) { TwinSource = twinSource, InputRules = inputRules, PackageSkipped = packageSkips, DepthSkipped = depthSkipped };
+        return new GeneratedFunctionReport(name, GeneratedOutcome.Tested, promises, tried, skipped, string.Empty) { InputsWithJsonError = errors is null ? null : withError, TwinSource = twinSource, InputRules = inputRules, PackageSkipped = packageSkips, DepthSkipped = depthSkipped };
     }
 
     private static long[] WrittenNumbers(CoreProgram program, CoreFunction function)
@@ -476,9 +546,9 @@ public static partial class GeneratedTests
     }
 
     private static async Task<(Generated[] Inputs, string Message)> ShrinkAsync(
-        CoreProgram program, CoreFunction function, CoreFunction? simple, CorePromise[] requires, Generated[] failing, CoreRunResult first, CoreRunLimits limits, CancellationToken cancellationToken)
+        RealErrors? errors, CoreProgram program, CoreFunction function, CoreFunction? simple, CorePromise[] requires, Generated[] failing, CoreRunResult first, CoreRunLimits limits, CancellationToken cancellationToken)
     {
-        var shrinker = new Shrinker(program);
+        var shrinker = new Shrinker(program, errors);
         Generated[] current = failing;
         string currentMessage = first.StopMessage ?? "The function did not finish.";
         string key = InputStopKey(first.StopMessage, simple);

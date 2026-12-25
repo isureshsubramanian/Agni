@@ -223,6 +223,8 @@ internal sealed partial class Replay
             && function.Parameters.All(p => p.Kind != CoreLocalKind.MutParameter || TwinReplay.SupportsEquality(program, p.Type))
             ? simple : null;
 
+    private const int MostErrorsSearched = 4;
+
     private async Task<List<SearchSlot>?> SlotsAsync(Obligation obligation, CoreFunction function, Candidate candidate, CancellationToken cancellationToken)
     {
         CoreFunction[][] searchBodies = SearchBodies(obligation, function);
@@ -277,8 +279,21 @@ internal sealed partial class Replay
                     .Concat(FieldVariants(held, comparedFields)).DistinctBy(static value => value.Text);
             }
 
-            var kept = new List<Generated>();
+            var made = new List<Generated>();
             foreach (Generated value in values)
+            {
+                if (!RealErrors.Holds(value))
+                {
+                    made.Add(value);
+                    continue;
+                }
+
+                RealErrors errors = await RealErrors.ForAsync(program, cancellationToken).ConfigureAwait(false);
+                made.AddRange(errors.InPlaceOf([value]).Take(MostErrorsSearched).Select(static one => one[0]));
+            }
+
+            var kept = new List<Generated>();
+            foreach (Generated value in made.DistinctBy(static value => value.Text))
             {
                 if (await MeetsAsync(value, range, cancellationToken).ConfigureAwait(false))
                 {

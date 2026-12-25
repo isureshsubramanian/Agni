@@ -182,17 +182,37 @@ internal static class JsonWritingTests
     [Test]
     private static async Task Errors_are_never_made_up_as_inputs(CancellationToken cancellationToken)
     {
-        const string Source = "fn first(e: JsonError) -> Int\n    ensures result <= 3\n{\n    return e.problems.length\n}\n\nfn fits(p: List<JsonProblem>) -> Bool\n    ensures result\n{\n    return p.length < 2\n}\n\nfn place(e: JsonError) -> Text {\n    return e.problems[0].place\n}\n\nfn small(r: Result<Int, JsonError>) -> Bool\n    ensures result\n{\n    return match r {\n        Ok(n) => n < 1\n        Err(_) => true\n    }\n}\n" + Main;
+        const string Types = "record Item { sku: Text }\nrecord One { two: Two }\nrecord Two { three: Three }\nrecord Three { r: Result<Int, JsonError> }\n\n"
+            + "fn read(t: Text) -> Result<Item, JsonError> {\n    return from_json(t)\n}\n\nfn failed(r: Result<Int, JsonError>) -> Bool {\n    return match r {\n        Ok(_) => false\n        Err(_) => true\n    }\n}\n\n";
+        (string Name, string Input, string Rule, string Body, string Tested, string Verified)[] rows =
+        [
+            ("first", "e: JsonError", "", "e.problems.length <= 3", "BROKEN first ", "Broken first "),
+            ("exact", "e: JsonError", "", "e.problems.length != 3", "BROKEN exact ", "Broken exact "),
+            ("pair", "xs: List<Result<Int, JsonError>>", "", "xs.length < 2 or not (failed(xs[0]) and failed(xs[1]))", "BROKEN pair ", "Broken pair "),
+            ("deep", "x: One", "", "not failed(x.two.three.r)", "BROKEN deep ", "not sure deep "),
+            ("own", "e: JsonError", "", "e.problems[0].place != \"sku\"", "BROKEN own ", ""),
+            ("long", "e: JsonError", "", "e.problems[0].place.length < 25", "BROKEN long ", "Broken long "),
+            ("needed", "e: JsonError", "e.problems.length == 3", "false", "BROKEN needed ", "Broken needed "),
+            ("filled", "e: JsonError", "", "e.problems.length >= 1 and e.problems.length <= 20", "TESTED filled (100 inputs, 100 with a JsonError)", "not sure filled "),
+            ("alone", "e: JsonError", "", "e.problems.length == 1 or e.problems[1].place != \"the whole text\"", "TESTED alone (100 inputs, 100 with a JsonError)", "not sure alone "),
+            ("either", "r: Result<Int, JsonError>", "", "failed(r) or not failed(r)", "TESTED either (200 inputs, ", ""),
+            ("plain", "n: Int", "", "n == n", "TESTED plain (100 inputs)", ""),
+            ("never", "e: JsonError", "e.problems.length == 0", "false", "NOT TESTED never", ""),
+            ("small", "n: Int, r: Result<Int, JsonError>", "", "n < 5", "BROKEN small ", "Broken small "),
+        ];
+        string source = Types + string.Concat(rows.Select(static row => "fn " + row.Name + "(" + row.Input + ") -> Bool\n"
+            + (row.Rule.Length == 0 ? string.Empty : "    requires " + row.Rule + "\n") + "    ensures result\n{\n    return " + row.Body + "\n}\n\n")) + Main;
         using CliKit kit = CliKit.Open("json-inputs");
-        string path = await kit.WriteAsync("inputs.agni", Source, cancellationToken).ConfigureAwait(false);
-        foreach (string[] command in new[] { new[] { "test", "--generated", "--save", path }, ["verify", "--save", path] })
+        foreach (string[] command in new[] { new[] { "test", "--generated", "--save" }, ["verify", "--save"] })
         {
-            ProcessResult result = await kit.AgniAsync(cancellationToken, command).ConfigureAwait(false);
+            string path = await kit.WriteAsync(command[0] + ".agni", source, cancellationToken).ConfigureAwait(false);
+            ProcessResult result = await kit.AgniAsync(cancellationToken, [.. command, path]).ConfigureAwait(false);
             string output = string.Join(' ', (result.Output + result.Error).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            string[] missing = [.. rows.Select(row => command[0] == "verify" ? row.Verified : row.Tested).Where(wanted => !output.Contains(wanted, StringComparison.Ordinal))];
+            Check.Equal(string.Empty, string.Join(", ", missing), command[0] + " misses");
             Check.DoesNotContain("bug in agni", output);
             Check.Contains("is made only by 'from_json' and 'to_json'", output);
-            Check.Contains(command[0] == "verify" ? "Broken first ensures" : "BROKEN small", output);
-            Check.DoesNotContain("Broken place", output);
+            Check.Contains(command[0] == "verify" ? "test \"small " : "test \"small generated failing input\"", await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false));
             Check.Equal(1, result.ExitCode);
         }
     }

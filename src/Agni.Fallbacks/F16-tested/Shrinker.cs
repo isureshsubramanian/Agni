@@ -2,7 +2,7 @@ using Agni.Core;
 
 namespace Agni.Fallbacks;
 
-internal sealed class Shrinker(CoreProgram program)
+internal sealed class Shrinker(CoreProgram program, RealErrors? errors = null)
 {
     private const int SimplestDepth = 12;
 
@@ -254,8 +254,18 @@ internal sealed class Shrinker(CoreProgram program)
             yield break;
         }
 
+        if (RealErrors.IsOne(value))
+        {
+            foreach (Generated smaller in errors?.Smaller(value) ?? [])
+            {
+                yield return smaller;
+            }
+
+            yield break;
+        }
+
         CoreType type = value.Type!;
-        foreach (CoreCase other in JsonInputs.CasesToMake(data, program).Where(c => c.Fields.Count < current.Fields.Count).OrderBy(static c => c.Fields.Count))
+        foreach (CoreCase other in data.Cases.Where(c => !JsonNeeds.Of(program).NeedsError(c)).Where(c => c.Fields.Count < current.Fields.Count).OrderBy(static c => c.Fields.Count))
         {
             if (Simplest(other, data, 0) is { } simple)
             {
@@ -322,7 +332,7 @@ internal sealed class Shrinker(CoreProgram program)
                     return null;
                 }
 
-                foreach (CoreCase made in JsonInputs.CasesToMake(data, program).OrderBy(static c => c.Fields.Count))
+                foreach (CoreCase made in data.Cases.Where(c => data.Origin != CoreDataOrigin.Json && !JsonNeeds.Of(program).NeedsError(c)).OrderBy(static c => c.Fields.Count))
                 {
                     if (Simplest(made, data, depth) is { } fields)
                     {

@@ -475,7 +475,42 @@ internal sealed partial class Replay
         return hit;
     }
 
+    private const int MostRealRuns = 5_000;
+
+    private const string NoRealError = "the prover found a case that needs a JsonError, but no error that 'from_json' or 'to_json' really gave made it happen, so it is not reported as broken";
+
+    private int realRuns;
+
     private async Task<(Counterexample? Broken, string Note)> RunAsync(
+        Obligation obligation, CoreFunction function, List<Generated> made, string shown, FillChoice choice, CancellationToken cancellationToken)
+    {
+        if (!made.Any(RealErrors.Holds))
+        {
+            return await RunOneAsync(obligation, function, made, shown, choice, cancellationToken).ConfigureAwait(false);
+        }
+
+        RealErrors errors = await RealErrors.ForAsync(program, cancellationToken).ConfigureAwait(false);
+        int before = runs;
+        foreach (List<Generated> real in errors.InPlaceOf(made))
+        {
+            if (++realRuns > MostRealRuns)
+            {
+                break;
+            }
+
+            runs = before;
+            string text = string.Join(", ", obligation.Inputs.SelectMany((input, i) => Listed(function, input, real[i])).Select(static listed => listed.Name + " = " + listed.Text));
+            (Counterexample? Broken, string Note) outcome = await RunOneAsync(obligation, function, real, text, choice, cancellationToken).ConfigureAwait(false);
+            if (outcome.Broken is not null)
+            {
+                return outcome;
+            }
+        }
+
+        return (null, NoRealError);
+    }
+
+    private async Task<(Counterexample? Broken, string Note)> RunOneAsync(
         Obligation obligation, CoreFunction function, List<Generated> made, string shown, FillChoice choice, CancellationToken cancellationToken)
     {
         if (choice.Variant == 0 && ++runs > Counterexamples.MostReplays)

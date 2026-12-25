@@ -59,13 +59,25 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
     private static readonly string[] Letters =
         ["a", "b", "c", "x", "y", "z", "A", "B", "Z", "0", "1", "9", " ", "_", "-", ".", "\"", "\\", "{", "}", "\n", "\t", "é", "€", "😀"];
 
-    public static string? Unsupported(CoreType type, CoreProgram program)
+    private const int MostParts = 300;
+
+    private Generated[] _errorOrder = [];
+
+    private int _nextError;
+
+    private int _parts;
+
+    public RealErrors? Errors { get; init; }
+
+    private bool Goes(int depth) => Errors is not null && _parts < MostParts && depth < DeepestAtAll - 1;
+
+    public static string? Unsupported(CoreType type, CoreProgram program, bool withErrors = false)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return Unsupported(type, program, new HashSet<string>(StringComparer.Ordinal));
+        return Unsupported(type, program, new HashSet<string>(StringComparer.Ordinal), withErrors);
     }
 
-    private static string? Unsupported(CoreType type, CoreProgram program, HashSet<string> seen)
+    private static string? Unsupported(CoreType type, CoreProgram program, HashSet<string> seen, bool withErrors)
     {
         switch (type.Kind)
         {
@@ -80,12 +92,12 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
                     return null;
                 }
 
-                return Choices(type, program, seen).Any() ? null
+                return Choices(type, program, seen, withErrors).Any() ? null
                     : "no record providing " + (type.LimitExample ?? type).Name + " can be generated";
             case CoreTypeKind.TypeParameter:
                 return "it works for any type, and inputs for a type parameter are not generated yet";
             case CoreTypeKind.List or CoreTypeKind.Map or CoreTypeKind.Set:
-                return type.Arguments.Select(a => Unsupported(a, program, seen)).FirstOrDefault(r => r is not null);
+                return type.Arguments.Where(a => withErrors || !JsonNeeds.Of(program).NeedsError(a)).Select(a => Unsupported(a, program, seen, withErrors)).FirstOrDefault(r => r is not null);
             case CoreTypeKind.Record or CoreTypeKind.Choice:
                 if (!seen.Add(type.Name))
                 {
@@ -110,6 +122,11 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
                 if (data.Origin == CoreDataOrigin.Json)
                 {
+                    if (withErrors)
+                    {
+                        return null;
+                    }
+
                     return "a " + type.Name + " is made only by 'from_json' and 'to_json', so it is not generated";
                 }
 
@@ -118,7 +135,12 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
                     return "the keeper " + type.Name + " is declared in another file, so its invariant cannot be checked on generated values";
                 }
 
-                return JsonInputs.CasesToMake(data, program).SelectMany(c => c.Fields).Select(f => Unsupported(f.Type, program, seen)).FirstOrDefault(r => r is not null);
+                if (!withErrors && JsonNeeds.Of(program).NeedsError(type))
+                {
+                    return "every value of " + type.Name + " holds a JsonError, which is made only by 'from_json' and 'to_json', so it is not generated";
+                }
+
+                return data.Cases.Where(c => withErrors || !JsonNeeds.Of(program).NeedsError(c)).SelectMany(c => c.Fields).Select(f => Unsupported(f.Type, program, seen, withErrors)).FirstOrDefault(r => r is not null);
             case CoreTypeKind.Database:
                 return "a Database comes only from open_database(), so it is not generated";
             default:
@@ -130,14 +152,18 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
         type.IsData && string.Equals(type.Name, Semantics.DatabaseTypes.ErrorName, StringComparison.Ordinal)
         && program.FindDataType(type.Name) is { Span.Length: 0 };
 
-    private static IEnumerable<CoreType> Choices(CoreType type, CoreProgram program, HashSet<string> seen) =>
+    private static IEnumerable<CoreType> Choices(CoreType type, CoreProgram program, HashSet<string> seen, bool withErrors) =>
         InputShapes.ConcreteTypes(type, program).Where(candidate =>
-            Unsupported(candidate, program, new HashSet<string>(seen, StringComparer.Ordinal)) is null);
+            Unsupported(candidate, program, new HashSet<string>(seen, StringComparer.Ordinal), withErrors) is null);
 
-    internal static IEnumerable<CoreType> Choices(CoreType type, CoreProgram program) =>
-        Choices(type, program, new HashSet<string>(StringComparer.Ordinal));
+    internal static IEnumerable<CoreType> Choices(CoreType type, CoreProgram program, bool withErrors = false) =>
+        Choices(type, program, new HashSet<string>(StringComparer.Ordinal), withErrors);
 
-    public void StartInputs() => _typeArguments.Clear();
+    public void StartInputs()
+    {
+        _typeArguments.Clear();
+        _parts = 0;
+    }
 
     private CoreType ChooseType(CoreType type, int depth)
     {
@@ -146,10 +172,15 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
             return bound;
         }
 
-        CoreType[] choices = [.. Choices(type, program).Where(candidate => FieldHeight(candidate) < Unreachable)];
+        CoreType[] choices = [.. Choices(type, program, Errors is not null).Where(candidate => FieldHeight(candidate) < Unreachable)];
+        if (Errors is not null && !Goes(depth) && choices.Length > 0)
+        {
+            int lowest = choices.Min(FieldHeight);
+            choices = [.. choices.Where(candidate => FieldHeight(candidate) == lowest)];
+        }
         if (depth >= DeepestPlain)
         {
-            choices = [.. choices.Where(candidate => FieldHeight(candidate) <= DeepestAtAll - depth + 1)];
+            choices = [.. choices.Where(candidate => FieldHeight(candidate) <= DeepestAtAll - depth + (Errors is null ? 1 : -1))];
         }
 
         if (choices.Length == 0)
@@ -268,7 +299,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
         {
             if (type.Kind is CoreTypeKind.Interface or CoreTypeKind.TypeParameter)
             {
-                return Choices(type, program).Any(candidate => Visit(candidate, shape));
+                return Choices(type, program, Errors is not null).Any(candidate => Visit(candidate, shape));
             }
 
             if (type.IsComposite)
@@ -450,7 +481,8 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
     public static Generated OfText(string value) => new(value, DataText.Quote(value)) { Type = CoreType.Text };
 
     private int Count(int size, int most, int depth) =>
-        depth >= DeepestPlain || random.OneIn(5) ? 0 : random.Below(Math.Min(size, most) + 1);
+        depth >= DeepestPlain && Goes(depth) ? random.Below(3)
+            : depth >= DeepestPlain || (Errors is not null && !Goes(depth)) || random.OneIn(5) ? 0 : random.Below(Math.Min(size, most) + 1);
 
     private int Length(int size, int most, int depth)
     {
@@ -463,9 +495,32 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
         return Count(size, most, depth);
     }
 
+    private bool CanMakeItems(CoreType item, int depth) =>
+        Errors is null ? !JsonNeeds.Of(program).NeedsError(item) : FieldHeight(item) < Math.Max(DeepestAtAll - depth - 1, 1);
+
+    private Generated Error(CoreType type)
+    {
+        if (type.Name == Semantics.JsonTypes.ProblemName)
+        {
+            return Errors!.Problems[random.Below(Errors.Problems.Count)];
+        }
+
+        if (_errorOrder.Length == 0)
+        {
+            _errorOrder = [.. Errors!.Errors];
+            for (int i = _errorOrder.Length - 1; i > 0; i--)
+            {
+                int j = random.Below(i + 1);
+                (_errorOrder[i], _errorOrder[j]) = (_errorOrder[j], _errorOrder[i]);
+            }
+        }
+
+        return _errorOrder[_nextError++ % _errorOrder.Length];
+    }
+
     private Generated Set(CoreType type, int size, int depth, CoreRangeShape? shape, Func<string, object, bool>? fits)
     {
-        int count = Length(size, 8, depth);
+        int count = CanMakeItems(type.Arguments[0], depth) ? Length(size, 8, depth) : 0;
         var items = new List<Generated>(count);
         var values = new HashSet<object?>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -484,7 +539,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
     private Generated List(CoreType type, int size, int depth, CoreRangeShape? shape, Func<string, object, bool>? fits)
     {
-        int count = Length(size, 8, depth);
+        int count = CanMakeItems(type.Arguments[0], depth) ? Length(size, 8, depth) : 0;
         var items = new List<Generated>(count);
         for (int i = 0; i < count; i++)
         {
@@ -518,7 +573,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
     private Generated Map(CoreType type, int size, int depth, CoreRangeShape? shape, Func<string, object, bool>? fits)
     {
         bool exact = depth == 0 && _length is not null;
-        int count = Length(size, 6, depth);
+        int count = CanMakeItems(type.Arguments[0], depth) && CanMakeItems(type.Arguments[1], depth) ? Length(size, 6, depth) : 0;
         var parts = new List<Generated>();
         if (exact)
         {
@@ -601,17 +656,28 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
             throw new CannotGenerateException("the choice " + type.Name + " has no cases, so no value of it exists");
         }
 
-        IReadOnlyList<CoreCase> cases = [.. JsonInputs.CasesToMake(data, program).Where(c => CaseHeight(c) != Unreachable)];
+        _parts++;
+        if (data.Origin == CoreDataOrigin.Json && Errors is not null)
+        {
+            return Error(type);
+        }
+
+        IReadOnlyList<CoreCase> cases = [.. data.Cases.Where(c => CaseHeight(c) != Unreachable)];
         if (cases.Count == 0)
         {
             throw new CannotGenerateException("its values nest without end, so no finite value of " + type.Name + " could be made");
         }
 
-        if (data.Origin == CoreDataOrigin.Option && (depth >= DeepestPlain || random.OneIn(4)))
+        if (depth >= DeepestPlain && Goes(depth) && random.OneIn(2))
+        {
+            int lowest = cases.Min(CaseHeight);
+            cases = [.. cases.Where(c => CaseHeight(c) <= Math.Max(lowest, DeepestAtAll - depth - 1))];
+        }
+        else if (data.Origin == CoreDataOrigin.Option && (depth >= DeepestPlain || random.OneIn(4)))
         {
             cases = [.. cases.Where(static c => c.Fields.Count == 0)];
         }
-        else if (depth >= DeepestPlain)
+        else if (depth >= DeepestPlain || (Errors is not null && !Goes(depth)))
         {
             int lowest = cases.Min(CaseHeight);
             cases = [.. cases.Where(c => CaseHeight(c) == lowest)];
@@ -693,7 +759,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
             changed = false;
             foreach (CoreDataType data in found.Values)
             {
-                int best = data.Cases.Count == 0 ? Unreachable : data.Cases.Min(CaseHeight);
+                int best = data.Origin == CoreDataOrigin.Json ? (Errors is { Errors.Count: > 0 } ? 1 : Unreachable) : data.Cases.Count == 0 ? Unreachable : data.Cases.Min(CaseHeight);
                 if (best < _heights[data.Name])
                 {
                     _heights[data.Name] = best;
@@ -714,7 +780,6 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
     public static Generated OfData(CoreType type, CoreDataType data, CoreCase made, Generated[] fields)
     {
-        fields = JsonInputs.AsRealError(data, fields);
         var value = new CoreDataValue(type.Name, made.Name, [.. fields.Select(static f => f.Value)]);
         return new Generated(value, DataSource(data, made, [.. fields.Select(static f => f.Text)]))
         {
