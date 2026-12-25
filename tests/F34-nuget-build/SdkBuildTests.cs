@@ -348,12 +348,14 @@ internal static class SdkBuildTests
                     using Stream stream = package.GetEntry(settings)!.Open();
                     XElement command = XDocument.Load(stream).Descendants().Single(static e => e.Name.LocalName == "Command");
                     Check.Equal("agni", (string?)command.Attribute("Name"), "tool command name");
-                    Check.True(entries.Contains(settings[..(settings.LastIndexOf('/') + 1)] + "Agni.Runtime.dll"), "the tool carries the runtime library");
+                    string tools = settings[..(settings.LastIndexOf('/') + 1)];
+                    Check.True(entries.Contains(tools + "Agni.Runtime.dll"), "the tool carries the runtime library");
+                    Check.True(entries.Contains(tools + "Agni.Web.dll"), "the tool carries the web library");
                 }
                 else if (id == "Agni.Sdk")
                 {
                     Check.SameItems(["MSBuildSdk"], types, "Agni.Sdk is an MSBuild SDK");
-                    foreach (string file in new[] { "Sdk/Sdk.props", "Sdk/Sdk.targets", "tools/agni.dll", "tools/agni.runtimeconfig.json", "tools/Agni.Runtime.dll" })
+                    foreach (string file in new[] { "Sdk/Sdk.props", "Sdk/Sdk.targets", "tools/agni.dll", "tools/agni.runtimeconfig.json", "tools/Agni.Runtime.dll", "tools/Agni.Web.dll" })
                     {
                         Check.True(entries.Contains(file), "Agni.Sdk holds " + file);
                     }

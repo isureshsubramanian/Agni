@@ -1,0 +1,1 @@
+{"command":"check","ok":false,"status":"usage-error","exitCode":2,"formatVersion":1,"diagnostics":[],"problems":["AGNI3781: agni.toml:2:1: The settings under [web] are calls, redirects and other_sites."]}

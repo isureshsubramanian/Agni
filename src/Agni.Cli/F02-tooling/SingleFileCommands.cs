@@ -301,6 +301,22 @@ internal static class SingleFileCommands
             return await DatabaseCheckCommand.RunAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
+        TargetProfile profile = ProjectTarget.Current;
+        if (profile.IsWeb && command.Name is "build" or "run" or "test" or "check")
+        {
+            string dotnetRoot = CompileRoot();
+            Outcome<IReadOnlyList<string>> web = await WebLibraries.ReferencesAsync(profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
+            if (!web.Succeeded)
+            {
+                return await ReportInputProblemsAsync(path, web.Problems, msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (command.Name is "run" or "test" && await WebRuntime.MissingAsync(profile, dotnetRoot, cancellationToken).ConfigureAwait(false) is { } missing)
+            {
+                return await ReportInputProblemsAsync(path, [missing], msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
         CheckedProgram? program = null;
         if (command.Name is "check" or "build" or "run" or "test" or "verify" or "contracts" or "fmt" or "audit" or "spec" or "doc")
         {

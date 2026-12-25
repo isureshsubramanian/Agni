@@ -1519,7 +1519,7 @@ public static class DiagnosticCodes
     public static readonly DiagnosticCodeInfo ProjectFileUnknownSection = new(
         "AGNI3604",
         "Unknown project file section",
-        "The only section of agni.toml is [packages]. Correct the section name or remove it.");
+        "The sections of agni.toml are [packages], [database] and [web]. Correct the section name or remove it.");
 
     public static readonly DiagnosticCodeInfo ProjectNameInvalid = new(
         "AGNI3605",
@@ -2007,6 +2007,21 @@ public static class DiagnosticCodes
         "Database library in a foreign signature",
         "Use open_database() and db to access the database.");
 
+    public static readonly DiagnosticCodeInfo ProjectWebInLibrary = new(
+        "AGNI3780",
+        "Web settings in a library",
+        "Put [web] in the program's agni.toml.");
+
+    public static readonly DiagnosticCodeInfo ProjectWebUnknownKey = new(
+        "AGNI3781",
+        "Unknown web setting",
+        "Use calls, redirects or other_sites under [web].");
+
+    public static readonly DiagnosticCodeInfo ProjectWebInvalidSite = new(
+        "AGNI3782",
+        "Web setting needs HTTPS sites",
+        "Write a comma-separated list of HTTPS sites without credentials, paths, queries or fragments.");
+
     public static readonly DiagnosticCodeInfo JsonTypeUnknown = new(
         "AGNI3800",
         "JSON type not known",
@@ -2366,6 +2381,9 @@ public static class DiagnosticCodes
         DatabaseForeignBlock,
         DatabasePackageUse,
         DatabaseForeignSignature,
+        ProjectWebInLibrary,
+        ProjectWebUnknownKey,
+        ProjectWebInvalidSite,
         JsonTypeUnknown,
         JsonTypeWrong,
         JsonNameWrong,

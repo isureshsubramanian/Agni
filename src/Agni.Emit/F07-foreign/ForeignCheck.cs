@@ -27,12 +27,13 @@ public static class ForeignCheck
         }
 
         Outcome<string> folder = await ReferencePack.LocateAsync(profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
-        if (!folder.Succeeded)
+        Outcome<IReadOnlyList<string>> web = await WebLibraries.ReferencesAsync(profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
+        if (!folder.Succeeded || !web.Succeeded)
         {
             return await DeepWork.RunAsync(() => Checker.Check(tree, null, database), cancellationToken).ConfigureAwait(false);
         }
 
-        using ReferenceSet references = await PackageLibraries.OpenReferencesAsync(folder.Value, libraries, cancellationToken).ConfigureAwait(false);
+        using ReferenceSet references = await PackageLibraries.OpenReferencesAsync(folder.Value, libraries, web.Value, cancellationToken).ConfigureAwait(false);
         return await DeepWork.RunAsync(() => Checker.Check(tree, references, database), cancellationToken).ConfigureAwait(false);
     }
 }

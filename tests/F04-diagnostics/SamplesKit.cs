@@ -332,7 +332,7 @@ internal static class SamplesKit
 
     public static readonly string[] ProjectFileCodes =
         ["AGNI3600", "AGNI3601", "AGNI3602", "AGNI3603", "AGNI3604", "AGNI3605", "AGNI3606", "AGNI3607", "AGNI3608", "AGNI3609", "AGNI3676",
-        "AGNI3764", "AGNI3765", "AGNI3766", "AGNI3767", "AGNI3768", "AGNI3769"];
+        "AGNI3764", "AGNI3765", "AGNI3766", "AGNI3767", "AGNI3768", "AGNI3769", "AGNI3780", "AGNI3781", "AGNI3782"];
 
     public static bool IsUsageCode(string code) => code == "AGNI3640" || ExplainSubjects.ContainsKey(code) || AssistTasks.ContainsKey(code) || (BuildArguments.ContainsKey(code) && !BuildDiagnosticCodes.Contains(code, StringComparer.Ordinal))
         || ProjectFileCodes.Contains(code, StringComparer.Ordinal);

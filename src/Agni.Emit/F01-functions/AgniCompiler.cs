@@ -95,6 +95,12 @@ public static class AgniCompiler
         ArgumentException.ThrowIfNullOrWhiteSpace(dotnetRoot);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.RuntimeLibraryPath);
+        Outcome<IReadOnlyList<string>> web = await WebLibraries.ReferencesAsync(profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
+        if (!web.Succeeded)
+        {
+            return Refused([], web.Problems);
+        }
+
         PackageLibrarySet libraries = options.Libraries ?? PackageLibraries.Current;
 
         SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(fileName, sourceText)), cancellationToken).ConfigureAwait(false);
@@ -135,12 +141,13 @@ public static class AgniCompiler
         }
 
         Outcome<string> folder = await ReferencePack.LocateAsync(profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
-        if (!folder.Succeeded)
+        Outcome<IReadOnlyList<string>> web = await WebLibraries.ReferencesAsync(profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
+        if (!folder.Succeeded || !web.Succeeded)
         {
             return program;
         }
 
-        using ReferenceSet references = await PackageLibraries.OpenReferencesAsync(folder.Value, libraries, cancellationToken).ConfigureAwait(false);
+        using ReferenceSet references = await PackageLibraries.OpenReferencesAsync(folder.Value, libraries, web.Value, cancellationToken).ConfigureAwait(false);
         return await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, references, contracts, sources, databaseSettings).ConfigureAwait(false);
     }
 
@@ -297,6 +304,7 @@ public static class AgniCompiler
                 await OutputFiles.CopyRuntimeAsync(runtimeLibraryPath, Path.Combine(staging, RuntimeLibraryName), cancellationToken).ConfigureAwait(false);
             }
 
+            await WebLibraries.CopyAsync(profile, staging, cancellationToken).ConfigureAwait(false);
             await PackageLibraries.CopyRuntimeAsync(publicationFolder, staging, staged.ProgramPath, profile, libraries, cancellationToken).ConfigureAwait(false);
             OutputFiles.Commit(staging, publicationFolder, libraries.PortableRuntime.Count == 0 ? PackageRuntime.ManifestName(staged.ProgramPath) : null);
             var files = new ProgramFiles(

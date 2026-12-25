@@ -35,7 +35,13 @@ public sealed partial class ReferenceCatalog : IDisposable
             return Outcome.Failed<ReferenceCatalog>(string.Join(" ", folder.Problems));
         }
 
-        return await OpenFolderAsync(folder.Value, extraLibraries, cancellationToken).ConfigureAwait(false);
+        Outcome<IReadOnlyList<string>> web = await WebLibraries.ReferencesAsync(profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
+        if (!web.Succeeded)
+        {
+            return Outcome.Failed<ReferenceCatalog>(string.Join(" ", web.Problems));
+        }
+
+        return await OpenFolderAsync(folder.Value, profile.IsWeb ? [.. web.Value, .. extraLibraries] : extraLibraries, cancellationToken).ConfigureAwait(false);
     }
 
     public static async Task<Outcome<ReferenceCatalog>> OpenFolderAsync(

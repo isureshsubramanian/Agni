@@ -1,1 +1,1 @@
-{"command":"check","ok":false,"status":"usage-error","exitCode":2,"formatVersion":1,"diagnostics":[],"problems":["AGNI3604: agni.toml:3:1: \u0027[tools]\u0027 is not a section of agni.toml. The sections are [packages] and [database]."]}
+{"command":"check","ok":false,"status":"usage-error","exitCode":2,"formatVersion":1,"diagnostics":[],"problems":["AGNI3604: agni.toml:3:1: \u0027[tools]\u0027 is not a section of agni.toml. The sections are [packages], [database] and [web]."]}

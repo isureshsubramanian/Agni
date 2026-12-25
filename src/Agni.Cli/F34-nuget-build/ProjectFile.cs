@@ -16,6 +16,8 @@ public sealed record ProjectFile(
     string Kind,
     IReadOnlyList<ProjectPackage> Packages)
 {
+    public ProjectWeb? Web { get; init; }
+
     public ProjectDatabase? Database { get; init; }
 
     public string? Authors { get; init; }
@@ -130,6 +132,12 @@ public static partial class ProjectFileReader
                 "A library cannot use a database. Remove [database] here and put it in the agni.toml of the program that uses the library.");
         }
 
+        if (state.WebHeader is { } webInLibrary && state.Values.GetValueOrDefault("kind") == LibraryKind)
+        {
+            state.Add(DiagnosticCodes.ProjectWebInLibrary, webInLibrary.Start, webInLibrary.End,
+                "A library cannot declare [web]. Put [web] in the agni.toml of the program that uses the library.");
+        }
+
         if (state.Diagnostics.Count > 0)
         {
             return new ProjectFileReading(null, state.Diagnostics);
@@ -139,10 +147,14 @@ public static partial class ProjectFileReader
             path,
             state.Values.GetValueOrDefault("name"),
             state.Values.GetValueOrDefault("version"),
-            state.Target,
+            state.WebHeader is not null ? state.Target.WithWeb() : state.Target,
             state.Values.GetValueOrDefault("kind") ?? ProgramKind,
             state.Packages)
         {
+            Web = state.WebHeader is not null ? new ProjectWeb(
+                state.WebValues.GetValueOrDefault("calls") ?? [],
+                state.WebValues.GetValueOrDefault("redirects") ?? [],
+                state.WebValues.GetValueOrDefault("other_sites") ?? []) : null,
             Database = state.DatabaseEngine is { } engine ? new ProjectDatabase(engine, state.DatabaseChanges) : null,
             Authors = state.Values.GetValueOrDefault("authors"),
             Description = state.Values.GetValueOrDefault("description"),
@@ -378,6 +390,12 @@ public static partial class ProjectFileReader
 
         string key = text[first..keyEnd];
         int valueStart = SkipSpaces(text, equals + 1, last);
+        if (state.InWeb)
+        {
+            ReadWebSetting(state, key, first, keyEnd, valueStart, last);
+            return;
+        }
+
         if (state.InDatabase || (!state.InPackages && IsDatabaseCredential(key)))
         {
             ReadDatabaseSetting(state, key, first, keyEnd, valueStart, last);
@@ -411,10 +429,17 @@ public static partial class ProjectFileReader
         }
 
         string name = text[(first + 1)..(last - 1)].Trim(' ', '\t');
+        if (name == WebSection)
+        {
+            ReadWebSection(state, first, last);
+            return;
+        }
+
         if (name == DatabaseSection)
         {
             state.InPackages = false;
             state.InDatabase = true;
+            state.InWeb = false;
             if (state.DatabaseHeader is not null)
             {
                 state.Add(DiagnosticCodes.ProjectDatabaseSectionRepeated, first, last, "Keep one [database] section.");
@@ -430,11 +455,12 @@ public static partial class ProjectFileReader
         if (name != PackagesSection)
         {
             state.Add(DiagnosticCodes.ProjectFileUnknownSection, first, last,
-                $"'[{name}]' is not a section of agni.toml. The sections are [packages] and [database].");
+                $"'[{name}]' is not a section of agni.toml. The sections are [packages], [database] and [web].");
             return;
         }
 
         state.InDatabase = false;
+        state.InWeb = false;
         state.InPackages = true;
         if (state.PackagesLine is int earlier)
         {
@@ -623,6 +649,12 @@ public static partial class ProjectFileReader
         public TargetProfile Target { get; set; } = TargetProfiles.Default;
 
         public bool InPackages { get; set; }
+
+        public bool InWeb { get; set; }
+
+        public TextSpan? WebHeader { get; set; }
+
+        public Dictionary<string, IReadOnlyList<string>> WebValues { get; } = new(StringComparer.Ordinal);
 
         public bool InDatabase { get; set; }
 
