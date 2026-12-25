@@ -74,7 +74,7 @@ internal sealed partial class MetadataEmitter
                     objectType,
                     MetadataTokens.FieldDefinitionHandle(fieldRow),
                     baseConstructor);
-                _metadata.AddInterfaceImplementation(self, AgniDataMarker());
+                _metadata.AddInterfaceImplementation(self, AgniDataMarker("IAgniData"));
                 _metadata.AddNestedType(self, enclosing);
                 AddDataParameters(self, type);
                 EmitConstructor([], objectConstructor, MethodAttributes.Assembly, ref parameterRow, type.Enclosing.Document);
@@ -107,7 +107,7 @@ internal sealed partial class MetadataEmitter
             MetadataTokens.FieldDefinitionHandle(fieldRow),
             _constructorRows[made]);
         AddDataParameters(row, made.Owner);
-        _metadata.AddInterfaceImplementation(row, AgniDataMarker());
+        _metadata.AddInterfaceImplementation(row, AgniDataMarker(made.Owner.IsSettingsError ? "ISettingsError" : "IAgniData"));
         foreach (NamedParameter field in made.Fields)
         {
             var signature = new BlobBuilder();

@@ -18,12 +18,14 @@ internal static class CheckedValueProofTests
         CoreProgram program = CoreLowering.Lower(Checker.Check(Parser.Parse(new SourceFile("proofs.agni", source))));
         VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: false, cancellationToken).ConfigureAwait(false);
         Check.True(!report.Asserts.Single(static a => a.Function == "steady").Proved, "two readings of the clock are not proved to be equal");
+        Check.True(!report.Asserts.Single(static a => a.Function == "steady_settings").Proved, "two readings of a setting are not proved to be equal");
         (string Function, string Verdict)[] rows =
         [
             ("order", "proved"),
             ("move", "proved"),
             ("written", "not sure"),
             ("same_again", "not sure"),
+            ("wrong_settings", "not sure"),
             ("wrong_day", "broken"),
             ("wrong_stay", "broken"),
         ];

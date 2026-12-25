@@ -57,6 +57,8 @@ public sealed class CheckedFile
 
     public IReadOnlyDictionary<SyntaxNode, JsonCall> JsonCalls { get; init; } = new Dictionary<SyntaxNode, JsonCall>(ReferenceEqualityComparer.Instance);
 
+    public IReadOnlyDictionary<SyntaxNode, SettingsCall> SettingsCalls { get; init; } = new Dictionary<SyntaxNode, SettingsCall>(ReferenceEqualityComparer.Instance);
+
     public DatabaseSettings? DatabaseSettings { get; init; }
 
     public IReadOnlyList<CheckedRoute> Routes { get; init; } = [];

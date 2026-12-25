@@ -58,6 +58,7 @@ internal sealed partial class FileChecker
 
     private AgniType Compute(SyntaxNode expression, AgniType? expected)
     {
+        NoteWantedSettings(expression, expected);
         switch (expression.Kind)
         {
             case SyntaxKind.LiteralExpression:
@@ -763,7 +764,7 @@ internal sealed partial class FileChecker
             return CheckConstruction(call, callee, maker, arguments, argumentList, expected);
         }
 
-        if (ReportDatabaseTypeMade(token, arguments) || ReportJsonTypeMade(token, arguments))
+        if (ReportDatabaseTypeMade(token, arguments) || ReportJsonTypeMade(token, arguments) || ReportSettingsErrorMade(token, arguments))
         {
             return AgniType.Error;
         }
@@ -859,6 +860,11 @@ internal sealed partial class FileChecker
         if (JsonFunctions.Contains(function))
         {
             return CheckJsonCall(call, function, arguments, token, _wantedJson.GetValueOrDefault(call) ?? expected);
+        }
+
+        if (SettingsFunctions.Contains(function))
+        {
+            return CheckSettingsCall(call, arguments, token, _wantedSettings.GetValueOrDefault(call) ?? expected);
         }
 
         if (function.IsGeneric)

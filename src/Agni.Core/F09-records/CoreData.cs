@@ -88,5 +88,6 @@ public static class CoreDataNames
         functionName.StartsWith(EqualsPrefix, StringComparison.Ordinal) || functionName.StartsWith(TextPrefix, StringComparison.Ordinal)
         || functionName.StartsWith(FitsPrefix, StringComparison.Ordinal)
         || functionName.StartsWith(CoreJson.Prefix, StringComparison.Ordinal)
+        || functionName.StartsWith(CoreSettings.Prefix, StringComparison.Ordinal)
         || CoreNamedProperties.IsProperty(functionName);
 }

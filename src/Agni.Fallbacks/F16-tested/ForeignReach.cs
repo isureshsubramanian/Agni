@@ -11,7 +11,9 @@ internal sealed class ForeignReach
 
     public const string ClockReason = "it reads the clock with now(), directly or through another function, so each run may answer differently";
 
-    private readonly HashSet<string> _clocks = new(StringComparer.Ordinal);
+    public const string SettingsReason = "it reads the machine's settings with read_settings(), directly or through another function, so each machine may answer differently";
+
+    private readonly Dictionary<string, string> _causes = new(StringComparer.Ordinal);
 
     private readonly CoreProgram _program;
 
@@ -28,12 +30,12 @@ internal sealed class ForeignReach
 
     public bool UsesDatabase(string name) => _databases.Uses(name);
 
-    public string Why(string name) => UsesDatabase(name) ? DatabaseUse.NotRun : Reaches(name) && _clocks.Contains(name) ? ClockReason : DotnetReason;
+    public string Why(string name) => UsesDatabase(name) ? DatabaseUse.NotRun : Reaches(name) ? _causes.GetValueOrDefault(name, DotnetReason) : DotnetReason;
 
     public bool UsesDatabase(CoreFunction test) => _databases.UsedBy(test);
 
     public string WhyFromTest(CoreFunction test) => UsesDatabase(test) ? DatabaseUse.NotRun
-        : Walk(test.Body) is { } uses && (uses.Clock || uses.Calls.Any(call => Reaches(call) && _clocks.Contains(call))) ? ClockReason : DotnetReason;
+        : Walk(test.Body) is { } uses && (uses.Cause ?? uses.Calls.Where(Reaches).Select(call => _causes.GetValueOrDefault(call)).FirstOrDefault(static cause => cause is not null)) is { } found ? found : DotnetReason;
 
     public bool Reaches(string name)
     {
@@ -53,9 +55,9 @@ internal sealed class ForeignReach
         var found = new Uses();
         bool reaches = Follow(waiting, seen, found);
         _known[name] = reaches;
-        if (reaches && found.Clock)
+        if (reaches && found.Cause is { } cause)
         {
-            _clocks.Add(name);
+            _causes[name] = cause;
         }
 
         return reaches;
@@ -68,7 +70,7 @@ internal sealed class ForeignReach
             string next = waiting.Pop();
             if (_known.TryGetValue(next, out bool settled) && settled)
             {
-                values.Clock = _clocks.Contains(next);
+                values.Cause = _causes.GetValueOrDefault(next);
                 return true;
             }
 
@@ -80,7 +82,7 @@ internal sealed class ForeignReach
             Uses uses = Direct(function);
             if (uses.Foreign)
             {
-                values.Clock = uses.Clock;
+                values.Cause = uses.Cause;
                 return true;
             }
 
@@ -306,7 +308,10 @@ internal sealed class ForeignReach
                 PushAll(waiting, indirect.Arguments);
                 return false;
             case CorePrimitive { Operation: CoreOperation.WebNow }:
-                uses.Clock = true;
+                uses.Cause = ClockReason;
+                return true;
+            case CorePrimitive { Operation: CoreOperation.SettingsValue }:
+                uses.Cause = SettingsReason;
                 return true;
             case CorePrimitive primitive:
                 PushAll(waiting, primitive.Arguments);
@@ -345,7 +350,7 @@ internal sealed class ForeignReach
     {
         public bool Foreign { get; set; }
 
-        public bool Clock { get; set; }
+        public string? Cause { get; set; }
 
         public bool CallsValue { get; set; }
 

@@ -18,6 +18,11 @@ public static class ProgramStop
             return Prefix + details + " at " + location + "\n";
         }
 
+        if (kind == StopKind.SettingsWrong)
+        {
+            return SettingsReport.Format(location, details);
+        }
+
         string phrase = kind switch
         {
             StopKind.Overflow => "whole-number overflow",

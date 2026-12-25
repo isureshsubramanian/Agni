@@ -1,0 +1,51 @@
+// Settings that the tests put on the machine before they call the functions below.
+record ShopSettings {
+    wsx_rates_key: Secret
+    wsx_mail_sender: Email
+    wsx_port: Port
+    wsx_ratio: Float
+    wsx_small: Byte
+    wsx_title: Text
+    wsx_debug: Bool?
+    wsx_size: Size?
+    wsx_day: Date?
+}
+
+// A port number that the server can use.
+type Port = Int where value >= 1 and value <= 65535
+
+// The size of the shop.
+choice Size {
+    Small,
+    Large,
+}
+
+// Reads the settings and tells what was read, or every line of what is wrong.
+pub fn shop() -> Text {
+    let found: Result<ShopSettings, SettingsError> = read_settings()
+    match found {
+        Ok(read) => return "{read.wsx_mail_sender} {read.wsx_port} {read.wsx_ratio} {read.wsx_small} {read.wsx_title} {read.wsx_debug} {read.wsx_size} {read.wsx_day} {same_secret(read.wsx_rates_key, read.wsx_rates_key)}"
+        Err(problem) => return "{problem}"
+    }
+}
+
+// Gives the lines of what is wrong, for the web framework's report.
+pub fn shop_lines() -> List<Text> {
+    let found: Result<ShopSettings, SettingsError> = read_settings()
+    match found {
+        Ok(_) => return []
+        Err(problem) => return problem.problems
+    }
+}
+
+// Stops the program when a setting is missing or wrong.
+pub fn strict_port() -> Int {
+    let read: ShopSettings = read_settings().unwrap()
+    return read.wsx_port
+}
+
+// Passes the failure on with '?'.
+pub fn passed_on() -> Result<Int, SettingsError> {
+    let read: ShopSettings = read_settings()?
+    return Ok(read.wsx_small.to_int())
+}

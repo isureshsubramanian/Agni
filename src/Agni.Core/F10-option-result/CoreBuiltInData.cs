@@ -16,6 +16,8 @@ public enum CoreDataOrigin
     DatabaseError,
 
     Json,
+
+    Settings,
 }
 
 public static partial class CoreBuiltInData
@@ -104,6 +106,8 @@ public static partial class CoreBuiltInData
                 return DescribeDatabaseError();
             case TypeKind.Record when BuiltInTypes.IsJson(type):
                 return DescribeJson(type, names);
+            case TypeKind.Record when BuiltInTypes.IsSettingsError(type):
+                return DescribeSettingsError();
             default:
                 return null;
         }

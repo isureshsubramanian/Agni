@@ -183,7 +183,7 @@ internal sealed partial class CoreMachine
             case CoreCheck check:
                 if (check.Kind == CoreCheckKind.Failed)
                 {
-                    throw Stop(StopKind.UnwrappedFailure, check.Span, (string)Evaluate(check.Condition, frame)!);
+                    throw Stop(check.ShowsSettings ? StopKind.SettingsWrong : StopKind.UnwrappedFailure, check.Span, (string)Evaluate(check.Condition, frame)!);
                 }
 
                 if (!(bool)Evaluate(check.Condition, frame)!)
@@ -452,6 +452,8 @@ internal sealed partial class CoreMachine
                 return ApplyTextFunction(primitive, a);
             case CoreOperation.WebValueFits or CoreOperation.WebNow or CoreOperation.SecretSame:
                 return ApplyWebValue(primitive.Operation, a);
+            case >= CoreOperation.SettingsValue and <= CoreOperation.SettingsCase:
+                return ApplySettings(primitive.Operation, a);
             case >= CoreOperation.JsonOpen:
                 return ApplyJson(primitive.Operation, a);
             case CoreOperation.TaskStart or CoreOperation.DeepShare:

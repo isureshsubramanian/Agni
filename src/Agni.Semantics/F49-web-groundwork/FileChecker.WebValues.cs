@@ -17,6 +17,8 @@ internal sealed partial class FileChecker
                 _fileScope.TryDeclare(function);
             }
         }
+
+        DeclareSettingsFunction();
     }
 
     private bool IsOwnTypeName(string name) =>
@@ -208,6 +210,7 @@ internal sealed partial class FileChecker
     private void CheckWebValueRules()
     {
         CheckTestSecretPlaces();
+        CheckSettingsPlaces();
         CheckSecretTypeArguments();
         CheckSecretsGivenToDotnet();
     }

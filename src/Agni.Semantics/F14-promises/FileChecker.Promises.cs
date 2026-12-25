@@ -279,6 +279,8 @@ internal sealed partial class FileChecker
                         ? $"A {noun} cannot use the database: checking a {noun} must not read or change what is saved outside the program."
                     : ReferenceEquals(function, WebValueFunctions.Now)
                         ? $"A {noun} cannot read the clock with 'now()': the answer is different at every call, so the {noun} could hold now and fail a moment later. Take the time in a parameter instead."
+                    : SettingsFunctions.Contains(function)
+                        ? $"A {noun} cannot read the machine's settings with 'read_settings()': they differ from machine to machine and may change. Take the settings in a parameter instead."
                     : function.Foreign is not null
                         ? $"A {noun} cannot call the .NET method '{function.Name}' through 'foreign', because Agni cannot see whether it has side effects."
                         : effects.TryGetValue(function, out string? reason)
@@ -379,6 +381,7 @@ internal sealed partial class FileChecker
                         : callee == BuiltIns.Print ? "writes output with 'print'"
                         : DatabaseFunctions.Contains(callee) ? "uses the database"
                         : ReferenceEquals(callee, WebValueFunctions.Now) ? "reads the clock with 'now()'"
+                        : SettingsFunctions.Contains(callee) ? "reads the machine's settings with 'read_settings()'"
                         : callee.Foreign is not null ? $"calls the .NET method '{callee.Name}' through 'foreign', which Agni cannot look into"
                         : effects.TryGetValue(callee, out string? inner) ? $"calls '{callee.Name}', which {inner}"
                         : null;

@@ -633,6 +633,21 @@ How route lines are written is in [WEB.md](WEB.md#write-a-route).
 | `AGNI3893` | Add `[web]` to the program's `agni.toml`, or remove the route line; a library and a `.proof.agni` file have no routes. |
 | `AGNI3894` | Remove `form` or `header "Name"`, or put a route line above the function. |
 
+## Settings
+
+How `read_settings()` works is in [WEB.md](WEB.md#settings-read_settings).
+
+| Code | Fix |
+|---|---|
+| `AGNI3920` | Keep the result in a record of your own: `let settings: ShopSettings = read_settings().unwrap()`. |
+| `AGNI3921` | Give the field a type a setting can hold: Text, Int, Float, Bool, Byte, a type with a rule, a checked type, a choice without fields, or one of these with `?`. |
+| `AGNI3922` | Rename the field: `DATABASE_URL`, `WEB_`, `DOTNET_`, `ASPNETCORE_`, `AGNI_` and `PATH`, `HOME`, `USER`, `TEMP`, `TMP`, `PWD`, `SHELL` are taken. |
+| `AGNI3923` | Give the two fields names that differ in more than capitals. |
+| `AGNI3924` | In a test, write the record by hand, with `test_secret("...")` for a Secret. |
+| `AGNI3925` | Do not make a `SettingsError`; declare a record or a choice for a failure of your own. |
+| `AGNI3926` | Call `read_settings()` without arguments. |
+| `AGNI3927` | Rename your own type `SettingsError`. |
+
 ## Additional diagnostic codes
 
 | Code | What it means and what to do |

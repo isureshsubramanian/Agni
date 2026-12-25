@@ -9,6 +9,10 @@ choice Secret {
     Shown
 }
 
+record SettingsError {
+    problems: List<Text>
+}
+
 fn now() -> Int {
     return 7
 }
@@ -18,5 +22,6 @@ pub fn mine(day: Date) -> Text {
     let mail = Email(address: "x")
     let kept: Secret = Shown
     let at: Moment = "2026-12-25T10:30:00Z"
-    return "{mail.address} {day} {now()} {at}"
+    let own = SettingsError(problems: ["a", "b"])
+    return "{mail.address} {day} {now()} {at} {own} {[own]}"
 }

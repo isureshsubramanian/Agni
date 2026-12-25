@@ -321,6 +321,14 @@ internal static class SamplesKit
         ["AGNI3904"] = (1, 30, "403"),
         ["AGNI3905"] = (1, 34, "\"\""),
         ["AGNI3906"] = (1, 42, "Unknown"),
+        ["AGNI3920"] = (2, 17, "read_settings"),
+        ["AGNI3921"] = (6, 22, "read_settings"),
+        ["AGNI3922"] = (6, 22, "read_settings"),
+        ["AGNI3923"] = (7, 22, "read_settings"),
+        ["AGNI3924"] = (6, 22, "read_settings"),
+        ["AGNI3925"] = (2, 16, "SettingsError"),
+        ["AGNI3926"] = (6, 35, "(\"shop\")"),
+        ["AGNI3927"] = (10, 22, "read_settings"),
     };
 
     public static readonly IReadOnlyDictionary<string, string[]> EditArguments = new Dictionary<string, string[]>(StringComparer.Ordinal)

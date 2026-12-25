@@ -50,5 +50,28 @@ fn wrong_stay(stay: Stay) -> Int
     return stay.many.length
 }
 
+record Limits {
+    zz_never_set: Int
+}
+
+fn limit() -> Int {
+    let read: Limits = read_settings().unwrap()
+    return read.zz_never_set
+}
+
+fn steady_settings() {
+    assert limit() == limit()
+}
+
+fn wrong_settings() -> Int
+    ensures result == 0
+{
+    let read: Result<Limits, SettingsError> = read_settings()
+    match read {
+        Ok(_) => return 0
+        Err(problem) => return problem.problems.length
+    }
+}
+
 fn main() {
 }

@@ -1,3 +1,4 @@
+using Agni.Core;
 using Agni.Runtime;
 using Agni.TestRunner;
 
@@ -108,9 +109,12 @@ internal static class CheckedValueRunTests
     {
         string own = CheckedValuesKit.Sample("values-own");
         using ValueProgram code = await ValueProgram.Compile("values_own", own, cancellationToken).ConfigureAwait(false);
-        Check.Equal("x 4 7 2026-12-25T10:30:00Z", code.Call("mine", 4L));
+        const string Mine = "x 4 7 2026-12-25T10:30:00Z SettingsError(problems: [\"a\", \"b\"]) [SettingsError(problems: [\"a\", \"b\"])]";
+        Check.Equal(Mine, code.Call("mine", 4L));
+        CoreRunResult interpreted = await CoreInterpreter.CallAsync(SettingsKit.Lowered(own), "mine", [4L], TextWriter.Null, null, cancellationToken).ConfigureAwait(false);
+        Check.Equal(Mine, interpreted.StopMessage ?? interpreted.Value);
         using ValueProgram members = await ValueProgram.Compile("values_members", CheckedValuesKit.Sample("values-members"), cancellationToken).ConfigureAwait(false);
-        Check.Equal("3 5 8 6", members.Call("plain", 3L, 2L));
+        Check.Equal("14 3 5 8 6", members.Call("plain", 3L, 2L));
         const string Shadowing = "fn late(due: Int, now: Int) -> Bool {\n    return due < now\n}\n\nfn main() {\n    let now = 4\n    print(\"{late(3, now: now)}\")\n}\n";
         Check.Equal("", await CheckedValuesKit.ErrorCodes(Shadowing, cancellationToken).ConfigureAwait(false));
         Check.Equal("", await CheckedValuesKit.ErrorCodes(own, cancellationToken).ConfigureAwait(false));
