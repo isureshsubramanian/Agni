@@ -61,6 +61,6 @@ A version can be published only once on nuget.org. If a release fails part-way, 
 1. set the new version in `integrations/vscode/package.json` and `package-lock.json`, and in `integrations/visualstudio/extension/source.extension.vsixmanifest`;
 2. add its notes as `## <version>` in `integrations/vscode/CHANGELOG.md` and as `### <version>` in `integrations/visualstudio/extension/overview.md`;
 3. run the tests of both extensions on your own machines; the workflow runs none;
-4. merge to `main`, then push the tag from there, for example `git tag extensions-0.1.3` and `git push origin extensions-0.1.3`.
+4. merge to `main`, then push the tag from there, for example `git tag extensions-0.1.4` and `git push origin extensions-0.1.4`.
 
 The workflow stops before publishing if the tag and the two versions differ, or if notes are missing. The two extensions are then published separately: if one fails, run only the failed job again. A version can be published only once.

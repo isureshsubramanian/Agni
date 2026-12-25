@@ -28,7 +28,8 @@ internal static class Completion
 
     private static readonly string[] CollectionMethods = ["push", "get", "set", "contains", "add", "remove", "join"];
 
-    private static readonly string[] CollectionTypeNames = [CollectionTypes.ListName, CollectionTypes.MapName, CollectionTypes.SetName, BuiltIns.SeqName, "Result"];
+    private static readonly string[] BuiltInTypeNames =
+        [CollectionTypes.ListName, CollectionTypes.MapName, CollectionTypes.SetName, BuiltIns.SeqName, "Result", JsonTypes.ErrorName, JsonTypes.ProblemName];
 
     private static readonly string[] BuiltInCases = ["Some", "None", "Ok", "Err"];
 
@@ -249,7 +250,7 @@ internal static class Completion
         items.AddRange(index.Imports().Select(static name => new CompletionItem(name, ModuleItem, "module")));
         items.AddRange(BuiltIns.Functions.Select(static function => new CompletionItem(function.Name, FunctionItem, Describe.Signature(function))));
         items.AddRange(AgniType.Named.Select(static type => new CompletionItem(type.Name, TypeItem, "built-in type")));
-        items.AddRange(CollectionTypeNames.Select(static name => new CompletionItem(name, TypeItem, "built-in type")));
+        items.AddRange(BuiltInTypeNames.Select(static name => new CompletionItem(name, TypeItem, "built-in type")));
         items.AddRange(BuiltInCases.Select(static name => new CompletionItem(name, CaseItem, "built-in value")));
         items.AddRange(TokenFacts.ReservedWords.Concat(TokenFacts.BuiltInNames).Select(static word => new CompletionItem(word, KeywordItem, null)));
         return [.. items.DistinctBy(static item => item.Label)];
