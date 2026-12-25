@@ -108,6 +108,8 @@ public static partial class CoreBuiltInData
                 return DescribeJson(type, names);
             case TypeKind.Record when BuiltInTypes.IsSettingsError(type):
                 return DescribeSettingsError();
+            case TypeKind.Choice when BuiltInTypes.IsCallError(type):
+                return DescribeCallError();
             default:
                 return null;
         }

@@ -26,6 +26,8 @@ internal sealed partial class FunctionLowerer
         {
             case SyntaxKind.ParenthesizedExpression:
                 return Compute(Expression(expression), into);
+            case SyntaxKind.LiteralExpression or SyntaxKind.TextExpression when WebAddressReader.IsWebAddress(expression):
+                return LowerWebAddress(expression, into);
             case SyntaxKind.LiteralExpression when _file.TypeOf(expression) == AgniType.Byte:
                 return new CoreConstant(CoreType.Byte, checked((byte)expression.ChildTokens().First().Token.IntegerValue), expression.Span);
             case SyntaxKind.LiteralExpression:

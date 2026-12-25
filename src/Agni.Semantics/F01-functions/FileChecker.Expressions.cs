@@ -59,6 +59,12 @@ internal sealed partial class FileChecker
     private AgniType Compute(SyntaxNode expression, AgniType? expected)
     {
         NoteWantedSettings(expression, expected);
+        NoteWantedCall(expression, expected);
+        if (WebAddressReader.IsWebAddress(expression))
+        {
+            return CheckWebAddress(expression);
+        }
+
         switch (expression.Kind)
         {
             case SyntaxKind.LiteralExpression:
@@ -869,6 +875,11 @@ internal sealed partial class FileChecker
         if (SettingsFunctions.Contains(function))
         {
             return CheckSettingsCall(call, arguments, token, _wantedSettings.GetValueOrDefault(call) ?? expected);
+        }
+
+        if (WebCallFunctions.Contains(function))
+        {
+            return CheckWebCall(call, function, arguments, token, _wantedCalls.GetValueOrDefault(call) ?? expected);
         }
 
         if (function.IsGeneric)

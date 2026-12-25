@@ -100,3 +100,17 @@ How `serve` and route answers work is in [WEB.md](WEB.md#serve-the-routes).
 | `AGNI3934` | Give `serve` the part the route function asks for, such as `serve(db)` or `serve(settings)`, or take the parameter away from the function. |
 | `AGNI3935` | Give back a value JSON can hold, `Created<T>`, `Nothing` or `Result<T, Problem>`; turn a `T?` into a failure with `.or_err(Problem.Case)`; never a function, keeper or record that holds a `Secret`. |
 | `AGNI3936` | Fail with a choice whose cases each have a status, such as `Missing status 404 "Not found"`. |
+
+## Calls to other sites
+
+How `web"..."` and the four calls work is in [WEB.md](WEB.md#call-another-site).
+
+| Code | Fix |
+|---|---|
+| `AGNI3960`, `AGNI3961` | Write the address of another site as `web"https://rates.example.com/latest?to={currency}"` ([WEB.md](WEB.md#call-another-site)): `https://`, the site in small letters, no user name, number address, final dot, `#` or `%`; written pieces of letters, digits and `-._~`; a value only in a piece of the path or a query value. |
+| `AGNI3962` | Insert an Int, Float, Bool, Byte, Text, a checked value, a type with a rule or a choice without fields. Give a Secret as `bearer: key` or in the body. |
+| `AGNI3963`, `AGNI3964` | List the site in `calls` under `[web]` in `agni.toml`; the message gives the line to write. |
+| `AGNI3965`, `AGNI3966` | Write `web_get(web"https://...", bearer: key)` or `web_post(web"https://...", body, bearer: key)`: the address in the call, a body only for post and put, `bearer:` a Secret. |
+| `AGNI3967` | Keep the answer, and send the body, in types JSON can hold; keep `Result<Nothing, CallError>` when the answer is not needed. |
+| `AGNI3968`, `AGNI3969`, `AGNI3970` | Call the site before or after the `transaction` block; answer a route that calls `web_post`, `web_put` or `web_delete` with post, put or delete; wait for a call on a line of its own, not inside `parallel`. |
+| `AGNI3971`, `AGNI3972` | Write `web"..."` only where a value is computed. Rename your own type `CallError`. |

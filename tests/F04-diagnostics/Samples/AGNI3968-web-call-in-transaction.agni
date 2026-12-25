@@ -1,0 +1,11 @@
+async fn remove_item(db: Database, id: Int) -> Result<Nothing, DbError> {
+    await transaction db {
+        let told = await web_delete(web"https://mail.example.com/items/{id}")
+        let _ = await db.change(sql"delete from item where id = $1", id, most: 1)?
+    }?
+    return Ok()
+}
+
+fn main() {
+    print("hi")
+}

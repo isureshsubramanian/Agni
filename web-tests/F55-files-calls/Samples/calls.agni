@@ -1,0 +1,94 @@
+record Rate {
+    rate: Float
+}
+
+record Order {
+    item: Text
+    key: Secret
+}
+
+choice ShopError {
+    Rates(problem: CallError) from CallError
+    Empty
+}
+
+choice Currency {
+    Usd
+    Eur
+}
+
+fn address(name: Text) -> Text {
+    let at = web"https://rates.example.com/people/{name}/x?q={name}&n=1"
+    return "{at}"
+}
+
+fn priced(currency: Currency, count: Int) -> Text {
+    let at = web"https://rates.example.com/latest?to={currency}&count={count}"
+    return "{at}"
+}
+
+fn shown(answer: Result<Rate, CallError>) -> Text {
+    match answer {
+        Ok(found) => return "ok {found.rate}"
+        Err(problem) => return "{problem}"
+    }
+}
+
+fn done(answer: Result<Nothing, CallError>) -> Text {
+    match answer {
+        Ok() => return "ok"
+        Err(problem) => return "{problem}"
+    }
+}
+
+async fn rate(name: Text, key: Secret) -> Text {
+    let answer: Result<Rate, CallError> = await web_get(web"https://rates.example.com/latest/{name}?to={name}", bearer: key)
+    return shown(answer)
+}
+
+async fn both(name: Text, key: Secret) -> Text {
+    let (first, second) = await parallel { rate(name, key), rate(name, key) }
+    return "{first} {second}"
+}
+
+async fn passed_on(name: Text) -> Result<Rate, ShopError> {
+    let found: Rate = (await web_get(web"https://rates.example.com/latest/{name}"))?
+    return Ok(found)
+}
+
+async fn wrapped(name: Text) -> Text {
+    match await passed_on(name) {
+        Ok(found) => return "ok {found.rate}"
+        Err(Rates(Status(code))) => return "status {code}"
+        Err(problem) => return "{problem}"
+    }
+}
+
+async fn twice(name: Text) -> Bool
+    ensures result
+{
+    let first = await passed_on(name)
+    let second = await passed_on(name)
+    return first == second
+}
+
+async fn order(item: Text, key: Secret) -> Text {
+    return done(await web_post(web"https://rates.example.com/orders", Order(item: item, key: key), bearer: key))
+}
+
+async fn change(item: Text) -> Text {
+    return done(await web_put(web"https://rates.example.com/orders/{item}", item))
+}
+
+async fn remove(item: Text) -> Text {
+    return done(await web_delete(web"https://rates.example.com/orders/{item}"))
+}
+
+async fn main() {
+    print(address("tea"))
+}
+
+test "a test never calls another site" {
+    let answer = await rate("usd", test_secret("not-a-real-key"))
+    assert answer == "ok 1.0"
+}

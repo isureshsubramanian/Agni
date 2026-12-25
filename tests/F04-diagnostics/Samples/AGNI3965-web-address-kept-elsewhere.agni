@@ -1,0 +1,12 @@
+record Rate {
+    rate: Float
+}
+
+async fn rate() -> Result<Rate, CallError> {
+    let address = web"https://rates.example.com/latest"
+    return await web_get(address)
+}
+
+fn main() {
+    print("hi")
+}

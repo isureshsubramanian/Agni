@@ -5,17 +5,18 @@ public sealed class TargetProfile
     private readonly HashSet<string> _capabilities;
 
     public TargetProfile(string moniker, int major, IEnumerable<string> capabilities)
-        : this(moniker, major, capabilities, isWeb: false)
+        : this(moniker, major, capabilities, isWeb: false, [])
     {
     }
 
-    private TargetProfile(string moniker, int major, IEnumerable<string> capabilities, bool isWeb)
+    private TargetProfile(string moniker, int major, IEnumerable<string> capabilities, bool isWeb, IReadOnlyList<string> webCalls)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(moniker);
         ArgumentNullException.ThrowIfNull(capabilities);
         Moniker = moniker;
         Major = major;
         IsWeb = isWeb;
+        WebCalls = webCalls;
         _capabilities = new HashSet<string>(capabilities, StringComparer.Ordinal);
     }
 
@@ -27,7 +28,15 @@ public sealed class TargetProfile
 
     public const string WebFrameworkName = "Microsoft.AspNetCore.App";
 
-    public TargetProfile WithWeb() => IsWeb ? this : new TargetProfile(Moniker, Major, Capabilities, isWeb: true);
+    public IReadOnlyList<string> WebCalls { get; }
+
+    public TargetProfile WithWeb() => IsWeb ? this : new TargetProfile(Moniker, Major, Capabilities, isWeb: true, WebCalls);
+
+    public TargetProfile WithWeb(IEnumerable<string> calls)
+    {
+        ArgumentNullException.ThrowIfNull(calls);
+        return new TargetProfile(Moniker, Major, Capabilities, isWeb: true, [.. calls]);
+    }
 
     public string FrameworkName { get; } = "Microsoft.NETCore.App";
 

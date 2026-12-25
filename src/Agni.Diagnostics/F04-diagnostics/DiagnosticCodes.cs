@@ -2575,6 +2575,19 @@ public static class DiagnosticCodes
         SettingsCodes.SettingsCallWrong,
         SettingsCodes.SettingsErrorHidden,
         .. WebSiteCodes.All,
+        WebCallCodes.WebAddressWrong,
+        WebCallCodes.WebAddressValuePlace,
+        WebCallCodes.WebAddressValueType,
+        WebCallCodes.WebSiteNotListed,
+        WebCallCodes.WebCallsNeedWeb,
+        WebCallCodes.WebCallAddressNotWritten,
+        WebCallCodes.WebCallArgumentsWrong,
+        WebCallCodes.WebCallTypeWrong,
+        WebCallCodes.WebCallInTransaction,
+        WebCallCodes.WebCallInGetRoute,
+        WebCallCodes.WebCallNotAwaited,
+        WebCallCodes.WebAddressMisplaced,
+        WebCallCodes.CallErrorHidden,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

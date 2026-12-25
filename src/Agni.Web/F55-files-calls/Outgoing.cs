@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography.X509Certificates;
 using System.Net.Sockets;
 using System.Text.Json;
+using System.Text.Unicode;
 
 namespace Agni.Web;
 
@@ -58,12 +59,12 @@ public sealed class Outgoing : IDisposable
         }
         catch (ArgumentException)
         {
-            throw new OutgoingCallException("The outgoing site is not listed.");
+            throw new OutgoingCallException("The outgoing site is not listed.", OutgoingFailure.NotListed);
         }
 
         if (!sites.Contains(origin))
         {
-            throw new OutgoingCallException("The outgoing site is not listed.");
+            throw new OutgoingCallException("The outgoing site is not listed.", OutgoingFailure.NotListed);
         }
 
         Uri address = OutgoingAddress.Build(origin, path, query);
@@ -100,7 +101,7 @@ public sealed class Outgoing : IDisposable
                     {
                         if (!response.IsSuccessStatusCode)
                         {
-                            throw new OutgoingCallException("The outgoing service returned an unsuccessful status.");
+                            throw new OutgoingCallException("The outgoing service returned an unsuccessful status.", OutgoingFailure.Status, (int)response.StatusCode);
                         }
 
                         return await ReadAsync(response.Content, token).ConfigureAwait(false);
@@ -121,16 +122,18 @@ public sealed class Outgoing : IDisposable
         }
         catch (OperationCanceledException)
         {
-            throw new OutgoingCallException("The outgoing call timed out.");
+            throw new OutgoingCallException("The outgoing call timed out.", OutgoingFailure.TimedOut);
         }
         catch (HttpRequestException error) when (error.InnerException is OutgoingCallException)
         {
-            throw new OutgoingCallException("The outgoing site resolved to an unusable address.");
+            throw new OutgoingCallException("The outgoing site resolved to an unusable address.", OutgoingFailure.Unreachable);
         }
         catch (Exception error) when (error is IOException or HttpRequestException or SocketException or JsonException)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            throw new OutgoingCallException(deadline.IsCancellationRequested ? "The outgoing call timed out." : "The outgoing call failed.");
+            throw deadline.IsCancellationRequested
+                ? new OutgoingCallException("The outgoing call timed out.", OutgoingFailure.TimedOut)
+                : new OutgoingCallException("The outgoing call failed.", error is JsonException ? OutgoingFailure.BadAnswer : OutgoingFailure.Unreachable);
         }
         finally
         {
@@ -145,7 +148,7 @@ public sealed class Outgoing : IDisposable
     {
         if (content.Headers.ContentLength > maxAnswerBytes)
         {
-            throw new OutgoingCallException("The outgoing answer is too large.");
+            throw new OutgoingCallException("The outgoing answer is too large.", OutgoingFailure.BadAnswer);
         }
 
         await using Stream input = await content.ReadAsStreamAsync(token).ConfigureAwait(false);
@@ -157,7 +160,7 @@ public sealed class Outgoing : IDisposable
         {
             if (size > maxAnswerBytes - buffer.Length)
             {
-                throw new OutgoingCallException("The outgoing answer is too large.");
+                throw new OutgoingCallException("The outgoing answer is too large.", OutgoingFailure.BadAnswer);
             }
 
             buffer.Write(part, 0, size);
@@ -169,6 +172,11 @@ public sealed class Outgoing : IDisposable
         }
 
         token.ThrowIfCancellationRequested();
+        if (!Utf8.IsValid(buffer.GetBuffer().AsSpan(0, (int)buffer.Length)))
+        {
+            throw new OutgoingCallException("The outgoing answer is not UTF-8 text.", OutgoingFailure.BadAnswer);
+        }
+
         using var document = JsonDocument.Parse(buffer.GetBuffer().AsMemory(0, (int)buffer.Length));
         return document.RootElement.Clone();
     }

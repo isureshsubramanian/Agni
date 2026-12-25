@@ -9,6 +9,7 @@ public enum TokenMarks
     Malformed = 1,
     EndsLine = 2,
     Tentative = 4,
+    WebAddress = 8,
 }
 
 public readonly record struct Token
@@ -59,6 +60,8 @@ public readonly record struct Token
     public bool EndsLine => (Marks & TokenMarks.EndsLine) != 0;
 
     public bool IsTentative => (Marks & TokenMarks.Tentative) != 0;
+
+    public bool IsWebAddress => (Marks & TokenMarks.WebAddress) != 0;
 
     public bool IsSynthetic => Kind == TokenKind.NewLine;
 

@@ -19,6 +19,7 @@ internal sealed partial class FileChecker
         }
 
         DeclareSettingsFunction();
+        DeclareWebCallFunctions();
     }
 
     private bool IsOwnTypeName(string name) =>
@@ -213,6 +214,7 @@ internal sealed partial class FileChecker
         CheckSettingsPlaces();
         CheckSecretTypeArguments();
         CheckSecretsGivenToDotnet();
+        CheckWebCallRules();
     }
 
     private void CheckTestSecretPlaces()

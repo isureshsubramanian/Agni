@@ -16,6 +16,7 @@
    a for loop or .to_list().
    A database is used with open_database(), sql"..." commands and await transaction db { ... }.
    JSON is read with from_json(text) and written with to_json(value).
+   Other sites are called with web_get, web_post, web_put and web_delete on a web"https://..." address.
    Everything else in the language is designed but not built yet; see the list at the end.
 
    How to read this file
@@ -130,7 +131,7 @@
 
 (* ---------- Tokens: characters ---------- *)
 
-TOKEN          = SQL | RESERVED | SETTER_NAME | NAME | TYPENAME | FLOAT | INT | TEXT | SYMBOL | "_" ;
+TOKEN          = SQL | WEB | RESERVED | SETTER_NAME | NAME | TYPENAME | FLOAT | INT | TEXT | SYMBOL | "_" ;
 
 SPACE          = " " | ? tab ? ;
 LINE_BREAK     = ? carriage return ? ? line feed ? | ? line feed ? | ? carriage return ? ;
@@ -186,6 +187,10 @@ INSERT         = "{" ? expr ? "}" ;
    where the values belong. sql on its own is an ordinary NAME. *)
 SQL            = 'sql"' { SQL_CHARACTER | ESCAPE } '"' ;
 SQL_CHARACTER  = ? any character ? - ( '"' | "\" | "{" | "}" | LINE_BREAK ) ;
+
+(* An address of another site: web right in front of the quote. It is written like a TEXT, and its
+   {inserted values} stand only in a piece of the path or a query value. web on its own is a NAME. *)
+WEB            = 'web"' { TEXT_CHARACTER | ESCAPE | INSERT } '"' ;
 
 SYMBOL         = "->" | "=>" | "==" | "!=" | "<=" | ">=" | "<<" | ">>" | ".."
                | "+=" | "-=" | "*=" | "/=" | "%="
@@ -383,7 +388,7 @@ access        = "." ( NAME | TYPENAME ) [ "(" [ arguments ] ")" ] ;
 (* await waits for the call right after it; a ? after the call applies to the waited value:
    await read(path)? is (await read(path))? . *)
 awaited       = "await" ( primary | transaction ) { access } { "?" { access } } ;
-primary       = INT | FLOAT | TEXT | SQL | "true" | "false" | call | NAME | TYPENAME | "(" expr ")" | if | match
+primary       = INT | FLOAT | TEXT | SQL | WEB | "true" | "false" | call | NAME | TYPENAME | "(" expr ")" | if | match
               | map | list | "result" | "old" "(" expr ")" | "value" | fn_value | quantifier
               | parallel | parallel_for | with ;
 

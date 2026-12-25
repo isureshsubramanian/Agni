@@ -138,6 +138,7 @@ public static class AgniCompiler
     {
         CheckedProgram program = await LoadWithBindingsAsync(entry, profile, dotnetRoot, libraries, contracts, sources, databaseSettings, cancellationToken).ConfigureAwait(false);
         RouteRules.Check(program, profile.IsWeb);
+        WebCallRules.Check(program, profile.IsWeb, profile.WebCalls);
         return program;
     }
 

@@ -1,0 +1,11 @@
+record Rate {
+    rate: Float
+}
+
+async fn rate(country: Text) -> Result<Rate, CallError> {
+    return await web_get(web"https://{country}.example.com/latest")
+}
+
+fn main() {
+    print("hi")
+}

@@ -151,6 +151,12 @@ internal sealed partial class TokenScanner
                 return;
             }
 
+            if (At(_pos, '"') && _text.AsSpan(start, _pos - start).SequenceEqual("web"))
+            {
+                ScanWebAddress(start);
+                return;
+            }
+
             _kind = TokenFacts.WordKind(_text.AsSpan(start, _pos - start));
         }
         else if (char.IsAsciiDigit(c))
