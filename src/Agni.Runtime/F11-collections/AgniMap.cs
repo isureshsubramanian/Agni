@@ -11,6 +11,7 @@ public sealed class AgniMap<TKey, TValue> : ISharedValue, TextBoundary.ICollecti
     private bool _copied;
     private KeyTable<TKey>? _keys;
     private VersionedItems<TValue> _values;
+    private AgniMap<TKey, TValue>? _indexed;
     private volatile bool _shared;
 
     public AgniMap(long capacity)
@@ -180,6 +181,11 @@ public sealed class AgniMap<TKey, TValue> : ISharedValue, TextBoundary.ICollecti
             return new AgniMap<TKey, TValue>(new Dictionary<TKey, TValue>(entries, KeyHash<TKey>.Comparer), [.. _order]);
         }
 
+        if (Volatile.Read(ref _indexed) is { } indexed)
+        {
+            return indexed.Fork();
+        }
+
         var keys = new KeyTable<TKey>(SizeLimit.Grown(entries.Count));
         var values = new VersionedItems<TValue>(new TValue[SizeLimit.Grown(entries.Count)], 0);
         foreach (TKey key in _order)
@@ -193,7 +199,8 @@ public sealed class AgniMap<TKey, TValue> : ISharedValue, TextBoundary.ICollecti
             values.Push(value);
         }
 
-        return new AgniMap<TKey, TValue>(keys, values);
+        var made = new AgniMap<TKey, TValue>(keys, values);
+        return (Interlocked.CompareExchange(ref _indexed, made, null) ?? made).Fork();
     }
 
     private void Put(TKey key, TValue value)
