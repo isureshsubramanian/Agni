@@ -39,6 +39,12 @@ public static class AgniTestCompiler
         ArgumentException.ThrowIfNullOrWhiteSpace(dotnetRoot);
         ArgumentException.ThrowIfNullOrWhiteSpace(runtimeLibraryPath);
 
+        Outcome<IReadOnlyList<string>> web = await WebLibraries.ReferencesAsync(profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
+        if (!web.Succeeded)
+        {
+            return Refuse([], web.Problems);
+        }
+
         SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(fileName, sourceText)), cancellationToken).ConfigureAwait(false);
         CheckedProgram checkedProgram = await AgniCompiler.LoadProgramAsync(tree.File, profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
         return await CompileAsync(checkedProgram, fileName, outputFolder, profile, dotnetRoot, runtimeLibraryPath, cancellationToken).ConfigureAwait(false);
@@ -115,6 +121,7 @@ public static class AgniTestCompiler
                 token => writer.Value.SaveAsync(staging, token), cancellationToken).ConfigureAwait(false);
             string runtimeCopy = Path.Combine(staging, AgniCompiler.RuntimeLibraryName);
             await OutputFiles.CopyRuntimeAsync(runtimeLibraryPath, runtimeCopy, cancellationToken).ConfigureAwait(false);
+            await WebLibraries.CopyAsync(profile, staging, cancellationToken).ConfigureAwait(false);
             await PackageLibraries.CopyRuntimeAsync(publicationFolder, staging, written.ProgramPath, profile, libraries, cancellationToken).ConfigureAwait(false);
             OutputFiles.Commit(staging, publicationFolder, libraries.PortableRuntime.Count == 0 ? PackageRuntime.ManifestName(written.ProgramPath) : null);
             written = new ProgramFiles(

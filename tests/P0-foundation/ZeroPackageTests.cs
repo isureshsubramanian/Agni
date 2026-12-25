@@ -23,7 +23,7 @@ internal static class ZeroPackageTests
     private static async Task No_project_file_names_a_package(CancellationToken cancellationToken)
     {
         var projects = new List<string>();
-        foreach (string folder in (string[])["src", "tests"])
+        foreach (string folder in (string[])["src", "tests", "web-tests"])
         {
             projects.AddRange(Directory.EnumerateFiles(Path.Combine(Repo.Root, folder), "*.csproj", SearchOption.AllDirectories));
         }

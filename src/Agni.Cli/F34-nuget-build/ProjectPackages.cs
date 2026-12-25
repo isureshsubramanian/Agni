@@ -271,6 +271,12 @@ internal sealed class ProjectPackages
             }
         }
 
+        Outcome<IReadOnlyList<string>> web = await WebLibraries.ReferencesAsync(Project.Target, SingleFileCommands.CompileRoot(), cancellationToken).ConfigureAwait(false);
+        if (web.Succeeded)
+        {
+            names.UnionWith(web.Value.Select(Path.GetFileNameWithoutExtension).OfType<string>());
+        }
+
         names.Add(Path.GetFileNameWithoutExtension(AgniCompiler.RuntimeLibraryName));
         return names;
     }

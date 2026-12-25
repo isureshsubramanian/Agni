@@ -43,9 +43,10 @@ public static class PackageLibraries
         return set;
     }
 
-    internal static async Task<ReferenceSet> OpenReferencesAsync(string folder, PackageLibrarySet libraries, CancellationToken cancellationToken)
+    internal static async Task<ReferenceSet> OpenReferencesAsync(string folder, PackageLibrarySet libraries,
+        IReadOnlyList<string> webReferences, CancellationToken cancellationToken)
     {
-        IReadOnlyList<string> extra = libraries.References;
+        IReadOnlyList<string> extra = webReferences.Count == 0 ? libraries.References : [.. webReferences, .. libraries.References];
         if (extra.Count > 0)
         {
             ReferenceSetBuildResult built = await Task.Run(() => ReferenceSets.Build(new LibraryPaths(folder, extra)), cancellationToken).ConfigureAwait(false);
