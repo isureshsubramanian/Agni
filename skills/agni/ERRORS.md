@@ -2,7 +2,9 @@
 
 This file goes with `SKILL.md`: read that first. It holds how `agni` reports a mistake, its exit
 codes and `--json` answers, the mistakes you will meet most, why a program stops, what is not
-available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PROOFS.md).
+available yet and the habits to drop. The codes of web programs, settings and checked values such as
+`Secret` (`AGNI3820` to `AGNI3827`, `AGNI3880` to `AGNI3936`) are in [WEB-ERRORS.md](WEB-ERRORS.md#web-routes).
+Promises and proofs are in [PROOFS.md](PROOFS.md).
 
 ## Reading agni's answers: exit codes and `--json`
 
@@ -596,60 +598,6 @@ How a program reads and writes JSON is in [JSON.md](JSON.md#call-it).
 
 A program that uses JSON on a .NET older than 11.0.1 does not start; install the newest .NET 11.
 
-## Checked values and secrets
-
-How `Secret`, `Email`, `Date`, `Moment`, `FilePath`, `HeaderValue`, `SitePath` and `WebAddress` work is in [WEB.md](WEB.md#checked-values-secret-email-date-and-friends).
-
-| Code | Sample that is refused | Fix |
-|---|---|---|
-| `AGNI3820` | `print("{password}")` with `password: Secret` | A Secret is never printed, inserted into a text, used as Text, written by `to_json` or given to a .NET method. Keep it a Secret: pass it to a Secret field or parameter, or as a `sql"..."` value. |
-| `AGNI3821` | `return a == b` with two Secrets | Write `same_secret(a, b)`, which takes the same time for every pair. For records that hold a Secret, compare the other fields and the Secrets with `same_secret`. |
-| `AGNI3822` | `seen: Set<Secret>` | Keep the Secret in a record field and use another value, such as an id, as the key or item. |
-| `AGNI3823` | `found.unwrap()` with `found: Result<Int, Secret>` | `.unwrap()` would show the Err value. Handle the Err case with `match` or pass it on with `?`. |
-| `AGNI3824` | `let password = test_secret("hunter2")` in `main` | Use `test_secret` only in a `test` block or in a function that `main` and the public functions never reach. |
-| `AGNI3825` | `first(passwords)` with `fn first<T>(items: List<T>) -> T?` and `passwords: List<Secret>`; or a record that holds a Secret given where an interface is wanted | Code for any type, or for any value of an interface, may print or compare its values. Write a function or record that takes the Secret by its own type, or pass the Secret on its own. |
-| `AGNI3826` | `return "2027-02-29"` in a function that gives back a `Date` | Write a value of the right form, such as `"2028-02-29"`; the message says what is wrong. |
-| `AGNI3827` | `return text` with `text: Text` in a function that gives back a `Date` | Check the text first: `return Date.from(text)` in a function that gives back `Result<Date, Text>`, or `match` on it. |
-
-## Web routes
-
-How route lines are written is in [WEB.md](WEB.md#write-a-route).
-
-| Code | Fix |
-|---|---|
-| `AGNI3880` | Put the route line on the line directly above its function, below the intent comment, with no blank line between. |
-| `AGNI3881` | Write the method, the address, `access` and who may call, then `needs`, then `with`, in this order. |
-| `AGNI3882` | Write the address as `/` and pieces of `a`-`z`, `0`-`9`, `-_.~` or one `{name}`, with no empty, `.` or `..` piece and no `/` at the end; after `?` write `name={parameter}` pairs joined by `&`. |
-| `AGNI3883` | Choose an address that is not below `/account` or `/health`; the framework answers those. |
-| `AGNI3884` | Write `access public` alone, or join `signed_in`, roles and `key Name` with `or`. Remove `signed_in` or the role when both stand there: every signed-in person already gets in. Roles are cases without fields of one choice, keys of another. |
-| `AGNI3885` | Write `needs fresh` or `needs device` only on a route without `public` and `key`, each once. |
-| `AGNI3886` | Use only `body:`, `seconds:`, `rows:` and `per_minute:`, each once, from 1 to 104_857_600, 300, 1000 and 6000. |
-| `AGNI3887` | Give every `{name}` of the address a parameter of that name, and use each name once. |
-| `AGNI3888` | Fill the parameter: add `{name}` to the address, mark it `header "Name"`, make it a record that comes as the body, or remove it. |
-| `AGNI3889` | Use `Int`, `Float`, `Bool`, `Text`, a range type or a choice without fields; write `T?` only for a query or header value. |
-| `AGNI3890` | Keep one body, a record or a record marked `form`, and use `post` or `put` for it. |
-| `AGNI3891` | Make the route function plain: not generic, not a sequence or lemma, without `mut` or function-value parameters. |
-| `AGNI3892` | Change the address or the method of one of the two routes. |
-| `AGNI3893` | Add `[web]` to the program's `agni.toml`, or remove the route line; a library and a `.proof.agni` file have no routes. |
-| `AGNI3894` | Remove `form` or `header "Name"`, or put a route line above the function. |
-| `AGNI3895` | Everybody can call this `access public` route, and no person has approved it. Ask a person to read it and to run `agni contracts <file> --approve` at a terminal. Never run it yourself. A changed body or intent line needs no new approval; a changed method, address shape or function does. `agni test` still runs. |
-| `AGNI3896` | Approving a public route needs a person at a terminal who types `yes` and gives a name. Redirected input or output, piped answers or another answer approve nothing. Leave it to a person. |
-
-## Settings
-
-How `read_settings()` works is in [WEB.md](WEB.md#settings-read_settings).
-
-| Code | Fix |
-|---|---|
-| `AGNI3920` | Keep the result in a record of your own: `let settings: ShopSettings = read_settings().unwrap()`. |
-| `AGNI3921` | Give the field a type a setting can hold: Text, Int, Float, Bool, Byte, a type with a rule, a checked type, a choice without fields, or one of these with `?`. |
-| `AGNI3922` | Rename the field: `DATABASE_URL`, `WEB_`, `DOTNET_`, `ASPNETCORE_`, `AGNI_` and `PATH`, `HOME`, `USER`, `TEMP`, `TMP`, `PWD`, `SHELL` are taken. |
-| `AGNI3923` | Give the two fields names that differ in more than capitals. |
-| `AGNI3924` | In a test, write the record by hand, with `test_secret("...")` for a Secret. |
-| `AGNI3925` | Do not make a `SettingsError`; declare a record or a choice for a failure of your own. |
-| `AGNI3926` | Call `read_settings()` without arguments. |
-| `AGNI3927` | Rename your own type `SettingsError`. |
-
 ## Additional diagnostic codes
 
 | Code | What it means and what to do |
@@ -779,15 +727,3 @@ Agni does not have these at all. Use the right column.
 - `agni check` also counts loop invariants in files without requires or ensures.
 - An expression made only of written numbers that overflows an Int (`9223372036854775807 + 1`, `-(-9223372036854775808)`) is error AGNI2050. Dividing any value by a divisor made only of written numbers that works out to zero (`7 % 0`, `x / 0`, `total / (5 - 5)`) is error AGNI2051. Both apply in code, in requires/ensures, in loop invariants and in type rules; in a type rule they replace AGNI3008 for that operation. Proof code (lemmas, `calc`) is pure maths and gets neither. Numbers held in a `let`, `var` or parameter are left to `agni verify`.
 - In requires/ensures, loop invariants and type rules `<<` is maths, so a written `1 << 63` or `3 << 62` there is AGNI2050 (in code it wraps); write `9223372036854775807` or use `<=`.
-
-## Failure choices and statuses
-
-| Code | Fix |
-|---|---|
-| `AGNI3900` | Give the case marked `from X` exactly one field of type `X`. |
-| `AGNI3901` | Keep one `from` case for each source type in the choice. |
-| `AGNI3902` | Remove a `from` annotation that names its own choice. |
-| `AGNI3903` | Add a `[web]` section to the project or remove the choice statuses. |
-| `AGNI3904` | Use a whole status number from 400 to 599, excluding 401 and 403. |
-| `AGNI3905` | Write a fixed status message of 1 to 200 characters without line breaks or inserted values. |
-| `AGNI3906` | Give every case a status, or remove all statuses from the choice. |

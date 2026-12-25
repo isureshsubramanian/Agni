@@ -48,6 +48,7 @@ public static class WebSettings
         var settings = new WebServerSettings
         {
             SiteNames = sites,
+            ListenedAddressIsName = Raw(WebSettingNames.SiteNames).Length == 0 && !outside,
             Log = log,
             Proxies = proxies,
             Endpoints = [.. endpoints.Select(endpoint => new WebEndpoint(endpoint, certificate) { Chain = chain })],

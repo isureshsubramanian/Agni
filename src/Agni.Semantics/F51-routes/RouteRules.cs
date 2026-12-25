@@ -60,6 +60,7 @@ public static class RouteRules
             CheckShapes(routes, found);
             CheckCallers(routes, WebAccessKind.Role, found);
             CheckCallers(routes, WebAccessKind.Key, found);
+            ServedParts.Check(routes, fresh, found);
         }
 
         foreach (CheckedFile file in fresh)

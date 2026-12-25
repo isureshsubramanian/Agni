@@ -685,7 +685,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
         CoreCase made = cases[random.Below(cases.Count)];
         Generated[] fields = [.. made.Fields.Select((f, i) => MakeRange(f.Type, size, depth + 1, ShapeOf(data, made, i, shape), fits))];
-        return data.IsKeeper ? OfKeeper(type, made, fields) : OfData(type, data, made, fields);
+        return OfData(type, data, made, fields);
     }
 
     private int CaseHeight(CoreCase made)
@@ -781,6 +781,11 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
     public static Generated OfData(CoreType type, CoreDataType data, CoreCase made, Generated[] fields)
     {
+        if (data.IsKeeper)
+        {
+            return OfKeeper(type, made, fields);
+        }
+
         var value = new CoreDataValue(type.Name, made.Name, [.. fields.Select(static f => f.Value)]);
         return new Generated(value, DataSource(data, made, [.. fields.Select(static f => f.Text)]))
         {

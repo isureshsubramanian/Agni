@@ -63,6 +63,8 @@ public sealed class CheckedFile
 
     public IReadOnlyList<CheckedRoute> Routes { get; init; } = [];
 
+    public ServeCall? Serve { get; init; }
+
     public string? ModuleName { get; internal set; }
 
     internal PackageContractModule? PackageContract { get; set; }
@@ -209,6 +211,11 @@ public sealed class CheckedFile
         foreach (AgniType made in JsonTypes.MadeWhileReading(JsonCalls.Values, found))
         {
             Add(made);
+        }
+
+        foreach (AgniType used in Routes.SelectMany(static route => route.UsedTypes))
+        {
+            Add(used);
         }
 
         return found;

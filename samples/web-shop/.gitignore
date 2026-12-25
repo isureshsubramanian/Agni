@@ -1,0 +1,4 @@
+bin/
+obj/
+.agni/
+my-shop.db*

@@ -41,7 +41,7 @@ internal sealed class RequestState(string number, long began)
 
     public string Detail { get; set; } = string.Empty;
 
-    public Task<ContainedStop?>? Work { get; set; }
+    public Task<ContainedResult>? Work { get; set; }
 
     public RequestTime? Time { get; set; }
 

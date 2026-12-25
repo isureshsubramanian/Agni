@@ -376,6 +376,11 @@ internal sealed partial class FunctionLowerer
             return LowerWebValueCall(call, function, arguments);
         }
 
+        if (WebSiteNames.IsServe(function))
+        {
+            return new CorePrimitive(CoreOperation.WebServe, arguments, CoreType.Nothing, call.Span);
+        }
+
         if (function.IsBuiltIn)
         {
             throw Unexpected(call, $"calls the built-in '{function.Name}', which has no core form");

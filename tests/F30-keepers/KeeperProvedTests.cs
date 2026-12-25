@@ -34,6 +34,11 @@ internal static class KeeperProvedTests
         + "fn shelf_of(count: Int) -> Shelf {\n    return Shelf(on_hand: count)\n}\n\n"
         + "fn main() {\n}\n";
 
+    private const string HeldKeeper =
+        "keeper Counter {\n    var n: Int\n}\n\nrecord Site {\n    name: Text\n    counter: Counter\n}\n\n"
+        + "fn tick(site: Site, by: Int) {\n    let counter = site.counter\n    with counter {\n        counter.n = 1 + by\n    }\n}\n\n"
+        + "fn main() {\n}\n";
+
     private const string Gauge = "keeper Gauge {\n    var n: Int\n\n    invariant n >= 0\n}\n\n";
 
     private const string Honest = Gauge
@@ -125,6 +130,13 @@ internal static class KeeperProvedTests
             Check.True(made.IsBroken && !made.Proved, "the new stock is Broken: " + made.Reason);
             Check.Equal("it fails when main() is run", made.Reason, "the reason");
             Check.Equal("Agni stopped the program: a new stock broke its promise invariant on_hand >= 0 at s7-bad-start.agni:7:17", made.Counterexample!.Stop, "the stop");
+        }, cancellationToken).ConfigureAwait(false);
+
+        await TestRows.RunAsync("a record that holds a keeper can be made to run the case", async token =>
+        {
+            VerificationReport report = await CounterexampleKit.VerifyAsync(HeldKeeper, token).ConfigureAwait(false);
+            OverflowVerdict tick = ProvedKit.Overflows(report, "tick").Single();
+            Check.True(tick.IsBroken, "a tick of the largest count is Broken: " + tick.Reason);
         }, cancellationToken).ConfigureAwait(false);
     }
 

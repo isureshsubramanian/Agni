@@ -353,7 +353,8 @@ Small challenges that show what Agni can do. Each takes a few minutes.
 ## When something goes wrong
 
 Every message has a code such as `AGNI2005`, the place in the file, and a suggested fix.
-[`skills/agni/ERRORS.md`](https://github.com/isureshsubramanian/Agni/blob/main/skills/agni/ERRORS.md) lists every code with what to do about it,
+[`skills/agni/ERRORS.md`](https://github.com/isureshsubramanian/Agni/blob/main/skills/agni/ERRORS.md) lists the codes with what to do about them, and
+[`skills/agni/WEB-ERRORS.md`](https://github.com/isureshsubramanian/Agni/blob/main/skills/agni/WEB-ERRORS.md) those of web programs,
 and `agni explain` shows what Agni knew when it judged a line. Add `--json` to most commands
 for output a tool can read.
 

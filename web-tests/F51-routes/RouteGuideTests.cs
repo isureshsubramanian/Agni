@@ -46,7 +46,7 @@ internal static class RouteGuideTests
     [Test]
     private static async Task Every_route_code_is_explained_and_has_its_sample(CancellationToken cancellationToken)
     {
-        string errors = await File.ReadAllTextAsync(Path.Combine(Skill, "ERRORS.md"), cancellationToken).ConfigureAwait(false);
+        string errors = await File.ReadAllTextAsync(Path.Combine(Skill, "WEB-ERRORS.md"), cancellationToken).ConfigureAwait(false);
         string samples = Path.Combine(FeatureMap.FindRepositoryRoot(AppContext.BaseDirectory)!, "tests", "F04-diagnostics", "Samples");
         DiagnosticCodeInfo[] codes =
         [

@@ -1,9 +1,12 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
 using Agni.Runtime;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Agni.Web;
@@ -38,6 +41,7 @@ public sealed class WebServer : IAsyncDisposable
         AppContext.SetSwitch(LineFeedSwitch, true);
         WebApplicationBuilder builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
         builder.WebHost.UseKestrelCore();
+        builder.WebHost.UseSockets(static options => options.CreateBoundListenSocket = Listener);
         builder.WebHost.ConfigureKestrel(Configure);
         _application = builder.Build();
         _application.Run(_layer.HandleAsync);
@@ -63,6 +67,18 @@ public sealed class WebServer : IAsyncDisposable
         await _application.DisposeAsync().ConfigureAwait(false);
         _watching.Dispose();
         _uploads.Dispose();
+    }
+
+    private static Socket Listener(EndPoint endpoint)
+    {
+        try
+        {
+            return SocketTransportOptions.CreateDefaultBoundListenSocket(endpoint);
+        }
+        catch (SocketException refused)
+        {
+            throw new ListenRefusedException(endpoint, refused);
+        }
     }
 
     private void Configure(KestrelServerOptions options)

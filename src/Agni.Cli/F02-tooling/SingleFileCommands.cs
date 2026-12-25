@@ -615,8 +615,10 @@ internal static class SingleFileCommands
             {
                 await WriteDiagnosticsAsync(error, result.Diagnostics, result.Problems, cancellationToken).ConfigureAwait(false);
                 using var tail = new FailureFeedback.TailWriter(error);
-                int ran = await ProgramRunner.RunAsync(dotnet, result.Files!.ProgramPath, [], output, tail, cancellationToken).ConfigureAwait(false);
-                await FailureFeedback.AfterRunAsync(source.Path, modules, ran, tail.Tail, json: false, error, cancellationToken).ConfigureAwait(false);
+                int ran = ProjectTarget.Current.IsWeb
+                    ? await ProgramRunner.RunLettingEndAsync(dotnet, result.Files!.ProgramPath, output, tail, Agni.Web.WebSite.Grace + TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false)
+                    : await ProgramRunner.RunAsync(dotnet, result.Files!.ProgramPath, [], output, tail, cancellationToken).ConfigureAwait(false);
+                await FailureFeedback.AfterRunAsync(source.Path, modules, ran, tail.Tail, json: false, error, ProjectTarget.Current.IsWeb ? CancellationToken.None : cancellationToken).ConfigureAwait(false);
                 return ran;
             }
 

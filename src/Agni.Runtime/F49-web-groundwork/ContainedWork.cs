@@ -18,18 +18,23 @@ public static class ContainedWork
 
     public static async Task<ContainedResult> Run(Func<Task> work, TimeSpan limit, CancellationToken visitorLeft)
     {
+        using var timer = new CancellationTokenSource(limit);
+        return await Run(work, timer.Token, visitorLeft).ConfigureAwait(false);
+    }
+
+    public static async Task<ContainedResult> Run(Func<Task> work, CancellationToken timeUp, CancellationToken visitorLeft)
+    {
         ArgumentNullException.ThrowIfNull(work);
         if (Current is not null)
         {
             throw new InvalidOperationException("Contained work cannot start inside other contained work.");
         }
 
-        using var clock = new CancellationTokenSource(limit);
         using var scope = new Scope();
         try
         {
             await using ConfiguredAsyncDisposable left = visitorLeft.UnsafeRegister(EndWith(ContainedEnding.VisitorLeft), scope).ConfigureAwait(false);
-            await using ConfiguredAsyncDisposable timeUp = clock.Token.UnsafeRegister(EndWith(ContainedEnding.TimeUp), scope).ConfigureAwait(false);
+            await using ConfiguredAsyncDisposable timeOver = timeUp.UnsafeRegister(EndWith(ContainedEnding.TimeUp), scope).ConfigureAwait(false);
             try
             {
                 await scope.Part(work).ConfigureAwait(false);

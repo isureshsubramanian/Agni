@@ -2564,6 +2564,7 @@ public static class DiagnosticCodes
         SettingsCodes.SettingsErrorMade,
         SettingsCodes.SettingsCallWrong,
         SettingsCodes.SettingsErrorHidden,
+        .. WebSiteCodes.All,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

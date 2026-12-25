@@ -121,15 +121,16 @@ public sealed class WebRouteMatcher
     {
         string wanted = string.Equals(method, Head, StringComparison.Ordinal) ? Get : method;
         List<Step> last = levels[^1];
+        List<int> found = FixedWordsFirst(levels, [.. Enumerable.Range(0, last.Count).Where(i => last[i].Node.Routes.Count > 0)]);
         var allowed = new HashSet<string>(StringComparer.Ordinal);
-        for (int i = 0; i < last.Count; i++)
+        int chosen = -1;
+        foreach (int i in found)
         {
-            if (last[i].Node.Routes.TryGetValue(wanted, out WebRoute? route))
-            {
-                return new WebMatch(WebMatchOutcome.Found, route, ValuesOf(levels, i), []);
-            }
-
             allowed.UnionWith(last[i].Node.Routes.Keys);
+            if (chosen < 0 && last[i].Node.Routes.ContainsKey(wanted))
+            {
+                chosen = i;
+            }
         }
 
         if (allowed.Count == 0)
@@ -142,7 +143,37 @@ public sealed class WebRouteMatcher
             allowed.Add(Head);
         }
 
-        return new WebMatch(WebMatchOutcome.WrongMethod, null, [], [.. MethodOrder.Where(allowed.Contains)]);
+        string[] methods = [.. MethodOrder.Where(allowed.Contains)];
+        return chosen < 0
+            ? new WebMatch(WebMatchOutcome.WrongMethod, null, [], methods)
+            : new WebMatch(WebMatchOutcome.Found, last[chosen].Node.Routes[wanted], ValuesOf(levels, chosen), methods);
+    }
+
+    private static List<int> FixedWordsFirst(List<List<Step>> levels, List<int> candidates)
+    {
+        var fixedAt = candidates.ToDictionary(static i => i, i => FixedPieces(levels, i));
+        for (int piece = 0; piece < levels.Count - 1 && candidates.Count > 1; piece++)
+        {
+            if (candidates.Any(i => fixedAt[i][piece]))
+            {
+                candidates.RemoveAll(i => !fixedAt[i][piece]);
+            }
+        }
+
+        return candidates;
+    }
+
+    private static bool[] FixedPieces(List<List<Step>> levels, int index)
+    {
+        bool[] isFixed = new bool[levels.Count - 1];
+        for (int level = levels.Count - 1; level > 0; level--)
+        {
+            Step step = levels[level][index];
+            isFixed[level - 1] = step.Value is null;
+            index = step.Parent;
+        }
+
+        return isFixed;
     }
 
     private static string[] ValuesOf(List<List<Step>> levels, int index)

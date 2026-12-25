@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using Agni.Runtime;
 using Microsoft.AspNetCore.Http;
@@ -12,7 +13,7 @@ internal sealed class RequestLayer
 
     private readonly WebServerSettings _settings;
     private readonly Func<long, WebCall, Task> _answer;
-    private readonly RouteTable _routes;
+    private readonly RouteFinder _routes;
     private readonly Dictionary<string, StaticFile> _files;
     private readonly TimeProvider _clock;
     private readonly VisitorHolds _holds = new();
@@ -25,7 +26,7 @@ internal sealed class RequestLayer
     {
         _settings = settings;
         _answer = answer;
-        _routes = new RouteTable(routes);
+        _routes = new RouteFinder(routes);
         _files = settings.Files.ToDictionary(static file => file.Address, StringComparer.Ordinal);
         _clock = settings.Clock;
         Anonymous = new MinuteCounter(CountedVisitors, _clock);
@@ -119,7 +120,7 @@ internal sealed class RequestLayer
 
     private void HostName(HttpContext context)
     {
-        if (!_settings.SiteNames.Contains(context.Request.Host.Host, StringComparer.OrdinalIgnoreCase))
+        if (!_settings.SiteNames.Contains(context.Request.Host.Host, StringComparer.OrdinalIgnoreCase) && !(_settings.ListenedAddressIsName && IsListenedAddress(context)))
         {
             throw new WebFailureException(400, "wrong-site", "This site name is not served here");
         }
@@ -131,12 +132,20 @@ internal sealed class RequestLayer
         }
     }
 
+    private static bool IsListenedAddress(HttpContext context)
+    {
+        HostString host = context.Request.Host;
+        return context.Connection.LocalIpAddress is { } local && IPAddress.IsLoopback(local)
+            && (host.Port ?? (context.Request.IsHttps ? 443 : 80)) == context.Connection.LocalPort
+            && string.Equals(host.Host, local.AddressFamily == AddressFamily.InterNetworkV6 ? "[" + local + "]" : local.ToString(), StringComparison.Ordinal);
+    }
+
     private RouteMatch Route(HttpContext context, RequestState state, RequestAddress address)
     {
         string method = context.Request.Method;
         bool reading = method is "GET" or "HEAD";
         StaticFile? file = reading && _files.TryGetValue(address.Path, out StaticFile? known) ? known : null;
-        RouteMatch match = _routes.Find(address.Pieces, string.Equals(method, "HEAD", StringComparison.Ordinal) ? "GET" : method);
+        RouteMatch match = _routes.Find(address.RawPath, method);
         if (file is null)
         {
             if (match.Allowed.Count == 0)
@@ -237,6 +246,11 @@ internal sealed class RequestLayer
         }
 
         WebRoute route = state.Route;
+        if (route.Parts is { } parts)
+        {
+            return await parts.ReadAsync(route, match, address, context, state.Limits, state.Time!.Token).ConfigureAwait(false);
+        }
+
         object?[] inputs = InputReader.Read(route, match, address, context.Request.Headers);
         int bodyAt = InputReader.BodyIndex(route);
         ValueShape? shape = bodyAt < 0 ? null : route.AllInputs[bodyAt].Shape;
@@ -260,14 +274,22 @@ internal sealed class RequestLayer
         CancellationToken stopping = state.Time!.Token;
         stopping.ThrowIfCancellationRequested();
         var call = new WebRequestCall(route, inputs, state.Asker.Person, state.Asker.Key, stopping);
-        state.Work = Task.Run(() => ContainedWork.Run(() => _answer(route.Number, call)), CancellationToken.None);
-        ContainedStop? stop = await state.Work.WaitAsync(stopping).ConfigureAwait(false);
-        if (stop is not null)
+        RequestTime time = state.Time;
+        state.Work = Task.Run(() => ContainedWork.Run(() => _answer(route.Number, call), time.Token, time.VisitorLeft), CancellationToken.None);
+        ContainedResult done = await state.Work.WaitAsync(stopping).ConfigureAwait(false);
+        switch (done.Ending)
         {
-            throw new WebFailureException(500, "stopped", "Something went wrong", new InvalidOperationException(stop.Message));
+            case ContainedEnding.CheckFailed:
+                throw new WebFailureException(500, "stopped", "Something went wrong", new InvalidOperationException(done.Stop?.Message));
+            case ContainedEnding.TimeUp or ContainedEnding.VisitorLeft when time.IsOver:
+                throw new WebFailureException(503, "too-slow", "The request took too long");
+            case ContainedEnding.TimeUp or ContainedEnding.VisitorLeft:
+                throw new OperationCanceledException(time.VisitorLeft);
+            default:
+                break;
         }
 
-        state.Answer = AnswerShape.From(call);
+        state.Answer = route.Parts is { } parts ? parts.Answer(route, call) : AnswerShape.From(call);
     }
 
     private void Headers(HttpContext context, RequestState state)

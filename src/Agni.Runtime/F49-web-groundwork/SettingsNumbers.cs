@@ -22,7 +22,7 @@ internal static class SettingsNumbers
             && double.IsFinite(value);
     }
 
-    private static bool IsWrittenFully(string text)
+    public static bool IsWrittenFully(string text)
     {
         int at = 0;
         if (at < text.Length && text[at] == '-')

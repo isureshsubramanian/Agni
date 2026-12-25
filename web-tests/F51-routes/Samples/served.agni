@@ -1,0 +1,146 @@
+foreign "System.Threading.Tasks.Task" {
+    async fn Delay(milliseconds: Int)
+}
+
+pub type ItemId = Int where value >= 1 and value <= 1000
+
+pub record Item {
+    name: Text
+    count: Int
+}
+
+pub record Shop {
+    name: Text
+}
+
+pub record ContactForm {
+    text: Text
+    stars: Int
+}
+
+choice Role {
+    Manager
+}
+
+choice Sort {
+    Newest
+    Cheapest
+}
+
+choice ShopError {
+    Missing(id: Int) status 404 "Not found"
+    Closed status 503 "Closed for now"
+}
+
+// Gives one item.
+get "/items/{id}" access public
+fn get_item(id: ItemId) -> Result<Item, ShopError> {
+    if id == 7 {
+        return Err(Missing(id: id))
+    }
+    if id == 8 {
+        return Err(Closed)
+    }
+    return Ok(Item(name: "tea", count: id))
+}
+
+// Tells the name of the shop.
+get "/shop" access public
+fn shop_name(shop: Shop) -> Text {
+    return shop.name
+}
+
+// Lists the items.
+get "/items" access public
+fn list_items() -> List<Item> {
+    return [Item(name: "tea", count: 1), Item(name: "cake", count: 2)]
+}
+
+// Shows the page for a new item.
+get "/items/new" access public
+fn new_item() -> Text {
+    return "new"
+}
+
+// Takes an item out of the shop.
+delete "/items/{id}" access Manager
+fn remove_item(id: ItemId) -> Int {
+    return id
+}
+
+// Adds an item.
+post "/items" access public
+fn add_item(item: Item) -> Created<Item> {
+    return Created(body: item, at: "/items/9")
+}
+
+// Finds items by a word.
+get "/find?word={word}&sort={order}" access public
+fn find(word: Text?, order: Sort?) -> Text {
+    let sorted = match order {
+        Some(Newest) => "newest"
+        Some(Cheapest) => "cheapest"
+        None => "any"
+    }
+    match word {
+        Some(found) => return "{found} {sorted}"
+        None => return "all {sorted}"
+    }
+}
+
+// Tells the day.
+get "/days/{day}" access public
+fn which_day(day: Date) -> Text {
+    return "{day}"
+}
+
+// Greets a visitor by mail address.
+get "/hello" access public
+fn hello(who: Email header "X-Who") -> Text {
+    return "hello {who}"
+}
+
+// Takes a message from a visitor.
+post "/contact" access public
+fn contact(body: ContactForm form) {
+    print(body.text)
+}
+
+// Waits too long.
+get "/slow" access public with seconds: 1
+async fn slow() -> Int {
+    await Delay(5000)
+    return 1
+}
+
+// Never ends by itself.
+get "/burn" access public with seconds: 1
+fn burn() -> Int {
+    var turns = 0
+    while true {
+        turns = (turns + 1) % 1000
+    }
+    return turns
+}
+
+// Tells a weight.
+get "/weigh/{kilos}" access public
+fn weigh(kilos: Float) -> Float {
+    return kilos
+}
+
+// Fails a check.
+get "/broken/{id}" access public
+fn broken(id: Int) -> Int
+    requires id != 13
+{
+    return id
+}
+
+async fn main() {
+    await serve(Shop(name: "tea shop"))
+}
+
+test "the shop lists two items" {
+    assert list_items().length == 2
+}

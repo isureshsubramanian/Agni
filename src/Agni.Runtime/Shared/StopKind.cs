@@ -53,4 +53,6 @@ public enum StopKind
     RangeRuleBroken = 30,
 
     SettingsWrong = 31,
+
+    ServerNotStarted = 32,
 }

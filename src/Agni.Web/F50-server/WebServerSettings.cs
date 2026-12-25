@@ -6,6 +6,8 @@ public sealed class WebServerSettings
 {
     public required IReadOnlyList<string> SiteNames { get; init; }
 
+    public bool ListenedAddressIsName { get; init; }
+
     public required IRequestLog Log { get; init; }
 
     public IReadOnlyList<string> OtherSites { get; init; } = [];

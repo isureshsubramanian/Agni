@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Http.Features;
 
 namespace Agni.Web;
 
-internal static class BodyReader
+internal static partial class BodyReader
 {
     private const string UploadPrefix = "image/";
 

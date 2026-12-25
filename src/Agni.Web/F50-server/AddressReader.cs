@@ -32,7 +32,7 @@ internal static class AddressReader
             }
         }
 
-        return new RequestAddress(pieces, pairs);
+        return new RequestAddress(pieces, pairs) { RawPath = path };
     }
 
     private static string Decode(string text, bool inQuery)
@@ -52,5 +52,5 @@ internal static class AddressReader
         return decoded;
     }
 
-    private static WebFailureException Unclear() => new(400, "bad-address", "The address is not clear");
+    internal static WebFailureException Unclear() => new(400, "bad-address", "The address is not clear");
 }

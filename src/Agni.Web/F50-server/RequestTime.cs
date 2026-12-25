@@ -20,6 +20,8 @@ internal sealed class RequestTime : IDisposable
 
     public bool IsOver => _isOver;
 
+    public CancellationToken VisitorLeft => _visitorLeft;
+
     public void EndAfter(TimeSpan time)
     {
         if (_timer is null)

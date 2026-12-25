@@ -23,7 +23,7 @@ internal sealed partial class FunctionLowerer
         }
 
         CoreExpression call = Compute(operand, into);
-        if (call is not (CoreCall or CoreForeignCall))
+        if (call is not (CoreCall or CoreForeignCall or CorePrimitive { Operation: CoreOperation.WebServe }))
         {
             throw Unexpected(expression, "waits for something that is not a call of an async function");
         }
