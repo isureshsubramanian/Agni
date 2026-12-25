@@ -13,6 +13,9 @@ internal sealed class PretendDatabase : DbProviderFactory
     internal ConcurrentQueue<string> Addresses { get; } = new();
     internal Func<Execution, int> Change { get; set; } = static _ => 1;
     internal Func<Execution, DbDataReader> Read { get; set; } = static _ => Rows(["id"], [1L]);
+    internal Func<Execution, CancellationToken, Task<DbDataReader>>? ReadLater { get; set; }
+    internal Action Ending { get; set; } = static () => { };
+    internal Action Connecting { get; set; } = static () => { };
     internal Exception? OpenError { get; set; }
     internal Exception? SaveError { get; set; }
     internal Action<int> Starting { get; set; } = static _ => { };
@@ -56,6 +59,7 @@ internal sealed class PretendDatabase : DbProviderFactory
         public override void Open()
         {
             owner.Addresses.Enqueue(ConnectionString);
+            owner.Connecting();
             if (owner.OpenError is { } error)
             {
                 throw error;
@@ -98,6 +102,8 @@ internal sealed class PretendDatabase : DbProviderFactory
 
     private sealed class Transaction(PretendDatabase owner, DbConnection connection, IsolationLevel isolation) : DbTransaction
     {
+        private readonly WeakReference<DbConnection> pooled = new(connection);
+
         protected override DbConnection DbConnection => connection;
         public override IsolationLevel IsolationLevel => isolation;
         public override bool SupportsSavepoints => true;
@@ -111,7 +117,16 @@ internal sealed class PretendDatabase : DbProviderFactory
             }
         }
 
-        public override void Rollback() => owner.Events.Enqueue("rollback");
+        public override void Rollback()
+        {
+            if (!pooled.TryGetTarget(out _))
+            {
+                throw new InvalidOperationException("The pool took back the connection of a collected transaction.");
+            }
+
+            owner.Ending();
+            owner.Events.Enqueue("rollback");
+        }
         public override void Save(string savepointName) => owner.Events.Enqueue("save " + savepointName);
         public override void Rollback(string savepointName) => owner.Events.Enqueue("rollback " + savepointName);
         public override void Release(string savepointName) => owner.Events.Enqueue("release " + savepointName);
@@ -149,6 +164,9 @@ internal sealed class PretendDatabase : DbProviderFactory
         }
 
         protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) => owner.Read(Record());
+
+        protected override Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken) =>
+            owner.ReadLater is { } later ? later(Record(), cancellationToken) : base.ExecuteDbDataReaderAsync(behavior, cancellationToken);
 
         private Execution Record()
         {

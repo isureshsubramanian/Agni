@@ -268,6 +268,17 @@ internal static class DatabaseRuntimeTests
             Check.Equal(1L, (await saved.Change(Insert, new DatabaseValues().AddInt(5), 1).ConfigureAwait(false)).Changed);
             Check.True(!(await saved.Save().ConfigureAwait(false)).Failed, "A successful transaction should save.");
             Check.Equal("NotAllowed", (await saved.Read(select, new(), 1).ConfigureAwait(false)).FailureKind);
+            provider.Events.Clear();
+            await Forget(database).ConfigureAwait(false);
+            provider.Commands.Clear();
+            for (int i = 0; i < 100 && !provider.Events.Contains("close"); i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                await Task.Delay(20, cancellationToken).ConfigureAwait(false);
+            }
+
+            Check.Equal("open begin rollback close", string.Join(" ", provider.Events), "a forgotten transaction is rolled back after collection");
             await A_busy_file_is_waited_for_in_short_parts(provider, database, select, cancellationToken).ConfigureAwait(false);
             await An_interrupt_is_repeated_until_the_work_ends(provider, database, select, cancellationToken).ConfigureAwait(false);
         }
@@ -352,6 +363,13 @@ internal static class DatabaseRuntimeTests
         Check.Equal(interrupts, handle.Interrupts, "interrupts after the work ended");
         provider.Handle = null;
         provider.Read = read;
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static async Task Forget(AgniDatabase database)
+    {
+        AgniDatabase forgotten = (await database.Begin().ConfigureAwait(false)).Database;
+        Check.Equal(1L, (await forgotten.Change(Insert, new DatabaseValues().AddInt(6), 1).ConfigureAwait(false)).Changed);
     }
 
     private static PretendDatabase Install(string engine)
