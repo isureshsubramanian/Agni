@@ -475,13 +475,13 @@ internal sealed partial class Replay
         return hit;
     }
 
-    private const long MostErrorWork = 15_000_000;
+    private const long MostErrorWork = 1_000_000;
 
-    private const long MostFileErrorWork = 75_000_000;
+    private const long MostFileErrorWork = 50_000_000;
 
-    private const long ErrorRunWork = 5_000;
+    private const long ErrorRunWork = 1_000;
 
-    private const long ErrorPlaceWork = 2_000;
+    private const long ErrorPlaceWork = 500;
 
     private const string NoRealError = "the prover found a case that needs a JsonError, but no error that 'from_json' or 'to_json' really gave made it happen, so it is not reported as broken";
 
@@ -608,6 +608,7 @@ internal sealed partial class Replay
 
             TwinRun pair = await TwinReplay.CompareAsync(program, function, simple, values, limits, cancellationToken).ConfigureAwait(false);
             shared.Made += 2;
+            work += pair.Steps;
             CounterexampleInput[] twinInputs = [.. function.Parameters.Select((p, i) => new CounterexampleInput(Shown(function, p), made[i].Text) { Source = SavedTest.Source(program, function, made[i]) })];
             return pair.Difference is { } difference
                 ? (new Counterexample(function.Name, twinInputs, difference)
@@ -630,6 +631,7 @@ internal sealed partial class Replay
         if (run.Outcome == CoreRunOutcome.Stopped && PassOver(obligation, choice.Relying) is { } passOver && !function.IsSequence && ++runs <= Counterexamples.MostReplays)
         {
             CoreRunResult alone = await RunCandidateAsync(program, function, KeeperInputs.CopyAll(values), limits with { PassOverLines = passOver }, cancellationToken).ConfigureAwait(false);
+            work += alone.Steps;
             string own = (alone.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
             if (alone.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, own, alone.TextIndexPromise))
             {

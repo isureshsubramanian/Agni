@@ -134,13 +134,16 @@ public static partial class GeneratedTests
         VerificationReport? verified = null;
         async Task<VerificationReport> VerifyProgramAsync() =>
             verified ??= await Diagnostics.DeepWork.RunAsync(() => Verifier.Verify(program, cancellationToken), cancellationToken).ConfigureAwait(false);
-        var again = new List<(int At, CoreFunction Function, CoreFunction? Simple, ulong Seed)>();
+        var again = new List<(int At, CoreFunction Function, CoreFunction? Simple, ulong Seed, long Work)>();
+        long firstWork = 0;
         void Note(CoreFunction function, CoreFunction? simple, ulong seed)
         {
             if (reports[^1].Outcome is not GeneratedOutcome.Broken && function.Parameters.Any(p => JsonNeeds.Of(program).CanHoldError(p.Type)))
             {
-                again.Add((reports.Count - 1, function, simple, seed));
+                again.Add((reports.Count - 1, function, simple, seed, firstWork));
             }
+
+            firstWork = 0;
         }
 
         foreach (CoreFunction function in Candidates(program))
@@ -149,7 +152,7 @@ public static partial class GeneratedTests
             {
                 string name = program.NameInFile(function);
                 starting?.Invoke(name);
-                reports.Add(await TestAsync(program, function, null, options, unchecked(options.Seed ^ NameSeed(name)), reach, VerifyProgramAsync, null, cancellationToken).ConfigureAwait(false)
+                reports.Add(await TestAsync(program, function, null, options, unchecked(options.Seed ^ NameSeed(name)), reach, VerifyProgramAsync, null, cancellationToken, FirstRoundWork(program, function), steps => firstWork += steps).ConfigureAwait(false)
                     with { Target = function.Name });
                 Note(function, null, unchecked(options.Seed ^ NameSeed(name)));
             }
@@ -157,7 +160,7 @@ public static partial class GeneratedTests
             if (TwinPromises.SimpleOf(program, function) is { } simple)
             {
                 starting?.Invoke(function.Name);
-                reports.Add(await TestAsync(program, function, simple, options, unchecked(options.Seed ^ NameSeed(function.Name)), reach, VerifyProgramAsync, null, cancellationToken).ConfigureAwait(false)
+                reports.Add(await TestAsync(program, function, simple, options, unchecked(options.Seed ^ NameSeed(function.Name)), reach, VerifyProgramAsync, null, cancellationToken, FirstRoundWork(program, function), steps => firstWork += steps).ConfigureAwait(false)
                     with { Target = function.Name });
                 Note(function, simple, unchecked(options.Seed ^ NameSeed(function.Name)));
             }
@@ -171,7 +174,7 @@ public static partial class GeneratedTests
         long workLeft = MostSecondRoundWork;
         for (int i = 0; i < again.Count; i++)
         {
-            (int at, CoreFunction function, CoreFunction? simple, ulong seed) = again[i];
+            (int at, CoreFunction function, CoreFunction? simple, ulong seed, long before) = again[i];
             try
             {
                 starting?.Invoke(simple is null ? program.NameInFile(function) : function.Name);
@@ -182,12 +185,12 @@ public static partial class GeneratedTests
                     continue;
                 }
 
-                GeneratedFunctionReport second = await TestAsync(program, function, simple, options, unchecked(seed + 1), reach, VerifyProgramAsync, errors, cancellationToken, workLeft / (again.Count - i), used => workLeft = Math.Max(0, workLeft - used)).ConfigureAwait(false);
+                GeneratedFunctionReport second = await TestAsync(program, function, simple, options, unchecked(seed + 1), reach, VerifyProgramAsync, errors, cancellationToken, Math.Min(workLeft / (again.Count - i), Math.Max(LeastSecondRoundWork, before / 2)), used => workLeft = Math.Max(0, workLeft - used)).ConfigureAwait(false);
                 reports[at] = Together(reports[at], second with { Target = function.Name });
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                foreach ((int late, CoreFunction missed, _, _) in again.Skip(i))
+                foreach ((int late, CoreFunction missed, _, _, _) in again.Skip(i))
                 {
                     reports[late] = WithoutError(program, missed, reports[late], "the time limit ran out");
                 }
@@ -199,12 +202,20 @@ public static partial class GeneratedTests
         return new GeneratedReport(options.Seed, options.Inputs, reports);
     }
 
-    private const long MostSecondRoundWork = 100_000_000;
+    private const string OutOfWork = "the limit for the work with JsonErrors was reached before an input met every rule";
+
+    private const long MostSecondRoundWork = 75_000_000;
+
+    private const long LeastSecondRoundWork = 2_000_000;
+
+    private static long FirstRoundWork(CoreProgram program, CoreFunction function) =>
+        function.Parameters.Any(p => JsonNeeds.Of(program).HasOnlyEmptyLists(p.Type)) ? LeastSecondRoundWork : long.MaxValue;
 
     private static GeneratedFunctionReport WithoutError(CoreProgram program, CoreFunction function, GeneratedFunctionReport report, string note)
     {
-        bool needsError = report.Outcome == GeneratedOutcome.NotTested && function.Parameters.Any(p =>
-            ValueMaker.Unsupported(p.Type, program) is not null && ValueMaker.Unsupported(p.Type, program, withErrors: true) is null);
+        bool needsError = report.Outcome == GeneratedOutcome.NotTested
+            && function.Parameters.Any(p => ValueMaker.Unsupported(p.Type, program) is not null)
+            && function.Parameters.All(p => ValueMaker.Unsupported(p.Type, program, withErrors: true) is null);
         return report with { InputsWithJsonError = 0, JsonErrorNote = note, Reason = needsError ? "every input needs a JsonError, and none was tried because " + note : report.Reason };
     }
 
@@ -297,6 +308,7 @@ public static partial class GeneratedTests
         int tried = 0;
         int withError = 0;
         long work = 0;
+        bool outOfWork = false;
         void Spend(long steps)
         {
             work += steps;
@@ -328,8 +340,9 @@ public static partial class GeneratedTests
                 && function.Parameters.Count > 0 && rejectedRequirements > attempts / 2))))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (work >= mostWork && attempts > 0)
+            if (work >= mostWork && attempts + nextLength > 0)
             {
+                outOfWork = true;
                 break;
             }
 
@@ -468,7 +481,7 @@ public static partial class GeneratedTests
                 if (slow is null)
                 {
                     (Generated[] slowest, _) = await ShrinkAsync(errors,
-                        program, function, simple, requires, inputs, run, limits, cancellationToken).ConfigureAwait(false);
+                        program, function, simple, requires, inputs, run, limits, Spend, cancellationToken).ConfigureAwait(false);
                     slow = Broken(program, function with { Name = name }, promises, tried, skipped, slowest, SlowMessage(options.StepBudget)) with
                     {
                         Outcome = GeneratedOutcome.TooSlow,
@@ -483,7 +496,7 @@ public static partial class GeneratedTests
             if (run.Outcome != CoreRunOutcome.Finished)
             {
                 (Generated[] smallest, string message) = await ShrinkAsync(errors,
-                    program, function, simple, requires, inputs, run, limits, cancellationToken).ConfigureAwait(false);
+                    program, function, simple, requires, inputs, run, limits, Spend, cancellationToken).ConfigureAwait(false);
                 string difference = simple is null ? message : message.Split('\n', 2)[1];
                 return Broken(program, function with { Name = name }, promises, tried, skipped, smallest, difference) with
                 {
@@ -518,6 +531,11 @@ public static partial class GeneratedTests
             return new GeneratedFunctionReport(name, GeneratedOutcome.NotTested, promises, tried, skipped, reason) { InputsWithJsonError = errors is null ? null : withError, TwinSource = twinSource, PackageSkipped = packageSkips, DepthSkipped = depthSkipped };
         }
 
+        if (tried == 0 && outOfWork)
+        {
+            return Skip(OutOfWork);
+        }
+
         if (tried == 0)
         {
             return new GeneratedFunctionReport(name, GeneratedOutcome.NotTested, promises, 0, skipped,
@@ -530,7 +548,7 @@ public static partial class GeneratedTests
                     : $"none of the {skipped} generated inputs met {inputRules}") { TwinSource = twinSource, PackageSkipped = packageSkips, DepthSkipped = depthSkipped };
         }
 
-        return new GeneratedFunctionReport(name, GeneratedOutcome.Tested, promises, tried, skipped, string.Empty) { InputsWithJsonError = errors is null ? null : withError, TwinSource = twinSource, InputRules = inputRules, PackageSkipped = packageSkips, DepthSkipped = depthSkipped };
+        return new GeneratedFunctionReport(name, GeneratedOutcome.Tested, promises, tried, skipped, outOfWork && withError == 0 ? OutOfWork : string.Empty) { InputsWithJsonError = errors is null ? null : withError, TwinSource = twinSource, InputRules = inputRules, PackageSkipped = packageSkips, DepthSkipped = depthSkipped };
     }
 
     private static long[] WrittenNumbers(CoreProgram program, CoreFunction function)
@@ -585,7 +603,7 @@ public static partial class GeneratedTests
     }
 
     private static async Task<(Generated[] Inputs, string Message)> ShrinkAsync(
-        RealErrors? errors, CoreProgram program, CoreFunction function, CoreFunction? simple, CorePromise[] requires, Generated[] failing, CoreRunResult first, CoreRunLimits limits, CancellationToken cancellationToken)
+        RealErrors? errors, CoreProgram program, CoreFunction function, CoreFunction? simple, CorePromise[] requires, Generated[] failing, CoreRunResult first, CoreRunLimits limits, Action<long> worked, CancellationToken cancellationToken)
     {
         var shrinker = new Shrinker(program, errors);
         Generated[] current = failing;
@@ -617,7 +635,7 @@ public static partial class GeneratedTests
                         continue;
                     }
 
-                    CoreRunResult? rejected = await FirstFailedRequirementAsync(program, function, requires, values, limits, cancellationToken).ConfigureAwait(false);
+                    CoreRunResult? rejected = await FirstFailedRequirementAsync(program, function, requires, values, limits, cancellationToken, errors is null ? null : checkedSteps => steps += checkedSteps).ConfigureAwait(false);
                     if (rejected is not null && (simple is not null || !IsRangeStop(rejected)))
                     {
                         steps += 1;
@@ -626,6 +644,7 @@ public static partial class GeneratedTests
 
                     CoreRunResult run = rejected ?? await RunInputAsync(program, function, simple, KeeperInputs.CopyAll(values), limits, cancellationToken).ConfigureAwait(false);
                     steps += run.Steps + 1;
+                    worked(run.Steps);
                     if (run.Outcome == first.Outcome && string.Equals(InputStopKey(run.StopMessage, simple), key, StringComparison.Ordinal))
                     {
                         current = attempt;
