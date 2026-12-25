@@ -274,6 +274,7 @@ internal sealed class RequestLayer
         CancellationToken stopping = state.Time!.Token;
         stopping.ThrowIfCancellationRequested();
         var call = new WebRequestCall(route, inputs, state.Asker.Person, state.Asker.Key, stopping);
+        ProgramLog.Enter(state.Number, route.Method + " " + route.PathTemplate, _settings.Log is WebLogLines lines ? lines.Program : null);
         RequestTime time = state.Time;
         state.Work = Task.Run(() => ContainedWork.Run(() => _answer(route.Number, call), time.Token, time.VisitorLeft), CancellationToken.None);
         ContainedResult done = await state.Work.WaitAsync(stopping).ConfigureAwait(false);

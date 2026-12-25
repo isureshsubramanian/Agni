@@ -862,6 +862,11 @@ internal sealed partial class FileChecker
             return CheckServeCall(call, arguments, token);
         }
 
+        if (WebLogNames.IsLog(function))
+        {
+            return CheckLogCall(arguments, token);
+        }
+
         if (NamedProperties.IsProperty(function) || function == BuiltIns.Sort)
         {
             return CheckPropertyCall(call, function, arguments, argumentList, expected);

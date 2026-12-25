@@ -37,14 +37,19 @@ public static class OpenApprovals
         var list = new JsonArray();
         foreach (OpenApproval approval in InOrder(approvals))
         {
-            list.Add(new JsonObject
+            var entry = new JsonObject
             {
                 [KindField] = approval.Kind.Name,
                 [ProgramField] = approval.Program,
                 [approval.Kind.SubjectField] = approval.Subject,
-                [FunctionField] = approval.Function,
-                [ApprovedByField] = approval.ApprovedBy,
-            });
+            };
+            if (approval.Kind.NeedsFunction)
+            {
+                entry[FunctionField] = approval.Function;
+            }
+
+            entry[ApprovedByField] = approval.ApprovedBy;
+            list.Add(entry);
         }
 
         written[Field] = list;
@@ -53,15 +58,25 @@ public static class OpenApprovals
     public static string Added(OpenApproval approval)
     {
         ArgumentNullException.ThrowIfNull(approval);
-        return $"added {approval.Kind.Name} {approval.Subject} that everybody can call, answered by {approval.Function}, approved by {approval.ApprovedBy}";
+        return approval.Kind == OpenKind.SharedTable
+            ? $"added {approval.Kind.Name} {approval.Subject}, whose every row every caller of the routes reaches, approved by {approval.ApprovedBy}"
+            : $"added {approval.Kind.Name} {approval.Subject} that everybody can call, answered by {approval.Function}, approved by {approval.ApprovedBy}";
     }
 
     public static string Removed(OpenApproval approval)
     {
         ArgumentNullException.ThrowIfNull(approval);
         string program = approval.Program.Length == 0 ? string.Empty : $" of the program {approval.Program}";
-        return $"removed {approval.Kind.Name} {approval.Subject}{program} answered by {approval.Function}: "
-            + "no public route of this file matches it any more, so its approval is removed";
+        return approval.Kind == OpenKind.SharedTable
+            ? $"removed {approval.Kind.Name} {approval.Subject}{program}: no shared line of this file names it any more, so its approval is removed"
+            : $"removed {approval.Kind.Name} {approval.Subject}{program} answered by {approval.Function}: "
+                + "no public route of this file matches it any more, so its approval is removed";
+    }
+
+    public static string Shown(OpenApproval approval)
+    {
+        ArgumentNullException.ThrowIfNull(approval);
+        return approval.Kind == OpenKind.SharedTable ? $"shared \"{approval.Subject}\"" : $"{approval.Subject}, answered by {approval.Function}";
     }
 
     internal static IReadOnlyList<OpenApproval> Read(JsonElement root, List<string> problems)
@@ -116,7 +131,7 @@ public static class OpenApprovals
             return null;
         }
 
-        string[] known = [KindField, ProgramField, kind.SubjectField, FunctionField, ApprovedByField];
+        string[] known = kind.NeedsFunction ? [KindField, ProgramField, kind.SubjectField, FunctionField, ApprovedByField] : [KindField, ProgramField, kind.SubjectField, ApprovedByField];
         var seen = new HashSet<string>(StringComparer.Ordinal);
         bool sound = true;
         foreach (JsonProperty property in item.EnumerateObject())
@@ -135,21 +150,25 @@ public static class OpenApprovals
 
         string? program = TextOf(item, ProgramField);
         string? subject = TextOf(item, kind.SubjectField);
-        string? function = TextOf(item, FunctionField);
+        string? function = kind.NeedsFunction ? TextOf(item, FunctionField) : string.Empty;
         string? approvedBy = TextOf(item, ApprovedByField);
         if (program is null || subject is null || function is null || approvedBy is null)
         {
-            problems.Add($"a {kind.Name} entry in \"{Field}\" needs \"{ProgramField}\", \"{kind.SubjectField}\", \"{FunctionField}\" and \"{ApprovedByField}\" as texts");
+            problems.Add(kind.NeedsFunction
+                ? $"a {kind.Name} entry in \"{Field}\" needs \"{ProgramField}\", \"{kind.SubjectField}\", \"{FunctionField}\" and \"{ApprovedByField}\" as texts"
+                : $"a {kind.Name} entry in \"{Field}\" needs \"{ProgramField}\", \"{kind.SubjectField}\" and \"{ApprovedByField}\" as texts");
             return null;
         }
 
         if (!kind.IsValidSubject(subject))
         {
-            problems.Add($"the {kind.Name} entry '{subject}' in \"{Field}\" is not a method and an address shape such as GET /items/{{}}");
+            problems.Add(kind.NeedsFunction
+                ? $"the {kind.Name} entry '{subject}' in \"{Field}\" is not a method and an address shape such as GET /items/{{}}"
+                : $"the {kind.Name} entry '{DatabaseSheet.Shown(subject)}' in \"{Field}\" is not a table name of lower-case letters, digits and _");
             return null;
         }
 
-        if (!IsFunctionName(function))
+        if (kind.NeedsFunction && !IsFunctionName(function))
         {
             problems.Add($"the {kind.Name} {subject} in \"{Field}\" names '{function}', which is not a full function name such as main.get_item");
             return null;

@@ -1,0 +1,4 @@
+fn main() {
+    let id = 9
+    log("Order {id} saved")
+}

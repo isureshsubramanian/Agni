@@ -1,0 +1,6 @@
+record Person {
+    id: Int
+    name: Text personal personal
+}
+
+fn main() {}

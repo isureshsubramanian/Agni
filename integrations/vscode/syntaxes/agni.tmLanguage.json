@@ -287,7 +287,7 @@
       "name": "keyword.control.agni"
     },
     "json": {
-      "match": "\\bjson(?=\\s+\")|\\bas\\s+text\\b",
+      "match": "\\bjson(?=\\s+\")|\\bas\\s+text\\b|(?<=[\\w>?\"]\\s)(?<!return )personal(?=\\s*(?:$|[,)}]|//|(?:json|as|personal)\\b))",
       "name": "storage.modifier.agni"
     },
     "keyword": {

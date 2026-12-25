@@ -50,7 +50,7 @@ internal sealed partial class FileChecker
             : JsonTypeProblem(written) is { } json ? json
             : null;
         return problem is null
-            ? new RouteAnswer(created ? RouteAnswerKind.Created : RouteAnswerKind.Value, type)
+            ? new RouteAnswer(created ? RouteAnswerKind.Created : type.Kind == TypeKind.Text ? RouteAnswerKind.Text : RouteAnswerKind.Value, type)
             : Refuse(at, problem);
     }
 

@@ -59,6 +59,9 @@ How route lines are written is in [WEB.md](WEB.md#write-a-route).
 | `AGNI3894` | Remove `form` or `header "Name"`, or put a route line above the function. |
 | `AGNI3895` | Everybody can call this `access public` route, and no person has approved it. Ask a person to read it and to run `agni contracts <file> --approve` at a terminal. Never run it yourself. A changed body or intent line needs no new approval; a changed method, address shape or function does. `agni test` still runs. |
 | `AGNI3896` | Approving a public route needs a person at a terminal who types `yes` and gives a name. Redirected input or output, piped answers or another answer approve nothing. Leave it to a person. |
+| `AGNI3897` | A route reaches this `print`, also through the functions it calls, and a server has no screen. Write `log("Order saved", order: id)` instead. `main`, tests and programs without routes keep `print`; when Agni cannot follow a call, it counts the function as reached. |
+| `AGNI3898` | `log` is only in a program whose `agni.toml` has `[web]`. Use `print` elsewhere, or declare a function of your own named `log`. |
+| `AGNI3899` | Give `log` an `Int`, `Float`, `Bool`, `Byte`, `Text`, `Date`, `Moment`, a range type or a choice without fields. Never a `Secret`, an `Email`, a record, a list or a `T?`: log the id or the part that is needed. |
 
 ## Settings
 
@@ -100,6 +103,9 @@ How `serve` and route answers work is in [WEB.md](WEB.md#serve-the-routes).
 | `AGNI3934` | Give `serve` the part the route function asks for, such as `serve(db)` or `serve(settings)`, or take the parameter away from the function. |
 | `AGNI3935` | Give back a value JSON can hold, `Created<T>`, `Nothing` or `Result<T, Problem>`; turn a `T?` into a failure with `.or_err(Problem.Case)`; never a function, keeper or record that holds a `Secret`. |
 | `AGNI3936` | Fail with a choice whose cases each have a status, such as `Missing status 404 "Not found"`. |
+| `AGNI3937` | Write `log("Order saved", order: id)`: first a fixed text of 1 to 200 characters without line breaks or inserted values, then each value with its own name, each name once. |
+| `AGNI3938` | Leave the field marked `personal` out of `log`, or log a number that stands for the person. |
+| `AGNI3939` | Write `personal` once, after the type of the field: `email: Email personal`. |
 
 ## Calls to other sites
 
@@ -114,3 +120,12 @@ How `web"..."` and the four calls work is in [WEB.md](WEB.md#call-another-site).
 | `AGNI3967` | Keep the answer, and send the body, in types JSON can hold; keep `Result<Nothing, CallError>` when the answer is not needed. |
 | `AGNI3968`, `AGNI3969`, `AGNI3970` | Call the site before or after the `transaction` block; answer a route that calls `web_post`, `web_put` or `web_delete` with post, put or delete; wait for a call on a line of its own, not inside `parallel`. |
 | `AGNI3971`, `AGNI3972` | Write `web"..."` only where a value is computed. Rename your own type `CallError`. |
+
+## Tables of the framework and shared lines
+
+How tables are guarded is in [WEB.md](WEB.md#say-whose-rows-a-route-reaches).
+
+| Code | Fix |
+|---|---|
+| `AGNI3980` | Give your table a name that does not start with `agni_`; those tables belong to the framework. No command of a program with routes reads or changes them, also not from `main` or a test. |
+| `AGNI3981` | Every caller of the routes reaches every row of this `shared` table, and no person has approved it. Ask a person to read it and to run `agni contracts <file> --approve` at a terminal. Never run it yourself. A removed shared line needs no approval. |

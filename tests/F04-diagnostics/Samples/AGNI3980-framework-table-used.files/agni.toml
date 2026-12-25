@@ -1,0 +1,6 @@
+name = "shop"
+
+[web]
+
+[database]
+kind = "sqlite"

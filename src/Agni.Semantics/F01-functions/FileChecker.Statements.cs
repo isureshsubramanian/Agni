@@ -994,6 +994,10 @@ internal sealed partial class FileChecker
             _symbols[statement] = loopValue;
         }
 
+        FieldSymbol? personal = PersonalPath(source);
+        MarkPersonal(loopValue, personal);
+        MarkPersonal(second, personal);
+
         bool overRange = itemType == AgniType.IntType && source is not null && TreeReader.Unwrap(source) is { Kind: SyntaxKind.BinaryExpression } bounds
             && TreeReader.OperatorToken(bounds) is { Kind: TokenKind.DotDot };
         CheckLoopPromises(statement, overRange ? loopValue : null, overRange ? null : loopValue?.Name, overSequence);

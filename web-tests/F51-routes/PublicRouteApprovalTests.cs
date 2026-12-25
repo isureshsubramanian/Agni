@@ -20,7 +20,7 @@ internal static class PublicRouteApprovalTests
             ("[" + Entry + "]", null),
             ("{}", "its \"openToEverybody\" is not a list"),
             ("[1]", "an entry in \"openToEverybody\" is not an object"),
-            ("[" + Entry.Replace("\"public route\"", "\"shared table\"", StringComparison.Ordinal) + "]", "has the unknown kind 'shared table'"),
+            ("[" + Entry.Replace("\"public route\"", "\"public file\"", StringComparison.Ordinal) + "]", "has the unknown kind 'public file'"),
             ("[" + Entry.Replace("\"kind\": \"public route\", ", string.Empty, StringComparison.Ordinal) + "]", "has no \"kind\""),
             ("[" + Entry.Replace("\"Pat\"}", "\"Pat\", \"note\": \"x\"}", StringComparison.Ordinal) + "]", "has the unknown field 'note'"),
             ("[" + Entry.Replace("\"Pat\"}", "\"Pat\", \"function\": \"main.stock\"}", StringComparison.Ordinal) + "]", "has the field 'function' twice"),

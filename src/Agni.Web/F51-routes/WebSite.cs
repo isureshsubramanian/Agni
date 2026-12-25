@@ -36,10 +36,10 @@ public static class WebSite
         ArgumentNullException.ThrowIfNull(stop);
         IReadOnlyList<WebRoute> routes = entry is null ? [] : Routes(entry, database, settings);
         Func<long, WebCall, Task> answer = entry is null ? NothingToAnswer : Method(entry, "Answer").CreateDelegate<Func<long, WebCall, Task>>();
-        await using var log = new WebLog(logTo, new WebRoutes(routes.Select(static route => route.PathTemplate)));
+        await using var log = new WebLog(logTo, new WebRoutes(routes.Select(static route => route.PathTemplate).Concat(HealthAnswers.Addresses)));
         WebServerSettings used = site(new WebLogLines(log));
         KeepThreadsReady(used.PerVisitor);
-        await using (var server = new WebServer(routes, answer, used))
+        await using (var server = new WebServer(routes, answer, used) { Health = HealthAnswers.For(database, used.Log, used.Clock) })
         {
             await server.StartAsync(cancellationToken).ConfigureAwait(false);
             IEnumerable<string> addresses = server.Addresses.Select(address => Shown(address, used.SiteNames)).Distinct(StringComparer.Ordinal);

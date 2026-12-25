@@ -121,6 +121,11 @@ internal static partial class WebEntry
                     Apply(answer.Writer!, value!);
                     method.Call(Reply("ReplyJson", ClrType.AnyObject));
                     break;
+                case RouteAnswerKind.Text:
+                    method.LoadArgument(CallArgument);
+                    method.LoadLocal(value!);
+                    method.Call(Reply("ReplyText", ClrType.AgniText));
+                    break;
                 case RouteAnswerKind.Created:
                     method.LoadArgument(CallArgument);
                     Apply(answer.Writer!, value!);

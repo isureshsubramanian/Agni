@@ -210,25 +210,27 @@ internal static class PackageSafetyTests
     {
         const string hole = """{"child":[{"url":"https://example.invalid/hole","severity":3,"versions":"[1.0.0]"}]}""";
         const string harmless = """{"other":[{"url":"https://example.invalid/other","severity":3,"versions":"[1.0.0]"}]}""";
-        (string Label, Action<PretendNuGet> Prepare, bool Trusted)[] rows =
+        (string Label, Action<PretendNuGet> Prepare, bool Trusted, string Says)[] rows =
         [
-            ("zipped as nuget.org sends it", feed => feed.Override = path => path == "/base" ? PretendNuGet.Zipped(hole) : null, true),
-            ("offline", feed => feed.Offline = true, false),
-            ("broken", feed => feed.Override = path => path == "/base" ? PretendNuGet.Json("{\"child\":[{") : null, false),
-            ("not zipped as it claims", feed => feed.Override = path => path == "/base" ? Mislabelled(harmless) : null, false),
-            ("no advisories at all", feed => feed.Advisories = "{}", false),
+            ("zipped as nuget.org sends it", feed => feed.Override = path => path == "/base" ? PretendNuGet.Zipped(hole) : null, true, ""),
+            ("offline", feed => feed.Offline = true, false, ""),
+            ("broken", feed => feed.Override = path => path == "/base" ? PretendNuGet.Json("{\"child\":[{") : null, false, ""),
+            ("not zipped as it claims", feed => feed.Override = path => path == "/base" ? Mislabelled(harmless) : null, false, ""),
+            ("no advisories at all", feed => feed.Advisories = "{}", false, ""),
             ("a different server", feed => feed.Override = path => path switch
             {
                 "/vulnerabilities" => PretendNuGet.Json("""[{"@id":"https://elsewhere.invalid/planted"}]"""),
                 "/planted" => PretendNuGet.Json(harmless),
                 _ => null,
-            }, false),
+            }, false, ""),
             ("too large", feed => feed.Override = path => path == "/base"
-                ? PretendNuGet.Zipped(harmless + new string(' ', 40 * 1024 * 1024)) : null, false),
-            ("never answers", feed => feed.Silent = true, false),
+                ? PretendNuGet.Zipped(harmless + new string(' ', 40 * 1024 * 1024)) : null, false, ""),
+            ("never answers", feed => feed.Silent = true, false, ""),
+            ("no connection in time", feed => feed.Override = _ => throw new TaskCanceledException("The operation was canceled.", new TimeoutException()), false,
+                "No connection to api.nuget.org was possible within the time limit. A firewall on this computer that asks about new programs"),
         ];
         var wrong = new List<string>();
-        foreach ((string label, Action<PretendNuGet> prepare, bool trusted) in rows)
+        foreach ((string label, Action<PretendNuGet> prepare, bool trusted, string says) in rows)
         {
             using var fixture = new PackageSafetyFixture();
             RestoredPackage child = await fixture.MakeAsync("Child", [], [], cancellationToken).ConfigureAwait(false);
@@ -259,7 +261,8 @@ internal static class PackageSafetyTests
             File.Delete(saved);
             PackageSafetyResult without = await fixture.Safety.CheckAsync(fixture.Folder, [child], [fixture.Approval(child)], cancellationToken)
                 .ConfigureAwait(false);
-            if (!string.Join(' ', without.Problems).Contains("no usable saved answer", StringComparison.Ordinal) || File.Exists(saved))
+            if (!string.Join(' ', without.Problems).Contains("no usable saved answer", StringComparison.Ordinal) || File.Exists(saved)
+                || !string.Join(' ', without.Problems).Contains(says, StringComparison.Ordinal))
             {
                 wrong.Add($"{label}: accepted without a saved answer");
             }

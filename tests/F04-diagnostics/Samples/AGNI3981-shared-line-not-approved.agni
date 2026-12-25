@@ -1,0 +1,9 @@
+shared "item"
+
+// Says hello.
+get "/hello" access signed_in
+fn hello() -> Text {
+    return "hello"
+}
+
+fn main() {}

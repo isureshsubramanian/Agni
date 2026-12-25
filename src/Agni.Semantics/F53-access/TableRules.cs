@@ -36,6 +36,7 @@ internal static partial class TableRules
         CheckedTableLine[] lines = [.. CheckLines(running, found)];
         TableRoute[] routes = [.. running.SelectMany(static file => file.Routes.Select(route => new TableRoute(file, route)))];
         CheckRoles(running, lines, routes, found);
+        CheckFrameworkTables(commands, routes, found);
         if (commands.Length == 0)
         {
             return;
@@ -79,6 +80,24 @@ internal static partial class TableRules
         }
 
         CheckCommands(running, commands, lines, routes, found);
+    }
+
+    private static void CheckFrameworkTables(TableCommand[] commands, TableRoute[] routes, Dictionary<CheckedFile, List<Diagnostic>> found)
+    {
+        if (routes.Length == 0)
+        {
+            return;
+        }
+
+        foreach (TableCommand command in commands)
+        {
+            if (command.Text.FrameworkName is { } name)
+            {
+                found[command.File].Add(Error(RouteRuleCodes.FrameworkTableUsed, command.File, command.Sql.Span,
+                    $"The name {name} starts with {FrameworkTables.Prefix}, and such tables belong to the framework, which keeps logins, sessions and the record of changes there. "
+                    + "A command of a program with routes never reads or changes them, also not from main or a test. Give your own table another name."));
+            }
+        }
     }
 
     private static IEnumerable<SyntaxNode> Outside(CheckedFile file)

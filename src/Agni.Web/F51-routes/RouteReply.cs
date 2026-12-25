@@ -15,6 +15,8 @@ internal sealed class RouteReply : WebCall
 
     public override void ReplyJson(object? written) => Set(new WebAnswer(200, JsonText: Written(written)));
 
+    public override void ReplyText(string text) => Set(new WebAnswer(200, Text: text));
+
     public override void ReplyCreated(object? written, string at)
     {
         if (!IsInside(at))

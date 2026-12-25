@@ -134,7 +134,7 @@ internal sealed partial class CoreMachine
             bool positional = type.Origin is CoreDataOrigin.Option or CoreDataOrigin.Result;
             for (int i = record.Fields.Count - 1; i >= 0; i--)
             {
-                pending.Push((record.Fields[i], true));
+                pending.Push(made.Fields[i].IsPersonal ? (CoreLowering.PersonalText, false) : (record.Fields[i], true));
                 if (!positional)
                 {
                     pending.Push((made.Fields[i].Name + ": ", false));

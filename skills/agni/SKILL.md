@@ -23,7 +23,7 @@ a database, read `DATABASE.md`. Before you read or write JSON, read `JSON.md`. B
 `agni verify`, `agni test --generated`, `agni contracts` or a library build prints a reason or a
 message about a proof (a `not sure` reason, a Broken line, `NOT TESTED`), find its words in
 `PROOF-MESSAGES.md`. When `agni` reports a mistake or a program stops, read `ERRORS.md`; for `AGNI3820` to `AGNI3827`
-and `AGNI3880` to `AGNI3936`, read `WEB-ERRORS.md`.
+`AGNI3880` to `AGNI3939` and `AGNI3980` to `AGNI3981`, read `WEB-ERRORS.md`.
 
 | Section | Read it when |
 |---|---|

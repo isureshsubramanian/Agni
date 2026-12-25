@@ -9,4 +9,6 @@ public enum RouteAnswerKind
     Created,
 
     Result,
+
+    Text,
 }

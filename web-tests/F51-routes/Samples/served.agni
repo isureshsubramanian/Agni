@@ -18,6 +18,15 @@ pub record ContactForm {
     stars: Int
 }
 
+pub record Person {
+    id: Int
+    email: Email personal
+}
+
+choice PersonError {
+    Unknown(person: Person) status 404 "No such person"
+}
+
 choice Role {
     Manager
 }
@@ -103,7 +112,26 @@ fn hello(who: Email header "X-Who") -> Text {
 // Takes a message from a visitor.
 post "/contact" access public
 fn contact(body: ContactForm form) {
-    print(body.text)
+    log("Contact message taken", stars: body.stars, text: body.text)
+}
+
+// Greets a visitor in plain text.
+get "/greeting/{id}" access public
+fn greeting(id: ItemId) -> Result<Text, ShopError> {
+    if id == 7 {
+        return Err(Missing(id: id))
+    }
+    return Ok("<b>hello</b> \"{id}\"")
+}
+
+// Finds a person.
+get "/people/{id}" access public
+fn find_person(id: Int) -> Result<Person, PersonError> {
+    let person = Person(id: id, email: "ann@example.com")
+    if id == 2 {
+        return Err(Unknown(person: person))
+    }
+    return Ok(person)
 }
 
 // Waits too long.
@@ -138,6 +166,7 @@ fn broken(id: Int) -> Int
 }
 
 async fn main() {
+    log("Shop opens", items: 2)
     await serve(Shop(name: "tea shop"))
 }
 

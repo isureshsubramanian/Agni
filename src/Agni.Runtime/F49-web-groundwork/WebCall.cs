@@ -18,6 +18,8 @@ public abstract class WebCall
 
     public virtual void ReplyJson(object? written) => throw new NotSupportedException("This call cannot reply.");
 
+    public virtual void ReplyText(string text) => throw new NotSupportedException("This call cannot reply.");
+
     public virtual void ReplyCreated(object? written, string at) => throw new NotSupportedException("This call cannot reply.");
 
     public virtual void ReplyFailure(long status, string title, string kind, string detail) => throw new NotSupportedException("This call cannot reply.");

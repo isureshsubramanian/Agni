@@ -115,6 +115,7 @@ public enum CoreOperation
     WebNow,
     SecretSame,
     WebServe,
+    WebLog,
 
     WebAddressText,
     WebCall,
@@ -189,7 +190,7 @@ public static class CoreOperations
 
     public static bool HasEffect(CoreOperation operation) => operation is CoreOperation.Print or CoreOperation.CallValue or CoreOperation.FirstVisit
         or CoreOperation.SequenceToList or CoreOperation.TaskStart or CoreOperation.KeeperMake or CoreOperation.KeeperSet
-        or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave or CoreOperation.WebNow or CoreOperation.SettingsValue or CoreOperation.WebServe or CoreOperation.WebCall || CoreJson.Has(operation);
+        or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave or CoreOperation.WebNow or CoreOperation.SettingsValue or CoreOperation.WebServe or CoreOperation.WebCall or CoreOperation.WebLog || CoreJson.Has(operation);
 
     public static int ArgumentCount(CoreOperation operation) => operation switch
     {
@@ -205,7 +206,7 @@ public static class CoreOperations
             or CoreOperation.TaskStart or CoreOperation.DeepShare or CoreOperation.TextTrim or CoreOperation.TextToUpper or CoreOperation.TextToLower
             or CoreOperation.TextLines or CoreOperation.TextToInt or CoreOperation.TextToFloat => 1,
         CoreOperation.Concat or CoreOperation.ListMake or CoreOperation.MapMake or CoreOperation.CaptureMake or CoreOperation.CallValue
-            or CoreOperation.KeeperMake or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave or CoreOperation.WebServe => -1,
+            or CoreOperation.KeeperMake or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave or CoreOperation.WebServe or CoreOperation.WebLog => -1,
         CoreOperation.ListSlice or CoreOperation.MapSet or CoreOperation.ListSet or CoreOperation.TextAt or CoreOperation.KeeperSet or CoreOperation.TextSplit => 3,
         CoreOperation.TextPart or CoreOperation.TextReplace => 4,
         CoreOperation.ListSameItems => 4,

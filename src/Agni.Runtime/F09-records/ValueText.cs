@@ -215,7 +215,7 @@ public static class ValueText
         for (int i = 0; i < shape.Fields.Count; i++)
         {
             parts.Add(Literal(shape.Labels[i]));
-            parts.Add(Item(shape.Fields[i](data)));
+            parts.Add(shape.Personal[i] ? Literal(PersonalFields.Text) : Item(shape.Fields[i](data)));
         }
 
         parts.Add(Literal(")"));
@@ -290,6 +290,8 @@ public static class ValueText
 
         public bool Writable { get; init; }
 
+        public IReadOnlyList<bool> Personal { get; init; } = [];
+
         private Func<object?[], object>? _make;
 
         public object Make(object?[] parts) => (_make ??= Maker(Constructor!))(parts);
@@ -342,6 +344,7 @@ public static class ValueText
                 IsForeignError = !isRuntime && name == "ForeignError" && names is ["method", "kind"],
                 IsDatabaseError = !isRuntime && name == "DbError" && names is ["kind", "message"],
                 IsSettingsError = typeof(ISettingsError).IsAssignableFrom(type),
+                Personal = [.. names.Select(field => !isRuntime && PersonalFields.IsPersonal(type, name, field))],
             };
         }
 

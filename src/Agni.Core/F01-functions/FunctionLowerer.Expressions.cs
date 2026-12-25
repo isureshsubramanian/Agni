@@ -383,6 +383,11 @@ internal sealed partial class FunctionLowerer
             return new CorePrimitive(CoreOperation.WebServe, arguments, CoreType.Nothing, call.Span);
         }
 
+        if (WebLogNames.IsLog(function))
+        {
+            return LowerLog(syntax, arguments, call.Span);
+        }
+
         if (function.IsBuiltIn)
         {
             throw Unexpected(call, $"calls the built-in '{function.Name}', which has no core form");

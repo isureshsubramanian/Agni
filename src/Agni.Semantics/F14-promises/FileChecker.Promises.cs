@@ -275,6 +275,8 @@ internal sealed partial class FileChecker
                     ? $"A {noun} cannot call the function value '{value.Name}': Agni cannot see what it does, so it may have side effects."
                     : function == BuiltIns.Print
                     ? $"A {noun} cannot write output with 'print': checking a {noun} must not change what the program does."
+                    : WebLogNames.IsLog(function)
+                    ? $"A {noun} cannot write to the log with 'log': checking a {noun} must not change what the program does."
                     : DatabaseFunctions.Contains(function)
                         ? $"A {noun} cannot use the database: checking a {noun} must not read or change what is saved outside the program."
                     : ReferenceEquals(function, WebValueFunctions.Now)
@@ -381,6 +383,7 @@ internal sealed partial class FileChecker
                         ? $"calls '{iface.Name}.{callee.Name}' through an interface, which may have side effects"
                         : callee.ValueOf is { } value ? $"calls the function value '{value.Name}', which may have side effects"
                         : callee == BuiltIns.Print ? "writes output with 'print'"
+                        : WebLogNames.IsLog(callee) ? "writes to the log with 'log'"
                         : DatabaseFunctions.Contains(callee) ? "uses the database"
                         : ReferenceEquals(callee, WebValueFunctions.Now) ? "reads the clock with 'now()'"
                         : SettingsFunctions.Contains(callee) ? "reads the machine's settings with 'read_settings()'"

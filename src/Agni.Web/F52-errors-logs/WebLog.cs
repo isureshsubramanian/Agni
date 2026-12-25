@@ -23,6 +23,7 @@ public sealed class WebLog : IWebLog, IAsyncDisposable
     private readonly TimeSpan shutdownLimit;
     private readonly TimeProvider time;
     private readonly LogRoom commonRoom;
+    private readonly LogRoom programRoom;
     private readonly LogRoom changedKeysRoom;
     private readonly LogRoom endedSessionsRoom;
     private readonly LogRoom[] rooms;
@@ -61,7 +62,8 @@ public sealed class WebLog : IWebLog, IAsyncDisposable
         commonRoom = new LogRoom(capacity, securityCapacity);
         changedKeysRoom = new LogRoom(rareSecurityCapacity, rareSecurityCapacity);
         endedSessionsRoom = new LogRoom(rareSecurityCapacity, rareSecurityCapacity);
-        rooms = [changedKeysRoom, endedSessionsRoom, commonRoom];
+        programRoom = new LogRoom(capacity, 0);
+        rooms = [changedKeysRoom, endedSessionsRoom, commonRoom, programRoom];
         this.shutdownLimit = limit;
         time = timeProvider ?? TimeProvider.System;
         timer = time.CreateTimer(_ => ExpireWindows(), null, CheckInterval, CheckInterval);
@@ -93,6 +95,16 @@ public sealed class WebLog : IWebLog, IAsyncDisposable
             }
         });
 
+        lock (gate)
+        {
+            Offer(entry);
+        }
+    }
+
+    public void Program(Agni.Runtime.ProgramLogLine line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        var entry = new LogEntry(time.GetUtcNow(), Agni.Runtime.ProgramLogLine.Kind, line.WriteFields);
         lock (gate)
         {
             Offer(entry);
@@ -262,7 +274,7 @@ public sealed class WebLog : IWebLog, IAsyncDisposable
 
     private void Offer(LogEntry entry)
     {
-        LogRoom room = RoomFor(entry.SecurityKind);
+        LogRoom room = entry.Kind == Agni.Runtime.ProgramLogLine.Kind ? programRoom : RoomFor(entry.SecurityKind);
         if (!stopping && room.HasLineRoom)
         {
             room.Lines.Enqueue(entry);

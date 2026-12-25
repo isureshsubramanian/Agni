@@ -2559,6 +2559,7 @@ public static class DiagnosticCodes
         RouteMarkWithoutRoute,
         PublicRouteCodes.PublicRouteNotApproved,
         PublicRouteCodes.PublicRouteApprovalRefused,
+        .. RouteRuleCodes.First,
         FailureChoiceCodes.ChoiceFromField,
         FailureChoiceCodes.ChoiceFromTwice,
         FailureChoiceCodes.ChoiceFromSelf,
@@ -2575,6 +2576,7 @@ public static class DiagnosticCodes
         SettingsCodes.SettingsCallWrong,
         SettingsCodes.SettingsErrorHidden,
         .. WebSiteCodes.All,
+        .. RouteRuleCodes.Second,
         WebCallCodes.WebAddressWrong,
         WebCallCodes.WebAddressValuePlace,
         WebCallCodes.WebAddressValueType,
@@ -2588,6 +2590,7 @@ public static class DiagnosticCodes
         WebCallCodes.WebCallNotAwaited,
         WebCallCodes.WebAddressMisplaced,
         WebCallCodes.CallErrorHidden,
+        .. RouteRuleCodes.Third,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

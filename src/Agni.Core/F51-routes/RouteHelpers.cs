@@ -18,6 +18,8 @@ internal sealed class RouteHelpers(LiftedFunctions lifted, CoreNames names, stri
         {
             case RouteAnswerKind.Value:
                 return new CoreRouteAnswer(answer.Kind, type) { Writer = lifted.Json.To(answer.Type) };
+            case RouteAnswerKind.Text:
+                return new CoreRouteAnswer(answer.Kind, type);
             case RouteAnswerKind.Created:
                 return new CoreRouteAnswer(answer.Kind, type) { Writer = Body(answer, type), At = Field("at", type, 1, CoreType.Text) };
             case RouteAnswerKind.Result:

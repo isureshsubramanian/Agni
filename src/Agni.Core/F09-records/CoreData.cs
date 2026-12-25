@@ -9,6 +9,8 @@ public sealed record CoreField(string Name, CoreType Type)
     public string? RangeType { get; init; }
 
     public CoreRangeShape? RangeShape { get; init; }
+
+    public bool IsPersonal { get; init; }
 }
 
 public sealed record CoreCase(string Name, int Index, IReadOnlyList<CoreField> Fields)
