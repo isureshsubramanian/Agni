@@ -32,10 +32,13 @@ internal static class JsonWritingTests
             ("33 levels (E5)", "to_json(nested(16))", "CannotWrite | " + string.Join('.', Enumerable.Repeat("items[0]", 16)) + ": is nested deeper than 32 levels"),
             ("a value nested very deep stops nothing (E5)", "to_json(nested(20000))", "CannotWrite | " + string.Join('.', Enumerable.Repeat("items[0]", 16)) + ": is nested deeper than 32 levels"),
             ("None and Some", "to_json([Some(1), None])", "[1,null]"),
+            ("names again, other cases between them and a longer text", "to_json(mixed(40))", "[" + string.Join(',', Enumerable.Range(0, 40).Select(static i => i % 3 == 0 ? "{\"kind\":\"leaf\",\"n\":" + i + "}" : "{\"kind\":\"node\",\"items\":[{\"kind\":\"leaf\",\"n\":-" + i + "}]}")) + "]"),
+            ("a name with codes again", "to_json([Coded(a: \"<\"), Coded(a: \"b\"), Coded(a: \"c\")])", "[{\"x\\u003C\\\"y\":\"\\u003C\"},{\"x\\u003C\\\"y\":\"b\"},{\"x\\u003C\\\"y\":\"c\"}]"),
             ("a set in its own order", "to_json(Set([3, 1, 2]))", "[3,1,2]"),
         ];
         string source = JsonKit.Types
             + "fn nested(levels: Int) -> Tree {\n    var tree = Leaf(n: 1)\n    for _ in 0..levels {\n        tree = Node(items: [tree])\n    }\n    return tree\n}\n\n"
+            + "record Coded { a: Text json \"x<\\\"y\" }\n\nfn mixed(count: Int) -> List<Tree> {\n    var trees: List<Tree> = []\n    for i in 0..count {\n        if i % 3 == 0 {\n            mut trees.push(Leaf(n: i))\n        } else {\n            mut trees.push(Node(items: [Leaf(n: 0 - i)]))\n        }\n    }\n    return trees\n}\n\n"
             + "fn told(written: Result<Text, JsonError>) -> Text {\n    match written {\n        Ok(text) => return text\n        Err(error) => return shown(error)\n    }\n}\n\nfn main() {\n"
             + string.Concat(rows.Select(static r => "    print(told(" + r.Value + "))\n")) + "}\n";
         source = source.ReplaceLineEndings("\n");

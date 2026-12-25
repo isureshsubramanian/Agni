@@ -207,11 +207,25 @@ public sealed class JsonOutput
 
     internal void Field(string name)
     {
-        if (Item())
+        if (!Item())
         {
-            Top.Name = name;
-            WriteText(name);
-            Add(":");
+            return;
+        }
+
+        Level level = Top;
+        level.Name = name;
+        if (level.Find(name) is { } written)
+        {
+            Add(written);
+            return;
+        }
+
+        int start = _text.Length;
+        WriteText(name);
+        Add(":");
+        if (level.IsNew && Problem is null)
+        {
+            level.Keep(name, _text.ToString(start, _text.Length - start));
         }
     }
 
@@ -268,7 +282,13 @@ public sealed class JsonOutput
 
     private sealed class Level
     {
+        private List<(string Name, string Written)>? _written;
+        private bool _begun;
+        private bool _again;
+
         public bool IsList { get; private set; }
+
+        public bool IsNew => _again && Count - 1 == (_written?.Count ?? 0);
 
         public long Count { get; set; }
 
@@ -276,8 +296,18 @@ public sealed class JsonOutput
 
         public string? Key { get; set; }
 
+        public string? Find(string name)
+        {
+            int at = (int)Count - 1;
+            return _written is not null && at < _written.Count && ReferenceEquals(_written[at].Name, name) ? _written[at].Written : null;
+        }
+
+        public void Keep(string name, string written) => (_written ??= []).Add((name, written));
+
         public void Begin(bool isList)
         {
+            _again = _begun;
+            _begun = true;
             IsList = isList;
             Count = 0;
             Name = null;
