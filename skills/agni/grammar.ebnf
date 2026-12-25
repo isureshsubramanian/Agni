@@ -70,8 +70,10 @@
      arguments; a list index is an Int; a list or map changes only through mut xs.push(item) and mut m.set(k, v);
      a >> that closes two type argument lists counts as two >;
      a value that may be absent (T?) or may be a failure (Result) is handled with match, ? or .unwrap()
-     before it is used, and a Result is never left unused; ? is written only where the function gives
-     back the same kind of T? or Result; None, Ok and Err are written where their type is known;
+     before it is used, and a Result is never left unused; .or_err(problem) on T? returns a Result;
+     ? passes on an absence or failure the function can return, including failures converted by from;
+     within a transaction it can also pass a DbError to the result of the transaction;
+     None, Ok and Err are written where their type is known;
      Nothing is written only inside Result<Nothing, E>, and its Ok is written Ok(); a match handles
      every case, and no arm is hidden by the arms above it; a pattern text has no {inserted values};
      a record or case value gives every field by name, in the declared order; a program has exactly one main, written
@@ -283,7 +285,11 @@ keeper_next   = NL keeper_member | keeper_rule ;
 keeper_member = "var" NAME ":" type | keeper_rule | function | mut_function ;
 keeper_rule   = "invariant" expr ;
 choice        = [ "pub" ] "choice" TYPENAME [ type_params ] "{" [ case { separator case } [ separator ] ] "}" ;
-case          = TYPENAME [ "(" field { "," field } [ "," ] ")" ] [ json_name ] ;
+case          = TYPENAME [ "(" field { "," field } [ "," ] ")" ] ( json_name failure_marks | failure_marks [ json_name ] ) ;
+failure_marks = [ "from" type ] [ "status" INT TEXT ] ;
+(* from and status are contextual names. A from case has exactly one field of the indicated type.
+   Statuses require [web] and must cover every case. The code is three decimal digits from 400 to
+   599 except 401 and 403. Its text has 1 to 200 characters, no line breaks and no inserted values. *)
 separator     = "," | NL ;
 
 block         = "{" [ statement { NL statement } [ NL ] ] "}" ;

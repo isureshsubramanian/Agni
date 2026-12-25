@@ -270,6 +270,11 @@ internal sealed partial class FunctionLowerer
             return LowerInterfaceCall(call, function, iface, into);
         }
 
+        if (function == BuiltIns.OrErr)
+        {
+            return LowerOrErr(call, syntax, into);
+        }
+
         if (function == BuiltIns.Unwrap && _file.TypeOf(new FieldAccessSyntax(syntax.Callee).Target).Kind == TypeKind.Result)
         {
             return LowerUnwrapResult(call, new FieldAccessSyntax(syntax.Callee), into);

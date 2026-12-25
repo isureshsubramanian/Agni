@@ -35,7 +35,7 @@ public static class ProgramLoader
         LoadAsync(entryPath, entryText: null, cancellationToken, references, database: database);
 
     public static async Task<CheckedProgram> LoadAsync(string entryPath, string? entryText, CancellationToken cancellationToken, ReferenceSet? references = null,
-        IReadOnlyList<PackageContractModule>? contracts = null, IReadOnlyDictionary<string, string>? sources = null, DatabaseSettings? database = null)
+        IReadOnlyList<PackageContractModule>? contracts = null, IReadOnlyDictionary<string, string>? sources = null, DatabaseSettings? database = null, bool isWeb = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(entryPath);
         string path = ShownPaths.ExistingPath(entryPath);
@@ -58,7 +58,7 @@ public static class ProgramLoader
                 }
             }
 
-            CheckedFile file = Checker.Run(tree, references, new ModuleScope(imports, declarations, null), database, cancellationToken);
+            CheckedFile file = Checker.Run(tree, references, new ModuleScope(imports, declarations, null), database, isWeb, cancellationToken);
             file.ModuleName = name;
             file.PackageContract = contract;
             checkedFiles.Add(name, file);
@@ -119,8 +119,8 @@ public static class ProgramLoader
 
                 CheckedFile file = await DeepWork.RunAsync(
                     () => entryText is not null && current.Name == entryName && current.Imports.Count == 0 && current.Uses.All(use => use.ChildNodes().Any())
-                        ? Checker.CheckAndValidateFixes(current.Tree, references, cancellationToken, database)
-                        : Checker.Run(current.Tree, references, new ModuleScope(current.Imports, declarations, current.Refines), database, cancellationToken),
+                        ? Checker.CheckAndValidateFixes(current.Tree, references, cancellationToken, database, isWeb)
+                        : Checker.Run(current.Tree, references, new ModuleScope(current.Imports, declarations, current.Refines), database, isWeb, cancellationToken),
                     cancellationToken).ConfigureAwait(false);
                 file.ModuleName = current.Name;
                 file.Diagnostics = [.. current.Diagnostics, .. file.Diagnostics];

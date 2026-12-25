@@ -328,11 +328,6 @@ internal sealed partial class FileChecker
             return type;
         }
 
-        if (InTransaction)
-        {
-            return PassOutOfTransaction(type, mark);
-        }
-
         AgniType target = _body.ReturnType;
         AgniType value = type.Element!;
         if (target.IsError)
@@ -341,9 +336,15 @@ internal sealed partial class FileChecker
         }
 
         bool absent = type.Kind == TypeKind.Option;
-        if ((absent && target.Kind == TypeKind.Option) || (!absent && target.Kind == TypeKind.Result && target.Failure == type.Failure))
+        if ((absent && target.Kind == TypeKind.Option) || (!absent && target.Kind == TypeKind.Result && target.Failure == type.Failure)
+            || CheckFailureConversion(expression, mark, type, target))
         {
             return value;
+        }
+
+        if (InTransaction)
+        {
+            return PassOutOfTransaction(type, target, mark);
         }
 
         string passed = absent ? $"an absent value ({ShownType(type)})" : $"a failure ({ShownType(type.Failure!)})";
@@ -352,8 +353,8 @@ internal sealed partial class FileChecker
         {
             TypeKind.Nothing => $"'?' would pass on {passed} to the caller, but {owner} gives nothing back, so there is nowhere to pass it.",
             TypeKind.Option => $"'?' would pass on a failure ({ShownType(type.Failure!)}), but {owner} gives back {ShownType(target)}, which can be absent but cannot carry a failure.",
-            TypeKind.Result when absent => $"'?' would pass on an absent value ({ShownType(type)}), but {owner} gives back {ShownType(target)}, which carries failures, not absent values.",
-            TypeKind.Result => $"'?' would pass on a failure of type {ShownType(type.Failure!)}, but {owner} fails with {ShownType(target.Failure!)}. Agni does not turn one failure type into another by itself.",
+            TypeKind.Result when absent => $"'?' would pass on an absent value ({ShownType(type)}), but {owner} gives back {ShownType(target)}, which carries failures, not absent values.{ConversionHelp(type, target)}",
+            TypeKind.Result => $"'?' would pass on a failure of type {ShownType(type.Failure!)}, but {owner} fails with {ShownType(target.Failure!)}.{ConversionHelp(type, target)}",
             _ => $"'?' would pass on {passed} to the caller, but {owner} gives back {ShownType(target)}, which can be neither absent nor a failure.",
         };
         string handle = absent
@@ -449,8 +450,7 @@ internal sealed partial class FileChecker
     private void ReportUnhandled(SyntaxNode value, AgniType type, string message)
     {
         bool absent = type.Kind == TypeKind.Option;
-        bool canPassOn = PassOnType is { } target
-            && (absent ? target.Kind == TypeKind.Option : target.Kind == TypeKind.Result && target.Failure == type.Failure);
+        bool canPassOn = CanPassFromHere(type);
         var fixes = new List<SuggestedFix>();
         if (canPassOn)
         {
@@ -482,8 +482,7 @@ internal sealed partial class FileChecker
         string what = inner.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(inner, out Symbol? called)
             ? $"'{called.Name}' can fail, and its result ({type}) is not used"
             : $"This can fail, and its result ({type}) is not used";
-        bool canPassOn = PassOnType is { Kind: TypeKind.Result } target && target.Failure == type.Failure
-            && type.Element!.Kind == TypeKind.Nothing;
+        bool canPassOn = CanPassFromHere(type) && type.Element!.Kind == TypeKind.Nothing;
         var fixes = new List<SuggestedFix>();
         if (canPassOn)
         {

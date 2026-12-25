@@ -110,7 +110,7 @@ A folder passed where a source file is expected is a usage error. For example,
 | `AGNI2400` | a value that may be absent (`T?`) used as a plain value | `match`, `?` or `.unwrap()` |
 | `AGNI2401` | a value that may be a failure (`Result`) used as a plain value | `match`, or `?` |
 | `AGNI2402` | a `Result` left unused | handle it, or write `let _ = ` |
-| `AGNI2403` | `?` where the function cannot give that absent value or failure back. Imported types in the passed value or failure and in the function return type are shown with their module names | `match` instead |
+| `AGNI2403` | `?` where the function cannot give that absent value or failure back. Imported types in the passed value or failure and in the function return type are shown with their module names | Add a matching `from` case to the return choice, write `.or_err(problem)?` to pass an absent value on as a failure, or handle it with `match` |
 | `AGNI2404` | `?` on a value that is never absent and cannot fail | remove the `?` |
 | `AGNI2405` | `None`, `Ok` or `Err` where its type is not known | write the type, as in `let x: Int? = None` or `Box<Int?>(item: None)`. For `Some(None)`, give the inner `None` a type in its own binding. |
 | `AGNI2406` | `Result` without two types, or with a `Nothing` failure | `Result<Int, Text>` |
@@ -553,7 +553,7 @@ Inside and around `await transaction db { ... }?`:
 | `AGNI3733` | Keep one transaction: remove the inner one, or move it after the outer one. |
 | `AGNI3734` | Keep the answer in a `var` declared before the block and write `return`, `break` or `continue` after the block. |
 | `AGNI3735` | Do all other waiting before or after the block; inside, wait only for calls on its own database. |
-| `AGNI3736` | Handle a value that is not a `DbError` failure with `match`; `?` passes on only a `DbError`. |
+| `AGNI3736` | Use `match` when the transaction or its enclosing function cannot carry what `?` would pass on. A matching `from` case can convert a failure into the function's error choice, and `.or_err(problem)?` passes an absent value on as a failure. |
 | `AGNI3737` | Use `for_user` and `with_limit` before the block, then write `transaction` with the database they give. |
 
 `agni database check` reports `AGNI3740` to `AGNI3744` and writes no `agni.database.json` then:
@@ -725,3 +725,15 @@ Agni does not have these at all. Use the right column.
 - `agni check` also counts loop invariants in files without requires or ensures.
 - An expression made only of written numbers that overflows an Int (`9223372036854775807 + 1`, `-(-9223372036854775808)`) is error AGNI2050. Dividing any value by a divisor made only of written numbers that works out to zero (`7 % 0`, `x / 0`, `total / (5 - 5)`) is error AGNI2051. Both apply in code, in requires/ensures, in loop invariants and in type rules; in a type rule they replace AGNI3008 for that operation. Proof code (lemmas, `calc`) is pure maths and gets neither. Numbers held in a `let`, `var` or parameter are left to `agni verify`.
 - In requires/ensures, loop invariants and type rules `<<` is maths, so a written `1 << 63` or `3 << 62` there is AGNI2050 (in code it wraps); write `9223372036854775807` or use `<=`.
+
+## Failure choices and statuses
+
+| Code | Fix |
+|---|---|
+| `AGNI3900` | Give the case marked `from X` exactly one field of type `X`. |
+| `AGNI3901` | Keep one `from` case for each source type in the choice. |
+| `AGNI3902` | Remove a `from` annotation that names its own choice. |
+| `AGNI3903` | Add a `[web]` section to the project or remove the choice statuses. |
+| `AGNI3904` | Use a whole status number from 400 to 599, excluding 401 and 403. |
+| `AGNI3905` | Write a fixed status message of 1 to 200 characters without line breaks or inserted values. |
+| `AGNI3906` | Give every case a status, or remove all statuses from the choice. |

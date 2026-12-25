@@ -55,6 +55,18 @@ public sealed class CaseSymbol : Symbol
 
     public int Index { get; }
 
+    public ChoiceHttpStatus? HttpStatus
+    {
+        get => Owner == Owner.Definition ? field : Owner.Definition.Cases[Index].HttpStatus;
+        internal set;
+    }
+
+    internal bool ConvertsFailure
+    {
+        get => Owner == Owner.Definition ? field : Owner.Definition.Cases[Index].ConvertsFailure;
+        set;
+    }
+
     public IReadOnlyList<FieldSymbol> Fields => _fields;
 
     public string JsonName { get => field ?? Name; internal set; }

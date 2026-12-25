@@ -256,6 +256,12 @@ public sealed partial class Parser
                 break;
             }
 
+            if (IsCaseMarkOnItsOwnLine())
+            {
+                children.Add(OwnStatement(SkipCaseMarkOnItsOwnLine));
+                continue;
+            }
+
             if (Kind is TokenKind.TypeName or TokenKind.Name
                 || (TokenFacts.IsKeyword(Kind) && PeekKind(1) is TokenKind.OpenParen or TokenKind.Comma or TokenKind.NewLine or TokenKind.CloseBrace))
             {
@@ -296,7 +302,19 @@ public sealed partial class Parser
             children.Add(new SyntaxNode(SyntaxKind.FieldList, fields));
         }
 
-        ParseJsonMark(children, isField: false);
+        bool jsonFirst = IsWord(JsonWord);
+        if (jsonFirst)
+        {
+            ParseJsonMark(children, isField: false);
+        }
+
+        ParseFailureChoiceMarks(children);
+        if (!jsonFirst)
+        {
+            ParseJsonMark(children, isField: false);
+        }
+
+        SkipMisplacedCaseMarks(children);
         return new SyntaxNode(SyntaxKind.ChoiceCase, children);
     }
 

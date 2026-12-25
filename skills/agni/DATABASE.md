@@ -141,8 +141,10 @@ A row count that is not needed is thrown away with `let _ = ` in front of the
 call; without it the compiler reports `AGNI2012`.
 
 Use one transaction for changes that must be saved together. Propagate a failed
-call with `?` so the transaction undoes the changes. Let the block reach its
-end to save. Inside the block only calls on its own `db` can wait, so read web
+call with `?` so the transaction undoes the changes. A `DbError` becomes the
+block's error unless `?` converts it to the function's error choice. Other
+failures (including converted failures) and absent values are returned directly
+when the function can carry them. Let the block reach its end to save. Inside the block only calls on its own `db` can wait, so read web
 pages and files, and call your own `async` functions, before it. `return`, a second
 transaction, and leaving the block with `break` or `continue` are refused.
 

@@ -8,12 +8,24 @@ internal sealed partial class FunctionLowerer
 {
     private OpenTransaction? _transaction;
 
-    private CoreType PassedOnType => _transaction is { } open ? open.Result.Type : _returnType;
+    private IReadOnlyList<CoreStatement> PassOn(CoreExpression failure, bool staysInTransaction, TextSpan at)
+    {
+        var leaving = new CoreJump(CoreJumpKind.Return, null, failure, at);
+        if (_transaction is not { } open)
+        {
+            return [leaving];
+        }
 
-    private IReadOnlyList<CoreStatement> PassOn(CoreExpression failure, TextSpan at) =>
-        _transaction is { } open
-            ? [Set(open.Result, failure, at), new CoreJump(CoreJumpKind.Break, open.Loop, null, at)]
-            : [new CoreJump(CoreJumpKind.Return, null, failure, at)];
+        if (staysInTransaction)
+        {
+            return [Set(open.Result, failure, at), new CoreJump(CoreJumpKind.Break, open.Loop, null, at)];
+        }
+
+        return [UndoTransaction(open.Database, at), leaving];
+    }
+
+    private static CoreDo UndoTransaction(CoreLocal database, TextSpan at) =>
+        new(DatabaseWait(CoreDatabaseAction.Undo, database, CoreType.DatabaseAnswer, at), at);
 
     private CoreRead LowerTransaction(SyntaxNode node, List<CoreStatement> into)
     {
@@ -36,7 +48,7 @@ internal sealed partial class FunctionLowerer
             Set(inside, new CoreDatabaseValue(CoreDatabasePart.Opened, [opening], CoreType.Database, at), at),
             Set(result, new CoreConstruct(result.Type, BuiltInTypes.Ok, [], at), at),
         };
-        work.AddRange(RunOnce(syntax.Body, result, at));
+        work.AddRange(RunOnce(syntax.Body, inside, result, at));
         _bySymbol[symbol] = outside;
 
         var save = new List<CoreStatement>();
@@ -45,18 +57,18 @@ internal sealed partial class FunctionLowerer
         work.Add(new CoreIf(
             new CoreIsCase(new CoreRead(result, end), BuiltInTypes.Ok, end),
             save,
-            [new CoreDo(DatabaseWait(CoreDatabaseAction.Undo, inside, CoreType.DatabaseAnswer, end), end)],
+            [UndoTransaction(inside, end)],
             end));
         into.Add(new CoreIf(DatabaseFailed(opening, at), [Set(result, DatabaseFailure(result.Type, opening, at), at)], work, at));
         return new CoreRead(result, node.Span);
     }
 
-    private List<CoreStatement> RunOnce(SyntaxNode body, CoreLocal result, TextSpan at)
+    private List<CoreStatement> RunOnce(SyntaxNode body, CoreLocal database, CoreLocal result, TextSpan at)
     {
         CoreLocal counter = Temporary(CoreType.IntType, at);
         CoreLocal rounds = Temporary(CoreType.IntType, at);
         int id = _nextLoop++;
-        _transaction = new OpenTransaction(result, id);
+        _transaction = new OpenTransaction(database, result, id);
         _loops.Push(id);
         List<CoreStatement> block;
         try
@@ -102,5 +114,5 @@ internal sealed partial class FunctionLowerer
             ],
             at);
 
-    private sealed record OpenTransaction(CoreLocal Result, int Loop);
+    private sealed record OpenTransaction(CoreLocal Database, CoreLocal Result, int Loop);
 }
