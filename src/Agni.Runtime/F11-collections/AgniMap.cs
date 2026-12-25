@@ -12,7 +12,7 @@ public sealed class AgniMap<TKey, TValue> : ISharedValue, TextBoundary.ICollecti
     public AgniMap(long capacity)
     {
         int size = capacity <= 0 ? 0 : checked((int)capacity);
-        _entries = new Dictionary<TKey, TValue>(size);
+        _entries = new Dictionary<TKey, TValue>(size, KeyHash<TKey>.Comparer);
         _order = new List<TKey>(size);
     }
 
@@ -67,7 +67,7 @@ public sealed class AgniMap<TKey, TValue> : ISharedValue, TextBoundary.ICollecti
 
     public AgniMap<TKey, TValue> Set(TKey key, TValue value)
     {
-        AgniMap<TKey, TValue> target = _shared ? new AgniMap<TKey, TValue>(new Dictionary<TKey, TValue>(_entries), [.. _order]) : this;
+        AgniMap<TKey, TValue> target = _shared ? new AgniMap<TKey, TValue>(new Dictionary<TKey, TValue>(_entries, KeyHash<TKey>.Comparer), [.. _order]) : this;
         target.Put(key, value);
         return target;
     }
@@ -90,7 +90,7 @@ public sealed class AgniMap<TKey, TValue> : ISharedValue, TextBoundary.ICollecti
     TextBoundary.ICollection TextBoundary.ICollection.CloneFlat()
     {
         TKey[] keys = [.. _order];
-        var entries = new Dictionary<TKey, TValue>(keys.Length);
+        var entries = new Dictionary<TKey, TValue>(keys.Length, KeyHash<TKey>.Comparer);
         var order = new List<TKey>(keys.Length);
         foreach (TKey key in keys)
         {

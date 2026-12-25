@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.Loader;
 using Agni.Emit;
 using Agni.Runtime;
@@ -133,15 +134,22 @@ internal static class CollectionRunTests
         ];
         await RunRowsAsync(rows, cancellationToken).ConfigureAwait(false);
         await TestRows.RunAsync("changes in a loop do not copy", Changes_in_a_loop_do_not_copy, cancellationToken).ConfigureAwait(false);
+        await TestRows.RunAsync("chosen numbers do not slow a map or set", Chosen_numbers_do_not_slow_a_map_or_set, cancellationToken).ConfigureAwait(false);
+        await TestRows.RunAsync("set versions stay apart", Set_versions_stay_apart, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task Changes_in_a_loop_do_not_copy(CancellationToken cancellationToken)
     {
         const string Name = "pushcopies";
         string source = "type Price = Int where value >= 0\n\nrecord Item { price: Price }\n\n"
+            + "record Bag {\n    seen: Set<Int>\n\n    mut fn see(item: Int) {\n        mut seen.add(item)\n    }\n}\n\nkeeper Shelf { var seen: Set<Int> }\n\n"
             + Intent("Fills and changes the collections.") + "pub fn fill(size: Int) -> Int {\n    var items: List<Item> = []\n    var prices: Map<Int, Price> = [:]\n"
             + "    for i in 0..size {\n        mut items.push(Item(price: i * 2))\n        mut items.set(i, Item(price: i * 3))\n        mut prices.set(i, i * 2)\n    }\n"
-            + "    return items.length + prices.length\n}\n\nfn main() {}\n";
+            + "    return items.length + prices.length\n}\n\n"
+            + Intent("Adds to a set and removes from it.") + "pub fn seen(size: Int) -> Int {\n    var all = Set([0])\n    for i in 0..size {\n        mut all.add(i)\n    }\n"
+            + "    let count = all.length\n    for i in 0..size {\n        mut all.remove(i)\n    }\n    return count + all.length\n}\n\n"
+            + Intent("Adds to a set in a record.") + "pub fn bagged(size: Int) -> Int {\n    var bag = Bag(seen: Set([0]))\n    for i in 0..size {\n        mut bag.see(i)\n    }\n    return bag.seen.length\n}\n\n"
+            + Intent("Adds to a set in a keeper.") + "pub fn shelved(size: Int) -> Int {\n    let shelf = Shelf(seen: Set([0]))\n    var count = 0\n    for i in 0..size {\n        with shelf {\n            mut shelf.seen.add(i)\n            count = shelf.seen.length\n        }\n    }\n    return count\n}\n\nfn main() {}\n";
         using CodeGenKit kit = CodeGenKit.Open(Name);
         ProgramFiles files = await kit.CompileOrFailAsync(source, Name + ".agni", cancellationToken).ConfigureAwait(false);
         byte[] image = await File.ReadAllBytesAsync(files.ProgramPath, cancellationToken).ConfigureAwait(false);
@@ -149,18 +157,73 @@ internal static class CollectionRunTests
         try
         {
             using var stream = new MemoryStream(image);
-            var fill = context.LoadFromStream(stream).GetType(Name)?.GetMethod("fill")?.CreateDelegate<Func<long, long>>()
-                ?? throw new CheckFailedException("fill is not callable from C#");
-            fill(10);
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            Check.Equal(4_000L, fill(2_000), "every item is there");
-            long used = GC.GetAllocatedBytesForCurrentThread() - before;
-            Check.True(used < 2_000_000, $"2,000 turns take little memory, but took {used} bytes");
+            Type program = context.LoadFromStream(stream).GetType(Name) ?? throw new CheckFailedException("the program has no class");
+            foreach ((string function, long items) in new[] { ("fill", 4_000L), ("seen", 2_000L), ("bagged", 2_000L), ("shelved", 2_000L) })
+            {
+                var turns = program.GetMethod(function)?.CreateDelegate<Func<long, long>>() ?? throw new CheckFailedException(function + " is not callable from C#");
+                turns(10);
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                Check.Equal(items, turns(2_000), "every item is there: " + function);
+                long used = GC.GetAllocatedBytesForCurrentThread() - before;
+                Check.True(used < 2_000_000, $"2,000 turns of {function} take little memory, but took {used} bytes");
+            }
         }
         finally
         {
             context.Unload();
         }
+    }
+
+    private static Task Chosen_numbers_do_not_slow_a_map_or_set(CancellationToken cancellationToken)
+    {
+        const int Count = 60_000;
+        (string Label, Func<long, long> Key)[] keys = [("same .NET hash", static i => i * 4_294_967_297), ("high half", static i => i << 32), ("bucket size", static i => i * 156_437), ("negative", static i => -i * 4_294_967_297)];
+        foreach ((string label, Func<long, long> key) in keys)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var clock = Stopwatch.StartNew();
+            var map = new AgniMap<long, long>(0);
+            var set = new AgniSet<long>(new AgniList<long>(0));
+            for (long i = 0; i < Count; i++)
+            {
+                map = map.Set(key(i), i);
+                set = set.Add(key(i));
+                if (clock.ElapsedMilliseconds > 2_000)
+                {
+                    throw new CheckFailedException($"[{label}] {Count} chosen numbers must not collide: {i} took 2 seconds");
+                }
+            }
+
+            Check.Equal((long)Count, map.Length, label);
+            Check.Equal((long)Count, set.Length, label);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static Task Set_versions_stay_apart(CancellationToken cancellationToken)
+    {
+        var random = new Random(20261225);
+        var versions = new List<(AgniSet<long> Set, long[] Expected)> { (new AgniSet<long>(new AgniList<long>(0)), []) };
+        for (int step = 0; step < 6_000; step++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            (AgniSet<long> set, long[] expected) = versions[random.Next(3) == 0 ? random.Next(versions.Count) : versions.Count - 1];
+            long item = random.Next(40) * 4_294_967_297;
+            bool add = random.Next(2) == 0;
+            AgniSet<long> changed = add ? set.Add(item) : set.Remove(item);
+            long[] wanted = !add ? [.. expected.Where(x => x != item)] : expected.Contains(item) ? expected : [.. expected, item];
+            versions.Add((changed, wanted));
+            foreach ((AgniSet<long> kept, long[] items) in new[] { (set, expected), (changed, wanted), versions[random.Next(versions.Count)] })
+            {
+                AgniList<long> order = kept.Items();
+                Check.Equal(string.Join(' ', items), string.Join(' ', Enumerable.Range(0, (int)order.Length).Select(order.ItemAt)), "items in order");
+                Check.Equal((long)items.Length, kept.Length, "length");
+                Check.True(Enumerable.Range(0, 40).All(i => kept.Contains(i * 4_294_967_297) == items.Contains(i * 4_294_967_297)), "contains agrees");
+            }
+        }
+
+        return Task.CompletedTask;
     }
 
     [Test(Smoke = true)]

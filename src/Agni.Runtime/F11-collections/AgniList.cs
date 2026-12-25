@@ -21,6 +21,8 @@ public sealed class AgniList<T> : ISharedValue, TextBoundary.ICollection
         _count = count;
     }
 
+    internal static AgniList<T> Holding(T[] items) => new(items, items.Length);
+
     bool TextBoundary.ICollection.MayHoldReferences => s_mayHoldReferences;
 
     object?[] TextBoundary.ICollection.BoundaryItems()
