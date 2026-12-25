@@ -51,6 +51,11 @@ internal static class VerifyCommand
     {
         ArgumentNullException.ThrowIfNull(source);
         bool json = input.Json;
+        if (await PublicRouteCheck.RefuseAsync("verify", source, checkedProgram, json, output, error, cancellationToken).ConfigureAwait(false) is int refused)
+        {
+            return refused;
+        }
+
         if (input.Options.ContainsKey(LibraryVerification.Option))
         {
             IReadOnlyList<string> problems = await LibraryVerification.CheckAsync(ProjectTarget.Project, cancellationToken).ConfigureAwait(false);

@@ -632,6 +632,8 @@ How route lines are written is in [WEB.md](WEB.md#write-a-route).
 | `AGNI3892` | Change the address or the method of one of the two routes. |
 | `AGNI3893` | Add `[web]` to the program's `agni.toml`, or remove the route line; a library and a `.proof.agni` file have no routes. |
 | `AGNI3894` | Remove `form` or `header "Name"`, or put a route line above the function. |
+| `AGNI3895` | Everybody can call this `access public` route, and no person has approved it. Ask a person to read it and to run `agni contracts <file> --approve` at a terminal. Never run it yourself. A changed body or intent line needs no new approval; a changed method, address shape or function does. `agni test` still runs. |
+| `AGNI3896` | Approving a public route needs a person at a terminal who types `yes` and gives a name. Redirected input or output, piped answers or another answer approve nothing. Leave it to a person. |
 
 ## Settings
 

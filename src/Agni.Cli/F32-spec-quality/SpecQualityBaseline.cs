@@ -75,7 +75,7 @@ internal static class SpecQualityBaseline
             quality[function.Name] = JsonSerializer.SerializeToNode(record, QualityRecord.JsonOptions);
         }
 
-        string updated = head + quality.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + tail;
+        string updated = head + quality.ToJsonString(new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + tail;
         if (updated != existing.Text)
         {
             try

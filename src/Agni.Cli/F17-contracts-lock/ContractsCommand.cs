@@ -29,7 +29,9 @@ internal static class ContractsCommand
         + "The sheet also shows each database command in full, whether it reads or changes data, and the functions that use it; "
         + "agni build, run and test refuse a new or changed database command until a person approves it, also when no approval file exists yet. "
         + "For every pub function the sheet says what it can touch, worked out from the code: reads database, changes database, network, files, "
-        + "other .NET code. A label that an approved function gains needs a person's approval; losing one does not.";
+        + "other .NET code. A label that an approved function gains needs a person's approval; losing one does not. "
+        + "A new route with access public, or one whose method, address shape or function changed, is shown in plain words and needs a person "
+        + "at a terminal who types yes; agni build, run and verify refuse it until then, and agni check reports it.";
 
     public static string? UsageProblem(CommandLineInput input)
     {
@@ -92,7 +94,7 @@ internal static class ContractsCommand
 
         if (approve)
         {
-            return await ApproveAsync(source, checkedProgram.EntryFile.Tree, sheet, program, diagnostics, json, by, seen, output, error, cancellationToken).ConfigureAwait(false);
+            return await ApproveAsync(source, checkedProgram.EntryFile, sheet, program, diagnostics, json, by, seen, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         if (json)
@@ -179,7 +181,7 @@ internal static class ContractsCommand
         root["reReview"] = JsonSerializer.SerializeToNode(baseline.Flags.Except(removed).Select(f => new { function = f.Function, promise = f.Promise, stop = f.Stop }));
         try
         {
-            await Baseline.WriteTextAtomicallyAsync(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n", readText, cancellationToken).ConfigureAwait(false);
+            await Baseline.WriteTextAtomicallyAsync(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n", readText, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -210,7 +212,7 @@ internal static class ContractsCommand
 
     private static async Task<int> ApproveAsync(
         SingleFileCommands.SourceInput source,
-        SyntaxTree tree,
+        CheckedFile entryFile,
         ContractSheet sheet, CoreProgram program,
         Diagnostic[] diagnostics,
         bool json,
@@ -220,6 +222,7 @@ internal static class ContractsCommand
         TextWriter error,
         CancellationToken cancellationToken)
     {
+        SyntaxTree tree = entryFile.Tree;
         IReadOnlyList<string> candidates = Baseline.PathsFor(source.Path);
         string[] paths = [.. candidates.Where(ApprovalLock.BaselineMayExist)];
         if (paths.Length == 0)
@@ -239,6 +242,20 @@ internal static class ContractsCommand
             }
 
             updates.Add(update);
+        }
+
+        PublicRouteOutcome open = await PublicRouteApproval.AskAsync(
+            entryFile, [.. updates.Select(static update => update.Old)], [.. updates.SelectMany(static update => update.Changes).Distinct(StringComparer.Ordinal)],
+            by, PersonAtTerminal.Open(), error, cancellationToken).ConfigureAwait(false);
+        if (open.Refusal is { } refusal)
+        {
+            return await RefuseAsync(source, PublicRouteCodes.PublicRouteApprovalRefused.Code, refusal, json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        foreach (ApprovalUpdate update in updates)
+        {
+            OpenApprovals.Put(update.Root, open.Approved);
+            update.Changes.AddRange(open.Changes);
         }
 
         foreach (ApprovalUpdate update in updates)
@@ -305,7 +322,7 @@ internal static class ContractsCommand
         return ExitCodes.Success;
     }
 
-    private sealed record ApprovalUpdate(string Path, string? OldText, JsonNode Root, IReadOnlyList<string> Changes, int AssumptionCount);
+    private sealed record ApprovalUpdate(string Path, string? OldText, JsonNode Root, List<string> Changes, int AssumptionCount, Baseline? Old);
 
     private static async Task<(ApprovalUpdate? Update, int Code)> PrepareApprovalAsync(
         SingleFileCommands.SourceInput source, SyntaxTree tree, ContractSheet sheet, CoreProgram program, Diagnostic[] diagnostics,
@@ -430,7 +447,7 @@ internal static class ContractsCommand
         root["approvedExamples"] = JsonSerializer.SerializeToNode(approvedExamples);
         root["approvals"] = JsonSerializer.SerializeToNode(approvals);
         root["reReview"] = JsonSerializer.SerializeToNode(flags.Select(f => new { function = f.Function, promise = f.Promise, stop = f.Stop }));
-        return (new ApprovalUpdate(path, oldText, root, changes, approved.AssumptionCount), ExitCodes.Success);
+        return (new ApprovalUpdate(path, oldText, root, changes, approved.AssumptionCount, old), ExitCodes.Success);
     }
 
     private static async Task<Dictionary<string, string>> ReviewApprovedExamplesAsync(
@@ -512,7 +529,7 @@ internal static class ContractsCommand
 
     private static async Task WriteBaselineAsync(string path, JsonNode root, string? readText, CancellationToken cancellationToken)
     {
-        string text = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
+        string text = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n";
         try
         {
             await Baseline.WriteTextAtomicallyAsync(path, text, readText, cancellationToken).ConfigureAwait(false);

@@ -81,7 +81,7 @@ internal static class AssistReview
         JsonNode root = JsonNode.Parse(previous ?? EmptyBaseline)!;
         root[AssistReviewItem.Field] = JsonSerializer.SerializeToNode(pending.Select(static item =>
             new { declaration = item.Declaration, promise = item.Promise }));
-        return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
+        return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n";
     }
 
     private static IEnumerable<(string Name, SyntaxNode Node)> Functions(SyntaxTree tree)

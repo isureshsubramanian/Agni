@@ -17,6 +17,7 @@ internal static class RouteToolTests
             string file = Path.Combine(folder, "main.agni");
             await File.WriteAllTextAsync(Path.Combine(folder, "agni.toml"), Project, cancellationToken).ConfigureAwait(false);
             await File.WriteAllTextAsync(file, shop.Replace("get \"/items/{id}\" access public", "get   \"/items/{id}\"   access  public", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+            await ApprovalKit.ApproveAsync(folder, "main.agni", cancellationToken).ConfigureAwait(false);
             (string[] Arguments, int Exit, string Shows)[] rows =
             [
                 (["check", "main.agni"], 0, string.Empty),
@@ -74,7 +75,10 @@ internal static class RouteToolTests
                 string text = await File.ReadAllTextAsync(file, cancellationToken).ConfigureAwait(false);
                 Check.Contains(row.Kept, text);
                 ProcessResult check = await RouteCode.CliAsync(folder, ["check", "main.agni"], cancellationToken).ConfigureAwait(false);
-                Check.Equal(0, check.ExitCode, "check after " + what + check.Output + check.Error);
+                string found = check.Output + check.Error;
+                Check.Equal(1, check.ExitCode, "check after " + what + found);
+                Check.Equal(3, ApprovalKit.Unapproved(found), "only the three public routes wait for a person after " + what + found);
+                Check.Equal(3, found.Split(": error ").Length - 1, "no other error after " + what + found);
             }
 
             ProcessResult moved = await RouteCode.CliAsync(folder, ["edit", "main.agni", "insert-function", "--after", "start", "--text", "get \"/x\" access public\nfn x() {\n}"], cancellationToken).ConfigureAwait(false);

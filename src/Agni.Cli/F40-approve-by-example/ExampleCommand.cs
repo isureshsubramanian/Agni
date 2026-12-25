@@ -516,7 +516,7 @@ internal static class ExampleCommand
             baseline["approvedExamples"] = approvedTests.DeepClone();
             try
             {
-                await Baseline.WriteTextAtomicallyAsync(baselinePath, baseline.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n",
+                await Baseline.WriteTextAtomicallyAsync(baselinePath, baseline.ToJsonString(new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n",
                     baselineText, retiredBytes is null ? cancellationToken : CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

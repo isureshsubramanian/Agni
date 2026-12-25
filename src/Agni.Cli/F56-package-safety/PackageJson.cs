@@ -4,7 +4,7 @@ namespace Agni.Cli;
 
 internal static class PackageJson
 {
-    public static JsonSerializerOptions Format { get; } = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    public static JsonSerializerOptions Format { get; } = new(JsonSerializerDefaults.Web) { WriteIndented = true, NewLine = "\n" };
 
     public static async Task<T?> ReadAsync<T>(string path, CancellationToken cancellationToken)
     {

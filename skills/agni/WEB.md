@@ -66,6 +66,17 @@ fn contact(body: ContactForm form, language: Text? header "Accept-Language") -> 
 - Two routes with the same method and the same address shape, such as `/items/{id}` and `/items/{name}`, are refused (`AGNI3892`). A fixed word wins over `{name}` wherever the routes stand in the file: the matcher goes piece by piece from the left, fixed words first. A request that writes a fixed word with percent codes, such as `/items/n%65w`, finds nothing.
 - Routes stand in any file of a program with `[web]`; a library, a `.proof.agni` file or a program without it has none (`AGNI3893`). `form` and `header` belong only to route functions (`AGNI3894`).
 
+### A person approves every public route
+
+`access public` lets everybody call the function, also people who are not signed in. A person approves each such route once, in the same step as the contracts: `agni contracts main.agni --approve`, run by the person at a terminal. It shows the new public routes in plain words and the approvals that no route needs any more, which it removes, and asks the person to type `yes` and their name (or takes `--by <name>`). With input or error output redirected, or another answer, nothing is approved (`AGNI3896`). An AI agent never runs it.
+
+The question also lists every other change of the contracts in that file, such as a removed promise or a new database command, because the same `yes` approves them. The first approval of a file starts the contracts lock for it: from then on a changed promise in the file needs a person's approval too. The step covers one file, so a program with public routes in ten files needs the command ten times. A file name with a character that cannot be seen, such as a line break, is refused.
+
+- The approval is kept in `main.baseline.json`, the approval file of the contracts, under `openToEverybody`: the program name from `agni.toml`, the method and address shape such as `GET /items/{}` (the names inside `{...}` do not count), the full name of the function, such as `main.get_item`, and who approved. Each file keeps its own routes in its own approval file.
+- A new public route, a role route made public, a changed method or address, or another function at the same address needs a new approval. A changed body, intent line, query part or order in the file does not.
+- Until then `agni build`, `run` and `verify` refuse with one error per route (`AGNI3895`), also for a build from .NET project files; `agni check` and the editor report it and still check the rest. `agni test` runs without approval. A program without `[web]` has no routes and nothing changes for it.
+- A damaged entry, one listed twice or an unknown field makes the whole approval file unusable until a person restores it (`AGNI3046`).
+
 What each code means and how to fix it is in [ERRORS.md](ERRORS.md#web-routes).
 
 ## Checked values: `Secret`, `Email`, `Date` and friends
