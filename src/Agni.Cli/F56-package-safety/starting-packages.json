@@ -1,0 +1,180 @@
+{
+  "drivers": [
+    {
+      "name": "Microsoft.Data.Sqlite",
+      "version": "11.0.1"
+    },
+    {
+      "name": "Npgsql",
+      "version": "11.0.0"
+    },
+    {
+      "name": "Microsoft.Data.SqlClient",
+      "version": "7.1.2"
+    }
+  ],
+  "packages": [
+    {
+      "name": "Microsoft.Bcl.Cryptography",
+      "version": "9.0.21",
+      "hash": "sha512-IhLL+yg+vSw/m8IJIPP0oWZ6Nzwvun7Dm9UNnJ13cDH+0hK2C5Ut7kr0hXLPOusAz6YugPcQbsSXImTNgil2ew==",
+      "publishedAt": "2026-10-13T17:17:49.24+00:00"
+    },
+    {
+      "name": "Microsoft.Data.SqlClient.Extensions.Abstractions",
+      "version": "7.1.2",
+      "hash": "sha512-UaHg/zJIaJRF+Qu6ywK9s66CL3digE+X640sfjUsF8TCY5gGapNXgHgm+HJ5VWnKgQF1ksHygRRKc8aV6orlJQ==",
+      "publishedAt": "2026-11-13T02:25:07.9+00:00"
+    },
+    {
+      "name": "Microsoft.Data.SqlClient.Internal.Logging",
+      "version": "7.1.2",
+      "hash": "sha512-Ed+xxBVIUJPJNQGg6EnmIOsULBMl/xBXFouVGzc23/PpJx2EGuZtVu00pTOoaPXJB/J9pNnVOshpjKn63Xnvgw==",
+      "publishedAt": "2026-11-13T02:25:09.91+00:00"
+    },
+    {
+      "name": "Microsoft.Data.SqlClient.SNI.runtime",
+      "version": "7.1.2",
+      "hash": "sha512-t5AECn7LT/VuS56mCQ+ps9LQy9ZJ23nIGoOfBpXfC35E4/sM4D9fbE0KnCqqKHemtwuFhe/QuTnneGChs5ez4Q==",
+      "publishedAt": "2026-11-11T12:23:59.55+00:00"
+    },
+    {
+      "name": "Microsoft.Data.SqlClient",
+      "version": "7.1.2",
+      "hash": "sha512-guqzpThPuZhyrNAKLyNRB0NtuR87gw5iZbF5QniyKZXtESAP3kcPEN9bwJ0ZVYXjfXbSCIv15S0kRh9YTrz0sQ==",
+      "publishedAt": "2026-11-13T02:26:09.653+00:00"
+    },
+    {
+      "name": "Microsoft.Data.Sqlite.Core",
+      "version": "11.0.1",
+      "hash": "sha512-TqjPTtEYDg8y1MtKDZvCaKQCG5cj1t8QwHNPPqNxyQw/tS6waHPZ+an3nGAauQyMEWSmrn99+Q5ueUdVTKorwQ==",
+      "publishedAt": "2026-12-08T17:57:30.467+00:00"
+    },
+    {
+      "name": "Microsoft.Data.Sqlite",
+      "version": "11.0.1",
+      "hash": "sha512-c5wvzCbCL/1rG0CwWsRxiEyNbOvhWo6SuYbnvXvmjqctxzfQdVeXHhG9Oy0w7Fj2pqZ5nq8qmb/EONffm4lBRg==",
+      "publishedAt": "2026-12-08T17:57:30.813+00:00"
+    },
+    {
+      "name": "Microsoft.Extensions.Caching.Memory",
+      "version": "9.0.21",
+      "hash": "sha512-k5l5tMZe21AXHdqw/L92lol7HDzvDpgL5MSXtTdnch5c2fHtWqUsYqF3Y69xyMAnfQwPKWv625Rz6WlLPFZbpg==",
+      "publishedAt": "2026-10-13T17:17:45.803+00:00"
+    },
+    {
+      "name": "Microsoft.IdentityModel.Abstractions",
+      "version": "8.16.0",
+      "hash": "sha512-gSxKLWRZzBpIsEoeUPkxfywNCCvRvl7hkq146XHPk5vOQc9izSf1I+uL1vh4y2U19QPxd9Z8K/8AdWyxYz2lSg==",
+      "publishedAt": "2026-02-13T04:05:58.283+00:00"
+    },
+    {
+      "name": "Microsoft.IdentityModel.JsonWebTokens",
+      "version": "8.16.0",
+      "hash": "sha512-prBU72cIP4V8E9fhN+o/YdskTsLeIcnKPbhZf0X6mD7fdxoZqnS/NdEkSr+9Zp+2q7OZBOMfNBKGbTbhXODO4w==",
+      "publishedAt": "2026-02-13T04:05:59.76+00:00"
+    },
+    {
+      "name": "Microsoft.IdentityModel.Logging",
+      "version": "8.16.0",
+      "hash": "sha512-MTzXmETkNQPACR7/XCXM1OGM6oU9RkyibqeJRtO9Ndew2LnGjMf9Atqj2VSf4XC27X0FQycUAlzxxEgQMWn2xQ==",
+      "publishedAt": "2026-02-13T04:06:01.34+00:00"
+    },
+    {
+      "name": "Microsoft.IdentityModel.Protocols.OpenIdConnect",
+      "version": "8.16.0",
+      "hash": "sha512-h4yVXyJsEBBX5lg2G5ftMsi5JzcNEGAzrNphA6DQ6eOd8P0s+cDCOyPwVTYLePZvJL5unbPvYIvzrbTXzFjXnQ==",
+      "publishedAt": "2026-02-13T04:06:06.133+00:00"
+    },
+    {
+      "name": "Microsoft.IdentityModel.Protocols",
+      "version": "8.16.0",
+      "hash": "sha512-UFrU7d46UTsPQTa2HIEIpB9H1uJe1BW9FLw5uhEJ2ZuKdur8bcUA/bO5caq5dlBt5gNJeRIB3QQXYNs5fCQCZA==",
+      "publishedAt": "2026-02-13T04:06:04.543+00:00"
+    },
+    {
+      "name": "Microsoft.IdentityModel.Tokens",
+      "version": "8.16.0",
+      "hash": "sha512-rtViGJcGsN7WcfUNErwNeQgjuU5cJNl6FDQsfi9TncwO+Epzn0FTfBsg3YuFW1Q0Ch/KPxaVdjLw3/+5Z5ceFQ==",
+      "publishedAt": "2026-02-13T04:06:12.043+00:00"
+    },
+    {
+      "name": "Microsoft.SqlServer.Server",
+      "version": "1.0.0",
+      "hash": "sha512-N4KeF3cpcm1PUHym1RmakkzfkEv3GRMyofVv40uXsQhCQeglr2OHNcUk2WOG51AKpGO8ynGpo9M/kFXSzghwug==",
+      "publishedAt": "2022-01-29T00:50:12.537+00:00"
+    },
+    {
+      "name": "Npgsql",
+      "version": "11.0.0",
+      "hash": "sha512-ozQ8GJcEAiW6XSKz2RUpdJDvM4l380BdHx/MRB7QJHL2cTH/0js7f/cisCaYMrZvVUj4/HIW80UjXxI+ikQQzQ==",
+      "publishedAt": "2026-11-20T14:30:36.977+00:00"
+    },
+    {
+      "name": "SQLite",
+      "version": "3.53.4",
+      "hash": "sha512-KN7jeWqgUPeBRe1FlcpZURzxomuKKEKHmBBQfg+Nx7NkY1LjKhzHvH+3ASkNvhayESE34nMBinL9CV21JfPRJw==",
+      "publishedAt": "2026-07-27T12:42:10.437+00:00"
+    },
+    {
+      "name": "SQLitePCLRaw.bundle_e_sqlite3",
+      "version": "3.0.5",
+      "hash": "sha512-SW8iASIyWMrLzqabUHYQRvALhvD4ylSBsj4PgEVGwc36kQjc9xT5kSV/XQ9rU7nIpBWD+LPyX3Hlw5FzyUzGeQ==",
+      "publishedAt": "2026-07-27T14:12:50.407+00:00"
+    },
+    {
+      "name": "SQLitePCLRaw.config.e_sqlite3",
+      "version": "3.0.5",
+      "hash": "sha512-aSk8WE5tF2MybESMgtZAEyMVCAWA0nBqOMc48HFoa9UoSdtm3goDXVzNRnefeKIwE6bV9NaNXptn1F9ReMQI0Q==",
+      "publishedAt": "2026-07-27T14:12:50.713+00:00"
+    },
+    {
+      "name": "SQLitePCLRaw.core",
+      "version": "3.0.5",
+      "hash": "sha512-k81AYXXRCw3Zj8rOhyBoCsx/U97KYDFI2CSKr/ijl5BwpsW/hX/4kBiDmerFaoust8nxBwa0IHQFw8MmSHRtnQ==",
+      "publishedAt": "2026-07-27T14:12:51.167+00:00"
+    },
+    {
+      "name": "SQLitePCLRaw.provider.e_sqlite3",
+      "version": "3.0.5",
+      "hash": "sha512-um8YSWduhhuskTG2bHfZrBqMNQOydfU8pcseT+cu5RivOGyoUbCrGXxgoRNTmRYw2VbMWnEZVVFcneZT/5dsBg==",
+      "publishedAt": "2026-07-27T14:12:51.577+00:00"
+    },
+    {
+      "name": "System.Configuration.ConfigurationManager",
+      "version": "9.0.21",
+      "hash": "sha512-q9yXPb2WrT/TtIXdIjM2OBCQIQO2lc1NmgWKdRlZZGHYNED5GKkk3UlGbcYFaqLRGw8Y2glC0A3//hvvnAE1ag==",
+      "publishedAt": "2026-10-13T16:58:18.913+00:00"
+    },
+    {
+      "name": "System.Diagnostics.EventLog",
+      "version": "9.0.21",
+      "hash": "sha512-Z7gAKa1nD2O92t8mI+/74HDAxRIFHh9qgsNqGfPhblGy1Xp9qeU7ToMwZL2BQg0FA3Q92djSW5gU1Mi7hTJVlw==",
+      "publishedAt": "2026-10-13T16:58:17.71+00:00"
+    },
+    {
+      "name": "System.IdentityModel.Tokens.Jwt",
+      "version": "8.16.0",
+      "hash": "sha512-rrs2u7DRMXQG2yh0oVyF/vLwosfRv20Ld2iEpYcKwQWXHjfV+gFXNQsQ9p008kR9Ou4pxBs68Q6/9zC8Gi1wjg==",
+      "publishedAt": "2026-02-13T04:06:18.09+00:00"
+    },
+    {
+      "name": "System.Security.Cryptography.Pkcs",
+      "version": "9.0.21",
+      "hash": "sha512-KD+oHoYIxwNCajjVe58WVwq9cRpum+Pg3tRveDRtkcaw6w3oc7sNBoMRtb5P5OehI3bgv1ucMpgjf8lpj5J96A==",
+      "publishedAt": "2026-10-13T16:58:10.57+00:00"
+    },
+    {
+      "name": "System.Security.Cryptography.ProtectedData",
+      "version": "9.0.21",
+      "hash": "sha512-zyXIA630BG8DQnWzzS6WATjnnzXdelvJaW9U/qajt+09JV7Xvu8YuvQdwLldmPF4W5jYS76811eGcDdXxGYmfw==",
+      "publishedAt": "2026-10-13T16:58:14.62+00:00"
+    },
+    {
+      "name": "System.Threading.RateLimiting",
+      "version": "9.0.21",
+      "hash": "sha512-tvq1DkIPvMiZeuS0LX31wuqdQc34oB1xnT9teTAV7puRGbljJpu1kSUe+GK/QkNOmrtQo+h0hZms4hh5jerhbQ==",
+      "publishedAt": "2026-10-13T16:57:54.647+00:00"
+    }
+  ]
+}

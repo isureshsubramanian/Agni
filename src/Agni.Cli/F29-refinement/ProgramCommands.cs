@@ -18,7 +18,7 @@ internal static class ProgramCommands
         IReadOnlyList<PackageUse> uses = PackageUses.Collect(program);
         ProjectPackages? project = ProjectTarget.Project;
         string? driver = ProjectDatabaseSettings.ListedDriver(project?.Project);
-        if (uses.Count == 0 && driver is null)
+        if (uses.Count == 0 && driver is null && project is not { ChecksUnusedPackages: true, Project.Packages.Count: > 0 })
         {
             return program;
         }

@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using Agni.Tests.Libraries;
+using Agni.Tests.NugetBuild;
 using Agni.Tests.Tooling;
 using Agni.TestRunner;
 
@@ -54,6 +55,7 @@ internal static class LibrarySamples
                     break;
             }
 
+            await PackageApprovals.WriteAsync(kit.Folder, cancellationToken).ConfigureAwait(false);
             ProcessResult result = await kit.AgniAsync(cancellationToken, command).ConfigureAwait(false);
             Check.Equal(expected, result.ExitCode, code + " " + result.Output + result.Error);
             using JsonDocument json = JsonDocument.Parse(result.Output);
