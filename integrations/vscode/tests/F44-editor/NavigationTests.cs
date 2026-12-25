@@ -56,6 +56,20 @@ internal static class NavigationTests
             JsonNode? found = await editor.RequestAsync("textDocument/completion", editor.At("main.agni", text, line), cancellationToken).ConfigureAwait(false);
             Check.SameItems(["x", "y"], found!.AsArray().Select(static item => (string)item!["label"]!), line);
         }
+
+        await using EditorSession shop = await EditorSession.StartAsync("shop", cancellationToken).ConfigureAwait(false);
+        string program = await shop.OpenAsync("main.agni", cancellationToken).ConfigureAwait(false);
+        program = program.Replace("    let order_id = 101\n", "    let order_id = 101\n    let more = await db.\n", StringComparison.Ordinal);
+        await shop.ChangeAsync("main.agni", program, cancellationToken).ConfigureAwait(false);
+        foreach ((string place, string[] expected) in new (string, string[])[]
+        {
+            ("let more = await db.|", ["read", "read_one", "change", "change_read", "change_many", "for_user", "with_limit"]),
+            ("sql\"sel|ect id", []),
+        })
+        {
+            JsonNode? found = await shop.RequestAsync("textDocument/completion", shop.At("main.agni", program, place), cancellationToken).ConfigureAwait(false);
+            Check.SameItems(expected, found!.AsArray().Select(static item => (string)item!["label"]!), place);
+        }
     }
 
     [Test]

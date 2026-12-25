@@ -52,4 +52,33 @@ internal static class MistakeTests
         await editor.ChangeAsync("main.agni", Edits.Apply(text, fixes[0]!["edit"]!["changes"]![editor.UriOf("main.agni")]!), cancellationToken).ConfigureAwait(false);
         await editor.WaitForDiagnosticsAsync("main.agni", [], cancellationToken).ConfigureAwait(false);
     }
+
+    [Test]
+    private static async Task A_database_program_shows_the_same_mistakes_as_agni_check(CancellationToken cancellationToken)
+    {
+        await using EditorSession editor = await EditorSession.StartAsync("shop", cancellationToken).ConfigureAwait(false);
+        string text = await editor.OpenAsync("main.agni", cancellationToken).ConfigureAwait(false);
+        await editor.WaitForDiagnosticsAsync("main.agni", [], cancellationToken).ConfigureAwait(false);
+        await editor.ChangeAsync("main.agni", text.Replace("from item where", "from items where", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+        await editor.WaitForDiagnosticsAsync("main.agni", ["14 AGNI3711"], cancellationToken).ConfigureAwait(false);
+        await editor.ChangeAsync("main.agni", text, cancellationToken).ConfigureAwait(false);
+        await editor.WaitForDiagnosticsAsync("main.agni", [], cancellationToken).ConfigureAwait(false);
+        const string Answers = "agni.database.json";
+        string saved = await editor.TextAsync(Answers, cancellationToken).ConfigureAwait(false);
+        foreach (bool present in new[] { false, true })
+        {
+            if (present)
+            {
+                await editor.WriteAsync(Answers, saved, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                File.Delete(editor.PathOf(Answers));
+            }
+
+            var change = new JsonObject { ["uri"] = editor.UriOf(Answers), ["type"] = present ? 1 : 3 };
+            await editor.NotifyAsync("workspace/didChangeWatchedFiles", new JsonObject { ["changes"] = new JsonArray(change) }, cancellationToken).ConfigureAwait(false);
+            await editor.WaitForDiagnosticsAsync("main.agni", present ? [] : ["14 AGNI3711"], cancellationToken).ConfigureAwait(false);
+        }
+    }
 }

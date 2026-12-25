@@ -14,6 +14,9 @@
           "include": "#comment"
         },
         {
+          "include": "#database"
+        },
+        {
           "include": "#text"
         },
         {
@@ -24,6 +27,9 @@
         },
         {
           "include": "#binding"
+        },
+        {
+          "include": "#transaction"
         },
         {
           "include": "#keyword"
@@ -77,6 +83,51 @@
         },
         {
           "include": "#insert"
+        }
+      ]
+    },
+    "database": {
+      "name": "meta.embedded.sql.agni",
+      "begin": "\\b(sql)(\")",
+      "end": "\"|(?=$)",
+      "beginCaptures": {
+        "1": {
+          "name": "storage.type.string.agni"
+        },
+        "2": {
+          "name": "string.quoted.double.agni punctuation.definition.string.begin.agni"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "string.quoted.double.agni punctuation.definition.string.end.agni"
+        }
+      },
+      "contentName": "string.quoted.double.sql.agni",
+      "patterns": [
+        {
+          "name": "constant.character.escape.agni",
+          "match": "\\\\(?:[\"\\\\nt{}]|u\\{[0-9A-Fa-f]{1,6}\\})"
+        },
+        {
+          "name": "invalid.illegal.escape.agni",
+          "match": "\\\\."
+        },
+        {
+          "name": "string.quoted.single.sql.agni",
+          "match": "'(?:[^'\"\\\\]|\\\\.)*'"
+        },
+        {
+          "name": "variable.parameter.sql.agni",
+          "match": "\\$[0-9]+"
+        },
+        {
+          "name": "keyword.other.sql.agni",
+          "match": "(?i)\\b(?:select|from|where|and|or|not|in|is|null|like|between|exists|as|on|join|inner|left|right|full|outer|cross|group|order|by|having|asc|desc|distinct|all|union|except|intersect|limit|offset|fetch|first|next|rows|only|top|insert|into|values|update|set|delete|returning|output|merge|using|when|matched|then|case|else|end|with|recursive|over|partition|conflict|do|nothing|default|cast|collate|true|false)\\b"
+        },
+        {
+          "name": "constant.numeric.sql.agni",
+          "match": "\\b[0-9]+(?:\\.[0-9]+)?\\b"
         }
       ]
     },
@@ -195,6 +246,10 @@
         }
       }
     },
+    "transaction": {
+      "match": "\\b(transaction)(?=\\s+[A-Za-z_][A-Za-z0-9_]*\\s*\\{)",
+      "name": "keyword.control.agni"
+    },
     "keyword": {
       "patterns": [
         {
@@ -239,7 +294,7 @@
       "patterns": [
         {
           "name": "support.type.agni",
-          "match": "\\b(?:Int|Float|Bool|Text|Byte|Nothing|List|Map|Set|Seq|Result|ForeignError)\\b"
+          "match": "\\b(?:Int|Float|Bool|Text|Byte|Nothing|List|Map|Set|Seq|Result|ForeignError|Database|DbError)\\b"
         },
         {
           "name": "entity.name.type.agni",

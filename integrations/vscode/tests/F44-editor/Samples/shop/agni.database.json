@@ -1,0 +1,77 @@
+{
+  "kind": "sqlite",
+  "changeRecord": true,
+  "commands": [
+    {
+      "use": "change",
+      "command": "insert into order_line (order_id, item_id, quantity) values ($1, $2, $3)",
+      "sent": "insert into order_line ( order_id , item_id , quantity ) values ( @p1 , @p2 , @p3 )",
+      "values": [
+        "unknown",
+        "unknown",
+        "unknown"
+      ],
+      "columns": []
+    },
+    {
+      "use": "change",
+      "command": "insert into shop_order (id, customer) values ($1, $2)",
+      "sent": "insert into shop_order ( id , customer ) values ( @p1 , @p2 )",
+      "values": [
+        "unknown",
+        "unknown"
+      ],
+      "columns": []
+    },
+    {
+      "use": "read",
+      "command": "select id, name, price from item where name = $1 order by id",
+      "sent": "select id , name , price from item where name = @p1 order by id",
+      "values": [
+        "unknown"
+      ],
+      "columns": [
+        {
+          "name": "id",
+          "type": "INTEGER",
+          "mayBeEmpty": false
+        },
+        {
+          "name": "name",
+          "type": "TEXT",
+          "mayBeEmpty": false
+        },
+        {
+          "name": "price",
+          "type": "bigint",
+          "mayBeEmpty": false
+        }
+      ]
+    },
+    {
+      "use": "read",
+      "command": "select item.name as name, order_line.quantity as quantity, item.price as price from order_line join item on item.id = order_line.item_id where order_line.order_id = $1 order by item.id",
+      "sent": "select item . name as name , order_line . quantity as quantity , item . price as price from order_line join item on item . id = order_line . item_id where order_line . order_id = @p1 order by item . id",
+      "values": [
+        "unknown"
+      ],
+      "columns": [
+        {
+          "name": "name",
+          "type": "TEXT",
+          "mayBeEmpty": false
+        },
+        {
+          "name": "quantity",
+          "type": "bigint",
+          "mayBeEmpty": false
+        },
+        {
+          "name": "price",
+          "type": "bigint",
+          "mayBeEmpty": false
+        }
+      ]
+    }
+  ]
+}

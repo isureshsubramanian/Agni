@@ -58,7 +58,7 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
   );
   sourceFiles = vscode.workspace.createFileSystemWatcher(anywhere("?*.agni"));
-  projectFiles = vscode.workspace.createFileSystemWatcher(anywhere("agni.toml"));
+  projectFiles = vscode.workspace.createFileSystemWatcher(anywhere("{agni.toml,agni.database.json}"));
   context.subscriptions.push(sourceFiles, projectFiles);
   void restart(context);
 }

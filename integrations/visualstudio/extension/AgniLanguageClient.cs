@@ -50,7 +50,7 @@ internal sealed class AgniLanguageClient : ILanguageClient, ILanguageClientCusto
 
     public object? InitializationOptions => null;
 
-    public IEnumerable<string> FilesToWatch { get; } = [Anywhere("*" + AgniContent.Extension), Anywhere("agni.toml")];
+    public IEnumerable<string> FilesToWatch { get; } = [Anywhere("*" + AgniContent.Extension), Anywhere("agni.toml"), Anywhere("agni.database.json")];
 
     public bool ShowNotificationOnInitializeFailed => false;
 

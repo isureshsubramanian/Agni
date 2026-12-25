@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using Agni.Cli;
 using Agni.Diagnostics;
+using Agni.Semantics;
 using Agni.Syntax;
 
 namespace Agni.LanguageServer;
@@ -461,8 +462,10 @@ internal sealed class Server(Connection connection) : IDisposable
 
     private void ChangedOnDisk(string path)
     {
-        if (string.Equals(Path.GetFileName(path), ProjectFileReader.FileName, StringComparison.OrdinalIgnoreCase))
+        string name = Path.GetFileName(path);
+        if (string.Equals(name, ProjectFileReader.FileName, StringComparison.OrdinalIgnoreCase) || string.Equals(name, DatabaseDescription.FileName, StringComparison.OrdinalIgnoreCase))
         {
+            _workspace.Forget();
             string folder = Path.GetDirectoryName(path) + Path.DirectorySeparatorChar;
             foreach (OpenDocument document in _workspace.Documents.Where(document => document.Path.StartsWith(folder, StringComparison.OrdinalIgnoreCase)))
             {
