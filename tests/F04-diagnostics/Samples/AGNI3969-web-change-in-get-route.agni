@@ -1,0 +1,14 @@
+record Note {
+    text: Text
+}
+
+async fn tell() -> Result<Nothing, CallError> {
+    return await web_post(web"https://mail.example.com/send", Note(text: "seen"))
+}
+
+// Shows the start page.
+get "/start" access public
+pub async fn start() -> Text {
+    let told = await tell()
+    return "hello"
+}

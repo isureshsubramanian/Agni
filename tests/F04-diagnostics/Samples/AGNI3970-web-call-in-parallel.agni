@@ -1,0 +1,12 @@
+record Rate {
+    rate: Float
+}
+
+async fn both() -> Int {
+    let (a, b) = await parallel { web_get(web"https://rates.example.com/a"), 2 }
+    return 2
+}
+
+fn main() {
+    print("hi")
+}

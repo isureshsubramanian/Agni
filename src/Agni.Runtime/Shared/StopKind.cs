@@ -57,4 +57,6 @@ public enum StopKind
     ServerNotStarted = 32,
 
     AskerMissing = 33,
+
+    WebCallRefused = 34,
 }

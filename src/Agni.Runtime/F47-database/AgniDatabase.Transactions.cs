@@ -114,6 +114,7 @@ public sealed partial class AgniDatabase
         }
 
         ContainedWork.Current?.AtEnd(lease.Abandon);
+        OpenTransactions.Add(() => !lease.Closed);
         return new DatabaseOpening(new(session, new Binding(lease, started, TimeSpan.FromSeconds(seconds)), user, seconds), null);
     }, static failure => new DatabaseOpening(null, failure));
 

@@ -452,6 +452,8 @@ internal sealed partial class CoreMachine
                 return ApplyTextFunction(primitive, a);
             case CoreOperation.WebValueFits or CoreOperation.WebNow or CoreOperation.SecretSame:
                 return ApplyWebValue(primitive.Operation, a);
+            case >= CoreOperation.WebAddressText and <= CoreOperation.WebAnswerBody:
+                return ApplyWebCall(primitive, a);
             case >= CoreOperation.SettingsValue and <= CoreOperation.SettingsCase:
                 return ApplySettings(primitive.Operation, a);
             case CoreOperation.WebServe:

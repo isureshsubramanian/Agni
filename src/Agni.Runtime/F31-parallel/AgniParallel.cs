@@ -21,12 +21,24 @@ public static class AgniParallel
     public static Task<T> StartAsync<T>(Func<Task<T>> work)
     {
         ArgumentNullException.ThrowIfNull(work);
-        return ContainedWork.Current?.Start(work) ?? Task.Run(work);
+        return ContainedWork.Current?.Start(Item) ?? Task.Run(Item);
+
+        Task<T> Item()
+        {
+            OpenTransactions.EnterParallelItem();
+            return work();
+        }
     }
 
     public static Task StartAsync(Func<Task> work)
     {
         ArgumentNullException.ThrowIfNull(work);
-        return ContainedWork.Current?.Start(work) ?? Task.Run(work);
+        return ContainedWork.Current?.Start(Item) ?? Task.Run(Item);
+
+        Task Item()
+        {
+            OpenTransactions.EnterParallelItem();
+            return work();
+        }
     }
 }

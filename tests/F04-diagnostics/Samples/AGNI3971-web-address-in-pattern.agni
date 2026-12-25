@@ -1,0 +1,10 @@
+fn kind(address: Text) -> Int {
+    match address {
+        web"https://rates.example.com/latest" => return 1
+        _ => return 2
+    }
+}
+
+fn main() {
+    print("hi")
+}

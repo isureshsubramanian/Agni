@@ -1,0 +1,8 @@
+name = "shop"
+
+[database]
+kind = "sqlite"
+changes = true
+
+[web]
+calls = "https://mail.example.com"

@@ -121,6 +121,11 @@ internal sealed class LabelStepReader(FunctionReach reach)
             case CorePrimitive primitive:
                 _step.CallsValue |= primitive.Operation == CoreOperation.CallValue;
                 _step.ReadsSequence |= primitive.Operation == CoreOperation.SequenceToList;
+                if (primitive.Operation == CoreOperation.WebCall)
+                {
+                    _step.Touches.Add((FunctionLabels.Network, "calls another site"));
+                }
+
                 return primitive.Arguments;
             case CoreForeignCall foreign:
                 _step.Touches.Add((FunctionLabels.Everything, "calls the .NET method " + foreign.Target.FullMemberName));

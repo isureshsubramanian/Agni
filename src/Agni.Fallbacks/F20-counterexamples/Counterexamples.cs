@@ -318,7 +318,7 @@ internal sealed partial class Replay
         if (reach.Reaches(function.Name))
         {
             string why = reach.Why(function.Name);
-            return (null, "the candidate inputs were not run, because " + (why is ForeignReach.ClockReason or ForeignReach.SettingsReason
+            return (null, "the candidate inputs were not run, because " + (why is ForeignReach.ClockReason or ForeignReach.SettingsReason or ForeignReach.WebCallReason
                 ? why
                 : "the function calls .NET, directly or through another function, and such a call may change things outside the program"));
         }

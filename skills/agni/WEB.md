@@ -242,3 +242,59 @@ lines; the mistakes below are then told when `serve` is called:
 | `WEB_CERTIFICATE`, `WEB_CERTIFICATE_KEY` | full paths of PEM files that exist and fit together, the key without a password; the certificate file may also hold the certificates above it, its own one first; needed outside this computer unless a proxy is listed |
 | `WEB_TRUSTED_PROXIES` | exact addresses of the proxies in front, no ranges; an IPv4 address is written as `10.0.0.5` |
 | `WEB_FILES` | the full path of an existing folder that is not a link, for the server's files |
+
+## Call another site
+
+A program with `[web]` in its `agni.toml` calls other sites with `web_get`, `web_post`, `web_put`
+and `web_delete`. It may be a server or a command-line program without routes.
+
+```agni
+record Rate {
+    rate: Float
+}
+
+choice Currency {
+    Usd
+    Eur
+}
+
+async fn rate(currency: Currency, key: Secret) -> Result<Rate, CallError> {
+    return await web_get(web"https://rates.example.com/latest?to={currency}", bearer: key)
+}
+```
+
+```toml
+[web]
+calls = "https://rates.example.com, https://mail.example.com"
+```
+
+- **The address** is written right in the call as `web"https://..."`. The site is written out, in small
+  letters, with no user name, number address, final dot, `#` or `%`; it must be in `calls`, or the
+  build says which line to write (`AGNI3963`). A port other than 443 is part of the site. Without
+  `[web]` the build says what to add (`AGNI3964`). An address kept in a variable or a checked
+  `WebAddress` is refused (`AGNI3965`), so a visitor never chooses where the server calls.
+- **Values** `{...}` stand only in a piece of the path or a query value, and are encoded: `/`, `?`,
+  `#`, `&`, `%`, spaces, line breaks and other alphabets reach the other site as data. A Secret is
+  never inserted (`AGNI3962`). A value that would make a piece empty, `.` or `..`, or the whole
+  address longer than 2048 characters, is not sent: the call gives `Err(NotSent)`. A `web"..."` kept
+  as a plain value prints the encoded address and stops the program on such a value.
+- **The answer** is read with the rules of `from_json` into the type where it is kept, but unknown
+  fields are ignored. Keep it in `Result<Nothing, CallError>` when it is not needed. `web_post` and
+  `web_put` send their body as `to_json` would; only here may the body hold a Secret, and
+  `bearer: key` sends a Secret as the key. A secret never appears in a log, an error or a message.
+- **`CallError`** is a built-in choice, handled with `match` or passed on with a `from CallError`
+  case: `TimedOut`, `Unreachable` (no answer: name, connection or certificate failed, or the site
+  is inside the network), `Status(code)` (any answer that is not 2xx, redirects too; redirects are
+  never followed), `BadAnswer` (not JSON, too large, or not the kept type) and `NotSent` (a value,
+  key or body that cannot be sent). No case holds the answer's text, the address or a key: those
+  may hold secrets or a visitor's data, and an error is printed and logged.
+- **An effect:** a call never stands in a promise or a type rule, inside a keeper visit, inside a
+  `transaction` block (`AGNI3968`; a call made while a transaction is open stops the program) or
+  inside `parallel` (`AGNI3970`). Two calls are never taken to give the same answer. A get route
+  may only reach `web_get` (`AGNI3969`), and a function that calls a site has the `network` label.
+- **Waiting:** a call ends when its request ends, also when the other site is silent. `web_get` is
+  tried once more after a failed connection or a 5xx answer; the other calls are never repeated.
+- **Tests:** a `test` block never uses the network; a call in a test stops it with a message. Put the
+  work that follows the answer into a function that takes the answer, and test that function.
+- **Own names:** a program's own `web_get` or `CallError` wins; with an own `CallError`, the
+  built-in calls are `AGNI3972`.

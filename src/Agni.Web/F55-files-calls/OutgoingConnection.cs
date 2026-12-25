@@ -48,7 +48,7 @@ internal sealed class OutgoingConnection(TimeProvider clock, long started, TimeS
             : await resolve(endpoint.Host, token).WaitAsync(token).ConfigureAwait(false);
         if (addresses.Length == 0 || addresses.Any(static address => !PublicAddresses.Contains(address)))
         {
-            throw new OutgoingCallException("The outgoing site resolved to an unusable address.");
+            throw new OutgoingCallException("The outgoing site resolved to an unusable address.", OutgoingFailure.Unreachable);
         }
 
         SocketException? lastError = null;

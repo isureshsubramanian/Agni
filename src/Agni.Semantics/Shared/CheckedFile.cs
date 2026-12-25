@@ -61,6 +61,8 @@ public sealed class CheckedFile
 
     public DatabaseSettings? DatabaseSettings { get; init; }
 
+    public WebCallParts WebCalls { get; init; } = new();
+
     public IReadOnlyList<CheckedRoute> Routes { get; init; } = [];
 
     public ServeCall? Serve { get; init; }
@@ -220,6 +222,11 @@ public sealed class CheckedFile
         foreach (AgniType used in Routes.SelectMany(static route => route.UsedTypes))
         {
             Add(used);
+        }
+
+        foreach (AgniType made in WebCalls.TypesInUse(found))
+        {
+            Add(made);
         }
 
         return found;
