@@ -53,7 +53,7 @@ public static partial class CoreLowering
 
         functions.AddRange(InterfacePromiseHelpers(file, lifted));
         functions.AddRange(InterfaceRangeValidators(file, lifted));
-        return WithData(file, functions, tests, lifted, names, allTypes, cancellationToken) with
+        return BuiltInRules.AddTo(WithData(file, functions, tests, lifted, names, allTypes, cancellationToken) with
         {
             RangeTypes = [.. file.RangeTypes.Select(range => FunctionLowerer.DescribeRange(range, names))],
             Lemmas = lemmas,
@@ -63,7 +63,7 @@ public static partial class CoreLowering
             InterfaceContracts = InterfaceContracts([file], names),
             InterfaceProviders = InterfaceProviders([file], names),
             InterfaceImplementations = InterfaceImplementations(file, names),
-        };
+        });
     }
 
 }

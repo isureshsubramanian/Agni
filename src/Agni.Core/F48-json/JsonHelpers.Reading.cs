@@ -27,6 +27,9 @@ internal sealed partial class JsonHelpers
                     return held;
                 }
 
+                case TypeKind.CheckedText or TypeKind.Secret:
+                    return ReadWebValue(type, asText, input, into);
+
                 case TypeKind.Option:
                 {
                     CoreType option = owner.OptionOf(type.Element!);

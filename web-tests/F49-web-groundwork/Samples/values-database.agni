@@ -1,0 +1,22 @@
+record Person {
+    email: Email
+    born: Date
+}
+
+// Reads the people.
+pub async fn people(db: Database) -> Text {
+    let found: Result<List<Person>, DbError> = await db.read(sql"select email, born from person", most: 10)
+    match found {
+        Ok(rows) => return "{rows}"
+        Err(problem) => return problem.message
+    }
+}
+
+// Keeps a person.
+pub async fn keep(db: Database, born: Date, password: Secret) -> Int {
+    let changed: Result<Int, DbError> = await db.change(sql"insert into person (born, password) values ($1, $2)", born, password, most: 1)
+    match changed {
+        Ok(count) => return count
+        Err(problem) => return -1
+    }
+}

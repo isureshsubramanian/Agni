@@ -56,7 +56,7 @@ public static partial class CoreBuiltInData
 
     internal static string KeyOf(AgniType type, CoreNames names) => type.Kind switch
     {
-        TypeKind.Range => names.Range(type)!,
+        TypeKind.Range or TypeKind.CheckedText or TypeKind.Secret => names.Range(type)!,
         TypeKind.List => "List<" + KeyOf(type.Element!, names) + ">",
         TypeKind.Set => "Set<" + KeyOf(type.Element!, names) + ">",
         TypeKind.Seq => "Seq<" + KeyOf(type.Element!, names) + ">",

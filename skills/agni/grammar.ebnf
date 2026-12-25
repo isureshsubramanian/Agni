@@ -1,6 +1,7 @@
 (* The Agni grammar: exactly what the Agni 1.0 compiler accepts.
 
    Agni today has functions, tests, foreign bindings to .NET methods and objects, the types Int, Float, Bool, Text and Byte,
+   the checked values Secret, Email, Date, Moment, FilePath, HeaderValue, SitePath and WebAddress,
    let / var, if / else, while, for over a range, assert and print, and records, choices and match,
    and changing data safely with mut, owned and frozen, and absent values and failures as values:
    T?, Some / None, Result<T, E>, Ok / Err, ? and .unwrap(), waiting with async and await,
@@ -63,7 +64,8 @@
      invariant, and forbids decreases and changing the source variable within the loop. A sequence can
      be read by for or .to_list(), with no arguments to .to_list(). Equality, printing, interpolation,
      forall and exists do not work on sequences;
-     every type name is Int, Float, Bool, Text, Byte, ForeignError, a record, choice or range type of the file,
+     every type name is Int, Float, Bool, Text, Byte, ForeignError, Secret, Email, Date, Moment, FilePath,
+     HeaderValue, SitePath, WebAddress (each unless the file declares its own type of that name), a record, choice or range type of the file,
      an interface, or a declared type parameter; List and Seq take one type in < > and Map two; generic records and choices take their declared type arguments; a map key is
      Int, Text, Byte or Bool; all items of a list, and all keys and all values of a map, have one type, and an
      empty [] or [:] stands where its type is written; a generic function learns each type parameter from its

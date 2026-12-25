@@ -1,0 +1,115 @@
+pub record Signup {
+    email: Email
+    born: Date
+    password: Secret
+}
+
+pub record Visit {
+    page: SitePath
+    at: Moment
+    back: WebAddress?
+}
+
+// Checks a day.
+pub fn day(text: Text) -> Text {
+    match Date.from(text) {
+        Ok(found) => return "day {found}"
+        Err(problem) => return problem
+    }
+}
+
+// Checks an address.
+pub fn mail(text: Text) -> Text {
+    match Email.from(text) {
+        Ok(found) => return if found == "ann@example.com" { "known" } else { "other {found}" }
+        Err(problem) => return problem
+    }
+}
+
+// Orders two days.
+pub fn order(first: Date, second: Date) -> Text {
+    let plain: Text = first
+    return if first < second { "{plain} first" } else if first == second { "same" } else { "{second} first" }
+}
+
+// Orders two moments.
+pub fn sooner(first: Moment, second: Moment) -> Bool {
+    return first <= second
+}
+
+// Tells the time.
+pub fn clock() -> Moment {
+    return now()
+}
+
+// Compares two passwords.
+pub fn same(first: Signup, guess: Signup) -> Bool {
+    return same_secret(first.password, guess.password)
+}
+
+// Reads a signup.
+pub fn signup(text: Text) -> Text {
+    let read: Result<Signup, JsonError> = from_json(text)
+    match read {
+        Ok(found) => return "{found.email} {found.born}"
+        Err(problem) => return "{problem.problems}"
+    }
+}
+
+// Writes a visit.
+pub fn visit(page: Text) -> Text {
+    match SitePath.from(page) {
+        Ok(found) => {
+            let written: Result<Text, JsonError> = to_json(Visit(page: found, at: "2026-12-25T10:30:00Z", back: Some("https://example.com/a")))
+            match written {
+                Ok(text) => return text
+                Err(problem) => return problem.kind
+            }
+        }
+        Err(problem) => return problem
+    }
+}
+
+// Reads a visit back.
+pub fn visit_again(text: Text) -> Text {
+    let read: Result<Visit, JsonError> = from_json(text)
+    match read {
+        Ok(found) => return "{found.page} {found.at} {found.back}"
+        Err(problem) => return "{problem.problems}"
+    }
+}
+
+// Passes an address on.
+pub fn header(given: HeaderValue) -> Text {
+    return "header {given}"
+}
+
+// Keeps a path.
+pub fn file(path: FilePath) -> Text {
+    return "file {path}"
+}
+
+pub record Trip {
+    days: List<Date>
+    stop: Date?
+}
+
+pub choice Mark {
+    Day(on: Date)
+    Plain
+}
+
+// Reads the days in a record.
+pub fn trip(given: Trip) -> Text {
+    return "{given.days} {given.stop}"
+}
+
+// Reads the day in a choice.
+pub fn mark(given: Mark) -> Text {
+    return "{given}"
+}
+
+// Makes a mark.
+pub fn plain_mark() -> Mark {
+    return Plain
+}

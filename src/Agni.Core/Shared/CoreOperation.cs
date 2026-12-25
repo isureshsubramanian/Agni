@@ -111,6 +111,10 @@ public enum CoreOperation
     TextToInt,
     TextToFloat,
 
+    WebValueFits,
+    WebNow,
+    SecretSame,
+
     JsonOpen,
     JsonFailures,
     JsonIsGood,
@@ -167,11 +171,12 @@ public static class CoreOperations
 
     public static bool HasEffect(CoreOperation operation) => operation is CoreOperation.Print or CoreOperation.CallValue or CoreOperation.FirstVisit
         or CoreOperation.SequenceToList or CoreOperation.TaskStart or CoreOperation.KeeperMake or CoreOperation.KeeperSet
-        or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave || CoreJson.Has(operation);
+        or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave or CoreOperation.WebNow || CoreJson.Has(operation);
 
     public static int ArgumentCount(CoreOperation operation) => operation switch
     {
         >= CoreOperation.JsonOpen => CoreJson.ArgumentCount(operation),
+        CoreOperation.WebNow => 0,
         CoreOperation.NegateInt or CoreOperation.BitNot or CoreOperation.NegateFloat or CoreOperation.Not
             or CoreOperation.FloatIsNaN or CoreOperation.FloatIsFinite or CoreOperation.SequenceToList or CoreOperation.ListSort or CoreOperation.ListIsSorted
             or CoreOperation.IntToFloat or CoreOperation.RoundToInt or CoreOperation.ByteToInt or CoreOperation.TextOf or CoreOperation.Print

@@ -32,7 +32,7 @@ internal sealed partial class JsonHelpers
 
     private string KeyOf(AgniType type) => type.Kind switch
     {
-        TypeKind.Range => _names.Range(type)!,
+        TypeKind.Range or TypeKind.CheckedText or TypeKind.Secret => _names.Range(type)!,
         TypeKind.Option => "Option<" + KeyOf(type.Element!) + ">",
         TypeKind.List => "List<" + KeyOf(type.Element!) + ">",
         TypeKind.Set => "Set<" + KeyOf(type.Element!) + ">",

@@ -153,6 +153,11 @@ internal sealed partial class Walker
 
     private Formula? RuleOf(string rangeType, Sym value, PathState path)
     {
+        if (BuiltInRules.IsBuiltIn(rangeType))
+        {
+            return Formula.True;
+        }
+
         PathState probe = path.Copy();
         int known = probe.Limits.Count;
         var rules = new List<Formula>();

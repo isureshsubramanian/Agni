@@ -45,6 +45,10 @@ public enum TypeKind
     ForeignObject,
 
     Database,
+
+    Secret,
+
+    CheckedText,
 }
 
 public sealed class AgniType
@@ -112,7 +116,7 @@ public sealed class AgniType
     public bool IsNumber => Kind is TypeKind.IntType or TypeKind.FloatType;
 
     public bool CanBeInsertedInText => Kind is TypeKind.Set or TypeKind.IntType or TypeKind.FloatType or TypeKind.Bool or TypeKind.Text or TypeKind.Byte
-        or TypeKind.Record or TypeKind.Choice or TypeKind.Option or TypeKind.Result or TypeKind.Range or TypeKind.List or TypeKind.Map or TypeKind.Interface or TypeKind.TypeParameter;
+        or TypeKind.Record or TypeKind.Choice or TypeKind.Option or TypeKind.Result or TypeKind.Range or TypeKind.List or TypeKind.Map or TypeKind.Interface or TypeKind.TypeParameter or TypeKind.CheckedText;
 
     public AgniType Plain => Base ?? this;
 
@@ -161,6 +165,11 @@ public sealed class AgniType
         kind is TypeKind.List or TypeKind.Map or TypeKind.Set
             ? new AgniType(kind, name) { Key = key, Element = element }
             : throw new ArgumentOutOfRangeException(nameof(kind), "Only lists and maps are made this way.");
+
+    internal static AgniType ForWebValue(TypeKind kind, string name) =>
+        kind is TypeKind.Secret or TypeKind.CheckedText
+            ? new AgniType(kind, name)
+            : throw new ArgumentOutOfRangeException(nameof(kind), "Only checked values are made this way.");
 
     internal static AgniType ForRange(string name, AgniType baseType) => new(TypeKind.Range, name) { Base = baseType };
 

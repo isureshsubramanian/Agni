@@ -30,7 +30,7 @@ public sealed partial class AgniDatabase
             string type = columns[i][(colon + 1)..];
             bool optional = type.EndsWith('?');
             type = optional ? type[..^1] : type;
-            if (type is not ("Int" or "Float" or "Bool" or "Text"))
+            if (type is not ("Int" or "Float" or "Bool" or "Text") && !DatabaseDays.Holds(type))
             {
                 Cancel(command);
                 return Failure(StructureChanged());
@@ -101,6 +101,7 @@ public sealed partial class AgniDatabase
             "Bool" when Engine == "sqlite" && value is long number && number is 0 or 1 => number == 1,
             "Bool" when Engine != "sqlite" && value is bool flag => flag,
             "Text" when value is string text && WholeCharacters(text) => text,
+            _ when DatabaseDays.Holds(type) => DatabaseDays.Read(value, type),
             _ => throw new InvalidCastException(),
         };
     }

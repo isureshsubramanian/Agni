@@ -472,7 +472,7 @@ internal sealed partial class FileChecker
             plain = plain.Base;
         }
 
-        return plain.Kind is TypeKind.IntType or TypeKind.FloatType or TypeKind.Bool or TypeKind.Text ? plain.Name : null;
+        return plain.Kind is TypeKind.IntType or TypeKind.FloatType or TypeKind.Bool or TypeKind.Text ? plain.Name : WebValueDatabaseName(plain);
     }
 
     private string[]? CheckSentValues(List<SyntaxNode> values, List<AgniType> types)
