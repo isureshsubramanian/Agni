@@ -183,7 +183,11 @@ internal static class JsonWritingTests
     private static async Task Errors_are_never_made_up_as_inputs(CancellationToken cancellationToken)
     {
         const string Types = "record Item { sku: Text }\nrecord One { two: Two }\nrecord Two { three: Three }\nrecord Three { r: Result<Int, JsonError> }\n\n"
-            + "fn read(t: Text) -> Result<Item, JsonError> {\n    return from_json(t)\n}\n\nfn failed(r: Result<Int, JsonError>) -> Bool {\n    return match r {\n        Ok(_) => false\n        Err(_) => true\n    }\n}\n\n";
+            + "fn read(t: Text) -> Result<Item, JsonError> {\n    return from_json(t)\n}\n\nfn failed(r: Result<Int, JsonError>) -> Bool {\n    return match r {\n        Ok(_) => false\n        Err(_) => true\n    }\n}\n\n"
+            + "keeper Log {\n    var e: JsonError\n    var n: Int\n\n    invariant n >= 0\n}\n\nfn logged(k: Log) -> Bool\n    ensures result\n{\n    with k {\n        return k.n < 5\n    }\n}\n\n"
+            + "fn huge(xs: List<JsonError>) -> Bool\n    requires xs.length >= 500\n    ensures result\n{\n    return xs[400].problems.length > 0\n}\n\n"
+            + "fn slow(n: Int) -> Bool {\n    var i = 0\n    while n > 500 and i < 10_000_000 {\n        i += 1\n    }\n    return true\n}\n\n";
+        const string Shapes = "interface Shape {\n    fn size() -> Int\n}\n\nrecord Empty: Shape {\n    fn size() -> Int {\n        return 0\n    }\n}\n\nrecord Flag: Shape {\n    on: Bool\n    fn size() -> Int {\n        return if on { 1 } else { 2 }\n    }\n}\n\nfn check(s: Shape) -> Bool\n    ensures result\n{\n    return s.size() <= 2\n}\n" + Main;
         (string Name, string Input, string Rule, string Body, string Tested, string Verified)[] rows =
         [
             ("first", "e: JsonError", "", "e.problems.length <= 3", "BROKEN first ", "Broken first "),
@@ -198,11 +202,16 @@ internal static class JsonWritingTests
             ("either", "r: Result<Int, JsonError>", "", "failed(r) or not failed(r)", "TESTED either (200 inputs, ", ""),
             ("plain", "n: Int", "", "n == n", "TESTED plain (100 inputs)", ""),
             ("never", "e: JsonError", "e.problems.length == 0", "false", "NOT TESTED never", ""),
+            ("late", "n: Int, r: Result<Int, JsonError>", "", "slow(n) and not failed(r)", "BROKEN late ", ""),
+            ("slower", "n: Int, r: Result<Int, JsonError>", "", "slow(n)", "with a JsonError.", ""),
+            ("logged_too", "k: Log", "", "true", "TESTED logged_too (", "Broken logged "),
             ("small", "n: Int, r: Result<Int, JsonError>", "", "n < 5", "BROKEN small ", "Broken small "),
         ];
         string source = Types + string.Concat(rows.Select(static row => "fn " + row.Name + "(" + row.Input + ") -> Bool\n"
             + (row.Rule.Length == 0 ? string.Empty : "    requires " + row.Rule + "\n") + "    ensures result\n{\n    return " + row.Body + "\n}\n\n")) + Main;
         using CliKit kit = CliKit.Open("json-inputs");
+        ProcessResult plain = await kit.AgniAsync(cancellationToken, "verify", await kit.WriteAsync("shapes.agni", Shapes, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false);
+        Check.Contains("(11 more)", string.Join(' ', plain.Output.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
         foreach (string[] command in new[] { new[] { "test", "--generated", "--save" }, ["verify", "--save"] })
         {
             string path = await kit.WriteAsync(command[0] + ".agni", source, cancellationToken).ConfigureAwait(false);

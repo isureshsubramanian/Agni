@@ -426,6 +426,12 @@ internal static class GeneratedTestCommand
                 text.Append('\n').Append(Indent).Append("input: ").Append(slowInput.Length == 0 ? "none (it takes no parameters)" : slowInput);
                 text.Append('\n').Append(Indent).Append(function.Message);
                 text.Append('\n').Append(Indent).Append(SlowCount(function));
+                if (function.InputsWithJsonError is { } slowHeld)
+                {
+                    text.Append(CultureInfo.InvariantCulture, $" {(slowHeld == 0 ? "None" : slowHeld)} of all inputs tried {(slowHeld == 1 ? "was" : "were")} with a JsonError");
+                    text.Append(function.JsonErrorNote.Length > 0 ? ", because " + function.JsonErrorNote + "." : ".");
+                }
+
                 break;
             default:
                 text.Append(CultureInfo.InvariantCulture, $"NOT TESTED  {name}: {function.Reason}");
@@ -637,6 +643,10 @@ internal static class GeneratedTestCommand
         if (function.InputsWithJsonError is { } withError)
         {
             w.WriteNumber("inputsWithJsonError", withError);
+            if (function.JsonErrorNote.Length > 0)
+            {
+                w.WriteString("jsonErrorNote", function.JsonErrorNote);
+            }
         }
 
         if (function.DepthSkipped > 0)

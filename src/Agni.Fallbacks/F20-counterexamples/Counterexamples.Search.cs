@@ -293,7 +293,7 @@ internal sealed partial class Replay
             }
 
             var kept = new List<Generated>();
-            foreach (Generated value in made.DistinctBy(static value => value.Text))
+            foreach (Generated value in made.Any(RealErrors.Holds) ? made.DistinctBy(static value => value.Text) : made)
             {
                 if (await MeetsAsync(value, range, cancellationToken).ConfigureAwait(false))
                 {

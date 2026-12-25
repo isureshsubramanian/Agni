@@ -776,6 +776,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
             Source = type.Name + "(" + string.Join(", ", made.Fields.Select((f, i) => f.Name + ": " + fields[i].Source)) + ")",
             Type = type,
             Parts = fields,
+            Case = made,
         };
 
     public static Generated OfData(CoreType type, CoreDataType data, CoreCase made, Generated[] fields)

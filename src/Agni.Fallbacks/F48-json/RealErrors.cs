@@ -42,6 +42,8 @@ internal sealed class RealErrors
 
     public static bool IsOne(Generated value) => value.Data?.Origin == CoreDataOrigin.Json;
 
+    public static int Count(Generated value) => IsOne(value) ? 1 : value.Parts.Sum(Count);
+
     public static bool Holds(Generated value) => IsOne(value) || value.Parts.Any(Holds);
 
     public static async Task<RealErrors> ForAsync(CoreProgram program, CancellationToken cancellationToken)
@@ -156,6 +158,7 @@ internal sealed class RealErrors
                     CoreTypeKind.List => ValueMaker.OfList(value.Type, parts),
                     CoreTypeKind.Set => ValueMaker.OfSet(value.Type, parts),
                     CoreTypeKind.Map => ValueMaker.OfMap(value.Type, parts),
+                    _ when value.Data is not { } => ValueMaker.OfKeeper(value.Type, value.Case!, parts),
                     _ => ValueMaker.OfData(value.Type, value.Data!, value.Case!, parts),
                 };
             }

@@ -475,11 +475,23 @@ internal sealed partial class Replay
         return hit;
     }
 
-    private const int MostRealRuns = 5_000;
+    private const long MostErrorWork = 15_000_000;
+
+    private const long MostFileErrorWork = 75_000_000;
+
+    private const long ErrorRunWork = 5_000;
+
+    private const long ErrorPlaceWork = 2_000;
 
     private const string NoRealError = "the prover found a case that needs a JsonError, but no error that 'from_json' or 'to_json' really gave made it happen, so it is not reported as broken";
 
-    private int realRuns;
+    private const string SomeErrorsTried = "the prover found a case that needs a JsonError, and Agni tried it with some errors that 'from_json' or 'to_json' really gave, but not with all of them, because that would take too long; none made it happen, so it is not reported as broken";
+
+    private readonly Dictionary<(ObligationKind Kind, int At, string Helper, string Function), long> errorWork = [];
+
+    private long fileErrorWork;
+
+    private long work;
 
     private async Task<(Counterexample? Broken, string Note)> RunAsync(
         Obligation obligation, CoreFunction function, List<Generated> made, string shown, FillChoice choice, CancellationToken cancellationToken)
@@ -491,22 +503,39 @@ internal sealed partial class Replay
 
         RealErrors errors = await RealErrors.ForAsync(program, cancellationToken).ConfigureAwait(false);
         int before = runs;
+        int tried = 0;
+        int places = made.Sum(RealErrors.Count);
+        var key = (obligation.Kind, obligation.Span.Start, obligation.Helper ?? string.Empty, function.Name);
+        long spent = errorWork.GetValueOrDefault(key);
         foreach (List<Generated> real in errors.InPlaceOf(made))
         {
-            if (++realRuns > MostRealRuns)
+            if (tried > 0 && (spent >= MostErrorWork || fileErrorWork >= MostFileErrorWork))
             {
-                break;
+                errorWork[key] = spent;
+                return (null, SomeErrorsTried);
             }
 
+            tried++;
             runs = before;
+            work = ErrorRunWork + (places * ErrorPlaceWork);
+            int stops = invariantStops.Count;
             string text = string.Join(", ", obligation.Inputs.SelectMany((input, i) => Listed(function, input, real[i])).Select(static listed => listed.Name + " = " + listed.Text));
             (Counterexample? Broken, string Note) outcome = await RunOneAsync(obligation, function, real, text, choice, cancellationToken).ConfigureAwait(false);
             if (outcome.Broken is not null)
             {
                 return outcome;
             }
+
+            if (tried > 1 && invariantStops.Count > stops)
+            {
+                invariantStops.RemoveRange(stops, invariantStops.Count - stops);
+            }
+
+            spent += work;
+            fileErrorWork += work;
         }
 
+        errorWork[key] = spent;
         return (null, NoRealError);
     }
 
@@ -536,6 +565,7 @@ internal sealed partial class Replay
         foreach (CorePromise promise in function.Promises.Concat(function.InheritedPromises).Where(static p => p.Kind == CorePromiseKind.Requires))
         {
             CoreRunResult check = await CoreInterpreter.CallAsync(program, promise.Helper, function.InheritedPromises.Contains(promise) ? KeeperInputs.CopyAll(values)[1..] : KeeperInputs.CopyAll(values), TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
+            work += check.Steps;
             if (check.Outcome == CoreRunOutcome.PackageCall)
             {
                 return (null, "the candidate inputs " + shown + " were not run, because checking '" + promise.Text + "' calls package code the checker does not run");
@@ -589,6 +619,7 @@ internal sealed partial class Replay
         }
 
         CoreRunResult run = await RunCandidateAsync(program, function, KeeperInputs.CopyAll(values), limits, cancellationToken).ConfigureAwait(false);
+        work += run.Steps;
         string stop = (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
         CounterexampleInput[] inputs = [.. obligation.Inputs.SelectMany((input, i) => Listed(function, input, made[i]))];
         if (run.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, stop, run.TextIndexPromise))
