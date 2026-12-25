@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
 using System.Diagnostics;
@@ -77,7 +78,7 @@ public sealed partial class AgniDatabase
                     lease.Gate.Release();
                 }
             }
-        }, Failure).ConfigureAwait(false);
+        }, Failure, saving: changes && binding is null).ConfigureAwait(false);
     }
 
     private async Task<DatabaseAnswer> ReadAlone(DatabaseCommand command, DatabaseValues values, long most, CancellationToken stop)
@@ -105,6 +106,12 @@ public sealed partial class AgniDatabase
 
         long started = Stopwatch.GetTimestamp();
         Lease lease = await Take("agni_work", stop).ConfigureAwait(false);
+        if (stop.IsCancellationRequested)
+        {
+            await lease.Abandon().ConfigureAwait(false);
+            stop.ThrowIfCancellationRequested();
+        }
+
         ContainedWork.Current?.AtEnd(lease.Abandon);
         return new DatabaseOpening(new(session, new Binding(lease, started, TimeSpan.FromSeconds(seconds)), user, seconds), null);
     }, static failure => new DatabaseOpening(null, failure));
@@ -135,7 +142,7 @@ public sealed partial class AgniDatabase
             bound.Lease.Gate.Release();
             GC.KeepAlive(bound);
         }
-    }, Failure);
+    }, Failure, saving: save);
 
     private async Task<DbConnection> ConnectWork(string address, CancellationToken stop)
     {
@@ -185,6 +192,7 @@ public sealed partial class AgniDatabase
 
             Lease lease = new(session, connection, transaction, mark);
             session.SetTestLease(lease);
+            session.Keep(lease);
             taken = true;
             return lease;
         }
@@ -258,6 +266,7 @@ public sealed partial class AgniDatabase
     private sealed class Session(DatabaseDriver driver, string writeAddress, string readAddress, DbConnection? testConnection, DbTransaction? outer)
     {
         private readonly Lock testLock = new();
+        private readonly ConcurrentDictionary<Lease, bool> open = new();
         private Lease? testLease;
         private volatile bool ended;
 
@@ -270,6 +279,10 @@ public sealed partial class AgniDatabase
         internal SemaphoreSlim Writers { get; } = new(20);
         internal DatabaseTurns? Turns { get; } = driver.Engine == "sqlite" || outer is not null ? new() : null;
         internal bool Ended => ended;
+
+        internal void Keep(Lease lease) => open[lease] = true;
+
+        internal void Forget(Lease lease) => open.TryRemove(lease, out _);
 
         internal void SetTestLease(Lease lease)
         {
@@ -375,6 +388,15 @@ public sealed partial class AgniDatabase
 
         internal async Task Abandon()
         {
+            Task ending = Task.Run(End);
+            if (await EndsWithinGrace(ending).ConfigureAwait(false))
+            {
+                await ending.ConfigureAwait(false);
+            }
+        }
+
+        private async Task End()
+        {
             await Gate.WaitAsync().ConfigureAwait(false);
             try
             {
@@ -448,6 +470,7 @@ public sealed partial class AgniDatabase
                     await DatabaseErrors.Dispose(Connection).ConfigureAwait(false);
                 }
 
+                session.Forget(this);
                 session.ReleaseWriter();
             }
         }

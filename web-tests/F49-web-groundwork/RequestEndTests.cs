@@ -131,34 +131,82 @@ internal static class RequestEndTests
         AgniDatabase database = await SharedDatabase.Open().ConfigureAwait(false);
         var look = new DatabaseCommand("select id", "select id", "select", null, [], ["id:Int"]);
         Func<PretendDatabase.Execution, System.Data.Common.DbDataReader> quick = provider.Read;
-        provider.Read = _ =>
+        FieldInfo known = typeof(AgniDatabase).GetField("opened", BindingFlags.NonPublic | BindingFlags.Static)!;
+        System.Data.Common.DbDataReader UntilCancel(PretendDatabase.Execution execution)
         {
             SpinWait.SpinUntil(() => provider.Events.Contains("cancel"), TimeSpan.FromSeconds(20));
             throw new PretendDatabase.Failure("stopped", 9);
-        };
+        }
         try
         {
-            foreach ((string name, bool inside, bool left, long own, ContainedEnding ending) in new[]
+            foreach ((string name, bool inside, bool left, long own, ContainedEnding ending, string deaf) in new[]
             {
-                ("alone", false, false, 30L, ContainedEnding.TimeUp),
-                ("alone", false, true, 30L, ContainedEnding.VisitorLeft),
-                ("transaction", true, false, 30L, ContainedEnding.TimeUp),
-                ("transaction", true, true, 30L, ContainedEnding.VisitorLeft),
-                ("own limit", false, false, 1L, ContainedEnding.Finished),
+                ("alone", false, false, 30L, ContainedEnding.TimeUp, ""),
+                ("alone", false, true, 30L, ContainedEnding.VisitorLeft, ""),
+                ("transaction", true, false, 30L, ContainedEnding.TimeUp, ""),
+                ("transaction", true, true, 30L, ContainedEnding.VisitorLeft, ""),
+                ("own limit", false, false, 1L, ContainedEnding.Finished, ""),
+                ("a database that does not answer", false, false, 30L, ContainedEnding.TimeUp, "read"),
+                ("a database that does not answer a transaction", true, true, 30L, ContainedEnding.VisitorLeft, "read"),
+                ("a cancel that waits for the database", false, false, 30L, ContainedEnding.TimeUp, "cancel"),
+                ("a begin that waits for the database", true, false, 30L, ContainedEnding.TimeUp, "begin"),
+                ("a rollback that waits for the database", true, false, 30L, ContainedEnding.TimeUp, "rollback"),
+                ("a begin that comes after its own limit", true, false, 1L, ContainedEnding.Finished, "begin"),
+                ("a first opening that waits for the database", false, false, 30L, ContainedEnding.TimeUp, "open"),
+                ("forty cancels that wait for the database", true, false, 30L, ContainedEnding.TimeUp, "cancel"),
             })
             {
                 provider.Events.Clear();
-                string? answered = null;
-                ContainedResult result = await End(async () =>
+                var answering = new TaskCompletionSource();
+                void Wait() => SpinWait.SpinUntil(() => answering.Task.IsCompleted, TimeSpan.FromSeconds(20));
+                provider.ReadLater = deaf is "read" or "cancel" ? async (_, stop) =>
                 {
-                    AgniDatabase used = database.WithLimit(own);
-                    if (inside)
+                    using CancellationTokenRegistration waiting = deaf == "cancel" ? stop.Register(Wait) : default;
+                    await answering.Task.ConfigureAwait(false);
+                    throw new PretendDatabase.Failure("stopped", 9);
+                } : null;
+                provider.Starting = deaf == "begin" ? _ => Wait() : static _ => { };
+                provider.Ending = deaf == "rollback" ? Wait : static () => { };
+                provider.Connecting = deaf == "open" ? Wait : static () => { };
+                provider.Read = deaf == "rollback" ? quick : UntilCancel;
+                if (deaf == "open")
+                {
+                    known.SetValue(null, null);
+                }
+
+                string? answered = null;
+                long started = System.Diagnostics.Stopwatch.GetTimestamp();
+                async Task Work(bool begins)
+                {
+                    AgniDatabase used = deaf == "open" ? await SharedDatabase.Open().ConfigureAwait(false) : database.WithLimit(own);
+                    if (begins)
                     {
-                        used = (await used.Begin().ConfigureAwait(false)).Database;
+                        DatabaseOpening begun = await used.Begin().ConfigureAwait(false);
+                        if (begun.Failed)
+                        {
+                            answered = begun.FailureKind;
+                            return;
+                        }
+
+                        used = begun.Database;
                     }
 
-                    answered = (await used.Read(look, new DatabaseValues(), 5).ConfigureAwait(false)).FailureKind;
-                }, left, own == 1 ? TimeSpan.FromMinutes(1) : s_short, cancellationToken).ConfigureAwait(false);
+                    DatabaseAnswer read = await used.Read(look, new DatabaseValues(), 5).ConfigureAwait(false);
+                    if (deaf == "rollback")
+                    {
+                        await ContainedWork.Until(Task.Delay(Timeout.Infinite, CancellationToken.None)).ConfigureAwait(false);
+                    }
+
+                    answered = read.FailureKind;
+                }
+
+                ContainedResult[] results = await Task.WhenAll(Enumerable.Range(0, name.StartsWith("forty", StringComparison.Ordinal) ? 40 : 1).Select(at =>
+                    End(() => Work(inside && at % 2 == 0), left, own == 1 ? TimeSpan.FromMinutes(1) : s_short, cancellationToken))).ConfigureAwait(false);
+                ContainedResult result = results[^1];
+                TimeSpan took = System.Diagnostics.Stopwatch.GetElapsedTime(started);
+                Check.True(took < TimeSpan.FromSeconds(5), name + ": the request ended after " + took);
+                answering.SetResult();
+                await Bounded(Task.Run(() => SpinWait.SpinUntil(() => provider.Events.Count(static e => e == "open") == provider.Events.Count(static e => e == "close"), TimeSpan.FromSeconds(20))), cancellationToken).ConfigureAwait(false);
                 string events = string.Join(" ", provider.Events);
                 Check.Equal(ending, result.Ending, name + ": " + events);
                 Check.Equal(ending == ContainedEnding.Finished ? "TimeLimit" : null, answered, name + ": what the handler saw");
@@ -170,6 +218,11 @@ internal static class RequestEndTests
         finally
         {
             provider.Read = quick;
+            provider.ReadLater = null;
+            provider.Starting = static _ => { };
+            provider.Ending = static () => { };
+            provider.Connecting = static () => { };
+            known.SetValue(null, database);
         }
 
         provider.Events.Clear();

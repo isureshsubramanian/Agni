@@ -102,6 +102,8 @@ public sealed class DatabaseOpening(AgniDatabase? database, DatabaseFailure? fai
 
 public sealed partial class AgniDatabase
 {
+    private const int ThreadsForSilentCalls = 80;
+    private static readonly TimeSpan Grace = TimeSpan.FromSeconds(2);
     private static readonly SemaphoreSlim Opening = new(1);
     private static AgniDatabase? opened;
     private readonly Session session;
@@ -125,7 +127,9 @@ public sealed partial class AgniDatabase
         CancellationToken stop = ContainedWork.Token;
         try
         {
-            DatabaseOpening opening = await OpenOnce(engine, description, stop).ConfigureAwait(false);
+            DatabaseOpening opening = await (Volatile.Read(ref opened) is null
+                ? OpenFirst(engine, description, stop)
+                : OpenOnce(engine, description, stop)).ConfigureAwait(false);
             ContainedWork.Continue();
             return opening;
         }
@@ -134,6 +138,13 @@ public sealed partial class AgniDatabase
             ContainedWork.Continue();
             throw;
         }
+    }
+
+    private static async Task<DatabaseOpening> OpenFirst(string engine, string description, CancellationToken stop)
+    {
+        var driver = new CancellationTokenSource();
+        using CancellationTokenRegistration forward = Forward(driver, stop);
+        return await ContainedWork.Until(Task.Run(() => OpenOnce(engine, description, driver.Token), CancellationToken.None)).ConfigureAwait(false);
     }
 
     private static async Task<DatabaseOpening> OpenOnce(string engine, string description, CancellationToken stop)
@@ -193,6 +204,11 @@ public sealed partial class AgniDatabase
                         outer = await BeginOuter(driver, connection, clock.Token).ConfigureAwait(false);
                     }
 
+                    if (engine != "sqlite" && !testing)
+                    {
+                        ReadyThreads();
+                    }
+
                     opened = new(new Session(driver, writes, reads, testing ? connection : null, outer));
                     keepConnection = testing;
                     return new(opened, null);
@@ -243,6 +259,12 @@ public sealed partial class AgniDatabase
         }
 
         return driver.Engine == "sqlite" ? Task.Run(Work) : Work();
+    }
+
+    private static void ReadyThreads()
+    {
+        ThreadPool.GetMinThreads(out int workers, out int ports);
+        ThreadPool.SetMinThreads(Math.Max(workers, Environment.ProcessorCount + ThreadsForSilentCalls), ports);
     }
 
     private static Task<DbTransaction> BeginOuter(DatabaseDriver driver, DbConnection connection, CancellationToken stop)
@@ -304,7 +326,7 @@ public sealed partial class AgniDatabase
 
     private static DatabaseAnswer Failure(DatabaseFailure failure) => new() { Failure = failure };
 
-    private async Task<T> Timed<T>(Func<CancellationToken, Task<T>> work, Func<DatabaseFailure, T> failure)
+    private async Task<T> Timed<T>(Func<CancellationToken, Task<T>> work, Func<DatabaseFailure, T> failure, bool saving = false)
     {
         TimeSpan limit = TimeSpan.FromSeconds(seconds);
         if (binding is { } bound)
@@ -313,27 +335,69 @@ public sealed partial class AgniDatabase
             limit = left < limit ? left : limit;
         }
 
-        using var clock = CancellationTokenSource.CreateLinkedTokenSource(ContainedWork.Token);
-        if (limit <= TimeSpan.Zero)
-        {
-            clock.Cancel();
-        }
-        else
-        {
-            clock.CancelAfter(limit);
-        }
-
+        using var watch = CancellationTokenSource.CreateLinkedTokenSource(ContainedWork.Token);
+        var driver = new CancellationTokenSource();
         T answer;
         try
         {
-            answer = Engine == "sqlite" ? await Task.Run(() => work(clock.Token)).ConfigureAwait(false) : await work(clock.Token).ConfigureAwait(false);
+            using CancellationTokenRegistration forward = Forward(driver, watch.Token);
+            if (limit <= TimeSpan.Zero)
+            {
+                watch.Cancel();
+            }
+            else
+            {
+                watch.CancelAfter(limit);
+            }
+
+            answer = await WithinGrace(Task.Run(() => work(driver.Token)), saving, watch.Token).ConfigureAwait(false);
         }
         catch (Exception error) when (DatabaseErrors.Known(error))
         {
-            answer = failure(DatabaseErrors.From(error, clock.Token));
+            answer = failure(DatabaseErrors.From(error, watch.Token));
         }
 
         ContainedWork.Continue();
         return answer;
     }
+
+    private async Task<T> WithinGrace<T>(Task<T> running, bool saving, CancellationToken stop)
+    {
+        try
+        {
+            return await running.WaitAsync(stop).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+        }
+
+        if (await EndsWithinGrace(running).ConfigureAwait(false))
+        {
+            return await running.ConfigureAwait(false);
+        }
+
+        DatabaseFailure late = saving ? new("SaveFailed", "Saving could not be confirmed. Check the database before retrying.")
+            : new("TimeLimit", "The time limit was reached. Try again or allow more time.");
+        binding?.Lease.MarkFailed(late);
+        throw new DatabaseProblem(late);
+    }
+
+    private static async Task<bool> EndsWithinGrace(Task running)
+    {
+        await Task.WhenAny(running, Task.Delay(Grace, CancellationToken.None)).ConfigureAwait(false);
+        if (running.IsCompleted)
+        {
+            return true;
+        }
+
+        Observe(running);
+        return false;
+    }
+
+    private static CancellationTokenRegistration Forward(CancellationTokenSource driver, CancellationToken stop) =>
+        stop.UnsafeRegister(static source => Observe(((CancellationTokenSource)source!).CancelAsync()), driver);
+
+    private static void Observe(Task work) =>
+        _ = work.ContinueWith(static late => _ = late.Exception, CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 }
