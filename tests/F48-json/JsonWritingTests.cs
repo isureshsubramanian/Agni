@@ -33,7 +33,7 @@ internal static class JsonWritingTests
             ("a value nested very deep stops nothing (E5)", "to_json(nested(20000))", "CannotWrite | " + string.Join('.', Enumerable.Repeat("items[0]", 16)) + ": is nested deeper than 32 levels"),
             ("None and Some", "to_json([Some(1), None])", "[1,null]"),
             ("names again, other cases between them and a longer text", "to_json(mixed(40))", "[" + string.Join(',', Enumerable.Range(0, 40).Select(static i => i % 3 == 0 ? "{\"kind\":\"leaf\",\"n\":" + i + "}" : "{\"kind\":\"node\",\"items\":[{\"kind\":\"leaf\",\"n\":-" + i + "}]}")) + "]"),
-            ("a name with codes again", "to_json([Coded(a: \"<\"), Coded(a: \"b\")])", "[{\"x\\u003C\\\"y\":\"\\u003C\"},{\"x\\u003C\\\"y\":\"b\"}]"),
+            ("a name with codes again", "to_json([Coded(a: \"<\"), Coded(a: \"b\"), Coded(a: \"c\")])", "[{\"x\\u003C\\\"y\":\"\\u003C\"},{\"x\\u003C\\\"y\":\"b\"},{\"x\\u003C\\\"y\":\"c\"}]"),
             ("a set in its own order", "to_json(Set([3, 1, 2]))", "[3,1,2]"),
         ];
         string source = JsonKit.Types
