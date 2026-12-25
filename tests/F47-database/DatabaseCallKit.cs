@@ -54,7 +54,8 @@ internal sealed class DatabaseCallKit : IDisposable
             driver.GetMethod(nameof(DatabaseDriver.Use))!.Invoke(null, ["postgresql", pretend]);
         }
 
-        Program = _context.LoadFromAssemblyPath(programPath);
+        using var image = new MemoryStream(File.ReadAllBytes(programPath));
+        Program = _context.LoadFromStream(image);
     }
 
     public string ProgramPath { get; }
