@@ -55,4 +55,6 @@ public enum StopKind
     SettingsWrong = 31,
 
     ServerNotStarted = 32,
+
+    AskerMissing = 33,
 }

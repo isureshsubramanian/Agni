@@ -75,7 +75,7 @@ internal sealed partial class FunctionLowerer
 
         SqlCommandText command = call.Command ?? throw Unexpected(node, "has no command");
         CoreRead answer = WaitFor(
-            new CoreDatabaseCall(action, command, database, values, most, CoreType.DatabaseAnswer, at) { Fields = FieldsOf(call) },
+            new CoreDatabaseCall(action, command, database, values, most, CoreType.DatabaseAnswer, at) { Fields = FieldsOf(call), Routes = _file.RouteCommands.GetValueOrDefault(node) },
             expression.Span,
             into);
         return action is CoreDatabaseAction.Read or CoreDatabaseAction.ChangeRead

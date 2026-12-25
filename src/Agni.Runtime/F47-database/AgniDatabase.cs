@@ -23,6 +23,8 @@ public sealed class DatabaseCommand(string written, string sent, string verb, st
     public IReadOnlyList<string> InsertColumns { get; } = insertColumns;
 
     public IReadOnlyList<string> Columns { get; } = columns;
+
+    public RouteCommandSet? Routes { get; init; }
 }
 
 public sealed class DatabaseValues

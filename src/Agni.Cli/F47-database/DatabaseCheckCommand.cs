@@ -41,6 +41,7 @@ internal static class DatabaseCheckCommand
             {
                 string engine = ProjectDatabaseSettings.EngineName(database.Engine);
                 var described = new Dictionary<(SqlUse, string), DescribedCommand>();
+                OwnerDatabaseStructure? structure = null;
                 try
                 {
                     (DbConnection? connection, DatabaseFailure? failure) = await DatabaseDriver.Connect(
@@ -75,6 +76,9 @@ internal static class DatabaseCheckCommand
                             }
 
                             advice = await AdviceAsync(connection, engine, stop).ConfigureAwait(false);
+                            structure = program.Files.Values.Any(static file => file.Routes.Count > 0) || await HasTablesAsync(project.FullPath, stop).ConfigureAwait(false)
+                                ? await DatabaseTables.ReadAsync(connection, engine, stop).ConfigureAwait(false)
+                                : null;
                         }
                     }
                 }
@@ -88,7 +92,7 @@ internal static class DatabaseCheckCommand
                 {
                     var description = new DatabaseDescription(database.Engine, database.Changes,
                         [.. described.Values.OrderBy(static command => command.Use == SqlUse.Read ? "read" : "change", StringComparer.Ordinal)
-                            .ThenBy(static command => command.Written, StringComparer.Ordinal)]);
+                            .ThenBy(static command => command.Written, StringComparer.Ordinal)]) { Structure = structure };
                     try
                     {
                         await SaveAsync(ProjectDatabaseSettings.PathFor(project.FullPath), description.ToText(), stop).ConfigureAwait(false);
@@ -203,6 +207,12 @@ internal static class DatabaseCheckCommand
         }
 
         return DatabaseFit.Problem(command, kind, types, use.Fields);
+    }
+
+    private static async Task<bool> HasTablesAsync(string projectPath, CancellationToken stop)
+    {
+        string path = ProjectDatabaseSettings.PathFor(projectPath);
+        return File.Exists(path) && DatabaseDescription.Read(await File.ReadAllTextAsync(path, stop).ConfigureAwait(false)).Description?.Structure is not null;
     }
 
     private static async Task KeepOtherProgramsAsync(DbConnection connection, string engine, DatabaseEngine kind, string projectPath,

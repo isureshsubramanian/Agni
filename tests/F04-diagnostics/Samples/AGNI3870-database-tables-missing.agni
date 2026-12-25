@@ -1,0 +1,17 @@
+record Item {
+    name: Text
+}
+
+shared "item"
+
+// Lists the items.
+get "/items" access public
+async fn items(db: Database) -> Int {
+    let found: Result<List<Item>, DbError> = await db.read(sql"select name from item", most: 10)
+    match found {
+        Ok(rows) => return rows.length
+        Err(problem) => return 0
+    }
+}
+
+fn main() {}

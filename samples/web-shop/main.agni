@@ -22,6 +22,8 @@ choice ShopError {
     Resting(reason: Text) status 503 "The shop is resting"
 }
 
+shared "item"
+
 // Greets the visitor with the name of the shop.
 get "/" access public
 fn welcome(settings: ShopSettings) -> Text {

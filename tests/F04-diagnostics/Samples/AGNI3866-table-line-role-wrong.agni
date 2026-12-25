@@ -1,0 +1,17 @@
+choice Role {
+    Staff
+}
+
+choice Feed {
+    StockFeed
+}
+
+owned "orders.customer_id" also read StockFeed
+
+// Counts the stock.
+put "/stock" access Staff or key StockFeed
+fn stock() -> Int {
+    return 1
+}
+
+fn main() {}

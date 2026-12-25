@@ -35,6 +35,7 @@ and `AGNI3880` to `AGNI3936`, read `WEB-ERRORS.md`.
 | [Checked values](WEB.md#checked-values-secret-email-date-and-friends) in `WEB.md` | you hold a password, an email address, a date, the time, a file path or a web address |
 | [Web routes](WEB.md#write-a-route) in `WEB.md` | you write a route line such as `get "/items/{id}" access public` above a function |
 | [Serve the routes](WEB.md#serve-the-routes) in `WEB.md` | you start the web server with `await serve()` |
+| [Owned and shared tables](WEB.md#say-whose-rows-a-route-reaches) in `WEB.md` | a route reaches a database table, or you write `$owner` |
 | [Absent values and failures](LANGUAGE.md#absent-values-and-failures-t-and-result) in `LANGUAGE.md` | you use `T?`, `Result`, `?` or `.unwrap()` |
 | [Records, choices and `match`](LANGUAGE.md#records-choices-and-match) in `LANGUAGE.md` | you write a `record`, a `choice` or a `match` |
 | [Lists, maps and generic functions](LANGUAGE.md#lists-maps-and-generic-functions) in `LANGUAGE.md` | you use a list, a map, a set or `fn name<T>` |

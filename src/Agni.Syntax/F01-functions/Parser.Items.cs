@@ -251,7 +251,8 @@ public sealed partial class Parser
 
     private bool IsItemStart() => Kind switch
     {
-        TokenKind.Name => IsRouteStart(),
+        TokenKind.Name => IsRouteStart() || IsTableLineStart(),
+        TokenKind.OwnedKeyword => IsTableLineStart(),
         TokenKind.FnKeyword => PeekKind(1) != TokenKind.OpenParen,
         TokenKind.PubKeyword or TokenKind.TestKeyword or TokenKind.AsyncKeyword
             or TokenKind.RecordKeyword or TokenKind.ChoiceKeyword or TokenKind.InterfaceKeyword or TokenKind.TypeKeyword
@@ -349,6 +350,11 @@ public sealed partial class Parser
         if (IsRouteStart())
         {
             return ParseRoutedFunction();
+        }
+
+        if (IsTableLineStart())
+        {
+            return ParseTableLine();
         }
 
         SyntaxToken? pub = TakeIf(TokenKind.PubKeyword);

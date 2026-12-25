@@ -19,6 +19,23 @@ How `Secret`, `Email`, `Date`, `Moment`, `FilePath`, `HeaderValue`, `SitePath` a
 | `AGNI3826` | `return "2027-02-29"` in a function that gives back a `Date` | Write a value of the right form, such as `"2028-02-29"`; the message says what is wrong. |
 | `AGNI3827` | `return text` with `text: Text` in a function that gives back a `Date` | Check the text first: `return Date.from(text)` in a function that gives back `Result<Date, Text>`, or `match` on it. |
 
+## Owned and shared tables
+
+How the lines are written is in [WEB.md](WEB.md#say-whose-rows-a-route-reaches).
+
+| Code | Fix |
+|---|---|
+| `AGNI3863` | Write `owned "table.column"`, then `through "parent.column"` or `also read` and `also change` with roles, in this order; or `shared "table"`. |
+| `AGNI3864` | Add `[web]` to `agni.toml`, or remove the line; a library and a `.proof.agni` file have none. |
+| `AGNI3865` | Keep one line for the table in the whole program. |
+| `AGNI3866` | Name roles of the routes' role choice after `also`, each once; a role after `also change` already reads. |
+| `AGNI3867` | Write `owned "table.column"` or `shared "table"` for the table the message names. |
+| `AGNI3868` | Use `$owner` only in a command that a route for signed-in people reaches. |
+| `AGNI3869` | Let only signed-in people call the route, or leave `$owner` out there. |
+| `AGNI3870` | Run `agni database check` with the main file of the program. |
+| `AGNI3871` | Correct the table or column of the line, write the `through` line the message shows, or run `agni database check` again. |
+| `AGNI3872` | Give single values to a command that a route reaches. |
+
 ## Web routes
 
 How route lines are written is in [WEB.md](WEB.md#write-a-route).

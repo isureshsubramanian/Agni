@@ -116,6 +116,32 @@ async fn main() {
 - A fixed word wins whatever the method: with `get "/items/new"` and `delete "/items/{id}"`, `DELETE /items/new` is 405 and lists the methods of `/items/new`. `OPTIONS` lists the methods of an address and gives no other site permission.
 - Each request writes one JSON line to the log (standard error). `agni run main.agni` starts the server and Ctrl+C stops it with exit code 0, and so does the stop signal SIGTERM on Mac and Linux; running requests get up to 30 seconds to end; `agni test` never starts it; `agni check` and `agni verify` treat `serve` as an effect.
 
+## Say whose rows a route reaches
+
+In a web program every table that a route reaches, also through the functions it calls, has one line at the top level of a file: `owned` names the column that holds the owner's number, `shared` lets every caller of the route reach every row. `$owner` in a `sql"..."` command is the person who is asking.
+
+```agni
+owned "orders.customer_id" also read Staff
+owned "notes.person_id" also change Manager
+owned "order_line.order_id" through "orders.id"
+shared "item"
+
+// Lists the orders of the person asking.
+get "/orders" access signed_in
+async fn my_orders(db: Database) -> Result<List<Order>, DbError> {
+    return await db.read(sql"select id, total from orders where customer_id = $owner", most: 100)
+}
+```
+
+- A command on an owned table guards it with `$owner`: `where customer_id = $owner` in a `select`, `update` or `delete`, and `$owner` in the owner column of an `insert`. A through table joins its parent on the saved foreign key and guards the parent. Without the guard the command is refused (`AGNI3860`), unless every role of the route stands after `also` on the line: `also read` lets those roles read every row, `also change` lets them read and change every row. Roles are cases of the same choice as on the route lines (`AGNI3866`).
+- A row of another person behaves as if it did not exist: a read does not find it and a change changes nothing.
+- A function that several routes reach is checked once for each route, and at run time the command checked for the route that is answering is sent. When Agni cannot follow a call, such as a call through a function value, it counts every function that may be called there.
+- `$owner` is refused outside routes, in routes open to everyone or to a key, and where no route reaches the command (`AGNI3868`, `AGNI3869`). A command that only `main` or a test reaches runs as written. A program without routes is built exactly as before.
+- The tables and foreign keys come from `agni database check`, which saves them in `agni.database.json` for a program with routes (`AGNI3870`). A line must fit them (`AGNI3871`); a view is refused, because Agni cannot tell whose rows it shows, and so are a partition and a table that inherits from another: use the whole table. An `owned` line on a key that points to a row of another owned table is refused as well, because that number is not a person; write `through`. Names compare without regard to capitals and are written without a schema.
+- Each table has exactly one line in the whole program (`AGNI3865`). A table that a route reaches without a line is refused, and the message shows both lines to choose from (`AGNI3867`). Lines stand only in a program with `[web]` (`AGNI3864`). `shared`, `also`, `through`, `read` and `change` stay free as names.
+- The person asking is handed in by the framework with each request, never taken from what the visitor sends. If nobody signed in asks, a command that needs `$owner` stops the request before it is sent. A list value for `in ($1)` is not checked for routes yet (`AGNI3872`).
+- `agni contracts` lists the lines and what they mean.
+
 ## Checked values: `Secret`, `Email`, `Date` and friends
 
 These types work in every program, not only in web programs. A text is checked once, when it enters

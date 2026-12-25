@@ -10,6 +10,7 @@ public sealed partial class AgniDatabase
     private async Task<DatabaseAnswer> Run(DatabaseCommand command, DatabaseValues values, long most, bool reads, bool changes, bool many)
     {
         ContainedWork.Continue();
+        (command, values) = RouteCommands.Choose(command, values, many);
         return await Timed(async stop =>
         {
             if (binding is { } bound)

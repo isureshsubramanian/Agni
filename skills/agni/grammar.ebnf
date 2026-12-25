@@ -204,7 +204,18 @@ GOES_ON_BEFORE = "else" | "{" | "." | "requires" | "ensures" | "invariant" | "de
 file          = [ refines_line NL ] { use_line NL } { item NL } ;
 refines_line  = "refines" NAME ;
 use_line      = "use" ( NAME | "package" TEXT ) ;  (* A package name is plain text without interpolation. *)
-item          = function | lemma | test | foreign | record | choice | range_type | keeper | interface_decl ;
+item          = function | lemma | test | foreign | record | choice | range_type | keeper | interface_decl | table_line ;
+
+(* owned "orders.customer_id" says that a row of orders belongs to the person whose number is in
+   customer_id; shared "item" says that every caller of a route reaches every row of item. A row of
+   a through table belongs to the owner of its parent row: owned "order_line.order_id" through
+   "orders.id". After also, read or change names roles that reach every row. The line stands at the
+   start of a line at the top level of a file of a program whose agni.toml has [web]; each table a
+   route reaches has exactly one. shared, also, through, read and change are ordinary NAMEs
+   everywhere else; owned is a word of its own, as it is for parameters. Names are ASCII letters,
+   digits and _, without a schema. In sql"..." $owner is the person who is asking. *)
+table_line    = "owned" TEXT ( "through" TEXT | [ "also" "read" roles ] [ "also" "change" roles ] ) | "shared" TEXT ;
+roles         = TYPENAME { "," TYPENAME } ;
 
 (* type Quantity = Int where value >= 1 and value <= 1000 gives a kind of value its rule once.
    Quantity.from(n) gives Ok(n) when n keeps the rule and Err(message) when it does not. *)

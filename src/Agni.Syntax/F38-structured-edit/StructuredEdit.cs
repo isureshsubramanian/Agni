@@ -582,6 +582,8 @@ public static class StructuredEdit
     private static string? ItemName(SyntaxTree tree, SyntaxNode node) =>
         node.Kind is SyntaxKind.UseLine or SyntaxKind.RefinesLine or SyntaxKind.SkippedTokens
             ? null
+            : node.Kind == SyntaxKind.TableLine
+                ? new TableLineSyntax(node).Target is { } target ? tree.TextOf(new TableLineSyntax(node).Word) + " " + tree.TextOf(target) : null
             : node.ChildTokens().FirstOrDefault(t => t.Kind is TokenKind.Name or TokenKind.TypeName && !t.IsMissing) is { } name
                 ? tree.TextOf(name)
                 : null;
