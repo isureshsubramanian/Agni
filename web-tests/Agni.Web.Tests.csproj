@@ -12,10 +12,12 @@
     <ProjectReference Include="../src/Agni.Web/Agni.Web.csproj" />
     <ProjectReference Include="../src/Agni.TestRunner/Agni.TestRunner.csproj" />
     <Compile Include="../tests/F47-database/PretendDatabase.cs" Link="Shared/PretendDatabase.cs" />
+    <Compile Include="../tests/F34-nuget-build/PackageApprovals.cs" Link="Shared/PackageApprovals.cs" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="F53-access/*.txt" LogicalName="F53-access.%(Filename)%(Extension)" />
     <EmbeddedResource Include="F49-web-groundwork/Samples/*.agni" LogicalName="F49/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="F55-files-calls/asset.txt" LogicalName="Agni.Web.Static/asset.txt" />
     <EmbeddedResource Include="F50-server/Samples/*.agni" LogicalName="F50/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
