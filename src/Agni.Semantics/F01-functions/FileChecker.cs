@@ -57,6 +57,7 @@ internal sealed partial class FileChecker
         DeclareInterfaceNames();
         DeclareDataTypes(bodies);
         DeclareCreated();
+        DeclareFileRouteNames();
         foreach (SyntaxNode item in _tree.Root.ChildNodes())
         {
             _cancellationToken.ThrowIfCancellationRequested();
@@ -107,6 +108,8 @@ internal sealed partial class FileChecker
         CheckWebValueRules();
         CheckRoutes();
         CheckTableLines();
+        CheckStaticLines();
+        CheckFileAnswerValues();
 
         RenameBySymbol();
         AddLabelRenames();
@@ -498,6 +501,11 @@ internal sealed partial class FileChecker
         if (CallErrorTypeNamed(name) is { } callError && typeReference.ChildNode(SyntaxKind.TypeArgumentList) is null)
         {
             return callError;
+        }
+
+        if (FileRouteTypeNamed(name) is { } fileType && typeReference.ChildNode(SyntaxKind.TypeArgumentList) is null)
+        {
+            return fileType;
         }
 
         if (WebValueTypes.Find(name) is { } webValue && typeReference.ChildNode(SyntaxKind.TypeArgumentList) is null)

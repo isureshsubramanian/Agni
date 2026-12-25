@@ -1,0 +1,9 @@
+// Ends the order.
+post "/done" access signed_in
+fn done() -> Redirect {
+    return Redirect(to: "/thanks")
+}
+
+fn main() {
+    print("hi")
+}

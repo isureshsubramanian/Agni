@@ -115,4 +115,7 @@ public enum SyntaxKind
     TableThrough,
 
     PersonalMark,
+
+    StaticLine,
+    LinkExpression,
 }

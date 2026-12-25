@@ -123,6 +123,11 @@ public enum CoreOperation
     WebAnswerStatus,
     WebAnswerBody,
 
+    SiteLink,
+    FilesKeep,
+    FilesRemove,
+    FilesRead,
+
     SettingsValue,
     SettingsProblem,
     SettingsWhole,
@@ -186,17 +191,18 @@ public static class CoreOperations
         or CoreOperation.DivideInt or CoreOperation.RemainderInt or CoreOperation.NegateInt
         or CoreOperation.RoundToInt or CoreOperation.ListGet or CoreOperation.ListSlice or CoreOperation.ListSet or CoreOperation.CallValue
         or CoreOperation.TextPart or CoreOperation.TextAt or CoreOperation.SequenceToList or CoreOperation.TaskStart
-        or CoreOperation.TextSplit or CoreOperation.TextReplace or CoreOperation.WebAddressText or CoreOperation.WebCall;
+        or CoreOperation.TextSplit or CoreOperation.TextReplace or CoreOperation.WebAddressText or CoreOperation.WebCall || CoreFileRoutes.CanStop(operation);
 
     public static bool HasEffect(CoreOperation operation) => operation is CoreOperation.Print or CoreOperation.CallValue or CoreOperation.FirstVisit
         or CoreOperation.SequenceToList or CoreOperation.TaskStart or CoreOperation.KeeperMake or CoreOperation.KeeperSet
-        or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave or CoreOperation.WebNow or CoreOperation.SettingsValue or CoreOperation.WebServe or CoreOperation.WebCall or CoreOperation.WebLog || CoreJson.Has(operation);
+        or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave or CoreOperation.WebNow or CoreOperation.SettingsValue or CoreOperation.WebServe or CoreOperation.WebCall or CoreOperation.WebLog || CoreFileRoutes.HasEffect(operation) || CoreJson.Has(operation);
 
     public static int ArgumentCount(CoreOperation operation) => operation switch
     {
         >= CoreOperation.JsonOpen => CoreJson.ArgumentCount(operation),
         CoreOperation.WebNow => 0,
         >= CoreOperation.WebAddressText and <= CoreOperation.WebAnswerBody => CoreWebCalls.ArgumentCount(operation),
+        >= CoreOperation.SiteLink and <= CoreOperation.FilesRead => CoreFileRoutes.ArgumentCount(operation),
         >= CoreOperation.SettingsValue and <= CoreOperation.SettingsCase => CoreSettings.ArgumentCount(operation),
         CoreOperation.NegateInt or CoreOperation.BitNot or CoreOperation.NegateFloat or CoreOperation.Not
             or CoreOperation.FloatIsNaN or CoreOperation.FloatIsFinite or CoreOperation.SequenceToList or CoreOperation.ListSort or CoreOperation.ListIsSorted

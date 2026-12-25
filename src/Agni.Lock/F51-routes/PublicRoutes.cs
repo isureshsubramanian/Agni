@@ -21,7 +21,8 @@ public static class PublicRoutes
                 route.Shape,
                 module + "." + route.Function.Name,
                 source.Text.Substring(route.Span.Start, route.Span.Length),
-                new SourceLocation(source, route.Span)))];
+                new SourceLocation(source, route.Span))),
+            .. PublicStaticLines.Of(file, program, module)];
     }
 
     public static async Task<IReadOnlyList<Diagnostic>> CheckAsync(
@@ -72,8 +73,12 @@ public static class PublicRoutes
                         + "an AI agent never approves it.",
                         item.Location)
                     : new Diagnostic(PublicRouteCodes.PublicRouteNotApproved.Code, Severity.Error,
-                        $"Everybody can call this route, also people who are not signed in, and no person has approved that: {item.Written}, "
-                        + $"answered by {item.Function}. Ask a person to read it and to run {approvalCommand(source.Path)} at a terminal; "
+                        (item.Kind == OpenKind.PublicFiles
+                            ? $"Everybody can read these files, also people who are not signed in, and no person has approved that: {item.Written}, "
+                                + $"the folder {item.Function}. "
+                            : $"Everybody can call this route, also people who are not signed in, and no person has approved that: {item.Written}, "
+                                + $"answered by {item.Function}. ")
+                        + $"Ask a person to read it and to run {approvalCommand(source.Path)} at a terminal; "
                         + "an AI agent never approves it.",
                         item.Location)));
         }

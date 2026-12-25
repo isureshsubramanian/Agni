@@ -1,0 +1,15 @@
+static "site" at "/app" access public
+
+static "private" at "/list" access public
+
+shared "item"
+
+// Says hello.
+get "/hello" access public
+fn hello() -> Text {
+    return "hello"
+}
+
+fn main() {
+    print("hi")
+}

@@ -446,7 +446,7 @@ internal sealed partial class CodeGenBody
 
     private void WritePrimitive(CorePrimitive primitive)
     {
-        if (WriteLimitedComparison(primitive) || WriteLimitedListOperation(primitive) || WriteSequencePrimitive(primitive) || WriteCollection(primitive, quietFirst: false) || WriteParallel(primitive) || WriteKeeper(primitive) || WriteJson(primitive) || WriteWebValue(primitive) || WriteSettings(primitive) || WriteServe(primitive) || WriteWebCall(primitive))
+        if (WriteLimitedComparison(primitive) || WriteLimitedListOperation(primitive) || WriteSequencePrimitive(primitive) || WriteCollection(primitive, quietFirst: false) || WriteParallel(primitive) || WriteKeeper(primitive) || WriteJson(primitive) || WriteWebValue(primitive) || WriteSettings(primitive) || WriteServe(primitive) || WriteWebCall(primitive) || WriteFileRoute(primitive))
         {
             return;
         }

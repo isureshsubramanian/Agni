@@ -17,6 +17,12 @@
           "include": "#tableLine"
         },
         {
+          "include": "#staticLine"
+        },
+        {
+          "include": "#link"
+        },
+        {
           "include": "#database"
         },
         {
@@ -93,6 +99,36 @@
           "match": ","
         }
       ]
+    },
+    "staticLine": {
+      "name": "meta.static-line.agni",
+      "begin": "^(static)(?=\\s+\")",
+      "end": "$",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.other.static.agni"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#text"
+        },
+        {
+          "name": "keyword.other.static.agni",
+          "match": "\\b(?:at|access|public|signed_in|or)\\b"
+        },
+        {
+          "name": "entity.name.type.agni",
+          "match": "\\b[A-Z][A-Za-z0-9]*\\b"
+        }
+      ]
+    },
+    "link": {
+      "name": "keyword.other.link.agni",
+      "match": "(?<![.\\w])link(?=[ \\t]*\"|[ \\t]+[a-z_][a-z0-9_]*(?:\\.[a-z_][a-z0-9_]*)?\\()"
     },
     "text": {
       "name": "string.quoted.double.agni",

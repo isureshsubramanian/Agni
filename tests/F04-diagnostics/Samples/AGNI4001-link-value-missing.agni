@@ -1,0 +1,13 @@
+// Shows one item.
+get "/items/{id}" access signed_in
+fn get_item(id: Int) -> Text {
+    return "item {id}"
+}
+
+fn place() -> SitePath {
+    return link get_item()
+}
+
+fn main() {
+    print("hi")
+}

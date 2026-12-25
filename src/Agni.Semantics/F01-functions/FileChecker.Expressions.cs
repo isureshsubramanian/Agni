@@ -115,6 +115,8 @@ internal sealed partial class FileChecker
                 return CheckWithValue(expression, expected);
             case SyntaxKind.TransactionExpression:
                 return CheckTransaction(expression);
+            case SyntaxKind.LinkExpression:
+                return CheckLink(expression);
             default:
                 return AgniType.Error;
         }
@@ -770,7 +772,7 @@ internal sealed partial class FileChecker
             return CheckConstruction(call, callee, maker, arguments, argumentList, expected);
         }
 
-        if (ReportDatabaseTypeMade(token, arguments) || ReportJsonTypeMade(token, arguments) || ReportSettingsErrorMade(token, arguments))
+        if (ReportDatabaseTypeMade(token, arguments) || ReportJsonTypeMade(token, arguments) || ReportSettingsErrorMade(token, arguments) || ReportFrameworkValueMade(token, arguments))
         {
             return AgniType.Error;
         }
@@ -1179,6 +1181,11 @@ internal sealed partial class FileChecker
         if (CheckKeeperCallOutsideWith(call, receiver, nameToken, arguments, known) is { } refused)
         {
             return refused;
+        }
+
+        if (ReferenceEquals(known, BuiltInTypes.Files))
+        {
+            return CheckFileCall(call, nameToken, arguments);
         }
 
         if (known.Kind == TypeKind.Database)

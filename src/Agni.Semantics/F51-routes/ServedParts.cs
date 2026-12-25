@@ -14,7 +14,7 @@ internal static class ServedParts
 
         foreach ((CheckedFile file, CheckedRoute route) in routes)
         {
-            foreach (RouteInput input in route.Inputs.Where(static input => input.Source == WebInputSource.Service))
+            foreach (RouteInput input in route.Inputs.Where(static input => input.Source == WebInputSource.Service && input.Key != FileFunctions.FilesKey))
             {
                 bool given = input.Key == WebSiteNames.SettingsKey ? serve.Settings is not null : serve.GivesDatabase;
                 if (!given)

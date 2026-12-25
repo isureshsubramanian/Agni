@@ -38,6 +38,11 @@ internal sealed partial class FileChecker
             return RouteAnswer.None;
         }
 
+        if (FileAnswer(type) is { } fileAnswer)
+        {
+            return fileAnswer;
+        }
+
         bool created = WebSiteNames.IsCreated(type);
         AgniType written = created ? type.Data!.Cases[0].Fields[0].Type : type;
         string what = created ? $"The body of {type}" : $"'{function.Name}' gives back {type}, which";

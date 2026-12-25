@@ -110,6 +110,7 @@ async fn main() {
 | `Text` | 200 with the text as it is, `Content-Type: text/plain; charset=utf-8`, also as the `Ok` of a `Result`; a `Text` inside a record or a list stays JSON |
 | `Created<T>` | `Created(body: item, at: "/items/9")`: 201 with the body and `Location: /items/9` |
 | `Nothing` | 204 with no body |
+| `Redirect`, `RedirectOut`, `Download` | 303 inside the site, 303 to a site in `calls`, or a kept file as an attachment ([files](#files-links-and-redirects)) |
 | `Result<T, Problem>` | `Ok` as above; `Err` the status and text of its case, in the same form; the fields of the case go to the log under the request number. Every case needs a status (`AGNI3936`) |
 
 - Every answer carries `X-Content-Type-Options: nosniff`, so a browser never takes a plain text for a page.
@@ -332,3 +333,96 @@ calls = "https://rates.example.com, https://mail.example.com"
   work that follows the answer into a function that takes the answer, and test that function.
 - **Own names:** a program's own `web_get` or `CallError` wins; with an own `CallError`, the
   built-in calls are `AGNI3972`.
+
+## Files, links and redirects
+
+A `[web]` program serves the files of a folder beside `agni.toml`, links to its own routes and
+files, sends visitors on, and keeps, sends and removes uploaded pictures.
+
+```agni
+choice PhotoError {
+    Refused(problem: FileError) from FileError status 422 "The picture was not kept"
+}
+
+static "site" at "/app" access public
+
+// Shows one item.
+get "/items/{id}" access public
+fn get_item(id: Int) -> Text {
+    return "item {id}"
+}
+
+// Sends the visitor to one item.
+post "/go/{id}" access public
+fn go(id: Int) -> Redirect {
+    return Redirect(to: link get_item(id: id))
+}
+
+// Keeps a picture of an item.
+post "/items/{id}/photo" access signed_in with body: 2_000_000
+async fn add_photo(id: Int, photo: Upload, files: Files) -> Result<FilePath, PhotoError> {
+    return Ok(await files.keep(photo, kinds: [Jpeg, Png])?)
+}
+
+// Sends a kept picture.
+get "/photos/{name}" access signed_in
+fn send_photo(name: FilePath) -> Download {
+    return Download(file: name, shown_as: "item-5")
+}
+```
+
+- **Static files:** `static "site" at "/app" access public` serves the folder `site` beside
+  `agni.toml` at `/app`; `access` takes `public`, `signed_in` or roles, as a route does, never a key.
+  The folder is relative, in pieces of ASCII letters, digits and `-_.~` (`AGNI4004`), and must exist
+  (`AGNI4005`). The build lists every file with its length, kind and SHA-256; only these are served,
+  by exact address, so nothing a visitor sends becomes a file path: `..`, `%2e`, `\`, `//`, drive
+  letters, `:`, null characters, long names and look-alike letters find nothing. Hidden entries
+  (starting with `.`), links, pictures kept by `files.keep` and other names than ASCII letters,
+  digits and `-_.~` are left out, and the build says which (`AGNI4006`, a warning). A folder of more
+  than 10,000 files or 100 MB does not compile (`AGNI4005`). A file
+  address that a route or another static line also takes does not compile (`AGNI4007`). A static
+  line stands only in a `[web]` program (`AGNI4008`). The build copies the listed files
+  into `<program>.files` beside the program, so the built folder can be copied to another place or
+  machine; copy it whole.
+- **Served as built:** every piece is checked against the build just before it is sent; a copy changed or
+  exchanged for a link after the build is not served (404, or the answer ends early when a later
+  piece of a large file changed) and the log says why. Answers
+  carry the usual safety headers, a script rule, `ETag` and `Cache-Control: no-cache` (`private` for
+  files that need a person). `GET` and `HEAD` work, `If-None-Match` gives 304, and one `Range`
+  gives 206 (or 416 past the end); several ranges at once get the whole file.
+- **A person approves** `access public` on a static line like a public route, in the same step:
+  `agni contracts main.agni --approve`; it is kept under `openToEverybody` as kind `public files`
+  with the address and the folder (`AGNI3895`).
+- **Links:** `link get_item(id: 5)` is the `SitePath` of a route: every `{name}` of the address is
+  given by name, with the parameter's type, and `?name={name}` values may be left out when the
+  parameter is `T?` (`AGNI4001`). A link to a function without a route line does not compile
+  (`AGNI4000`). Values are encoded, so `/ ? # &` and spaces stay data; a value that makes a piece
+  empty, `.` or `..` stops the program. A changed address changes every link. `link "/app/thanks.html"`
+  is the address of a file that a static line serves; a missing file does not compile (`AGNI4002`).
+  `link` is a word only there and stays free as a name.
+- **Redirects:** `Redirect(to: link ...)` answers 303 with `Location` inside the site, and takes
+  only a `SitePath`, never written text (`AGNI4003`). `RedirectOut(to: web"https://help.example.com/shop")`
+  answers 303 to another site, which must be in `calls` (`AGNI3963`). Both may stand in `Ok(...)`.
+- **Uploads:** `photo: Upload` is the body of a `post` or `put` route that states `with body:`, the
+  only body of the route (`AGNI4009`). The body is the picture itself, sent as `image/...`; it is
+  saved to a file while it arrives and removed at the end of the request, also when the visitor
+  leaves. `photo.shown_name` is the visitor's file name without folders or control letters, for
+  showing only; it is never a path. A program never makes an `Upload` or `Files` (`AGNI4010`).
+- **Kept files:** `files: Files` is handed in by the framework, from the folder in `WEB_FILES`; a
+  program that asks for it does not start without that setting. `await files.keep(photo, kinds: [Jpeg, Png])`
+  gives `Result<FilePath, FileError>` (`AGNI4011` for other kinds or forms). It checks the picture,
+  writes it again without metadata or anything after its end, and keeps it under a new random name
+  with the extension of its checked kind. A file stays kept when the request
+  fails later, also when a database transaction is taken back; remove it in that case.
+  `files.remove(path)` deletes a kept file; a name the
+  store never made is left alone. Both have the label `writes files`.
+- **`FileError`** is a built-in choice, handled with `match` or a `from FileError` case:
+  `TooLarge` (more than 10 MB), `WrongKind` (not a sound JPEG or PNG, or not one of `kinds`) and
+  `NotStored` (the folder could not take it). With an own `FileError`, `keep` is `AGNI4012`.
+- **Downloads:** `Download(file: path, shown_as: "item-5")` sends a kept file in pieces of 16 KB as
+  an attachment named `item-5.png`, with `nosniff`; it may stand in `Ok(...)`. A file that is not
+  in the store is an unexpected failure (500). A function that answers one has the label
+  `reads files`.
+- **Tests and the interpreter:** `agni test` never touches the files folder: `keep` and `remove`
+  stop a test with a message. The reference interpreter computes links and checks values, and ends
+  with a clear limit where a file would be touched.

@@ -26,6 +26,8 @@ internal sealed partial class FunctionLowerer
         {
             case SyntaxKind.ParenthesizedExpression:
                 return Compute(Expression(expression), into);
+            case SyntaxKind.LinkExpression:
+                return LowerLink(expression, into);
             case SyntaxKind.LiteralExpression or SyntaxKind.TextExpression when WebAddressReader.IsWebAddress(expression):
                 return LowerWebAddress(expression, into);
             case SyntaxKind.LiteralExpression when _file.TypeOf(expression) == AgniType.Byte:
@@ -258,6 +260,11 @@ internal sealed partial class FunctionLowerer
         if (_file.SettingsCalls.TryGetValue(call, out SettingsCall? settings))
         {
             return LowerSettings(call, settings);
+        }
+
+        if (LowerFileCall(call, into) is { } fileCall)
+        {
+            return fileCall;
         }
 
         var syntax = new CallSyntax(call);

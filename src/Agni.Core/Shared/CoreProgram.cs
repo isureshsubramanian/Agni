@@ -104,6 +104,8 @@ public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> 
 
     public IReadOnlyList<CoreRoute> Routes { get; init; } = [];
 
+    public IReadOnlyList<CoreStaticLine> StaticFiles { get; init; } = [];
+
     public bool Serves { get; init; }
 
     public IReadOnlyList<CoreDataType> DataTypes { get; init; } = [];

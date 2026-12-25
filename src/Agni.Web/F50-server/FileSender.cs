@@ -14,7 +14,10 @@ internal static class FileSender
 
     public static TimeSpan TotalFor(long length) => LeastTotal + TimeSpan.FromSeconds((double)length / SlowestAverageBytesPerSecond);
 
-    public static async Task SendAsync(FileStream file, long length, Stream answer, RequestTime time, TimeProvider clock)
+    public static Task SendAsync(FileStream file, long length, Stream answer, RequestTime time, TimeProvider clock) =>
+        SendAsync(file.ReadAsync, length, answer, time, clock);
+
+    public static async Task SendAsync(Func<Memory<byte>, CancellationToken, ValueTask<int>> read, long length, Stream answer, RequestTime time, TimeProvider clock)
     {
         TimeSpan total = TotalFor(length);
         long began = clock.GetTimestamp();
@@ -25,7 +28,7 @@ internal static class FileSender
             long left = length;
             while (left > 0)
             {
-                int count = await file.ReadAsync(buffer.AsMemory(0, (int)Math.Min(PartSize, left)), time.Token).ConfigureAwait(false);
+                int count = await read(buffer.AsMemory(0, (int)Math.Min(PartSize, left)), time.Token).ConfigureAwait(false);
                 if (count == 0)
                 {
                     throw new EndOfStreamException("The file became shorter while it was sent.");

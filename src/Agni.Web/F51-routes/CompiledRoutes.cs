@@ -11,7 +11,7 @@ internal static class CompiledRoutes
     {
         string[] query = [.. route.QueryNames];
         string address = route.Address + (query.Length == 0 ? string.Empty : "?" + string.Join('&', query));
-        BodyKind body = route.Body switch
+        BodyKind body = route.Inputs.Any(static input => input.Source == WebInputSource.Upload) ? BodyKind.File : route.Body switch
         {
             WebInputSource.Json => BodyKind.Json,
             WebInputSource.Form => BodyKind.Form,
@@ -29,7 +29,7 @@ internal static class CompiledRoutes
         _ => new RouteInput(input.Name, InputPlace.Body, new ValueShape(ValueKind.Text, Record: new Dictionary<string, ValueShape>())),
     };
 
-    private static AccessRule Access(IReadOnlyList<WebAccess> access) => new(
+    internal static AccessRule Access(IReadOnlyList<WebAccess> access) => new(
         Public: access.Any(static rule => rule.Kind == WebAccessKind.Public),
         SignedIn: access.Any(static rule => rule.Kind == WebAccessKind.SignedIn),
         Roles: [.. access.Where(static rule => rule.Kind == WebAccessKind.Role).Select(static rule => rule.Case)],

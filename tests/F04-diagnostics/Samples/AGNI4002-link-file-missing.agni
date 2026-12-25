@@ -1,0 +1,9 @@
+static "site" at "/app" access signed_in
+
+fn place() -> SitePath {
+    return link "/app/gone.html"
+}
+
+fn main() {
+    print("hi")
+}

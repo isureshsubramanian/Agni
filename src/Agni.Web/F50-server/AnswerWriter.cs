@@ -74,6 +74,12 @@ internal static class AnswerWriter
 
     public static async Task WriteFileAsync(HttpContext context, StaticFile file, bool head, RequestTime time, TimeProvider clock)
     {
+        if (file.Length is not null)
+        {
+            await StaticFileWriter.WriteAsync(context, file, head, time, clock).ConfigureAwait(false);
+            return;
+        }
+
         var content = new FileStream(file.FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 0, FileOptions.Asynchronous | FileOptions.SequentialScan);
         await using ConfiguredAsyncDisposable closing = content.ConfigureAwait(false);
         long length = content.Length;

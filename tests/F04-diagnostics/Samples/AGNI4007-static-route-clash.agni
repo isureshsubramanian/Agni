@@ -1,0 +1,11 @@
+static "site" at "/app" access signed_in
+
+// Shows the thanks page.
+get "/app/thanks.html" access signed_in
+fn thanks() -> Text {
+    return "thanks"
+}
+
+fn main() {
+    print("hi")
+}

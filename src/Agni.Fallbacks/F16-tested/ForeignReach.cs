@@ -13,6 +13,8 @@ internal sealed class ForeignReach
 
     public const string WebCallReason = "it calls another site with web_get, web_post, web_put or web_delete, directly or through another function, so each run may answer differently";
 
+    public const string FilesReason = "it keeps or removes a file in the files folder with files.keep or files.remove, directly or through another function, so each run may find the folder different";
+
     public const string SettingsReason = "it reads the machine's settings with read_settings(), directly or through another function, so each machine may answer differently";
 
     private readonly Dictionary<string, string> _causes = new(StringComparer.Ordinal);
@@ -317,6 +319,9 @@ internal sealed class ForeignReach
                 return true;
             case CorePrimitive { Operation: CoreOperation.WebCall }:
                 uses.Cause = WebCallReason;
+                return true;
+            case CorePrimitive { Operation: CoreOperation.FilesKeep or CoreOperation.FilesRemove }:
+                uses.Cause = FilesReason;
                 return true;
             case CorePrimitive primitive:
                 PushAll(waiting, primitive.Arguments);

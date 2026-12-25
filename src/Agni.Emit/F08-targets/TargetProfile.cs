@@ -30,12 +30,20 @@ public sealed class TargetProfile
 
     public IReadOnlyList<string> WebCalls { get; }
 
-    public TargetProfile WithWeb() => IsWeb ? this : new TargetProfile(Moniker, Major, Capabilities, isWeb: true, WebCalls);
+    public TargetProfile WithWeb() => IsWeb ? this : new TargetProfile(Moniker, Major, Capabilities, isWeb: true, WebCalls) { SiteFolder = SiteFolder };
 
     public TargetProfile WithWeb(IEnumerable<string> calls)
     {
         ArgumentNullException.ThrowIfNull(calls);
-        return new TargetProfile(Moniker, Major, Capabilities, isWeb: true, [.. calls]);
+        return new TargetProfile(Moniker, Major, Capabilities, isWeb: true, [.. calls]) { SiteFolder = SiteFolder };
+    }
+
+    public string? SiteFolder { get; private init; }
+
+    public TargetProfile WithSiteFolder(string folder)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        return new TargetProfile(Moniker, Major, Capabilities, IsWeb, WebCalls) { SiteFolder = Path.GetFullPath(folder) };
     }
 
     public string FrameworkName { get; } = "Microsoft.NETCore.App";

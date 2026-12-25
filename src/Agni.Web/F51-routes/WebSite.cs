@@ -37,7 +37,7 @@ public static class WebSite
         IReadOnlyList<WebRoute> routes = entry is null ? [] : Routes(entry, database, settings);
         Func<long, WebCall, Task> answer = entry is null ? NothingToAnswer : Method(entry, "Answer").CreateDelegate<Func<long, WebCall, Task>>();
         await using var log = new WebLog(logTo, new WebRoutes(routes.Select(static route => route.PathTemplate).Concat(HealthAnswers.Addresses)));
-        WebServerSettings used = site(new WebLogLines(log));
+        WebServerSettings used = StaticSite.Prepare(site(new WebLogLines(log)), routes, entry is null ? [] : StaticSite.FilesOf(entry));
         KeepThreadsReady(used.PerVisitor);
         await using (var server = new WebServer(routes, answer, used) { Health = HealthAnswers.For(database, used.Log, used.Clock) })
         {
@@ -96,9 +96,9 @@ public static class WebSite
         (address.IsLoopback && names.Contains(ThisComputerName, StringComparer.Ordinal) ? new UriBuilder(address) { Host = ThisComputerName }.Uri : address)
         .GetLeftPart(UriPartial.Authority);
 
-    private static WebServerSettings SettingsOrStop(IRequestLog log, SourceLocation location)
+    private static WebServerSettings SettingsOrStop(IRequestLog log, bool needsFiles, SourceLocation location)
     {
-        WebSettingsReport report = WebSettings.Read(log, []);
+        WebSettingsReport report = WebSettings.Read(log, [], SettingsSteps.Value, needsFiles);
         if (!report.IsGood)
         {
             SettingsSteps.Stop(report.ToString(), location);
@@ -126,7 +126,8 @@ public static class WebSite
 
         try
         {
-            await ServeAsync(entry, database, settings, log => SettingsOrStop(log, location), Console.Out, Console.OpenStandardError(), stopped.Task, CancellationToken.None).ConfigureAwait(false);
+            bool needsFiles = StaticSite.NeedsFiles(entry);
+            await ServeAsync(entry, database, settings, log => SettingsOrStop(log, needsFiles, location), Console.Out, Console.OpenStandardError(), stopped.Task, CancellationToken.None).ConfigureAwait(false);
         }
         catch (ListenRefusedException refused)
         {

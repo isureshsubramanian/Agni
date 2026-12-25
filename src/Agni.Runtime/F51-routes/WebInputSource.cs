@@ -13,4 +13,6 @@ public enum WebInputSource
     Form,
 
     Service,
+
+    Upload,
 }

@@ -2,7 +2,7 @@ using System.Net;
 
 namespace Agni.Web;
 
-public sealed class WebServerSettings
+public sealed partial class WebServerSettings
 {
     public required IReadOnlyList<string> SiteNames { get; init; }
 
@@ -37,6 +37,8 @@ public sealed class WebServerSettings
     public IWhoIsAsking WhoIsAsking { get; init; } = NobodyIsAsking.Instance;
 
     public string UploadFolder { get; init; } = Path.GetTempPath();
+
+    public string? FilesFolder { get; init; }
 
     internal List<string> Problems()
     {

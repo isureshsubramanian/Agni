@@ -60,6 +60,8 @@ public static class OpenApprovals
         ArgumentNullException.ThrowIfNull(approval);
         return approval.Kind == OpenKind.SharedTable
             ? $"added {approval.Kind.Name} {approval.Subject}, whose every row every caller of the routes reaches, approved by {approval.ApprovedBy}"
+            : approval.Kind == OpenKind.PublicFiles
+            ? $"added {approval.Kind.Name} {approval.Subject} that everybody can read, from the folder {approval.Function}, approved by {approval.ApprovedBy}"
             : $"added {approval.Kind.Name} {approval.Subject} that everybody can call, answered by {approval.Function}, approved by {approval.ApprovedBy}";
     }
 
@@ -69,14 +71,15 @@ public static class OpenApprovals
         string program = approval.Program.Length == 0 ? string.Empty : $" of the program {approval.Program}";
         return approval.Kind == OpenKind.SharedTable
             ? $"removed {approval.Kind.Name} {approval.Subject}{program}: no shared line of this file names it any more, so its approval is removed"
-            : $"removed {approval.Kind.Name} {approval.Subject}{program} answered by {approval.Function}: "
-                + "no public route of this file matches it any more, so its approval is removed";
+            : $"removed {approval.Kind.Name} {approval.Subject}{program} {(approval.Kind == OpenKind.PublicFiles ? "from the folder" : "answered by")} {approval.Function}: "
+                + "nothing public of this file matches it any more, so its approval is removed";
     }
 
     public static string Shown(OpenApproval approval)
     {
         ArgumentNullException.ThrowIfNull(approval);
-        return approval.Kind == OpenKind.SharedTable ? $"shared \"{approval.Subject}\"" : $"{approval.Subject}, answered by {approval.Function}";
+        return approval.Kind == OpenKind.SharedTable ? $"shared \"{approval.Subject}\""
+            : $"{approval.Subject}, {(approval.Kind == OpenKind.PublicFiles ? "from the folder" : "answered by")} {approval.Function}";
     }
 
     internal static IReadOnlyList<OpenApproval> Read(JsonElement root, List<string> problems)
@@ -162,7 +165,9 @@ public static class OpenApprovals
 
         if (!kind.IsValidSubject(subject))
         {
-            problems.Add(kind.NeedsFunction
+            problems.Add(kind == OpenKind.PublicFiles
+                ? $"the {kind.Name} entry '{DatabaseSheet.Shown(subject)}' in \"{Field}\" is not an address such as /app"
+                : kind.NeedsFunction
                 ? $"the {kind.Name} entry '{subject}' in \"{Field}\" is not a method and an address shape such as GET /items/{{}}"
                 : $"the {kind.Name} entry '{DatabaseSheet.Shown(subject)}' in \"{Field}\" is not a table name of lower-case letters, digits and _");
             return null;

@@ -3,14 +3,15 @@ namespace Agni.Semantics;
 public static class FunctionLabelNames
 {
     public static IReadOnlyList<FunctionLabels> Each { get; } =
-        [FunctionLabels.ReadsDatabase, FunctionLabels.ChangesDatabase, FunctionLabels.Network, FunctionLabels.Files, FunctionLabels.OtherDotNet];
+        [FunctionLabels.ReadsDatabase, FunctionLabels.ChangesDatabase, FunctionLabels.Network, FunctionLabels.ReadsFiles, FunctionLabels.WritesFiles, FunctionLabels.OtherDotNet];
 
     public static string Name(FunctionLabels label) => label switch
     {
         FunctionLabels.ReadsDatabase => "reads database",
         FunctionLabels.ChangesDatabase => "changes database",
         FunctionLabels.Network => "network",
-        FunctionLabels.Files => "files",
+        FunctionLabels.ReadsFiles => "reads files",
+        FunctionLabels.WritesFiles => "writes files",
         FunctionLabels.OtherDotNet => "other .NET code",
         _ => throw new ArgumentOutOfRangeException(nameof(label), "Only a single label has a name."),
     };
@@ -51,7 +52,8 @@ public static class FunctionLabelNames
         FunctionLabels.ReadsDatabase => "reads the database",
         FunctionLabels.ChangesDatabase => "changes the database",
         FunctionLabels.Network => "uses the network",
-        FunctionLabels.Files => "uses files",
+        FunctionLabels.ReadsFiles => "reads files",
+        FunctionLabels.WritesFiles => "writes files",
         FunctionLabels.OtherDotNet => "runs other .NET code",
         _ => throw new ArgumentOutOfRangeException(nameof(label), "Only a single label has a verb."),
     };

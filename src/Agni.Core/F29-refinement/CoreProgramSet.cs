@@ -176,6 +176,7 @@ public static partial class CoreLowering
         var implementations = new Dictionary<(string Record, string Interface, string Member), string>();
         var ranges = new List<CoreRangeType>();
         var routes = new List<CoreRoute>();
+        var statics = new List<CoreStaticLine>();
         var sources = new Dictionary<string, SourceFile>(StringComparer.Ordinal);
         var owners = new Dictionary<string, string>(StringComparer.Ordinal);
         var refinements = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -291,6 +292,7 @@ public static partial class CoreLowering
             if (!position.IsPackage && !ProofCode.IsProofFile(file.Tree.File.Path))
             {
                 routes.AddRange(lowered.Routes.Select(route => route with { Span = relocate.At(route.Span) }));
+                statics.AddRange(lowered.StaticFiles.Select(line => line with { Span = relocate.At(line.Span) }));
             }
 
             if (file.Main is { } entry && !ProofCode.IsProofFile(file.Tree.File.Path))
@@ -315,6 +317,7 @@ public static partial class CoreLowering
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
             Lemmas = lemmas,
             Routes = Numbered(routes),
+            StaticFiles = statics,
             Serves = program.Files.Values.Any(static file => file.Serve is not null),
             Handlers = [.. routes.Select(static route => route.Function)],
             Modules = new CoreProgramSet(sources, owners, main, positions, refinements),

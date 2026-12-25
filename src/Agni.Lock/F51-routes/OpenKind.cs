@@ -16,7 +16,9 @@ public sealed class OpenKind
 
     public static OpenKind SharedTable { get; } = new("shared table", "table", needsFunction: false, SharedLines.IsTableName);
 
-    public static IReadOnlyList<OpenKind> All { get; } = [PublicRoute, SharedTable];
+    public static OpenKind PublicFiles { get; } = new("public files", "files", needsFunction: true, StaticShape.IsValid);
+
+    public static IReadOnlyList<OpenKind> All { get; } = [PublicRoute, SharedTable, PublicFiles];
 
     public string Name { get; }
 

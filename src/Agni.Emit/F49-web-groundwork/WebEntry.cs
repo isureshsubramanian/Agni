@@ -45,7 +45,7 @@ internal static partial class WebEntry
     public static void Write(CodeGenContext context, ProgramWriter writer, ClassWriter main)
     {
         CoreProgram program = context.Program;
-        if (program.Handlers.Count == 0)
+        if (program.Handlers.Count == 0 && program.StaticFiles.Count == 0)
         {
             return;
         }

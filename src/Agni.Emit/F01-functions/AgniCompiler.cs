@@ -139,6 +139,7 @@ public static class AgniCompiler
         CheckedProgram program = await LoadWithBindingsAsync(entry, profile, dotnetRoot, libraries, contracts, sources, databaseSettings, cancellationToken).ConfigureAwait(false);
         RouteRules.Check(program, profile.IsWeb);
         WebCallRules.Check(program, profile.IsWeb, profile.WebCalls);
+        FileRouteRules.Check(program, profile.SiteFolder, cancellationToken);
         return program;
     }
 
@@ -317,6 +318,11 @@ public static class AgniCompiler
             }
 
             await WebLibraries.CopyAsync(profile, staging, cancellationToken).ConfigureAwait(false);
+            if (await StaticFileCopies.WriteAsync(program, staging, staged.ProgramPath, cancellationToken).ConfigureAwait(false) is { } changed)
+            {
+                return Refused(diagnostics, [changed]);
+            }
+
             await PackageLibraries.CopyRuntimeAsync(publicationFolder, staging, staged.ProgramPath, profile, libraries, cancellationToken).ConfigureAwait(false);
             if (options.WriteSidecarAsync is { } writeSidecar)
             {
@@ -324,6 +330,7 @@ public static class AgniCompiler
             }
 
             OutputFiles.Commit(staging, publicationFolder, libraries.PortableRuntime.Count == 0 ? PackageRuntime.ManifestName(staged.ProgramPath) : null);
+            StaticFileCopies.RemoveOld(program, publicationFolder, staged.ProgramPath);
             var files = new ProgramFiles(
                 Path.Combine(outputFolder, Path.GetFileName(staged.ProgramPath)),
                 Path.Combine(outputFolder, Path.GetFileName(staged.PdbPath)),

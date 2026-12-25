@@ -14,13 +14,15 @@ public sealed class WebCallParts
 
     public IReadOnlyDictionary<SyntaxNode, WebCallUse> Calls => CallUses;
 
+    public FileRouteParts Files { get; } = new();
+
     public bool IsWritten(SyntaxNode node) => Written.Contains(node);
 
     internal IEnumerable<AgniType> TypesInUse(IReadOnlyCollection<AgniType> known)
     {
         if (CallUses.Count == 0)
         {
-            return [];
+            return Files.TypesInUse(known);
         }
 
         var types = new List<AgniType> { BuiltInTypes.CallError, BuiltInTypes.JsonError, BuiltInTypes.JsonProblem };
@@ -41,6 +43,6 @@ public sealed class WebCallParts
             }
         }
 
-        return [.. types, .. JsonTypes.MadeWhileReading(reads, known)];
+        return [.. types, .. JsonTypes.MadeWhileReading(reads, known), .. Files.TypesInUse(known)];
     }
 }

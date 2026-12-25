@@ -1,0 +1,5 @@
+static "site" at "/app" access public
+
+async fn main() {
+    await serve()
+}

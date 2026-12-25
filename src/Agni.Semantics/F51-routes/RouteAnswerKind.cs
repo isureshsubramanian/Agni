@@ -11,4 +11,10 @@ public enum RouteAnswerKind
     Result,
 
     Text,
+
+    Redirect,
+
+    RedirectOut,
+
+    Download,
 }

@@ -22,6 +22,11 @@ internal sealed partial class FunctionLowerer
             return LowerWebCall(expression, Unwrap(operand), web, into);
         }
 
+        if (_file.WebCalls.Files.Calls.TryGetValue(Unwrap(operand), out FileCallUse? kept) && ReferenceEquals(kept.Function, FileFunctions.Keep))
+        {
+            return LowerKeep(expression, Unwrap(operand), kept, into);
+        }
+
         if (Unwrap(operand) is { Kind: SyntaxKind.TransactionExpression } transaction)
         {
             return LowerTransaction(transaction, into);

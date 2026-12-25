@@ -10,7 +10,7 @@ internal static class RouteTableWriter
     public static void Write(CodeGenContext context, ClassWriter type)
     {
         CoreProgram program = context.Program;
-        if (program.Routes.Count == 0)
+        if (program.Routes.Count == 0 && program.StaticFiles.Count == 0)
         {
             return;
         }
@@ -18,6 +18,7 @@ internal static class RouteTableWriter
         MethodWriter routes = type.DefineMethod(MethodName, ClrType.AgniText, []);
         routes.LoadText(Text(program));
         routes.Return();
+        StaticTableWriter.Write(program, type);
     }
 
     public static string Text(CoreProgram program)

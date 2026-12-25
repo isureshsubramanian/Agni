@@ -209,7 +209,14 @@ GOES_ON_BEFORE = "else" | "{" | "." | "requires" | "ensures" | "invariant" | "de
 file          = [ refines_line NL ] { use_line NL } { item NL } ;
 refines_line  = "refines" NAME ;
 use_line      = "use" ( NAME | "package" TEXT ) ;  (* A package name is plain text without interpolation. *)
-item          = function | lemma | test | foreign | record | choice | range_type | keeper | interface_decl | table_line ;
+item          = function | lemma | test | foreign | record | choice | range_type | keeper | interface_decl | table_line | static_line ;
+
+(* static "site" at "/app" access public serves the files of the folder site beside agni.toml at
+   /app, from the list made when the program is built. It stands at the start of a line at the top
+   level of a program whose agni.toml has [web]. The folder is pieces of A .. Z, a .. z, 0 .. 9,
+   - _ . ~ split by /; the address is fixed words only. static and at are ordinary NAMEs everywhere
+   else. *)
+static_line   = "static" TEXT "at" TEXT "access" callers ;
 
 (* owned "orders.customer_id" says that a row of orders belongs to the person whose number is in
    customer_id; shared "item" says that every caller of a route reaches every row of item. A row of
@@ -388,9 +395,14 @@ access        = "." ( NAME | TYPENAME ) [ "(" [ arguments ] ")" ] ;
 (* await waits for the call right after it; a ? after the call applies to the waited value:
    await read(path)? is (await read(path))? . *)
 awaited       = "await" ( primary | transaction ) { access } { "?" { access } } ;
-primary       = INT | FLOAT | TEXT | SQL | WEB | "true" | "false" | call | NAME | TYPENAME | "(" expr ")" | if | match
+primary       = INT | FLOAT | TEXT | SQL | WEB | "true" | "false" | link | call | NAME | TYPENAME | "(" expr ")" | if | match
               | map | list | "result" | "old" "(" expr ")" | "value" | fn_value | quantifier
               | parallel | parallel_for | with ;
+
+(* link get_item(id: 5) is the SitePath of a route function, with each value of its address named;
+   link "/app/thanks.html" is the SitePath of a file that a static line serves. link is an ordinary
+   NAME everywhere else. *)
+link          = "link" ( TEXT | NAME [ "." NAME ] "(" [ arguments ] ")" ) ;
 
 (* await transaction db { ... }? saves every change of its block together, or none of them. db is a
    local or a parameter of type Database. transaction is not reserved: elsewhere it is a NAME. *)
