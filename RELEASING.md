@@ -42,3 +42,25 @@ The workflow then:
 It runs no tests. Run the release tests on your own machines before tagging.
 
 A version can be published only once on nuget.org. If a release fails part-way, fix the cause and release under a new version (for example `v1.0.1`).
+
+## The editor extensions
+
+`.github/workflows/extensions.yml` builds the VS Code and the Visual Studio extension and publishes both to the Visual Studio Marketplace through Trusted Publishing, so no token is stored. It runs only when a tag starting with `extensions-` is pushed. Both extensions always have the same version.
+
+**One-time setup.** On https://marketplace.visualstudio.com/manage open the publisher, choose **Trusted Publishing → Create** and enter:
+
+- Policy name: `Agni extensions`
+- Provider: GitHub Actions
+- Repository owner: `isureshsubramanian`
+- Repository: `Agni`
+- Workflow: `extensions.yml`
+- Environment: leave empty
+
+**Each version:**
+
+1. set the new version in `integrations/vscode/package.json` and `package-lock.json`, and in `integrations/visualstudio/extension/source.extension.vsixmanifest`;
+2. add its notes as `## <version>` in `integrations/vscode/CHANGELOG.md` and as `### <version>` in `integrations/visualstudio/extension/overview.md`;
+3. run the tests of both extensions on your own machines; the workflow runs none;
+4. merge to `main`, then push the tag from there, for example `git tag extensions-0.1.3` and `git push origin extensions-0.1.3`.
+
+The workflow stops before publishing if the tag and the two versions differ, or if notes are missing. The two extensions are then published separately: if one fails, run only the failed job again. A version can be published only once.
