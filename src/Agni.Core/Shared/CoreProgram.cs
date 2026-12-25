@@ -18,6 +18,8 @@ public sealed record CoreLibraryFunction(string Package, string Version, string 
     public bool ThroughInterface { get; init; }
 
     public IReadOnlyList<string> UnprovedInterfaceEnsures { get; init; } = [];
+
+    public FunctionLabels? Labels { get; init; }
 }
 
 public sealed record CoreFunction(

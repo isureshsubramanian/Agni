@@ -27,7 +27,9 @@ internal static class ContractsCommand
         + "Use --seen <finding id> with --approve --by <name> after reading a finding; several ids go separated by commas, "
         + "and --seen all marks every open finding of the file except impossible requirements, which stay open. Agents never pass --clear. "
         + "The sheet also shows each database command in full, whether it reads or changes data, and the functions that use it; "
-        + "agni build, run and test refuse a new or changed database command until a person approves it, also when no approval file exists yet.";
+        + "agni build, run and test refuse a new or changed database command until a person approves it, also when no approval file exists yet. "
+        + "For every pub function the sheet says what it can touch, worked out from the code: reads database, changes database, network, files, "
+        + "other .NET code. A label that an approved function gains needs a person's approval; losing one does not.";
 
     public static string? UsageProblem(CommandLineInput input)
     {
@@ -540,6 +542,7 @@ internal static class ContractsCommand
                 || program.FindFunction(promise.Function)?.NameSpan.Start != promise.Promise.Span.Start + offset))],
         };
         ContractSheet sheet = SheetBuilder.Build(file.Tree, VerifyCommand.VerdictOf(localContracts), VerifyCommand.BoundsOf(localContracts), file, checkedProgram);
+        sheet = LabelSheet.WithLabels(sheet, program, source);
         return WithInherited(WithRefinement(WithBroken(sheet, localContracts), file, program, local), program, local, offset) with
         {
             LibraryAssumptions = LibraryAssumption.From(LibraryCalls.From(program, source)),

@@ -1,3 +1,5 @@
+using Agni.Semantics;
+
 namespace Agni.SpecQuality;
 
 public sealed record LibraryPromise(string Kind, string Text, Verdict Verdict)
@@ -7,7 +9,10 @@ public sealed record LibraryPromise(string Kind, string Text, Verdict Verdict)
     public string? Broken { get; init; }
 }
 
-public sealed record LibraryFunction(string Name, string Header, IReadOnlyList<string> Intent, IReadOnlyList<LibraryPromise> Promises, Verdict Verdict);
+public sealed record LibraryFunction(string Name, string Header, IReadOnlyList<string> Intent, IReadOnlyList<LibraryPromise> Promises, Verdict Verdict)
+{
+    public FunctionLabels? Labels { get; init; }
+}
 
 public sealed record LibraryType(string Kind, string Name, string Header, IReadOnlyList<string> Members)
 {

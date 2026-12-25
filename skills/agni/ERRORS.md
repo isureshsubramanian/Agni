@@ -650,7 +650,7 @@ A program that uses JSON on a .NET older than 11.0.1 does not start; install the
 | `AGNI3006` | A range rule depends on its own type. Express the rule using the underlying value and independent predicates. |
 | `AGNI3007` | Range type rules depend on one another in a cycle. Break the dependency between them. |
 | `AGNI3009` | A range rule calls a function that could stop. Use a total operation or helper in the rule. |
-| `AGNI3040` | An approved promise, example test, or description of a public function or public interface member changed. Restore a changed example test or ask a person to approve the file again with `contracts --approve`. |
+| `AGNI3040` | An approved promise, example test, or description of a public function or public interface member changed, or a public function can now touch more than was approved (such as `changes database`). Restore a changed example test or ask a person to approve the file again with `contracts --approve`. |
 | `AGNI3042` | An approved promise or example test is gone. Restore the test or ask a person to approve the file again with `contracts --approve`. |
 | `AGNI3043` | A verdict is weaker than the approved baseline. Restore the proof or have the change reviewed for approval. |
 | `AGNI3044` | The baseline does not approve the foreign binding. Review its signature and obtain approval. |

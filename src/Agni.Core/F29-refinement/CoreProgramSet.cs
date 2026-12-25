@@ -224,6 +224,7 @@ public static partial class CoreLowering
                             {
                                 ClrMember = imported.ClrMember,
                                 ThroughInterface = imported.ThroughInterface,
+                                Labels = imported.Labels,
                                 UnprovedInterfaceEnsures = [.. function.InheritedPromises
                                     .Where(p => p.Kind == CorePromiseKind.Ensures && !imported.ProvedEnsures.Contains(p.Text, StringComparer.Ordinal))
                                     .Select(static p => p.Text)],
@@ -272,6 +273,7 @@ public static partial class CoreLowering
                     libraryInterfaces[member] = new CoreLibraryFunction(package.Package, package.Version, string.Empty, owner, key,
                         [.. kept.Where(static p => p.Kind == CorePromiseKind.Ensures).Select(static p => p.Text)])
                     {
+                        Labels = InterfaceLabels(program, package, key),
                         UnprovedInterfaceEnsures = [.. contract.Where(p => p.Kind == CorePromiseKind.Ensures && !assumable.Contains(p.Text)).Select(static p => p.Text)],
                     };
                 }

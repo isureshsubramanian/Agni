@@ -50,7 +50,8 @@ internal static class LibraryVerification
             LibraryPackage packed = read.Package!;
             if (!string.Equals(packed.Id, used.Module.Package, StringComparison.OrdinalIgnoreCase)
                 || packed.Version != used.Module.Version
-                || !LibraryContracts.Write(packed.Contract).AsSpan().SequenceEqual(LibraryContracts.Write(used.Contract)))
+                || !LibraryContracts.Write(packed.Contract).AsSpan().SequenceEqual(LibraryContracts.Write(used.Contract))
+                || !LibraryLabels.Write(packed.Contract).AsSpan().SequenceEqual(LibraryLabels.Write(used.Contract)))
             {
                 problems.Add($"{DiagnosticCodes.LibraryPackageUnreadable.Code}: {label}: the package identity or its contract differs from the restored DLL.");
                 continue;
@@ -122,6 +123,8 @@ internal static class LibraryVerification
         CompareDeclarations(label, "type rule", Rules(recorded.TypeRules), Rules(actual.TypeRules), problems);
         CompareDeclarations(label, "keeper rule", Rules(recorded.KeeperRules), Rules(actual.KeeperRules), problems);
 
+        CompareDeclarations(label, LabelSheet.Field, Labels(recorded, recorded), Labels(actual, recorded), problems);
+
         if (recorded.ExternalInterfaces is not { } recordedInterfaces
             || actual.ExternalInterfaces is not { } actualInterfaces
             || !recordedInterfaces.Order(StringComparer.Ordinal).SequenceEqual(actualInterfaces.Order(StringComparer.Ordinal), StringComparer.Ordinal))
@@ -168,6 +171,12 @@ internal static class LibraryVerification
         contract.Functions.Select(static f => (f.Name, f.Header))
             .Concat(contract.Interfaces.SelectMany(static i => i.Members.Select(f => (i.Name + " member " + f.Name, f.Header))))
             .Concat(contract.Types.SelectMany(static t => t.Provides.Select(f => (t.Name + " provides " + f.Name, f.Header))));
+
+    private static IEnumerable<(string Name, string Text)> Labels(LibraryContract contract, LibraryContract recorded)
+    {
+        HashSet<string> known = LibraryLabels.Of(recorded).Where(static f => f.Labels is not null).Select(static f => f.Name).ToHashSet(StringComparer.Ordinal);
+        return LibraryLabels.Of(contract).Where(f => known.Contains(f.Name)).Select(static f => (f.Name, LabelSheet.Shown(f.Labels ?? FunctionLabels.Everything)));
+    }
 
     private static IEnumerable<(string Name, string Text)> Types(LibraryContract contract) =>
         contract.Types.Select(static t => (t.Name, JsonSerializer.Serialize(new { kind = t.Kind, header = t.Header, members = t.Members }, DeclarationText)));

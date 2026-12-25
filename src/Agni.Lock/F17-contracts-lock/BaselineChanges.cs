@@ -23,6 +23,7 @@ public static class BaselineChanges
         Entries(ApprovalLock.EntriesForComparison(sheet, old), old?.Functions ?? [], lines, lowerVerdictOutcome, interfaceMembers: false);
         Entries(sheet.Interfaces.SelectMany(iface => iface.Members), old?.InterfaceMembers ?? [], lines, lowerVerdictOutcome, interfaceMembers: true);
 
+        LabelApprovals.Describe(sheet, old, lines);
         TypeFacts(sheet, old, lines);
         KeeperRules(sheet, old, lines);
         if (old is not null)
