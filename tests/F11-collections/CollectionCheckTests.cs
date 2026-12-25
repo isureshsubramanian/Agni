@@ -32,20 +32,18 @@ internal static class CollectionCheckTests
                     Check.Equal(Severity.Note, note.Severity, "a note");
                     Check.True(!file.HasErrors, "a note is not an error");
                     Check.Equal("orders.push(3)", Underlined(note), "the changing line");
-                    Check.Contains("copies the list 'orders'", note.Message);
+                    Check.Contains("The list 'orders' may be copied here, once", note.Message);
                     Check.Contains("shared on line 3", note.Message);
                     Diagnostic map = Only(CheckBody("    var m = [\"a\": 1]\n    let saved = m\n    mut m.set(\"a\", 2)"), DiagnosticCodes.CollectionCopied);
-                    Check.Contains("copies the map 'm'", map.Message);
+                    Check.Contains("The map 'm' may be copied here, once", map.Message);
                     Only(CheckBody("    var xs = [1]\n    var ys = xs\n    mut ys.push(2)"), DiagnosticCodes.CollectionCopied);
-                    Only(CheckText("record Shop {\n    orders: List<Int>\n}\n\nfn main() {\n    var shop = Shop(orders: [])\n    mut shop.orders.push(1)\n}\n"), DiagnosticCodes.CollectionCopied);
                     Only(CheckBody("    var xs: List<Int> = []\n    for i in 0..3 {\n        mut xs.push(i)\n        let copy = xs\n    }"), DiagnosticCodes.CollectionCopied);
                 }),
-            ("a set kept in a record is called a set",
-                "record Basket {\n    seen: Set<Text>\n}\n\nfn main() {\n    var b = Basket(seen: Set([\"a\"]))\n    mut b.seen.add(\"b\")\n    print(\"{b}\")\n}\n",
+            ("a list, set or map kept in a record gives no note",
+                "record Basket {\n    seen: Set<Text>\n    items: List<Int>\n    prices: Map<Int, Int>\n\n    mut fn put(item: Int) {\n        mut items.push(item)\n    }\n}\n\nfn main() {\n    var b = Basket(seen: Set([\"a\"]), items: [], prices: [:])\n    let saved = b\n    mut b.seen.add(\"b\")\n    mut b.items.push(1)\n    mut b.prices.set(1, 2)\n    mut b.put(3)\n    print(\"{saved} {b}\")\n}\n",
                 static source =>
                 {
-                    Diagnostic note = Only(CheckText(source), DiagnosticCodes.CollectionCopied);
-                    Check.Contains("This line copies the set 'b.seen': a set kept inside a record", note.Message);
+                    Check.Equal(string.Empty, DiagnosticText.Format(CheckText(source).AllDiagnostics), "no note and no error");
                 }),
             ("a built-in property cannot be assigned",
                 "    var xs = [3]\n    xs.length = 4",

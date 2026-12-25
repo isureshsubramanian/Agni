@@ -64,7 +64,7 @@ internal static class PromiseSharingTests
                 static source =>
                 {
                     Diagnostic note = Only(CheckText(source), DiagnosticCodes.CollectionCopied);
-                    Check.Contains("copies the list 'late'", note.Message);
+                    Check.Contains("The list 'late' may be copied here, once", note.Message);
                     Check.Contains("shared on line 8", note.Message);
                 }),
         ];

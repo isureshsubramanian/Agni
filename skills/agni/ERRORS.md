@@ -140,7 +140,7 @@ A folder passed where a source file is expected is a usage error. For example,
 | `AGNI2900` | `[]` or `[:]` where its type is not known | write the type, as in `var names: List<Text> = []` or `Box<List<Int>>(item: [])` |
 | `AGNI2901` | the wrong types in `< >`: `Map<Text>`, `List`, `Int<Text>` | `List<Item>`, `Map<Key, Value>` |
 | `AGNI2902` | a call of a generic function where no argument tells a type parameter | pass an argument whose type names it |
-| `AGNI2903` | a note, not an error: this line copies a list, set or map that was shared | change it before sharing it, if the copy matters |
+| `AGNI2903` | a note, not an error: this line may copy a shared list or map, once | nothing to do, unless it is very large: then change it before sharing it |
 | `AGNI2904` | `for` over something that is not a range, a list or a set: `for c in 5` | loop over a range `0..n` or a list |
 | `AGNI2905` | an inline function reads or changes a `var`, `mut` or `owned` value around it | copy it into a `let` first, or pass it in as an argument |
 | `AGNI2906` | a generic function used as a value where its types are not known: `let f = same` | write the type: `let f: fn(Int) -> Int = same` |
