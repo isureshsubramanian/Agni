@@ -454,6 +454,8 @@ internal sealed partial class CoreMachine
                 return ApplyWebValue(primitive.Operation, a);
             case >= CoreOperation.WebAddressText and <= CoreOperation.WebAnswerBody:
                 return ApplyWebCall(primitive, a);
+            case >= CoreOperation.SiteLink and <= CoreOperation.FilesRead:
+                return ApplyFileRoute(primitive, a);
             case >= CoreOperation.SettingsValue and <= CoreOperation.SettingsCase:
                 return ApplySettings(primitive.Operation, a);
             case CoreOperation.WebServe:

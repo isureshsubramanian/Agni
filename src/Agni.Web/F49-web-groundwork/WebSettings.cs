@@ -15,7 +15,10 @@ public static class WebSettings
     public static WebSettingsReport Read(IRequestLog log, IEnumerable<string> programProblems) =>
         Read(log, programProblems, SettingsSteps.Value);
 
-    public static WebSettingsReport Read(IRequestLog log, IEnumerable<string> programProblems, Func<string, string?> environment)
+    public static WebSettingsReport Read(IRequestLog log, IEnumerable<string> programProblems, Func<string, string?> environment) =>
+        Read(log, programProblems, environment, needsFiles: false);
+
+    public static WebSettingsReport Read(IRequestLog log, IEnumerable<string> programProblems, Func<string, string?> environment, bool needsFiles)
     {
         ArgumentNullException.ThrowIfNull(log);
         ArgumentNullException.ThrowIfNull(programProblems);
@@ -32,6 +35,10 @@ public static class WebSettings
         (X509Certificate2? certificate, X509Certificate2Collection chain) =
             Certificate(Raw(WebSettingNames.Certificate), Raw(WebSettingNames.CertificateKey), outside && namedProxies.Length == 0, Report);
         string? folder = Folder(Raw(WebSettingNames.Files), Report);
+        if (needsFiles && Raw(WebSettingNames.Files).Length == 0)
+        {
+            Report(WebSettingNames.Files, SettingsKinds.Missing + ", and it is needed because a route of this program asks for files: Files");
+        }
 
         List<string> problems = [.. programProblems, .. found.OrderBy(static f => Array.IndexOf(Order, f.Name)).Select(static f => f.Line)];
         if (problems.Count > 0)
@@ -53,6 +60,7 @@ public static class WebSettings
             Proxies = proxies,
             Endpoints = [.. endpoints.Select(endpoint => new WebEndpoint(endpoint, certificate) { Chain = chain })],
             UploadFolder = folder ?? Path.GetTempPath(),
+            FilesFolder = folder,
         };
         return new WebSettingsReport(settings, problems);
     }

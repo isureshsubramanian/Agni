@@ -1,0 +1,94 @@
+pub type ItemId = Int where value >= 1 and value <= 1000
+
+choice Sort {
+    Newest
+    Cheapest
+}
+
+choice PhotoError {
+    Refused(problem: FileError) from FileError status 422 "The picture was not kept"
+}
+
+static "site" at "/app" access public
+
+static "private" at "/staff" access signed_in
+
+// Shows one item.
+get "/items/{id}" access public
+fn get_item(id: ItemId) -> Text {
+    return "item {id}"
+}
+
+// Finds items by a word.
+get "/find/{word}?sort={order}&page={page}" access public
+fn find(word: Text, order: Sort?, page: Int?) -> Text {
+    return "found {word}"
+}
+
+// Tells where one item lives.
+get "/where/{id}" access public
+fn where_is(id: ItemId) -> Text {
+    let at = link get_item(id: id)
+    return "{at}"
+}
+
+// Tells where a search lives.
+get "/where-find/{word}" access public
+fn where_find(word: Text) -> Text {
+    let plain = link find(word: word)
+    let sorted = link find(word: word, order: Cheapest, page: 2)
+    return "{plain} {sorted}"
+}
+
+// Sends the visitor to the thanks page.
+post "/thanks" access public
+fn thanks() -> Redirect {
+    return Redirect(to: link "/app/thanks.html")
+}
+
+// Sends the visitor to one item.
+post "/go/{id}" access public
+fn go(id: ItemId) -> Redirect {
+    return Redirect(to: link get_item(id: id))
+}
+
+// Sends the visitor to the help site.
+get "/help" access public
+fn help() -> RedirectOut {
+    return RedirectOut(to: web"https://help.example.com/shop")
+}
+
+// Keeps a picture of an item.
+post "/items/{id}/photo" access public with body: 2_000_000
+async fn add_photo(id: ItemId, photo: Upload, files: Files) -> Result<Text, PhotoError> {
+    let kept = await files.keep(photo, kinds: [Jpeg, Png])?
+    return Ok("{kept} {photo.shown_name}")
+}
+
+// Keeps only a PNG picture.
+post "/items/{id}/drawing" access public with body: 2_000_000
+async fn add_drawing(id: ItemId, photo: Upload, files: Files) -> Result<Text, PhotoError> {
+    let kept = await files.keep(photo, kinds: [Png])?
+    return Ok("{kept}")
+}
+
+// Sends a kept picture.
+get "/photos/{name}" access public
+fn send_photo(name: FilePath, files: Files) -> Download {
+    return Download(file: name, shown_as: "item-5")
+}
+
+// Removes a kept picture.
+delete "/photos/{name}" access public
+fn remove_photo(name: FilePath, files: Files) {
+    files.remove(name)
+}
+
+fn find_link(word: Text, page: Int) -> Text {
+    let at = link find(word: word, page: page)
+    return "{at}"
+}
+
+async fn main() {
+    await serve()
+}

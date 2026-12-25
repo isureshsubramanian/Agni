@@ -1,0 +1,18 @@
+choice FileError {
+    Lost
+}
+
+choice PhotoError {
+    Refused status 422 "Not kept"
+}
+
+// Keeps a picture.
+post "/photo" access signed_in with body: 1_000_000
+async fn take(photo: Upload, files: Files) -> Result<Text, PhotoError> {
+    let kept = await files.keep(photo, kinds: [Png])
+    return Ok("kept")
+}
+
+fn main() {
+    print("hi")
+}

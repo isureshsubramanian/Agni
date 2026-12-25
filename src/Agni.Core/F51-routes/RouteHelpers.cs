@@ -4,7 +4,7 @@ using Agni.Semantics;
 
 namespace Agni.Core;
 
-internal sealed class RouteHelpers(LiftedFunctions lifted, CoreNames names, string function)
+internal sealed partial class RouteHelpers(LiftedFunctions lifted, CoreNames names, string function)
 {
     public const string Prefix = "$web$";
 
@@ -33,6 +33,8 @@ internal sealed class RouteHelpers(LiftedFunctions lifted, CoreNames names, stri
                     Case = Failure("case", type, answer.Failure!, CoreType.Text, made => new CoreConstant(CoreType.Text, made.Name, default)),
                     Detail = Detail(type, answer.Failure!),
                 };
+            case RouteAnswerKind.Redirect or RouteAnswerKind.RedirectOut or RouteAnswerKind.Download:
+                return FileAnswer(answer.Kind, answer.Type, type);
             default:
                 return new CoreRouteAnswer(RouteAnswerKind.Nothing, CoreType.Nothing);
         }
@@ -40,7 +42,9 @@ internal sealed class RouteHelpers(LiftedFunctions lifted, CoreNames names, stri
 
     private string? Reader(RouteInput input) => input.Source switch
     {
+        WebInputSource.Service when BuiltInTypes.IsFrameworkValue(input.Parameter.Type) => lifted.Json.From(input.Parameter.Type),
         WebInputSource.Service => null,
+        WebInputSource.Upload => lifted.Json.From(input.Parameter.Type),
         WebInputSource.Json => lifted.Json.From(input.Parameter.Type),
         _ => lifted.Json.FromWords(input.Parameter.Type),
     };

@@ -10,6 +10,8 @@ public sealed class RouteParts
 {
     public const string SettingsKey = "settings";
 
+    public const string FilesKey = "files";
+
     private const string Null = "null";
 
     private readonly Action<long, WebCall> _read;
@@ -27,9 +29,10 @@ public sealed class RouteParts
         _settings = settings;
     }
 
-    internal async Task<object?[]> ReadAsync(WebRoute route, RouteMatch match, RequestAddress address, HttpContext context, RouteLimits limits, CancellationToken cancellationToken)
+    internal async Task<object?[]> ReadAsync(WebRoute route, RouteMatch match, RequestAddress address, HttpContext context, RouteLimits limits, Func<string> newUpload, CancellationToken cancellationToken)
     {
-        string? body = await BodyReader.ReadTextAsync(route, context, limits, cancellationToken).ConfigureAwait(false);
+        string? upload = route.Body == BodyKind.File ? (string?)await BodyReader.ReadAsync(route, null, context, limits, newUpload, cancellationToken).ConfigureAwait(false) : null;
+        string? body = upload is null ? await BodyReader.ReadTextAsync(route, context, limits, cancellationToken).ConfigureAwait(false) : null;
         var problems = new List<InputProblem>();
         var texts = new string?[_inputs.Count];
         var values = new object?[_inputs.Count];
@@ -53,6 +56,13 @@ public sealed class RouteParts
                     break;
                 case WebInputSource.Form:
                     texts[at] = FormText(body ?? string.Empty, problems);
+                    break;
+                case WebInputSource.Upload:
+                    string shown = UploadReading.ShownName(context.Request);
+                    texts[at] = UploadReading.Text(shown, FileRoutes.Register(upload!, shown));
+                    break;
+                case WebInputSource.Service when string.Equals(input.Key, FilesKey, StringComparison.Ordinal):
+                    texts[at] = UploadReading.FilesText;
                     break;
                 default:
                     values[at] = string.Equals(input.Key, SettingsKey, StringComparison.Ordinal) ? _settings : _database;

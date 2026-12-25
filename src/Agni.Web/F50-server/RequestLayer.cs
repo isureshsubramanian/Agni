@@ -218,6 +218,10 @@ internal sealed class RequestLayer
         {
             state.UsesPerson = AccessCheck.Check(state.Route, state.Asker, _clock.GetUtcNow());
         }
+        else if (state.File?.Access is { } rule)
+        {
+            state.UsesPerson = AccessCheck.Check(new WebRoute(0, "GET", state.File.Address, rule), state.Asker, _clock.GetUtcNow());
+        }
     }
 
     private static void CrossSite(RequestState state)
@@ -248,7 +252,7 @@ internal sealed class RequestLayer
         WebRoute route = state.Route;
         if (route.Parts is { } parts)
         {
-            return await parts.ReadAsync(route, match, address, context, state.Limits, state.Time!.Token).ConfigureAwait(false);
+            return await parts.ReadAsync(route, match, address, context, state.Limits, () => state.UploadedFile = UploadRemover.NewPath(_settings.UploadFolder), state.Time!.Token).ConfigureAwait(false);
         }
 
         object?[] inputs = InputReader.Read(route, match, address, context.Request.Headers);
@@ -400,6 +404,7 @@ internal sealed class RequestLayer
 
         if (state.UploadedFile is not null)
         {
+            FileRoutes.Forget(state.UploadedFile);
             _uploads.Remove(state.UploadedFile, state.Number);
         }
     }

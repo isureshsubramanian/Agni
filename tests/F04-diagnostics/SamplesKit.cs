@@ -369,6 +369,19 @@ internal static class SamplesKit
         ["AGNI3972"] = (6, 24, "web_get"),
         ["AGNI3980"] = (6, 63, "sql\"select id from agni_sessions\""),
         ["AGNI3981"] = (1, 1, "shared \"item\""),
+        ["AGNI4000"] = (6, 17, "total()"),
+        ["AGNI4001"] = (8, 17, "get_item()"),
+        ["AGNI4002"] = (4, 12, "link \"/app/gone.html\""),
+        ["AGNI4003"] = (4, 25, "\"/thanks\""),
+        ["AGNI4004"] = (1, 8, "\"../site\""),
+        ["AGNI4005"] = (1, 1, "static \"site\" at \"/app\" access signed_in"),
+        ["AGNI4006"] = (1, 1, "static \"site\" at \"/app\" access signed_in"),
+        ["AGNI4007"] = (1, 1, "static \"site\" at \"/app\" access signed_in"),
+        ["AGNI4008"] = (1, 1, "static"),
+        ["AGNI4009"] = (3, 9, "photo"),
+        ["AGNI4010"] = (2, 17, "Files"),
+        ["AGNI4011"] = (8, 27, "keep"),
+        ["AGNI4012"] = (12, 28, "keep"),
     };
 
     public static readonly IReadOnlyDictionary<string, string[]> EditArguments = new Dictionary<string, string[]>(StringComparer.Ordinal)
@@ -406,7 +419,7 @@ internal static class SamplesKit
 
     public static readonly string[] ProducedOnlyWithAModel = ["AGNI3651", "AGNI3652", "AGNI3653", "AGNI3654", "AGNI3655", "AGNI3656", "AGNI3657", "AGNI3658"];
 
-    public static readonly string[] NoteCodes = ["AGNI2903", "AGNI3048", "AGNI3049", "AGNI3184", "AGNI3717", "AGNI3718"];
+    public static readonly string[] NoteCodes = ["AGNI2903", "AGNI3048", "AGNI3049", "AGNI3184", "AGNI3717", "AGNI3718", "AGNI4006"];
 
     public static readonly string[] ProjectFileCodes =
         ["AGNI3600", "AGNI3601", "AGNI3602", "AGNI3603", "AGNI3604", "AGNI3605", "AGNI3606", "AGNI3607", "AGNI3608", "AGNI3609", "AGNI3676",
@@ -439,6 +452,16 @@ internal static class SamplesKit
             {
                 string content = await File.ReadAllTextAsync(dependency, cancellationToken).ConfigureAwait(false);
                 await moduleKit.WriteAsync(Path.GetFileName(dependency), content, cancellationToken).ConfigureAwait(false);
+            }
+
+            foreach (string folder in Directory.EnumerateDirectories(dependencies))
+            {
+                foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+                {
+                    string target = Path.Combine(moduleKit.Folder, Path.GetRelativePath(dependencies, file));
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    await File.WriteAllBytesAsync(target, await File.ReadAllBytesAsync(file, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+                }
             }
 
             string projectFile = Path.Combine(dependencies, "agni.toml");

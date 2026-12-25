@@ -147,7 +147,7 @@ public static partial class ProjectFileReader
             path,
             state.Values.GetValueOrDefault("name"),
             state.Values.GetValueOrDefault("version"),
-            state.WebHeader is not null ? state.Target.WithWeb(state.WebValues.GetValueOrDefault("calls") ?? []) : state.Target,
+            state.WebHeader is not null ? SiteOf(path, state.Target.WithWeb(state.WebValues.GetValueOrDefault("calls") ?? [])) : state.Target,
             state.Values.GetValueOrDefault("kind") ?? ProgramKind,
             state.Packages)
         {

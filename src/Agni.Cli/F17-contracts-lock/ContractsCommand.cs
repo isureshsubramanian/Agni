@@ -28,7 +28,7 @@ internal static class ContractsCommand
         + "and --seen all marks every open finding of the file except impossible requirements, which stay open. Agents never pass --clear. "
         + "The sheet also shows each database command in full, whether it reads or changes data, and the functions that use it; "
         + "agni build, run and test refuse a new or changed database command until a person approves it, also when no approval file exists yet. "
-        + "For every pub function the sheet says what it can touch, worked out from the code: reads database, changes database, network, files, "
+        + "For every pub function the sheet says what it can touch, worked out from the code: reads database, changes database, network, reads files, writes files, "
         + "other .NET code. A label that an approved function gains needs a person's approval; losing one does not. "
         + "A new route with access public, or one whose method, address shape or function changed, is shown in plain words and needs a person "
         + "at a terminal who types yes; agni build, run and verify refuse it until then, and agni check reports it.";

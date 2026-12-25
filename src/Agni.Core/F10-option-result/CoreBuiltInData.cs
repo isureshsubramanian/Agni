@@ -110,6 +110,8 @@ public static partial class CoreBuiltInData
                 return DescribeSettingsError();
             case TypeKind.Choice when BuiltInTypes.IsCallError(type):
                 return DescribeCallError();
+            case TypeKind.Record or TypeKind.Choice when BuiltInTypes.IsFileRouteType(type):
+                return DescribeFileRouteType(type);
             default:
                 return null;
         }

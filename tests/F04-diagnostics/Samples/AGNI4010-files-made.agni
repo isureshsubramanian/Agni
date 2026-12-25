@@ -1,0 +1,8 @@
+fn make() -> Int {
+    let files = Files()
+    return 1
+}
+
+fn main() {
+    print("hi")
+}

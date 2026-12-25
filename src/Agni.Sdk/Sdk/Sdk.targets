@@ -73,6 +73,7 @@
 
   <Target Name="Clean" DependsOnTargets="_AgniResolveTarget">
     <Delete Files="$(TargetPath);$(_AgniOutputStem).bom.json;$(_AgniOutputStem).pdb;$(_AgniOutputStem).runtimeconfig.json;$(MSBuildProjectDirectory)/bin/Agni.Runtime.dll;$(MSBuildProjectDirectory)/bin/Agni.Web.dll" />
+    <RemoveDir Directories="$(_AgniOutputStem).files" />
   </Target>
 
   <Target Name="Rebuild" DependsOnTargets="Clean;Build" Returns="@(_AgniTargetPath)" />

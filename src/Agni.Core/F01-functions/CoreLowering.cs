@@ -60,6 +60,7 @@ public static partial class CoreLowering
             Lemmas = lemmas,
             Database = file.DatabaseSettings,
             Routes = Numbered(routes),
+            StaticFiles = StaticLinesOf(file, names),
             Serves = file.Serve is not null,
             Interfaces = DescribeInterfaces(file, names),
             ProvidedInterfaces = ProvidedInterfaces(file, names),

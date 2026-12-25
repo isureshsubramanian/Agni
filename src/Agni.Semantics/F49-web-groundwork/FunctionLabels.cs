@@ -11,9 +11,11 @@ public enum FunctionLabels
 
     Network = 4,
 
-    Files = 8,
+    ReadsFiles = 8,
 
     OtherDotNet = 16,
 
-    Everything = ReadsDatabase | ChangesDatabase | Network | Files | OtherDotNet,
+    WritesFiles = 32,
+
+    Everything = ReadsDatabase | ChangesDatabase | Network | ReadsFiles | WritesFiles | OtherDotNet,
 }

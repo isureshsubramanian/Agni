@@ -85,21 +85,21 @@ internal static class FunctionLabelTests
         ("transaction", LabelKit.Database + "async fn f(db: Database) -> Result<Int, DbError> {\n    await transaction db {\n        let items: List<Item> = await db.read(sql\"select id from item\", most: 1)?\n    }?\n    return Ok(1)\n}\n",
             "reads database, changes database", "f changes the database"),
         ("foreign", Foreign + "fn f() -> Bool {\n    return look(\"a\")\n}\n",
-            "reads database, changes database, network, files, other .NET code", "f runs other .NET code through look, which calls the .NET method System.IO.File.Exists"),
+            "reads database, changes database, network, reads files, writes files, other .NET code", "f runs other .NET code through look, which calls the .NET method System.IO.File.Exists"),
         ("promise only", Foreign + "fn good(n: Int) -> Bool {\n    return n > 0\n}\n\nfn f(n: Int) -> Int\n    requires good(n)\n    ensures good(result)\n{\n    return n\n}\n\ntest \"f\" {\n    assert look(\"a\") or f(1) == 1\n}\n", "", null),
         ("interface", Foreign + Shapes + "fn f() -> Int {\n    return through(Memory(size: 1))\n}\n\nfn through(store: Store) -> Int {\n    return store.keep(1)\n}\n",
-            "reads database, changes database, network, files, other .NET code", "f runs other .NET code through through, then Disk.keep, then look, which calls the .NET method System.IO.File.Exists"),
+            "reads database, changes database, network, reads files, writes files, other .NET code", "f runs other .NET code through through, then Disk.keep, then look, which calls the .NET method System.IO.File.Exists"),
         ("own harmless value", Foreign + Values + "fn f(n: Int) -> Int {\n    return apply(n, fn(m: Int) -> Int { return m * 2 })\n}\n", "", null),
         ("own risky value", Foreign + Values + "fn f(n: Int) -> Int {\n    return apply(n, risky)\n}\n",
-            "reads database, changes database, network, files, other .NET code", "f runs other .NET code through risky, then look, which calls the .NET method System.IO.File.Exists"),
+            "reads database, changes database, network, reads files, writes files, other .NET code", "f runs other .NET code through risky, then look, which calls the .NET method System.IO.File.Exists"),
         ("value given by the caller", Foreign + Values + "fn f(job: Job) -> Int {\n    let work = job.work\n    return work(1)\n}\n",
-            "reads database, changes database, network, files, other .NET code", "f runs other .NET code through risky, then look, which calls the .NET method System.IO.File.Exists"),
+            "reads database, changes database, network, reads files, writes files, other .NET code", "f runs other .NET code through risky, then look, which calls the .NET method System.IO.File.Exists"),
         ("sequence", Foreign + "fn numbers() -> Seq<Int> {\n    if look(\"a\") {\n        yield 1\n    }\n}\n\nfn f(items: Seq<Int>) -> Int {\n    var total = 0\n    for item in items {\n        if total < 100 and item < 100 and item > 0 {\n            total += item\n        }\n    }\n    return total\n}\n",
-            "reads database, changes database, network, files, other .NET code", "f runs other .NET code through numbers, then look, which calls the .NET method System.IO.File.Exists"),
+            "reads database, changes database, network, reads files, writes files, other .NET code", "f runs other .NET code through numbers, then look, which calls the .NET method System.IO.File.Exists"),
         ("function value that reads a sequence", Foreign + "fn numbers() -> Seq<Int> {\n    if look(\"a\") {\n        yield 1\n    }\n}\n\nfn other() -> Int {\n    let items = numbers()\n    return f(fn() -> Int { return items.to_list().length })\n}\n\nfn f(work: fn() -> Int) -> Int {\n    return work()\n}\n",
-            "reads database, changes database, network, files, other .NET code", "f runs other .NET code through the function value made on line 16, then numbers, then look, which calls the .NET method System.IO.File.Exists"),
+            "reads database, changes database, network, reads files, writes files, other .NET code", "f runs other .NET code through the function value made on line 16, then numbers, then look, which calls the .NET method System.IO.File.Exists"),
         ("sequence that calls a function value, in a keeper", Foreign + Values + "fn mapped(work: fn(Int) -> Int) -> Seq<Int> {\n    yield work(1)\n}\n\nkeeper Hold {\n    var items: Seq<Int>\n}\n\nfn make() -> Hold {\n    return Hold(items: mapped(risky))\n}\n\nfn f(hold: Hold) -> Int {\n    let items = with hold {\n        hold.items\n    }\n    return items.to_list().length\n}\n",
-            "reads database, changes database, network, files, other .NET code", "f runs other .NET code through mapped, then risky, then look, which calls the .NET method System.IO.File.Exists"),
+            "reads database, changes database, network, reads files, writes files, other .NET code", "f runs other .NET code through mapped, then risky, then look, which calls the .NET method System.IO.File.Exists"),
         ("database and harmless value", Foreign + Values + LabelKit.Database + "async fn f(db: Database) -> Result<Int, DbError> {\n    let items = await load(db)?\n    return Ok(apply(items.length, fn(m: Int) -> Int { return m }))\n}\n",
             "reads database", "f reads the database through load"),
     ];
@@ -173,7 +173,7 @@ internal static class FunctionLabelTests
         using var kit = new LabelKit();
         const string Before = Foreign + "INTENT Says if it is there.\npub fn has_note() -> Bool {\n    return look(\"a\")\n}\n\nINTENT Doubles.\npub fn double(n: Int) -> Int\n    requires n > 0 and n < 1000\n{\n    return n * 2\n}\n";
         await kit.WriteAsync("note.agni", Before, cancellationToken).ConfigureAwait(false);
-        const string All = "reads database, changes database, network, files, other .NET code";
+        const string All = "reads database, changes database, network, reads files, writes files, other .NET code";
         const string Reason = "has_note can touch anything outside the program through look, which calls the .NET method System.IO.File.Exists";
         string sheet = await kit.AgniAsync(0, cancellationToken, "contracts", "note.agni").ConfigureAwait(false);
         Check.Contains($"   Touches: {All}\n     {Reason}\n", sheet);

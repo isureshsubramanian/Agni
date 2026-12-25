@@ -323,6 +323,10 @@ internal sealed partial class FileChecker
                 inputs.Add(ValueInput(parameter, place, place == WebInputSource.Query ? address.Query.First(q => q.Parameter == parameter.Name).Key : parameter.Name,
                     optionalAllowed: place == WebInputSource.Query));
             }
+            else if (source is null && FileRouteInput(parameter) is { } fileInput)
+            {
+                inputs.Add(fileInput);
+            }
             else if (source is null && _serve?.Settings is { } settings && parameter.Type == settings)
             {
                 inputs.Add(new RouteInput(parameter, WebInputSource.Service, WebSiteNames.SettingsKey, parameter.Type, IsOptional: false));
@@ -359,6 +363,7 @@ internal sealed partial class FileChecker
                 $"A {method.ToLowerInvariant()} request has no body, so '{bodies[0].Parameter.Name}' cannot be filled. Use post or put, or take the values from the address.");
         }
 
+        CheckUploadRoute(line, method, inputs);
         return inputs;
     }
 

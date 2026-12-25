@@ -1,0 +1,4 @@
+name = "shop"
+
+[web]
+calls = "https://help.example.com"

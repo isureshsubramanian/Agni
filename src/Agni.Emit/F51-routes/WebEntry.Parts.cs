@@ -135,6 +135,9 @@ internal static partial class WebEntry
                 case RouteAnswerKind.Result:
                     WriteResult(answer, value!);
                     break;
+                case RouteAnswerKind.Redirect or RouteAnswerKind.RedirectOut or RouteAnswerKind.Download:
+                    WriteFileAnswer(answer, value!);
+                    break;
                 default:
                     method.LoadArgument(CallArgument);
                     method.Call(Reply("ReplyNothing"));
@@ -171,6 +174,20 @@ internal static partial class WebEntry
             Apply(answer.Detail!, value);
             method.Call(Reply("ReplyFailure", ClrType.AgniInt, ClrType.AgniText, ClrType.AgniText, ClrType.AgniText));
             method.MarkLabel(done);
+        }
+
+        private void WriteFileAnswer(CoreRouteAnswer answer, LocalSlot value)
+        {
+            method.LoadArgument(CallArgument);
+            Apply(answer.At!, value);
+            if (answer.Kind == RouteAnswerKind.Download)
+            {
+                Apply(answer.Detail!, value);
+                method.Call(Reply("ReplyDownload", ClrType.AgniText, ClrType.AgniText));
+                return;
+            }
+
+            method.Call(Reply(answer.Kind == RouteAnswerKind.Redirect ? "ReplyRedirect" : "ReplyRedirectOut", ClrType.AgniText));
         }
 
         private void Apply(string helper, LocalSlot value)

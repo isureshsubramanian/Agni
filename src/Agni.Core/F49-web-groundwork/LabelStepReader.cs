@@ -126,6 +126,11 @@ internal sealed class LabelStepReader(FunctionReach reach)
                     _step.Touches.Add((FunctionLabels.Network, "calls another site"));
                 }
 
+                if (FileRouteLabels.Of(primitive.Operation) is { } files)
+                {
+                    _step.Touches.Add(files);
+                }
+
                 return primitive.Arguments;
             case CoreForeignCall foreign:
                 _step.Touches.Add((FunctionLabels.Everything, "calls the .NET method " + foreign.Target.FullMemberName));

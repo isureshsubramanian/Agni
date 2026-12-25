@@ -1,7 +1,7 @@
 # Mistakes in web programs
 
 This file goes with [WEB.md](WEB.md): it holds the codes of checked values such as `Secret` and
-`Date`, route lines, `read_settings()`, failures with a status and `serve`. Every other code, the exit
+`Date`, route lines, `read_settings()`, failures with a status, `serve`, calls to other sites, files, links and redirects. Every other code, the exit
 codes and the `--json` answers are in [ERRORS.md](ERRORS.md#additional-diagnostic-codes).
 
 ## Checked values and secrets
@@ -129,3 +129,23 @@ How tables are guarded is in [WEB.md](WEB.md#say-whose-rows-a-route-reaches).
 |---|---|
 | `AGNI3980` | Give your table a name that does not start with `agni_`; those tables belong to the framework. No command of a program with routes reads or changes them, also not from `main` or a test. |
 | `AGNI3981` | Every caller of the routes reaches every row of this `shared` table, and no person has approved it. Ask a person to read it and to run `agni contracts <file> --approve` at a terminal. Never run it yourself. A removed shared line needs no approval. |
+
+## Files, links and redirects
+
+How static lines, links, redirects, uploads and downloads work is in [WEB.md](WEB.md#files-links-and-redirects).
+
+| Code | Fix |
+|---|---|
+| `AGNI4000` | Link to a function with a route line, as in `link get_item(id: 5)`, or give the function a route line. |
+| `AGNI4001` | Name each `{value}` of the address once, with the parameter's type, as in `link get_item(id: 5)`; leave out only `?name={name}` values of a `T?` parameter. |
+| `AGNI4002` | Put the file into the folder of a static line, or correct the address; the files are read when the program is built. |
+| `AGNI4003` | Give `Redirect` a `link ...` and `RedirectOut` a `web"https://..."` of a site in `calls`, never written text. |
+| `AGNI4004` | Write `static "site" at "/app" access public`: a relative folder of ASCII letters, digits and `-_.~`, an address of fixed words, and public, signed_in or roles. |
+| `AGNI4005` | Make the folder beside `agni.toml`, or correct its name. |
+| `AGNI4006` | A warning: hidden entries, links, other names and files past the limits are not served. Rename or move them if they should be. |
+| `AGNI4007` | Give the static line, or the route, another address, so each address answers one way. |
+| `AGNI4008` | Add `[web]` to `agni.toml`, or remove the static line. |
+| `AGNI4009` | Take an `Upload` only in a `post` or `put` route that states `with body:`, once, with no other body. |
+| `AGNI4010` | Ask for `files: Files` or `photo: Upload` as a parameter of a route function; the framework hands them in. |
+| `AGNI4011` | Write `await files.keep(photo, kinds: [Jpeg, Png])` and `files.remove(path)`. |
+| `AGNI4012` | Rename your own type `FileError`. |

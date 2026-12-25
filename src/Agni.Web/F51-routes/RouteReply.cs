@@ -3,7 +3,7 @@ using Agni.Runtime;
 
 namespace Agni.Web;
 
-internal sealed class RouteReply : WebCall
+internal sealed partial class RouteReply : WebCall
 {
     public WebAnswer? Answer { get; private set; }
 

@@ -18,7 +18,7 @@ internal static class ExplainCommand
         + "When the current folder contains exactly one .agni file, an id alone also works.";
 
     public const string HelpDetail = Detail
-        + " For a pub function it also says what the function can touch and through which calls: reads database, changes database, network, files, other .NET code.";
+        + " For a pub function it also says what the function can touch and through which calls: reads database, changes database, network, reads files, writes files, other .NET code.";
 
     public static async Task<(ExplainSubject? Subject, string? Problem)> ParseSubjectAsync(IReadOnlyList<string> operands, CancellationToken cancellationToken)
     {
