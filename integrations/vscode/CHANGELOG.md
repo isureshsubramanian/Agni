@@ -1,5 +1,13 @@
 # What changed
 
+## 0.1.3
+
+- Now includes Agni 1.3.0, with database access for SQLite, PostgreSQL and SQL Server.
+- Commands written as `sql"..."` and `transaction` blocks have their own colours.
+- Reads the `[database]` part of `agni.toml` and the answers saved by `agni database check`, and checks again when they change.
+- Suggests the database functions after a dot: `read`, `read_one`, `change`, `change_read`, `change_many`, `for_user` and `with_limit`.
+- Programs you run from the editor add to big lists much faster when the new item is made inside `push(...)`.
+
 ## 0.1.2
 
 - Now includes Agni 1.2.0.

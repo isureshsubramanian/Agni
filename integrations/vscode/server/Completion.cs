@@ -171,6 +171,14 @@ internal static class Completion
             }
         }
 
+        if (plain.Kind == TypeKind.Database)
+        {
+            foreach (FunctionSymbol method in DatabaseFunctions.Methods)
+            {
+                yield return method.ReturnType.IsError ? new CompletionItem(method.Name, MethodItem, null) : Method(method);
+            }
+        }
+
         if (plain.IsCollection || plain.IsSet)
         {
             yield return Length();
@@ -301,7 +309,7 @@ internal static class Completion
                 return false;
             }
 
-            if (token.Kind is TokenKind.TextLiteral or TokenKind.TextStart or TokenKind.TextMiddle or TokenKind.TextEnd
+            if (token.Kind is TokenKind.TextLiteral or TokenKind.SqlLiteral or TokenKind.TextStart or TokenKind.TextMiddle or TokenKind.TextEnd
                 && token.Span.Start < offset && offset < token.Span.End)
             {
                 return true;
