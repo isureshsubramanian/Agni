@@ -14,10 +14,10 @@ public sealed partial class AccessLogin
     {
         ImmutableArray<string> codes = CreateRecoveryCodes();
         AccessChange? change = null;
-        AccessResult result = await ProveAgainAsync(session, password, code, network, (transaction, now, account, person) =>
+        AccessResult result = await ProveAgainAsync(session, password, code, network, async (transaction, now, person, token) =>
         {
-            transaction.Write(account, person with { RecoveryHashes = HashRecoveryCodes(codes) });
-            change = new AccessChange(account, AccessChangeKind.RecoveryCodesRenewed, now);
+            await transaction.ReplaceRecoveryCodesAsync(person.Number, HashRecoveryCodes(codes), token).ConfigureAwait(false);
+            change = new AccessChange(person.Name, AccessChangeKind.RecoveryCodesRenewed, now);
             return new AccessResult(AccessStatus.Accepted);
         }, cancellationToken).ConfigureAwait(false);
         if (result.Status != AccessStatus.Accepted)
@@ -29,42 +29,43 @@ public sealed partial class AccessLogin
 
     public ValueTask<AccessResult> StartPhoneEnrollmentAsync(AccessSession session, string password, string? code,
         IPAddress? network, CancellationToken cancellationToken) =>
-        ProveAgainAsync(session, password, code, network, (transaction, now, account, person) =>
+        ProveAgainAsync(session, password, code, network, async (transaction, now, person, token) =>
         {
             string secret = CreatePhoneSecret(person.Id, out string sealedPhone);
-            transaction.Write(account, person);
-            transaction.Write(session.Digest, new PendingPhone(sealedPhone, person.CredentialVersion), now + s_freshProof);
+            await transaction.SetPendingPhoneAsync(session.Digest,
+                new PendingPhone(sealedPhone, person.CredentialVersion, now + s_freshProof), token).ConfigureAwait(false);
             return new AccessResult(AccessStatus.Accepted, secret);
         }, cancellationToken);
 
     public async ValueTask<AccessStatus> ConfirmPhoneEnrollmentAsync(AccessSession session, string? code,
         CancellationToken cancellationToken)
     {
-        AccessChange? change = await InStore((transaction, now) =>
+        AccessChange? change = await InStore(async (transaction, now, token) =>
         {
-            if (transaction.Read<SessionEntry>(session.Digest) is not { } entry ||
-                transaction.Read<AccessAccount>(entry.Account) is not { } person ||
-                transaction.Read<PendingPhone>(session.Digest) is not { } pending ||
-                pending.CredentialVersion != person.CredentialVersion)
+            if (await LockSessionAsync(transaction, session.Digest, token).ConfigureAwait(false) is not { } owner ||
+                owner.Entry.Pending is not { } pending ||
+                pending.CredentialVersion != owner.Person.CredentialVersion)
                 return null;
 
-            AccessAccount changed = person with { SealedPhone = pending.SealedPhone, LastPhoneStep = -1 };
+            AccessAccount changed = owner.Person with { SealedPhone = pending.SealedPhone, LastPhoneStep = -1 };
             if (PhoneCodes.Match(_secrets, changed, code, now) is not { } step)
                 return null;
 
-            transaction.Remove<PendingPhone>(session.Digest);
-            transaction.Write(entry.Account, RevokeSessions(transaction, changed, session.Digest) with
+            await transaction.SetPendingPhoneAsync(session.Digest, null, token).ConfigureAwait(false);
+            await transaction.RemoveSessionsAsync(changed.Number, session.Digest, token).ConfigureAwait(false);
+            await transaction.UpdatePersonAsync(changed with
             {
                 LastPhoneStep = step,
                 ChallengeVersion = Guid.NewGuid()
-            });
-            return new AccessChange(entry.Account, AccessChangeKind.PhoneReplaced, now);
+            }, token).ConfigureAwait(false);
+            return new AccessChange(changed.Name, AccessChangeKind.PhoneReplaced, now);
         }, cancellationToken).ConfigureAwait(false);
         return Report(change);
     }
 
     private async ValueTask<AccessResult> ProveAgainAsync(AccessSession session, string password, string? code, IPAddress? network,
-        Func<IAccessTransaction, DateTimeOffset, string, AccessAccount, AccessResult> change, CancellationToken cancellationToken)
+        Func<IAccessTransaction, DateTimeOffset, AccessAccount, CancellationToken, ValueTask<AccessResult>> change,
+        CancellationToken cancellationToken)
     {
         if (!AccessPasswords.Fits(password, minimum: 1))
             return new AccessResult(AccessStatus.InvalidInput);
@@ -81,69 +82,80 @@ public sealed partial class AccessLogin
         if (!correct)
             return new AccessResult(AccessStatus.Rejected);
 
-        return await InStore((transaction, now) =>
+        return await InStore(async (transaction, now, token) =>
         {
-            if (transaction.Read<SessionEntry>(session.Digest) is not { } entry ||
-                transaction.Read<AccessAccount>(entry.Account) is not { } person ||
+            if (await LockSessionAsync(transaction, session.Digest, token).ConfigureAwait(false) is not { Person: var person } ||
                 person.CredentialVersion != original.CredentialVersion)
                 return new AccessResult(AccessStatus.Rejected);
 
-            AccessResult proof = CheckSecondProof(transaction, now, entry.Account, person, code, out AccessAccount proven);
-            if (proof.Status != AccessStatus.Accepted)
-                return proof;
+            SecondProof proof = await CheckSecondProofAsync(transaction, now, person, code, token).ConfigureAwait(false);
+            if (proof.Result.Status != AccessStatus.Accepted)
+                return proof.Result;
 
-            keys.Clear(transaction);
-            return change(transaction, now, entry.Account, proven);
+            await keys.ClearAsync(transaction, token).ConfigureAwait(false);
+            return await change(transaction, now, proof.Person, token).ConfigureAwait(false);
         }, cancellationToken).ConfigureAwait(false);
     }
 
     private ValueTask<PasswordAttempt> ReserveForSessionAsync(AccessSession session, IPAddress? network, bool secondProof,
         CancellationToken cancellationToken) =>
-        InStore((transaction, now) =>
+        InStore(async (transaction, now, token) =>
         {
-            if (transaction.Read<SessionEntry>(session.Digest) is not { } entry ||
-                transaction.Read<AccessAccount>(entry.Account) is not { } person)
+            if (await transaction.FindSessionAsync(session.Digest, forUpdate: false, token).ConfigureAwait(false) is not { } entry ||
+                await transaction.FindPersonAsync(entry.Person, forUpdate: false, token).ConfigureAwait(false) is not { } person)
                 return new PasswordAttempt(AccessStatus.Rejected);
 
             if (secondProof && (now - entry.Started).Duration() > s_freshProof)
                 return new PasswordAttempt(AccessStatus.ProofRequired);
 
-            var keys = PasswordAttemptKeys.For(entry.Account, person.CredentialVersion, network);
+            var keys = PasswordAttemptKeys.For(person.Name, person.CredentialVersion, network);
             TimeSpan wait = secondProof
-                ? AttemptLimit.PerFactor.Wait(transaction, FactorKey(entry.Account), now)
+                ? await AttemptLimit.PerFactor.WaitAsync(transaction, FactorKey(person.Name), now, token).ConfigureAwait(false)
                 : TimeSpan.Zero;
             if (wait == TimeSpan.Zero)
-                wait = keys.Reserve(transaction, now);
+                wait = await keys.ReserveAsync(transaction, now, token).ConfigureAwait(false);
 
             return wait > TimeSpan.Zero
                 ? new PasswordAttempt(AccessStatus.SlowDown, RetryAfter: wait)
                 : new PasswordAttempt(AccessStatus.Accepted, person, keys);
         }, cancellationToken);
 
-    private AccessResult CheckSecondProof(IAccessTransaction transaction, DateTimeOffset now, string account,
-        AccessAccount person, string? code, out AccessAccount proven)
+    private async ValueTask<SecondProof> CheckSecondProofAsync(IAccessTransaction transaction, DateTimeOffset now,
+        AccessAccount person, string? code, CancellationToken cancellationToken)
     {
-        proven = person;
-        string attemptKey = FactorKey(account);
-        TimeSpan wait = AttemptLimit.PerFactor.Wait(transaction, attemptKey, now);
+        string attemptKey = FactorKey(person.Name);
+        TimeSpan wait = await AttemptLimit.PerFactor.WaitAsync(transaction, attemptKey, now, cancellationToken).ConfigureAwait(false);
         if (wait > TimeSpan.Zero)
-            return new AccessResult(AccessStatus.SlowDown, retryAfter: wait);
+            return new SecondProof(new AccessResult(AccessStatus.SlowDown, retryAfter: wait), person);
 
         long? phoneStep = PhoneCodes.Match(_secrets, person, code, now);
-        string? recovery = AccessTokens.Digest(code);
-        if (phoneStep is null && (recovery is null || !person.RecoveryHashes.Contains(recovery)))
+        string? recovery = phoneStep is null ? AccessTokens.Digest(code) : null;
+        bool recovered = recovery is not null &&
+            await transaction.RemoveRecoveryCodeAsync(person.Number, recovery, cancellationToken).ConfigureAwait(false);
+        if (phoneStep is null && !recovered)
         {
-            AttemptLimit.PerFactor.Count(transaction, attemptKey, now);
-            return new AccessResult(AccessStatus.Rejected);
+            await AttemptLimit.PerFactor.CountAsync(transaction, attemptKey, now, cancellationToken).ConfigureAwait(false);
+            return new SecondProof(new AccessResult(AccessStatus.Rejected), person);
         }
 
-        transaction.Remove<AttemptWindow>(attemptKey);
-        proven = person with
-        {
-            LastPhoneStep = phoneStep ?? person.LastPhoneStep,
-            RecoveryHashes = recovery is null ? person.RecoveryHashes : person.RecoveryHashes.Remove(recovery)
-        };
-        return new AccessResult(AccessStatus.Accepted);
+        await transaction.RemoveCounterAsync(attemptKey, cancellationToken).ConfigureAwait(false);
+        AccessAccount proven = person with { LastPhoneStep = phoneStep ?? person.LastPhoneStep };
+        if (phoneStep is not null)
+            await transaction.UpdatePersonAsync(proven, cancellationToken).ConfigureAwait(false);
+
+        return new SecondProof(new AccessResult(AccessStatus.Accepted), proven);
+    }
+
+    private static async ValueTask<SessionOwner?> LockSessionAsync(IAccessTransaction transaction, string digest,
+        CancellationToken cancellationToken)
+    {
+        if (await transaction.FindSessionAsync(digest, forUpdate: false, cancellationToken).ConfigureAwait(false) is not { } first ||
+            await transaction.FindPersonAsync(first.Person, forUpdate: true, cancellationToken).ConfigureAwait(false) is not { } person ||
+            await transaction.FindSessionAsync(digest, forUpdate: true, cancellationToken).ConfigureAwait(false) is not { } entry ||
+            entry.Person != person.Number)
+            return null;
+
+        return new SessionOwner(entry, person);
     }
 
     private static string FactorKey(string account) => "factor:" + AccessTokens.DigestText(account);
@@ -165,6 +177,6 @@ public sealed partial class AccessLogin
     private static ImmutableArray<string> CreateRecoveryCodes() =>
         [.. Enumerable.Range(0, RecoveryCodeCount).Select(_ => AccessTokens.Create())];
 
-    private static ImmutableHashSet<string> HashRecoveryCodes(ImmutableArray<string> codes) =>
-        codes.Select(code => AccessTokens.Digest(code)!).ToImmutableHashSet();
+    private static string[] HashRecoveryCodes(ImmutableArray<string> codes) =>
+        [.. codes.Select(code => AccessTokens.Digest(code)!)];
 }

@@ -71,10 +71,10 @@ internal static class LoginTests
         {
             string previous = new PasswordHasher<object>(Options.Create(new PasswordHasherOptions { IterationCount = rounds }))
                 .HashPassword(new object(), LoginFixture.Password);
-            await fixture.Store.ExecuteAsync(fixture.Clock, (transaction, _) =>
+            await fixture.Peek(async (transaction, token) =>
             {
-                var account = transaction.Read<AccessAccount>(LoginFixture.Account)!;
-                transaction.Write(LoginFixture.Account, account with { PasswordHash = previous });
+                var account = (await transaction.FindPersonAsync(LoginFixture.Account, forUpdate: true, token).ConfigureAwait(false))!;
+                await transaction.UpdatePersonAsync(account with { PasswordHash = previous }, token).ConfigureAwait(false);
                 return true;
             }, cancellationToken).ConfigureAwait(false);
 
@@ -202,20 +202,19 @@ internal static class LoginTests
         string[] headers = await fixture.SignIn(enrolled.RecoveryCodes[0], cancellationToken).ConfigureAwait(false);
         string payload = headers[0][(AccessCookies.SessionName.Length + 1)..];
         string number = payload.Substring(32, 64);
-        await fixture.Store.ExecuteAsync(fixture.Clock, (transaction, _) =>
+        await fixture.Peek(async (transaction, token) =>
         {
-            var person = transaction.Read<AccessAccount>(LoginFixture.Account)!;
-            var current = transaction.Read<CurrentCookieKey>("current")!;
-            var key = transaction.Read<CookieSigningKey>(current.Id)!;
+            var person = (await transaction.FindPersonAsync(LoginFixture.Account, forUpdate: false, token).ConfigureAwait(false))!;
+            var key = (await transaction.FindNewestCookieKeyAsync(token).ConfigureAwait(false))!;
             Check.Equal(nameof(AccessAccount), person.ToString());
             Check.Equal(nameof(CookieSigningKey), key.ToString());
-            Check.Equal(nameof(PendingPhone), new PendingPhone(person.SealedPhone, person.CredentialVersion).ToString());
+            Check.Equal(nameof(PendingPhone), new PendingPhone(person.SealedPhone, person.CredentialVersion, fixture.Clock.GetUtcNow()).ToString());
             Check.True(person.SealedPhone != enrolled.PhoneSecret, "The phone secret must be encrypted in storage.");
-            Check.True(!person.RecoveryHashes.Contains(enrolled.RecoveryCodes[1]), "The raw recovery code must be absent from storage.");
-            Check.True(person.RecoveryHashes.Contains(AccessTokens.Digest(enrolled.RecoveryCodes[1])!), "The unused recovery code digest must be present.");
+            Check.True(!await transaction.HasRecoveryCodeAsync(person.Number, enrolled.RecoveryCodes[1], token).ConfigureAwait(false), "The raw recovery code must be absent from storage.");
+            Check.True(await transaction.HasRecoveryCodeAsync(person.Number, AccessTokens.Digest(enrolled.RecoveryCodes[1])!, token).ConfigureAwait(false), "The unused recovery code digest must be present.");
             Check.Equal(60, Convert.FromBase64String(key.SealedKey).Length);
-            Check.True(transaction.Read<SessionEntry>(number) is null, "The raw session number must be absent from storage.");
-            Check.True(transaction.Read<SessionEntry>(AccessTokens.Digest(number)!) is not null, "The session digest must identify the stored session.");
+            Check.True(await transaction.FindSessionAsync(number, forUpdate: false, token).ConfigureAwait(false) is null, "The raw session number must be absent from storage.");
+            Check.True(await transaction.FindSessionAsync(AccessTokens.Digest(number)!, forUpdate: false, token).ConfigureAwait(false) is not null, "The session digest must identify the stored session.");
             return true;
         }, cancellationToken).ConfigureAwait(false);
     }
@@ -265,8 +264,8 @@ internal static class LoginTests
         Check.True(await fixture.Login.FindSessionAsync([AccessCookies.SessionName + "=" + fresh.Value], cancellationToken)
             .ConfigureAwait(false) is not null, "The first instance must accept the second instance’s signature.");
         fixture.Clock.Advance(TimeSpan.FromDays(2));
-        bool oldStored = await fixture.Store.ExecuteAsync(fixture.Clock, (transaction, _) =>
-            transaction.Read<CookieSigningKey>(old[0].Substring(start, 32)) is not null, cancellationToken).ConfigureAwait(false);
+        bool oldStored = await fixture.Peek(async (transaction, token) =>
+            await transaction.FindCookieKeyAsync(old[0].Substring(start, 32), token).ConfigureAwait(false) is not null, cancellationToken).ConfigureAwait(false);
         Check.True(!oldStored, "The previous signing key must expire.");
     }
 
@@ -286,8 +285,8 @@ internal static class LoginTests
         {
             fixture.Clock.Advance(TimeSpan.FromSeconds(seconds));
             await fixture.Login.FindSessionAsync(active, cancellationToken).ConfigureAwait(false);
-            DateTimeOffset used = await fixture.Store.ExecuteAsync(fixture.Clock, (transaction, _) =>
-                transaction.Read<SessionEntry>(digest)!.Used, cancellationToken).ConfigureAwait(false);
+            DateTimeOffset used = await fixture.Peek(async (transaction, token) =>
+                (await transaction.FindSessionAsync(digest, forUpdate: false, token).ConfigureAwait(false))!.Used, cancellationToken).ConfigureAwait(false);
             Check.Equal(signedIn.AddSeconds(written), used);
         }
 
@@ -653,5 +652,5 @@ internal static class LoginTests
         PhoneCodes.Generate(secret, fixture.Clock.GetUtcNow().ToUnixTimeSeconds() / 30);
 
     private static ValueTask<AccessAccount?> ReadAccount(LoginFixture fixture, CancellationToken cancellationToken) =>
-        fixture.Store.ExecuteAsync(fixture.Clock, (transaction, _) => transaction.Read<AccessAccount>(LoginFixture.Account), cancellationToken);
+        fixture.Peek((transaction, token) => transaction.FindPersonAsync(LoginFixture.Account, forUpdate: false, token), cancellationToken);
 }

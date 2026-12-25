@@ -11,11 +11,11 @@ public sealed partial class AccessLogin
         if (name is null || !AccessPasswords.Fits(password, minimum: 1))
             return new(AccessStatus.InvalidInput);
 
-        PasswordAttempt attempt = await InStore((transaction, now) =>
+        PasswordAttempt attempt = await InStore(async (transaction, now, token) =>
         {
-            AccessAccount? person = transaction.Read<AccessAccount>(name);
+            AccessAccount? person = await transaction.FindPersonAsync(name, forUpdate: false, token).ConfigureAwait(false);
             var keys = PasswordAttemptKeys.For(name, person?.CredentialVersion ?? Guid.Empty, network);
-            TimeSpan wait = keys.Reserve(transaction, now);
+            TimeSpan wait = await keys.ReserveAsync(transaction, now, token).ConfigureAwait(false);
             return new PasswordAttempt(wait > TimeSpan.Zero ? AccessStatus.SlowDown : AccessStatus.Accepted, person, keys, wait);
         }, cancellationToken).ConfigureAwait(false);
         if (attempt is not { Status: AccessStatus.Accepted, Keys: { } reserved })
@@ -29,22 +29,23 @@ public sealed partial class AccessLogin
         if (!entered)
             return Busy();
 
-        return await InStore((transaction, now) =>
+        return await InStore(async (transaction, now, token) =>
         {
-            if (!correct || transaction.Read<AccessAccount>(name) is not { } person ||
-                person.CredentialVersion != attempt.Account?.CredentialVersion ||
-                person.ChallengeVersion != attempt.Account.ChallengeVersion)
+            if (!correct || attempt.Account is not { } original ||
+                await transaction.FindPersonAsync(name, forUpdate: true, token).ConfigureAwait(false) is not { } person ||
+                person.CredentialVersion != original.CredentialVersion ||
+                person.ChallengeVersion != original.ChallengeVersion)
                 return new AccessResult(AccessStatus.Rejected);
 
-            string? challenge = _cookies.Create(transaction, now, CookieProtection.Challenge, out string digest);
-            if (challenge is null)
+            if (await _cookies.CreateAsync(transaction, now, CookieProtection.Challenge, token).ConfigureAwait(false) is not { } challenge)
                 return new AccessResult(AccessStatus.Rejected);
 
-            if (replacement is not null && person.PasswordHash == attempt.Account.PasswordHash)
-                transaction.Write(name, person with { PasswordHash = replacement });
+            if (replacement is not null && person.PasswordHash == original.PasswordHash)
+                await transaction.UpdatePersonAsync(person with { PasswordHash = replacement }, token).ConfigureAwait(false);
 
-            transaction.Write(digest, new LoginChallenge(name, person.ChallengeVersion, reserved), now.AddMinutes(5));
-            return new AccessResult(AccessStatus.Accepted, challenge);
+            await transaction.AddChallengeAsync(challenge.Digest, new LoginChallenge(person.Number, person.ChallengeVersion, reserved),
+                now.AddMinutes(5), token).ConfigureAwait(false);
+            return new AccessResult(AccessStatus.Accepted, challenge.Value);
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -67,21 +68,21 @@ public sealed partial class AccessLogin
         if (fresh is null)
             return new(AccessStatus.Rejected);
 
-        AccessChange? change = await InStore((transaction, now) =>
+        AccessChange? change = await InStore(async (transaction, now, token) =>
         {
-            if (transaction.Read<SessionEntry>(session.Digest) is not { } entry ||
-                transaction.Read<AccessAccount>(entry.Account) is not { } person ||
+            if (await LockSessionAsync(transaction, session.Digest, token).ConfigureAwait(false) is not { Person: var person } ||
                 person.CredentialVersion != original.CredentialVersion)
                 return null;
 
-            transaction.Write(entry.Account, RevokeSessions(transaction, person, session.Digest) with
+            await transaction.RemoveSessionsAsync(person.Number, session.Digest, token).ConfigureAwait(false);
+            await transaction.UpdatePersonAsync(person with
             {
                 PasswordHash = fresh,
                 CredentialVersion = Guid.NewGuid(),
                 ChallengeVersion = Guid.NewGuid()
-            });
-            keys.Clear(transaction);
-            return new AccessChange(entry.Account, AccessChangeKind.PasswordChanged, now);
+            }, token).ConfigureAwait(false);
+            await keys.ClearAsync(transaction, token).ConfigureAwait(false);
+            return new AccessChange(person.Name, AccessChangeKind.PasswordChanged, now);
         }, cancellationToken).ConfigureAwait(false);
         return new(Report(change));
     }

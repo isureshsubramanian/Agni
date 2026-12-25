@@ -6,8 +6,8 @@ internal sealed class InterruptingStore(IAccessStore store, int interruptedCall,
 {
     private int _calls;
 
-    public ValueTask<TResult> ExecuteAsync<TResult>(
-        TimeProvider clock, Func<IAccessTransaction, DateTimeOffset, TResult> operation, CancellationToken cancellationToken)
+    ValueTask<TResult> IAccessStore.ExecuteAsync<TResult>(TimeProvider clock,
+        Func<IAccessTransaction, DateTimeOffset, CancellationToken, ValueTask<TResult>> operation, CancellationToken cancellationToken)
     {
         if (Interlocked.Increment(ref _calls) >= interruptedCall)
             interrupt();

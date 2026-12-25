@@ -1,9 +1,8 @@
-using System.Collections.Immutable;
-
 namespace Agni.Web.Access;
 
 public sealed partial class AccessLogin
 {
+    private const int ResetCodesPerWindow = 3;
     private static readonly TimeSpan s_resetWindow = TimeSpan.FromMinutes(10);
 
     internal ValueTask<string?> IssueResetCodeAsync(string account, CancellationToken cancellationToken)
@@ -15,17 +14,19 @@ public sealed partial class AccessLogin
             return ValueTask.FromResult<string?>(null);
         }
 
-        return InStore((transaction, now) =>
+        return InStore(async (transaction, now, token) =>
         {
-            var window = transaction.Read<ResetWindow>(name);
-            ImmutableArray<DateTimeOffset> issued = window is null ? [] : [.. window.Issued.Where(time => (now - time).Duration() < s_resetWindow)];
-            AccessAccount? person = transaction.Read<AccessAccount>(name);
-            if (issued.Length >= 3 || person is null)
+            if (await transaction.FindPersonAsync(name, forUpdate: true, token).ConfigureAwait(false) is not { } person)
+                return null;
+
+            int issued = await transaction.CountResetCodesAsync(person.Number, now - s_resetWindow, now + s_resetWindow, token)
+                .ConfigureAwait(false);
+            if (issued >= ResetCodesPerWindow)
                 return null;
 
             string code = AccessTokens.Create();
-            transaction.Write(name, new ResetWindow(issued.Add(now)), now + s_resetWindow);
-            transaction.Write(AccessTokens.Digest(code)!, new PasswordReset(name, person.CredentialVersion), now + s_resetWindow);
+            await transaction.AddResetCodeAsync(AccessTokens.Digest(code)!, new PasswordReset(person.Number, person.CredentialVersion, now),
+                now + s_resetWindow, token).ConfigureAwait(false);
             return code;
         }, cancellationToken);
     }
@@ -37,7 +38,8 @@ public sealed partial class AccessLogin
         if (digest is null || !GoodPassword(newPassword))
             return AccessStatus.InvalidInput;
 
-        bool issued = await InStore((transaction, _) => ReadReset(transaction, digest) is not null,
+        bool issued = await InStore(async (transaction, _, token) =>
+            await ReadResetAsync(transaction, digest, forUpdate: false, token).ConfigureAwait(false) is not null,
             cancellationToken).ConfigureAwait(false);
         if (!issued)
             return AccessStatus.Rejected;
@@ -46,31 +48,33 @@ public sealed partial class AccessLogin
         if (!entered || fresh is null)
             return AccessStatus.Busy;
 
-        AccessChange? change = await InStore((transaction, now) =>
+        AccessChange? change = await InStore(async (transaction, now, token) =>
         {
-            var reset = ReadReset(transaction, digest);
-            if (reset is null || transaction.Read<AccessAccount>(reset.Account) is not { } person)
+            if (await ReadResetAsync(transaction, digest, forUpdate: true, token).ConfigureAwait(false) is not { } person)
                 return null;
 
-            transaction.Write(reset.Account, RevokeSessions(transaction, person) with
+            await transaction.RemoveSessionsAsync(person.Number, null, token).ConfigureAwait(false);
+            await transaction.UpdatePersonAsync(person with
             {
                 PasswordHash = fresh,
                 CredentialVersion = Guid.NewGuid(),
                 ChallengeVersion = Guid.NewGuid()
-            });
-            transaction.Remove<PasswordReset>(digest);
-            PasswordAttemptKeys.For(reset.Account, person.CredentialVersion, null).Clear(transaction);
-            transaction.Remove<AttemptWindow>(FactorKey(reset.Account));
-            return new AccessChange(reset.Account, AccessChangeKind.PasswordReset, now);
+            }, token).ConfigureAwait(false);
+            await transaction.UseResetCodeAsync(digest, token).ConfigureAwait(false);
+            await transaction.RemoveCounterAsync(FactorKey(person.Name), token).ConfigureAwait(false);
+            await PasswordAttemptKeys.For(person.Name, person.CredentialVersion, null).ClearAsync(transaction, token).ConfigureAwait(false);
+            return new AccessChange(person.Name, AccessChangeKind.PasswordReset, now);
         }, cancellationToken).ConfigureAwait(false);
         return Report(change);
     }
 
-    private static PasswordReset? ReadReset(IAccessTransaction transaction, string digest)
+    private static async ValueTask<AccessAccount?> ReadResetAsync(IAccessTransaction transaction, string digest, bool forUpdate,
+        CancellationToken cancellationToken)
     {
-        var reset = transaction.Read<PasswordReset>(digest);
-        return reset is not null && transaction.Read<AccessAccount>(reset.Account)?.CredentialVersion == reset.CredentialVersion
-            ? reset
-            : null;
+        if (await transaction.FindResetCodeAsync(digest, forUpdate, cancellationToken).ConfigureAwait(false) is not { } reset ||
+            await transaction.FindPersonAsync(reset.Person, forUpdate, cancellationToken).ConfigureAwait(false) is not { } person)
+            return null;
+
+        return person.CredentialVersion == reset.CredentialVersion ? person : null;
     }
 }

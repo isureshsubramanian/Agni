@@ -2,8 +2,8 @@ namespace Agni.Web.Access;
 
 public interface IAccessStore
 {
-    ValueTask<TResult> ExecuteAsync<TResult>(
+    internal ValueTask<TResult> ExecuteAsync<TResult>(
         TimeProvider clock,
-        Func<IAccessTransaction, DateTimeOffset, TResult> operation,
+        Func<IAccessTransaction, DateTimeOffset, CancellationToken, ValueTask<TResult>> operation,
         CancellationToken cancellationToken);
 }
