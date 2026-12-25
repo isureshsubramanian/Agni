@@ -745,7 +745,7 @@ Renaming a function or editing its promises does not carry `yes` or `no` answers
 `agni test` fails it. Answering is a person's job, like approving: never run `--answer` yourself,
 and never edit or delete an approved example; make the code give the approved result again.
 
-This holds for every declared type rule, even one no function uses: adding one is `AGNI3041`, changing it `AGNI3040`, removing it `AGNI3042`. A baseline without `"declaredTypeRules"` approves none of them, so each unused rule shows once as new.
+This holds for every declared type rule, even one no function uses: adding one is `AGNI3041`, changing it `AGNI3040`, removing it `AGNI3042`. A baseline without `"declaredTypeRules"` approves none of them, so each unused rule shows once as new. The JSON names of public types are approved too, with the warning `AGNI3049` (see `JSON.md`).
 
 ## Promise quality
 

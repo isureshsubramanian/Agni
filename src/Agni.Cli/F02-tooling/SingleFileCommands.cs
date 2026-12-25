@@ -409,7 +409,7 @@ internal static class SingleFileCommands
             : await DeepWork.RunAsync(() => CodeGenerator.CheckProgram(program, allowLibrary: true), cancellationToken).ConfigureAwait(false);
         if (!HasErrors(diagnostics, problems))
         {
-            diagnostics = [.. diagnostics, .. await ProgramCommands.LockAsync(checkedProgram, program, null, cancellationToken, includeRejectedExamples: true).ConfigureAwait(false)];
+            diagnostics = [.. diagnostics, .. await ProgramCommands.LockAsync(checkedProgram, program, null, cancellationToken, includeWarnings: true).ConfigureAwait(false)];
         }
 
         if (reportPath is not null)

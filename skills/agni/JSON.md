@@ -96,6 +96,15 @@ fields that are there twice, half characters and the characters reserved by Unic
 A record may have its own function called `to_json` or `from_json`. Inside that record the name then means
 the record's own function, so call the built-in one from a function outside the record.
 
+## Approved names
+
+Other programs rely on the names in your JSON. In a file with an approval file, Agni watches the JSON names of every
+`pub` record and choice that is used with `from_json` or `to_json` there, or has `json "..."` or `as text`:
+the names, `as text`, and added or removed fields. A difference gives the warning `AGNI3049` in `agni check`, and
+`agni audit` waits for a person; the program still builds and runs. A new Agni name with the same JSON name
+gives no warning. Changes of a field's type are not watched. To keep a JSON name while renaming a field, write
+the old name in quotes: `number: Int json "id"`.
+
 ## Proofs
 
 A proof knows about a value read from JSON only what Agni checks while reading: the rules of its

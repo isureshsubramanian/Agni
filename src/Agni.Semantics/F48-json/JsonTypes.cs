@@ -85,14 +85,18 @@ public static class JsonTypes
             : Inside(part).Select(Walk).FirstOrDefault(static found => found is not null);
     }
 
-    internal static IEnumerable<AgniType> Inside(AgniType type) => type.Kind switch
+    public static IEnumerable<AgniType> Inside(AgniType type)
     {
-        TypeKind.Range => [type.Base!],
-        TypeKind.Map => [type.Key!, type.Element!],
-        TypeKind.Option or TypeKind.List or TypeKind.Set => [type.Element!],
-        TypeKind.Record or TypeKind.Choice => type.Data!.Cases.SelectMany(static c => c.Fields).Select(static f => f.Type),
-        _ => [],
-    };
+        ArgumentNullException.ThrowIfNull(type);
+        return type.Kind switch
+        {
+            TypeKind.Range => [type.Base!],
+            TypeKind.Map => [type.Key!, type.Element!],
+            TypeKind.Option or TypeKind.List or TypeKind.Set => [type.Element!],
+            TypeKind.Record or TypeKind.Choice => type.Data!.Cases.SelectMany(static c => c.Fields).Select(static f => f.Type),
+            _ => [],
+        };
+    }
 }
 
 public static partial class BuiltInTypes

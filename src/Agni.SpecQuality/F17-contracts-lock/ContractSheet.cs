@@ -145,6 +145,8 @@ public sealed record ContractSheet(
 
     public IReadOnlyList<LibraryAssumption> LibraryAssumptions { get; init; } = [];
 
+    public IReadOnlyList<SheetJsonType> JsonNames { get; init; } = [];
+
     public IReadOnlyList<SheetDatabaseCommand> DatabaseCommands { get; init; } = [];
 
     public int AssumptionCount => Foreign.Count + ProofHoles + AcceptedLowerCount + LibraryAssumptions.Count;

@@ -1,0 +1,6 @@
+pub record Item {
+    id: Int json "id"
+    count: Int json "quantity"
+}
+
+fn main() {}

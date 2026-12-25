@@ -152,6 +152,7 @@ internal static class SamplesKit
         ["AGNI3046"] = (null, null, null),
         ["AGNI3047"] = (null, null, null),
         ["AGNI3048"] = (null, null, null),
+        ["AGNI3049"] = (2, 5, "id"),
         ["AGNI3080"] = (6, 8, "tax_cents"),
         ["AGNI3081"] = (null, null, null),
         ["AGNI3100"] = (2, 4, "withdraw"),
@@ -327,7 +328,7 @@ internal static class SamplesKit
 
     public static readonly string[] ProducedOnlyWithAModel = ["AGNI3651", "AGNI3652", "AGNI3653", "AGNI3654", "AGNI3655", "AGNI3656", "AGNI3657", "AGNI3658"];
 
-    public static readonly string[] NoteCodes = ["AGNI2903", "AGNI3048", "AGNI3184", "AGNI3717", "AGNI3718"];
+    public static readonly string[] NoteCodes = ["AGNI2903", "AGNI3048", "AGNI3049", "AGNI3184", "AGNI3717", "AGNI3718"];
 
     public static readonly string[] ProjectFileCodes =
         ["AGNI3600", "AGNI3601", "AGNI3602", "AGNI3603", "AGNI3604", "AGNI3605", "AGNI3606", "AGNI3607", "AGNI3608", "AGNI3609", "AGNI3676",

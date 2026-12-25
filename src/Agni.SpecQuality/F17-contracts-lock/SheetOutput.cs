@@ -129,6 +129,7 @@ public static class SheetOutput
             }
         }
 
+        JsonNameSheet.WriteText(text, sheet.JsonNames);
         DatabaseSheet.WriteText(text, sheet.DatabaseCommands);
         text.Append(CultureInfo.InvariantCulture, $"\nTaken on trust: {sheet.AssumptionCount - guarded.Length} ");
         if (trusted.Length > 0)
@@ -295,6 +296,7 @@ public static class SheetOutput
             writer.WriteNumber("proofHoles", sheet.ProofHoles);
         }
 
+        JsonNameSheet.Write(writer, sheet.JsonNames);
         DatabaseSheet.Write(writer, sheet.DatabaseCommands, forBaseline);
         if (forBaseline)
         {
