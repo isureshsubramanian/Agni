@@ -255,7 +255,7 @@ internal sealed class Shrinker(CoreProgram program)
         }
 
         CoreType type = value.Type!;
-        foreach (CoreCase other in data.Cases.Where(c => c.Fields.Count < current.Fields.Count).OrderBy(static c => c.Fields.Count))
+        foreach (CoreCase other in JsonInputs.CasesToMake(data, program).Where(c => c.Fields.Count < current.Fields.Count).OrderBy(static c => c.Fields.Count))
         {
             if (Simplest(other, data, 0) is { } simple)
             {
@@ -322,7 +322,7 @@ internal sealed class Shrinker(CoreProgram program)
                     return null;
                 }
 
-                foreach (CoreCase made in data.Cases.OrderBy(static c => c.Fields.Count))
+                foreach (CoreCase made in JsonInputs.CasesToMake(data, program).OrderBy(static c => c.Fields.Count))
                 {
                     if (Simplest(made, data, depth) is { } fields)
                     {

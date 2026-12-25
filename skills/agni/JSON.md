@@ -93,6 +93,9 @@ so it is safe to send back to the sender.
 Limits that cannot be changed: 32 levels, 200 fields in one object (199 in a case, where `kind` is one more). Comments, commas at the end,
 fields that are there twice, half characters and the characters reserved by Unicode are refused.
 
+A record may have its own function called `to_json` or `from_json`. Inside that record the name then means
+the record's own function, so call the built-in one from a function outside the record.
+
 ## Proofs
 
 A proof knows about a value read from JSON only what Agni checks while reading: the rules of its

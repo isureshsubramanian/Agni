@@ -131,6 +131,7 @@ internal static class JsonWritingTests
             ("a type parameter", "fn read<T>(t: Text) -> Result<List<T>" + Body, DiagnosticCodes.JsonTypeWrong, "from_json"),
             ("a type parameter no field uses", "record P<T> { n: Int }\nfn f<T>(p: P<T>) -> Result<Text, JsonError> {\n    return to_json(p)\n}\n", DiagnosticCodes.JsonTypeWrong, "p"),
             ("a rule that reads its own type", "type N = Int where fits(value)\nfn fits(n: Int) -> Bool {\n    let r: Result<N, JsonError> = from_json(\"{n}\")\n    return match r {\n        Ok(_) => true\n        Err(_) => false\n    }\n}\n", DiagnosticCodes.RangeRuleCallMayStop, "fits(value)"),
+            ("a rule that reads its own type directly", "type N = Int where good(from_json(\"{value}\"))\nfn good(r: Result<N, JsonError>) -> Bool {\n    return match r {\n        Ok(_) => true\n        Err(_) => false\n    }\n}\n", DiagnosticCodes.RangeRuleCallMayStop, "from_json(\"{value}\")"),
             ("200 fields and a kind", "choice C { One(" + string.Join(", ", Enumerable.Range(0, 200).Select(static i => "f" + i + ": Int")) + "), Two }\n" + Read + "C" + Body, DiagnosticCodes.JsonTypeWrong, "from_json"),
             ("a case field called kind", "choice C { One(kind: Int), Two }\n" + Read + "C" + Body, DiagnosticCodes.JsonTypeWrong, "from_json"),
             ("two fields with one name", "record R { a: Int json \"x\", b: Int json \"x\" }\n", DiagnosticCodes.JsonNameWrong, "\"x\""),
@@ -181,7 +182,7 @@ internal static class JsonWritingTests
     [Test]
     private static async Task Errors_are_never_made_up_as_inputs(CancellationToken cancellationToken)
     {
-        const string Source = "fn first(e: JsonError) -> Int\n    ensures result <= 3\n{\n    return e.problems.length\n}\n\nfn fits(p: List<JsonProblem>) -> Bool\n    ensures result\n{\n    return p.length < 2\n}\n" + Main;
+        const string Source = "fn first(e: JsonError) -> Int\n    ensures result <= 3\n{\n    return e.problems.length\n}\n\nfn fits(p: List<JsonProblem>) -> Bool\n    ensures result\n{\n    return p.length < 2\n}\n\nfn place(e: JsonError) -> Text {\n    return e.problems[0].place\n}\n\nfn small(r: Result<Int, JsonError>) -> Bool\n    ensures result\n{\n    return match r {\n        Ok(n) => n < 1\n        Err(_) => true\n    }\n}\n" + Main;
         using CliKit kit = CliKit.Open("json-inputs");
         string path = await kit.WriteAsync("inputs.agni", Source, cancellationToken).ConfigureAwait(false);
         foreach (string[] command in new[] { new[] { "test", "--generated", "--save", path }, ["verify", "--save", path] })
@@ -190,6 +191,9 @@ internal static class JsonWritingTests
             string output = string.Join(' ', (result.Output + result.Error).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
             Check.DoesNotContain("bug in agni", output);
             Check.Contains("is made only by 'from_json' and 'to_json'", output);
+            Check.Contains(command[0] == "verify" ? "Broken first ensures" : "BROKEN small", output);
+            Check.DoesNotContain("Broken place", output);
+            Check.Equal(1, result.ExitCode);
         }
     }
 

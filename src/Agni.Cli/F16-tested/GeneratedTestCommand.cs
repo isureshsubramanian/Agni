@@ -323,7 +323,7 @@ internal static class GeneratedTestCommand
                 Diagnostic? first = build.Diagnostics.FirstOrDefault(static d => d.Severity == Severity.Error);
                 if (first?.Code == DiagnosticCodes.JsonErrorMade.Code)
                 {
-                    return ("no test can hold its input, because a JsonError or JsonProblem is made only by 'from_json' and 'to_json'", null);
+                    return (null, "it was not run as a compiled test, because a JsonError or JsonProblem is made only by 'from_json' and 'to_json', so no test can hold this input");
                 }
 
                 string why = first is null ? string.Join("; ", build.Problems) : first.Code;
