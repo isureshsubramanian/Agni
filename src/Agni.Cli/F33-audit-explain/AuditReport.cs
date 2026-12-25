@@ -102,7 +102,7 @@ internal static class AuditReport
             ? []
             : await DeepWork.RunAsync(() => CollectReliedOn(program, report, baseline, cancellationToken), cancellationToken).ConfigureAwait(false);
 
-        IReadOnlyList<Diagnostic> lockDiagnostics = await ProgramCommands.LockAsync(checkedProgram, program, report, cancellationToken, includeRejectedExamples: true)
+        IReadOnlyList<Diagnostic> lockDiagnostics = await ProgramCommands.LockAsync(checkedProgram, program, report, cancellationToken, includeWarnings: true)
             .ConfigureAwait(false);
         IReadOnlyList<LibraryAssumption> current = LibraryAssumption.From(LibraryCalls.From(program, program.Source));
         IReadOnlyList<LibraryAssumption> libraryPromises = LibraryAssumption.From(LibraryCalls.From(program));
@@ -120,7 +120,8 @@ internal static class AuditReport
             || d.Code == DiagnosticCodes.VerdictLowered.Code
             || d.Code == DiagnosticCodes.BaselineUnreadable.Code
             || d.Code == DiagnosticCodes.BaselineWithoutSource.Code
-            || d.Code == DiagnosticCodes.ExampleRejected.Code)]);
+            || d.Code == DiagnosticCodes.ExampleRejected.Code
+            || d.Code == DiagnosticCodes.JsonNamesNotApproved.Code)]);
     }
 
     public static string AppendLists(string header, AuditLists lists)

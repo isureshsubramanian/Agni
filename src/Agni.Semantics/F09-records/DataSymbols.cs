@@ -59,6 +59,8 @@ public sealed class CaseSymbol : Symbol
 
     public string JsonName { get => field ?? Name; internal set; }
 
+    public bool HasJsonMark { get; internal set; }
+
     public FieldSymbol? FindField(string name) => _fields.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.Ordinal));
 
     internal void Add(FieldSymbol field) => _fields.Add(field);
@@ -78,6 +80,8 @@ public sealed class FieldSymbol : Symbol
     public int Index { get; }
 
     public string JsonName { get => field ?? Name; internal set; }
+
+    public bool HasJsonMark { get; internal set; }
 
     public bool IsJsonText { get; internal set; }
 }

@@ -117,7 +117,7 @@ public static class ApprovalLock
         }
     }
 
-    public static async Task<IReadOnlyList<Diagnostic>> CheckAsync(ContractSheet sheet, SourceFile file, CancellationToken cancellationToken, bool includeRejectedExamples = false)
+    public static async Task<IReadOnlyList<Diagnostic>> CheckAsync(ContractSheet sheet, SourceFile file, CancellationToken cancellationToken, bool includeWarnings = false)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentNullException.ThrowIfNull(file);
@@ -134,7 +134,7 @@ public static class ApprovalLock
             else if (baseline is not null)
             {
                 IReadOnlyList<Diagnostic> compared = await DeepWork.RunAsync(() =>
-                    Compare(sheet, baseline, file, name, includeRejectedExamples), cancellationToken).ConfigureAwait(false);
+                    Compare(sheet, baseline, file, name, includeWarnings), cancellationToken).ConfigureAwait(false);
                 diagnostics.AddRange(paths.Count == 1 ? compared : compared.Select(d =>
                     d.Code == DiagnosticCodes.BaselineUnreadable.Code ? d : new Diagnostic(d.Code, d.Severity,
                         $"{d.Message} Approval file: {name}.", d.Location, d.Related, d.Fixes) { HasPosition = d.HasPosition }));
@@ -223,7 +223,7 @@ public static class ApprovalLock
             $"The baseline {name} cannot be used: {string.Join("; ", problems.Select(problem => problem.TrimEnd('.')))}. Nothing is approved until a person restores it.",
             Start(file)) { HasPosition = false };
 
-    public static IReadOnlyList<Diagnostic> Compare(ContractSheet sheet, Baseline baseline, SourceFile file, string? baselineName = null, bool includeRejectedExamples = false)
+    public static IReadOnlyList<Diagnostic> Compare(ContractSheet sheet, Baseline baseline, SourceFile file, string? baselineName = null, bool includeWarnings = false)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentNullException.ThrowIfNull(baseline);
@@ -233,7 +233,7 @@ public static class ApprovalLock
             return [invalid];
         }
 
-        var diagnostics = CompareExamples(file, baseline, includeRejectedExamples);
+        var diagnostics = CompareExamples(file, baseline, includeWarnings);
         if (baseline.ExamplesOnly)
         {
             return diagnostics;
@@ -324,11 +324,16 @@ public static class ApprovalLock
                 $"Promises were {AssistReviewItem.Status}. A person must approve them with agni contracts --approve.", Start(file)) { HasPosition = false });
         }
 
+        if (includeWarnings)
+        {
+            JsonApprovals.Compare(sheet, baseline, file, diagnostics);
+        }
+
         diagnostics.AddRange(Importance.Check(sheet, baseline, file));
         return [.. diagnostics.OrderBy(d => d.Location.Span.Start)];
     }
 
-    private static List<Diagnostic> CompareExamples(SourceFile file, Baseline baseline, bool includeRejectedExamples)
+    private static List<Diagnostic> CompareExamples(SourceFile file, Baseline baseline, bool includeWarnings)
     {
         var diagnostics = new List<Diagnostic>();
         if (baseline.ApprovedExamples.Count > 0)
@@ -351,7 +356,7 @@ public static class ApprovalLock
             }
         }
 
-        if (includeRejectedExamples && baseline.RejectedExamples is { ValueKind: JsonValueKind.Array } rejected)
+        if (includeWarnings && baseline.RejectedExamples is { ValueKind: JsonValueKind.Array } rejected)
         {
             foreach (JsonElement example in rejected.EnumerateArray())
             {

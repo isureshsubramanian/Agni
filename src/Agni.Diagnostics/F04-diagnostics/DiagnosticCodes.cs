@@ -956,6 +956,13 @@ public static class DiagnosticCodes
         "Rejected example waits for review",
         "Answer yes if the result is correct. If the result is wrong, fix it and approve the file again.");
 
+    public static readonly DiagnosticCodeInfo JsonNamesNotApproved = new(
+        "AGNI3049",
+        "JSON names differ from the approved ones",
+        "The approval file records the names that the public records and choices of this file have in JSON. Other programs "
+        + "send and read those names, so changing one can break them. This is a warning: the program still builds and runs. "
+        + "Put the approved names back, or ask a person to approve the file again with 'agni contracts name.agni --approve'.");
+
     public static readonly DiagnosticCodeInfo IntentLineMissing = new(
         "AGNI3080",
         "Public function without an intent line",
@@ -2172,6 +2179,7 @@ public static class DiagnosticCodes
         BaselineUnreadable,
         BaselineWithoutSource,
         ExampleRejected,
+        JsonNamesNotApproved,
         IntentLineMissing,
         ExampleChanged,
         ImportantNeedsTwoApprovals,

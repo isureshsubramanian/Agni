@@ -153,6 +153,7 @@ A folder passed where a source file is expected is a usage error. For example,
 | `AGNI3046` | a `.baseline.json` file that cannot be read, written or parsed, has missing or invalid format markers, or contains unreadable promise text or a key that disagrees with its promise text. A refused `--approve` leaves the file as it was, except that AGNI3441 records acknowledgements | fix its permissions or restore the reviewed baseline. If another tool owns the exact path Agni needs to write, move that file first |
 | `AGNI3047` | an approval file whose source is gone | rename the approval file along with the source, or remove the approval file |
 | `AGNI3048` | a person answered no to an example. This is a warning in `check` and an open item in `audit` | run `contracts --examples` and answer yes if the result is correct, or ask a person to approve again once the example changes or no longer runs |
+| `AGNI3049` | the JSON names of a public record or choice differ from the approved ones. A warning in `check`, an open item in `audit` | put the approved names back, or ask a person to approve again |
 | `AGNI3081` | an `--answer` id for an example that changed since it was shown, or a source file that changed or could not be written while saving `yes` | run `--examples` again; a person answers the new ids |
 | `AGNI3140` | `forall` or `exists` outside a promise | write a loop, or move it into a promise |
 | `AGNI3141` | `forall` or `exists` over something that is not a list, a set or a range | go through a range `0..n` or a list |
@@ -657,6 +658,7 @@ A program that uses JSON on a .NET older than 11.0.1 does not start; install the
 | `AGNI3046` | The approved baseline cannot be read, written or validated. Restore a valid baseline file, or make it and its folder writable, and retry. If another tool owns the approved file path, move that tool’s file first. |
 | `AGNI3047` | The approval file names a source that is gone. Rename or remove the approval file too. |
 | `AGNI3048` | A person answered no to an example. The answer stays open until a person accepts the result or approves again after the example changes or no longer runs. A no replaces a yes for the same example and removes its unchanged generated test. |
+| `AGNI3049` | The JSON names of a public record or choice are new or changed since approval. Other programs may rely on them: put them back, or ask a person to approve the file again. |
 | `AGNI3080` | A public function lacks an intent line. Describe what it does in the comment above its declaration. |
 | `AGNI3100` | An important function needs two named approvals. With zero names it says `A first person approves with --approve --by <name>.` With one name it says `A second person approves with --approve --by <name>.` |
 | `AGNI3101` | A configured important function cannot be found. Correct the configured name or restore the declaration. |

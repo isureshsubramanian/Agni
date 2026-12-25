@@ -110,13 +110,13 @@ internal static class AuditCommand
             return await WriteSourceErrorsAsync(sourcePath, path, flags, header, errors, json, output, error, baseline, stops, wantsStability, cancellationToken).ConfigureAwait(false);
         }
 
-        Diagnostic[] rejectedExamples = [.. errors.Where(static d => d.Code == DiagnosticCodes.ExampleRejected.Code)];
-        if (rejectedExamples.Length > 0)
+        Diagnostic[] warnings = [.. errors.Where(static d => d.Severity == Severity.Warning)];
+        if (warnings.Length > 0)
         {
             status = "waiting";
             code = ExitCodes.Failures;
             header = (header.Length == 0 || baseline?.Flags.Count == 0 && baseline.AssistReview.Count == 0 ? string.Empty : header + "\n")
-                + string.Join("\n", rejectedExamples.Select(static d => d.Message));
+                + string.Join("\n", warnings.Select(d => d.Location.File == checkedProgram.EntryFile.Tree.File ? d.Message : ShownPaths.Diagnostic(d.Location.File.Path) + ": " + d.Message));
         }
 
         Diagnostic[] approvalErrors = [.. errors.Where(static d => d.Severity == Severity.Error)];

@@ -80,6 +80,8 @@ public sealed record Baseline(
 
     public IReadOnlyDictionary<string, QualityRecord> Quality { get; init; } = new Dictionary<string, QualityRecord>(StringComparer.Ordinal);
 
+    public IReadOnlyList<BaselineJsonType> JsonNames { get; init; } = [];
+
     public IReadOnlyList<BaselineDatabaseCommand> DatabaseCommands { get; init; } = [];
 
     public bool ProviderPromises { get; init; }
@@ -219,7 +221,7 @@ public sealed record Baseline(
                         or "refines" or "providerPromises" or "checksPromiseText" or "typeFacts" or "declaredTypeRules"
                         or "keeperRules" or "proofHoles" or "libraryAssumptions" or "important" or "reReview"
                         or "assistReview" or "approvals" or "quality" or "rejectedExamples" or "approvedExamples" or "examplesOnly"
-                        or DatabaseSheet.Field),
+                        or JsonNameSheet.Field or DatabaseSheet.Field),
                 JsonValueKind.Array => root.GetArrayLength() > 0,
                 JsonValueKind.String => root.GetString()!.Length > 0,
                 JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False => true,
@@ -296,6 +298,7 @@ public sealed record Baseline(
         }
 
         IReadOnlyList<LibraryAssumption> libraries = ReadLibraries(root, problems);
+        IReadOnlyList<BaselineJsonType> jsonNames = JsonApprovals.Read(root, problems);
         IReadOnlyList<BaselineDatabaseCommand> databaseCommands = DatabaseApprovals.Read(root, problems);
         int lower = functions.Sum(static f => f.Promises.Count(static p => p.AcceptedLower));
         int count = -1;
@@ -360,14 +363,14 @@ public sealed record Baseline(
         bool examplesOnly = HasFlag(root, "examplesOnly");
         if (root.TryGetProperty("examplesOnly", out _) && (!examplesOnly || functions.Count > 0
             || count != 0 || interfaceMembers.Count > 0 || typeFacts?.Count > 0 || declaredTypeRules?.Count > 0
-            || keeperRules.Count > 0 || databaseCommands.Count > 0 || refines is not null))
+            || keeperRules.Count > 0 || jsonNames.Count > 0 || databaseCommands.Count > 0 || refines is not null))
         {
             problems.Add("an examples-only baseline cannot contain approved contracts");
         }
 
         return problems.Count > 0
             ? (null, problems)
-            : (new Baseline(functions, foreign, count) { ExamplesOnly = examplesOnly, ApprovedExamples = approvedExamples, ProviderPromises = providerPromises, ChecksPromiseText = checksPromiseText, Refines = refines, LibraryAssumptions = libraries, DatabaseCommands = databaseCommands, InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, KeeperRules = keeperRules, Important = important, Flags = flags, AssistReview = assistReview, Approvals = approvals, Quality = quality, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
+            : (new Baseline(functions, foreign, count) { ExamplesOnly = examplesOnly, ApprovedExamples = approvedExamples, ProviderPromises = providerPromises, ChecksPromiseText = checksPromiseText, Refines = refines, LibraryAssumptions = libraries, JsonNames = jsonNames, DatabaseCommands = databaseCommands, InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, KeeperRules = keeperRules, Important = important, Flags = flags, AssistReview = assistReview, Approvals = approvals, Quality = quality, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
     }
 
     private static List<AssistReviewItem> ReadAssistReview(JsonElement root, List<string> problems)

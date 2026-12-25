@@ -53,6 +53,7 @@ internal sealed partial class FileChecker
         }
 
         var mark = new JsonMarkSyntax(written);
+        field.HasJsonMark = true;
         field.JsonName = JsonNameOf(mark) ?? field.Name;
         ReportSameJsonName(mark.Name?.Span ?? field.NameSpan, field.JsonName, field.Owner.Fields.Where(f => f != field).Select(static f => ((Symbol)f, f.JsonName)), field.Owner.Name, "field");
         if (mark.AsText is not { } asText || field.Type.IsError)
@@ -80,6 +81,7 @@ internal sealed partial class FileChecker
         {
             var mark = new JsonMarkSyntax(written);
             name = mark.Name;
+            made.HasJsonMark = true;
             made.JsonName = JsonNameOf(mark) ?? made.Name;
         }
 

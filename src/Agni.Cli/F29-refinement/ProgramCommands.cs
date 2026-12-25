@@ -63,7 +63,7 @@ internal static class ProgramCommands
     public static IEnumerable<CheckedFile> InFileOrder(CheckedProgram program) =>
         program.Files.Where(pair => !program.Contracts.ContainsKey(pair.Key)).Select(static pair => pair.Value).OrderBy(file => Path.GetFileName(file.Tree.File.Path), StringComparer.Ordinal);
 
-    public static async Task<IReadOnlyList<Diagnostic>> LockAsync(CheckedProgram checkedProgram, CoreProgram? program, VerificationReport? report, CancellationToken cancellationToken, bool includeRejectedExamples = false)
+    public static async Task<IReadOnlyList<Diagnostic>> LockAsync(CheckedProgram checkedProgram, CoreProgram? program, VerificationReport? report, CancellationToken cancellationToken, bool includeWarnings = false)
     {
         if (checkedProgram.HasErrors)
         {
@@ -85,7 +85,7 @@ internal static class ProgramCommands
         var diagnostics = new List<Diagnostic>(orphaned);
         foreach (CheckedFile file in locked)
         {
-            diagnostics.AddRange(await ApprovalLock.CheckAsync(ContractsCommand.Sheet(checkedProgram, file, program, report), file.Tree.File, cancellationToken, includeRejectedExamples).ConfigureAwait(false));
+            diagnostics.AddRange(await ApprovalLock.CheckAsync(ContractsCommand.Sheet(checkedProgram, file, program, report), file.Tree.File, cancellationToken, includeWarnings).ConfigureAwait(false));
         }
 
         return diagnostics;
