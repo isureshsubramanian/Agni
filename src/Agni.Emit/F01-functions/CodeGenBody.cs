@@ -442,7 +442,7 @@ internal sealed partial class CodeGenBody
 
     private void WritePrimitive(CorePrimitive primitive)
     {
-        if (WriteLimitedComparison(primitive) || WriteLimitedListOperation(primitive) || WriteSequencePrimitive(primitive) || WriteCollection(primitive, quietFirst: false) || WriteParallel(primitive) || WriteKeeper(primitive))
+        if (WriteLimitedComparison(primitive) || WriteLimitedListOperation(primitive) || WriteSequencePrimitive(primitive) || WriteCollection(primitive, quietFirst: false) || WriteParallel(primitive) || WriteKeeper(primitive) || WriteJson(primitive))
         {
             return;
         }

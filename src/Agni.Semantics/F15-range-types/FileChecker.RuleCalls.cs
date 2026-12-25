@@ -17,9 +17,18 @@ internal sealed partial class FileChecker
                     Report(DiagnosticCodes.RangeRuleCallMayStop, call.Span,
                         $"{reason}. Use a simple crash-free helper: guard arithmetic, remove loops and recursion, use .get(i) instead of indexing, and handle absent values without .unwrap().");
                 }
+                else if (RuleReadReason(call) is { } read)
+                {
+                    Report(DiagnosticCodes.RangeRuleCallMayStop, call.Span, $"The rule {read}.");
+                }
             }
         }
     }
+
+    private string? RuleReadReason(SyntaxNode call) =>
+        _jsonCalls.TryGetValue(call, out JsonCall? json) && json.Reads && JsonTypes.RuleInside(json.Type) is { } inside
+            ? $"reads JSON into {json.Type}, which checks the rule of {inside.Name}; a rule may read only types without rules of their own"
+            : null;
 
     private string? RuleCallReason(FunctionSymbol function, RangeTypeSymbol range, HashSet<FunctionSymbol> path)
     {
@@ -61,6 +70,7 @@ internal sealed partial class FileChecker
                 if (node.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(node, out Symbol? symbol) && symbol is FunctionSymbol called)
                 {
                     if (called == BuiltIns.Round) return $"{function.Name} rounds a Float to Int without a proven bound";
+                    if (RuleReadReason(node) is { } read) return $"{function.Name} {read}";
                     if (called == BuiltIns.Unwrap) return $"{function.Name} calls .unwrap()";
                     if (called.Foreign is not null) return $"{function.Name} calls a .NET function";
                     if (!called.IsBuiltIn && RuleCallReason(called, range, path) is { } nested)

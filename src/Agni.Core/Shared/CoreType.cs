@@ -45,6 +45,10 @@ public enum CoreTypeKind
     DatabaseAnswer,
 
     DatabaseValues,
+
+    JsonInput,
+
+    JsonOutput,
 }
 
 public sealed record CoreType
@@ -76,6 +80,10 @@ public sealed record CoreType
     public static CoreType DatabaseAnswer { get; } = new(CoreTypeKind.DatabaseAnswer, "$database answer");
 
     public static CoreType DatabaseValues { get; } = new(CoreTypeKind.DatabaseValues, "$database values");
+
+    public static CoreType JsonInput { get; } = new(CoreTypeKind.JsonInput, "$json input");
+
+    public static CoreType JsonOutput { get; } = new(CoreTypeKind.JsonOutput, "$json output");
 
     public CoreTypeKind Kind { get; }
 

@@ -47,7 +47,7 @@ public static class BuiltIns
 
     public static FunctionSymbol Sort { get; } = DeclareSort();
 
-    public static IReadOnlyList<FunctionSymbol> Functions { get; } = [Print, CompareText, Sort, .. NamedProperties.All, DatabaseFunctions.Open];
+    public static IReadOnlyList<FunctionSymbol> Functions { get; } = [Print, CompareText, Sort, .. NamedProperties.All, DatabaseFunctions.Open, JsonFunctions.From, JsonFunctions.To];
 
     private static FunctionSymbol DeclareSort()
     {

@@ -71,6 +71,8 @@ public sealed partial class ProgramWriter
 
     internal bool InvariantGlobalization { get; set; } = true;
 
+    internal string? OldestVersion { get; set; }
+
     public MethodWriter? EntryPoint { get; private set; }
 
     public IReadOnlyList<ClassWriter> Classes => _classes;

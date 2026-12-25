@@ -67,7 +67,7 @@ public static partial class CoreLowering
         foreach (MemberFunction member in file.DataTypes.SelectMany(d => d.Members))
         {
             functions.Add(new FunctionLowerer(file, lifted).LowerMember(member));
-            functions.AddRange(PromiseHelpers(file, member.Function, member.Owner, names.Member(member), names));
+            functions.AddRange(PromiseHelpers(file, member.Function, member.Owner, names.Member(member), lifted));
         }
 
         if (lifted.Specializations.Count != 0)

@@ -1,7 +1,7 @@
 {
   "kernelGroup": "F18-kernel",
   "kernelFolder": "src/Agni.Kernel",
-  "proofFeatures": ["F36-cache", "F27-interfaces", "F28-sequences", "F29-refinement", "F23-bounded", "F19-proved", "F20-counterexamples", "F21-loops", "F22-lemmas", "F42-named-properties", "F24-bits-nonlinear", "F25-float-text", "F26-solvers", "F30-keepers", "F31-parallel", "F46-text-functions", "F47-database"],
+  "proofFeatures": ["F36-cache", "F27-interfaces", "F28-sequences", "F29-refinement", "F23-bounded", "F19-proved", "F20-counterexamples", "F21-loops", "F22-lemmas", "F42-named-properties", "F24-bits-nonlinear", "F25-float-text", "F26-solvers", "F30-keepers", "F31-parallel", "F46-text-functions", "F47-database", "F48-json"],
   "shared": {
     "src/Agni.Core/F34-nuget-build": ["F34-nuget-build"],
     "src/Agni.Emit/F34-nuget-build": ["F34-nuget-build"],
@@ -86,6 +86,7 @@
     "skills": ["F05-agentkit"],
     "skills/agni/LANGUAGE.md": ["F05-agentkit", "F25-float-text", "F30-keepers", "F31-parallel", "F28-sequences", "F27-interfaces", "F29-refinement", "F34-nuget-build", "F35-libraries", "F46-text-functions"],
     "skills/agni/DATABASE.md": ["F05-agentkit", "F47-database"],
+    "skills/agni/JSON.md": ["F05-agentkit", "F48-json"],
     "skills/agni/PROOFS.md": ["F05-agentkit", "F25-float-text", "F30-keepers", "F31-parallel", "F32-spec-quality", "F39-weak-spots", "F41-second-opinion", "F27-interfaces", "F29-refinement", "F35-libraries", "F36-cache", "F24-bits-nonlinear"],
     "skills/agni/PROOF-MESSAGES.md": ["F05-agentkit", "F25-float-text", "F30-keepers", "F31-parallel", "F32-spec-quality", "F39-weak-spots", "F41-second-opinion", "F27-interfaces", "F29-refinement", "F35-libraries", "F36-cache", "F24-bits-nonlinear", "F46-text-functions"],
     "skills/agni/ERRORS.md": ["F05-agentkit", "F25-float-text", "F30-keepers", "F31-parallel", "F32-spec-quality", "F33-audit-explain", "F41-second-opinion", "F28-sequences", "F27-interfaces", "F29-refinement", "F34-nuget-build", "F35-libraries", "F36-cache", "F37-agent", "F46-text-functions"],

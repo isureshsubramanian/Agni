@@ -229,6 +229,10 @@ async fn rename(db: Database, id: Int, name: Text) -> Result<Item?, DbError> {
 - `Database`, `DbError` and `open_database` are built-in names, so no type or function of yours can have them. `sql` and `transaction` stay free for your own names.
 - The project setup, the check against the database and the approval by a person are in the [database guide](DATABASE.md#set-up-a-project).
 
+## JSON
+
+`from_json(text)` reads a JSON text into a declared type and gives a `Result<T, JsonError>`; `to_json(value)` writes one and gives a `Result<Text, JsonError>`. `json "itemId"` after a field gives it another name in JSON. The rules are in the [JSON guide](JSON.md#call-it).
+
 ## Absent values and failures: `T?` and `Result`
 
 Agni has no `null` and no exceptions. A value that may be missing has type `T?`: it is `Some(x)` or `None`. Something that can fail gives back `Result<T, E>`: `Ok(x)` or `Err(e)`. Neither can be used as a plain value; handle it first:

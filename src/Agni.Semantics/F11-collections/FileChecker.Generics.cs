@@ -38,7 +38,7 @@ internal sealed partial class FileChecker
             }
 
             if (AgniType.FromName(name) is not null || LaterFeatureTypes.Contains(name) || _dataTypes.ContainsKey(name) || TypeParameterLimit.IsBuiltInName(name)
-                || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal) || IsDatabaseTypeName(name) || BuiltInTypes.IsCaseName(name))
+                || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal) || IsDatabaseTypeName(name) || IsJsonTypeName(name) || BuiltInTypes.IsCaseName(name))
             {
                 string what = _dataTypes.TryGetValue(name, out DataTypeSymbol? data)
                     ? $"the {(data.IsChoice ? "choice" : "record")} '{name}' of this file"
@@ -104,7 +104,7 @@ internal sealed partial class FileChecker
         {
             if (argumentList is not null && (AgniType.FromName(name) is not null || _dataTypes.ContainsKey(name)
                 || _rangeTypes.ContainsKey(name) || _interfaces.ContainsKey(name)
-                || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal) || IsDatabaseTypeName(name)))
+                || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal) || IsDatabaseTypeName(name) || IsJsonTypeName(name)))
             {
                 foreach (SyntaxNode argument in arguments)
                 {

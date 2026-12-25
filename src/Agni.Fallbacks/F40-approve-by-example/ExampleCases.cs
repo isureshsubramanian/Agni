@@ -387,7 +387,7 @@ public static class ExampleCases
 
     private static string? DataSource(CoreDataValue value, CoreType type, CoreProgram program, string? module)
     {
-        if (program.FindDataType(type.Name) is not { } data || data.Origin == CoreDataOrigin.ForeignError || data.FindCase(value.Case) is not { } made)
+        if (program.FindDataType(type.Name) is not { } data || data.Origin is CoreDataOrigin.ForeignError or CoreDataOrigin.Json || data.FindCase(value.Case) is not { } made)
         {
             return null;
         }

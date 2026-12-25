@@ -580,6 +580,21 @@ Approval, project settings and database libraries:
 
 `AGNI3764` to `AGNI3769` are mistakes in `agni.toml`: they stop the command with exit code `2`.
 
+## JSON
+
+How a program reads and writes JSON is in [JSON.md](JSON.md#call-it).
+
+| Code | Fix |
+|---|---|
+| `AGNI3800` | Write the type where the result is kept: `let order: Order = from_json(text)?`. |
+| `AGNI3801` | Change the field or value the message names to a type JSON can hold, or read into a record of its own. |
+| `AGNI3802` | Write the name in quotes, as in `json "itemId"`, and give every field of a record a different name. |
+| `AGNI3803` | Write `as text` only after a whole number, as in `number: Int as text`. |
+| `AGNI3804` | Write the text first, then `most:` from 1 to 1,000,000 and `ignore_unknown:`, each once. |
+| `AGNI3805` | Do not make a `JsonError` or `JsonProblem`; declare a record or a choice for a failure of your own. |
+
+A program that uses JSON on a .NET older than 11.0.1 does not start; install the newest .NET 11.
+
 ## Additional diagnostic codes
 
 | Code | What it means and what to do |

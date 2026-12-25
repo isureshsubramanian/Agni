@@ -108,12 +108,17 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
                     return "a DbError comes only from a database, so it is not generated";
                 }
 
+                if (data.Origin == CoreDataOrigin.Json)
+                {
+                    return "a " + type.Name + " is made only by 'from_json' and 'to_json', so it is not generated";
+                }
+
                 if (data.IsKeeper && !data.KeeperRulesKnown)
                 {
                     return "the keeper " + type.Name + " is declared in another file, so its invariant cannot be checked on generated values";
                 }
 
-                return data.Cases.SelectMany(c => c.Fields).Select(f => Unsupported(f.Type, program, seen)).FirstOrDefault(r => r is not null);
+                return JsonInputs.CasesToMake(data, program).SelectMany(c => c.Fields).Select(f => Unsupported(f.Type, program, seen)).FirstOrDefault(r => r is not null);
             case CoreTypeKind.Database:
                 return "a Database comes only from open_database(), so it is not generated";
             default:
@@ -596,7 +601,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
             throw new CannotGenerateException("the choice " + type.Name + " has no cases, so no value of it exists");
         }
 
-        IReadOnlyList<CoreCase> cases = [.. data.Cases.Where(c => CaseHeight(c) != Unreachable)];
+        IReadOnlyList<CoreCase> cases = [.. JsonInputs.CasesToMake(data, program).Where(c => CaseHeight(c) != Unreachable)];
         if (cases.Count == 0)
         {
             throw new CannotGenerateException("its values nest without end, so no finite value of " + type.Name + " could be made");
@@ -709,6 +714,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
     public static Generated OfData(CoreType type, CoreDataType data, CoreCase made, Generated[] fields)
     {
+        fields = JsonInputs.AsRealError(data, fields);
         var value = new CoreDataValue(type.Name, made.Name, [.. fields.Select(static f => f.Value)]);
         return new Generated(value, DataSource(data, made, [.. fields.Select(static f => f.Text)]))
         {

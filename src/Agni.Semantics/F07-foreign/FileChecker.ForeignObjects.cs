@@ -43,7 +43,7 @@ internal sealed partial class FileChecker
 
             string name = TextOf(token);
             if (declarations.Length != 1 || AgniType.FromName(name) is not null || LaterFeatureTypes.Contains(name)
-                || name == ForeignErrorName || IsDatabaseTypeName(name) || declaredNames.Contains(name) || _foreignObjectNames.ContainsKey(name))
+                || name == ForeignErrorName || IsDatabaseTypeName(name) || IsJsonTypeName(name) || declaredNames.Contains(name) || _foreignObjectNames.ContainsKey(name))
             {
                 Report(DiagnosticCodes.ForeignObjectDeclarationWrong, declarations[^1].Span,
                     "A foreign block may declare one opaque type, and its name must be unused in this file.");

@@ -450,6 +450,8 @@ internal sealed partial class CoreMachine
                 or CoreOperation.TextSplit or CoreOperation.TextLines or CoreOperation.TextReplace or CoreOperation.TextJoin
                 or CoreOperation.TextToInt or CoreOperation.TextToFloat:
                 return ApplyTextFunction(primitive, a);
+            case >= CoreOperation.JsonOpen:
+                return ApplyJson(primitive.Operation, a);
             case CoreOperation.TaskStart or CoreOperation.DeepShare:
                 return ApplyParallel(primitive, a);
             default:

@@ -201,6 +201,7 @@ public sealed partial class Parser
 
         children.Add(Expect(TokenKind.Colon));
         children.Add(ParseType());
+        ParseJsonMark(children, isField: true);
         return new SyntaxNode(SyntaxKind.Field, children);
     }
 
@@ -295,6 +296,7 @@ public sealed partial class Parser
             children.Add(new SyntaxNode(SyntaxKind.FieldList, fields));
         }
 
+        ParseJsonMark(children, isField: false);
         return new SyntaxNode(SyntaxKind.ChoiceCase, children);
     }
 

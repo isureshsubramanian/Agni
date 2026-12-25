@@ -146,7 +146,7 @@ internal sealed partial class MetadataEmitter
         BlobContentId peId = pe.Serialize(peBlob);
         new BlobWriter(mvid.Content).WriteGuid(peId.Guid);
 
-        return new ProgramImage(name, [.. peBlob.ToArray()], [.. pdbBlob.ToArray()], RuntimeConfigWriter.Write(_program.Profile, _program.InvariantGlobalization));
+        return new ProgramImage(name, [.. peBlob.ToArray()], [.. pdbBlob.ToArray()], RuntimeConfigWriter.Write(_program.Profile, _program.InvariantGlobalization, _program.OldestVersion));
     }
 
     private const int SmallSource = 200;

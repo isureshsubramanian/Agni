@@ -1,0 +1,5 @@
+record Order { price: fn(Int) -> Int }
+
+fn show(order: Order) -> Result<Text, JsonError> {
+    return to_json(order)
+}

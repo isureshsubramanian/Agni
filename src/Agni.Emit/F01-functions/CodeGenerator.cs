@@ -207,6 +207,8 @@ public static class CodeGenerator
         CoreTypeKind.DatabaseOpening => DatabaseCode.Opening,
         CoreTypeKind.DatabaseAnswer => DatabaseCode.Answer,
         CoreTypeKind.DatabaseValues => DatabaseCode.Values,
+        CoreTypeKind.JsonInput => JsonCode.Input,
+        CoreTypeKind.JsonOutput => JsonCode.Output,
         _ => ClrType.Void,
     };
 }

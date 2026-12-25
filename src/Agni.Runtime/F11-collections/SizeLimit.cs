@@ -35,7 +35,7 @@ public static class SizeLimit
         return string.Concat(first, second);
     }
 
-    private static SourceLocation Caller()
+    internal static SourceLocation Caller()
     {
         foreach (StackFrame frame in new StackTrace(true).GetFrames())
         {

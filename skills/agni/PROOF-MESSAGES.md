@@ -210,6 +210,7 @@ index or slice stays inside the list.
 | `it depends on what pick returns, which has no known upper limit: no promise of pick gives one; add an 'ensures' with an upper limit on the result to pick` (or `lower`) | add that `ensures` |
 | `it depends on what pick returns, which has no known upper limit: no Proved promise of the package gives one (a promise the package did not prove is not used); check the value before the call, for example with an 'if'` | check the value with an `if` |
 | `it depends on a .NET call, and no promise of .NET is trusted` | bind the value with `Int`, check it, or accept it |
+| `it depends on what a JSON text holds, and a proof knows only what Agni checks while reading: the rules of the types and the 'most:' limit; check the value in the program, for example with an 'if'` | check the value with an `if`, or give its type a rule with `type ... where` |
 | `it depends on what the database gives, and a proof knows only what Agni checks while reading: the rules of the types and the 'most:' limit; other programs can change the data at any time, so check the value in the program, for example with an 'if'` | check the value with an `if` before you rely on it; never promise that a row exists or is unchanged |
 | `it uses a database, directly or through another function, and bounded checking cannot follow every answer a database may give` | nothing to fix; `--bounded` leaves such a function out |
 | `a promise there refers to itself through the functions it calls, which the prover does not follow` | break the circle |

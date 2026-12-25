@@ -275,6 +275,7 @@ public static class AgniCompiler
             writer.Value.AddResource(resource.Name, resource.Content);
         }
 
+        writer.Value.OldestVersion = JsonCode.OldestVersion(program);
         writer.Value.InvariantGlobalization = !PackageRuntime.NeedsCultures(libraries.PortableRuntime);
         string publicationFolder = OutputLock.ResolveOutputFolder(outputFolder);
         using IDisposable exclusive = await OutputLock.TakeAsync(

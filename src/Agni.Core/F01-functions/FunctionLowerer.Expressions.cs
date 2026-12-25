@@ -248,6 +248,11 @@ internal sealed partial class FunctionLowerer
             return LowerDatabaseChoice(call, database, into);
         }
 
+        if (_file.JsonCalls.TryGetValue(call, out JsonCall? json))
+        {
+            return LowerJson(call, json, into);
+        }
+
         var syntax = new CallSyntax(call);
         if (_file.SymbolOf(call) is CaseSymbol made)
         {

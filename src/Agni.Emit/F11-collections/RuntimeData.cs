@@ -37,7 +37,7 @@ internal sealed class RuntimeData
     public DataCaseWriter Case(CoreType type, string caseName)
     {
         ArgumentNullException.ThrowIfNull(type);
-        if (!CoreBuiltInData.IsOption(type) && !CoreBuiltInData.IsResult(type))
+        if (!CoreBuiltInData.IsOption(type) && !CoreBuiltInData.IsResult(type) && !CoreBuiltInData.IsJson(type))
         {
             if (!_defined.TryGetValue(DataTypes.DefinitionName(type), out DataTypeWriter? data))
             {
@@ -86,6 +86,11 @@ internal sealed class RuntimeData
 
     private DataTypeWriter MakeRuntime(CoreType type)
     {
+        if (CoreBuiltInData.IsJson(type))
+        {
+            return JsonCode.Describe(this, type);
+        }
+
         if (CoreBuiltInData.IsOption(type))
         {
             ClrType item = CodeGenerator.ClrTypeOf(type.Arguments[0]);
