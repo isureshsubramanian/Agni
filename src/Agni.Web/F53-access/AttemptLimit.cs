@@ -8,9 +8,11 @@ internal sealed record AttemptLimit(int Threshold, int LongestSeconds)
 
     internal static AttemptLimit PerFactor { get; } = new(5, 900);
 
-    internal TimeSpan Wait(IAccessTransaction transaction, string key, DateTimeOffset now)
+    internal async ValueTask<TimeSpan> WaitAsync(IAccessTransaction transaction, string key, DateTimeOffset now,
+        CancellationToken cancellationToken)
     {
-        if (transaction.Read<AttemptWindow>(key) is not { } window || window.Until <= now || window.Tries < Threshold)
+        if (await transaction.FindCounterAsync(key, cancellationToken).ConfigureAwait(false) is not { } window ||
+            window.Until <= now || window.Tries < Threshold)
             return TimeSpan.Zero;
 
         TimeSpan remaining = window.Until - now;
@@ -18,17 +20,23 @@ internal sealed record AttemptLimit(int Threshold, int LongestSeconds)
         if (remaining <= delay)
             return remaining;
 
-        Save(transaction, key, window.Tries, now);
+        await SaveAsync(transaction, key, window.Tries, now, cancellationToken).ConfigureAwait(false);
         return delay;
     }
 
-    internal void Count(IAccessTransaction transaction, string key, DateTimeOffset now) =>
-        Save(transaction, key, Math.Min((transaction.Read<AttemptWindow>(key)?.Tries ?? 0) + 1, Threshold + 10), now);
+    internal async ValueTask CountAsync(IAccessTransaction transaction, string key, DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        AttemptWindow? window = await transaction.FindCounterAsync(key, cancellationToken).ConfigureAwait(false);
+        await SaveAsync(transaction, key, Math.Min((window?.Tries ?? 0) + 1, Threshold + 10), now, cancellationToken)
+            .ConfigureAwait(false);
+    }
 
-    private void Save(IAccessTransaction transaction, string key, int tries, DateTimeOffset now)
+    private ValueTask SaveAsync(IAccessTransaction transaction, string key, int tries, DateTimeOffset now,
+        CancellationToken cancellationToken)
     {
         DateTimeOffset until = now + Delay(tries);
-        transaction.Write(key, new AttemptWindow(tries, until), until.AddHours(1));
+        return transaction.WriteCounterAsync(key, new AttemptWindow(tries, until), until.AddHours(1), cancellationToken);
     }
 
     private TimeSpan Delay(int tries) =>

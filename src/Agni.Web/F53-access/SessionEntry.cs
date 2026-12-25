@@ -1,3 +1,7 @@
 namespace Agni.Web.Access;
 
-internal sealed record SessionEntry(string Account, Guid AccountId, DateTimeOffset Started, DateTimeOffset Used);
+internal sealed record SessionEntry(
+    string Digest, long Person, Guid PersonId, DateTimeOffset Started, DateTimeOffset Used, PendingPhone? Pending)
+{
+    public override string ToString() => nameof(SessionEntry);
+}

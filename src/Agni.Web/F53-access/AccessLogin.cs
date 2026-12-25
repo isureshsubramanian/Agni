@@ -38,17 +38,18 @@ public sealed partial class AccessLogin
         if (!entered || hash is null)
             return null;
 
-        return await InStore((transaction, _) =>
+        ImmutableArray<string> recovery = CreateRecoveryCodes();
+        return await InStore(async (transaction, now, token) =>
         {
-            if (transaction.Read<AccessAccount>(name) is not null)
+            if (await transaction.FindPersonAsync(name, forUpdate: true, token).ConfigureAwait(false) is not null)
                 return null;
 
             Guid id = Guid.NewGuid();
             string secret = CreatePhoneSecret(id, out string sealedPhone);
-            ImmutableArray<string> recovery = CreateRecoveryCodes();
-            transaction.Write(name, new AccessAccount(id, hash, sealedPhone, -1,
-                Guid.NewGuid(), Guid.NewGuid(), HashRecoveryCodes(recovery), []));
-            return new AccountEnrollment(id, secret, recovery);
+            long number = await transaction.AddPersonAsync(new AccessAccount(0, id, name, hash, sealedPhone, -1,
+                Guid.NewGuid(), Guid.NewGuid()), token).ConfigureAwait(false);
+            await transaction.ReplaceRecoveryCodesAsync(number, HashRecoveryCodes(recovery), token).ConfigureAwait(false);
+            return new AccountEnrollment(id, number, secret, recovery);
         }, cancellationToken).ConfigureAwait(false);
     }
 
@@ -56,9 +57,20 @@ public sealed partial class AccessLogin
         AccessPasswords.Fits(password, minimum: 8) && _isCommonPassword?.Invoke(password) != true;
 
     internal static string? AccountName(string? account) =>
-        account is { Length: > 0 and <= 320 } && !string.IsNullOrWhiteSpace(account)
+        account is { Length: > 0 and <= 320 } && !string.IsNullOrWhiteSpace(account) && StoresExactly(account.Trim())
             ? account.Trim().ToLowerInvariant()
             : null;
+
+    private static bool StoresExactly(string name)
+    {
+        foreach (System.Text.Rune rune in name.EnumerateRunes())
+        {
+            if (rune == System.Text.Rune.ReplacementChar || System.Text.Rune.IsControl(rune))
+                return false;
+        }
+
+        return true;
+    }
 
     private AccessStatus Report(AccessChange? change)
     {
@@ -77,6 +89,7 @@ public sealed partial class AccessLogin
         return AccessStatus.Accepted;
     }
 
-    private ValueTask<T> InStore<T>(Func<IAccessTransaction, DateTimeOffset, T> operation, CancellationToken cancellationToken) =>
+    private ValueTask<T> InStore<T>(Func<IAccessTransaction, DateTimeOffset, CancellationToken, ValueTask<T>> operation,
+        CancellationToken cancellationToken) =>
         _store.ExecuteAsync(_clock, operation, cancellationToken);
 }

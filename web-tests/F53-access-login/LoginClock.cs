@@ -6,5 +6,9 @@ internal sealed class LoginClock : TimeProvider
 
     public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref _ticks), TimeSpan.Zero);
 
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+    public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+
     internal void Advance(TimeSpan duration) => Interlocked.Add(ref _ticks, duration.Ticks);
 }

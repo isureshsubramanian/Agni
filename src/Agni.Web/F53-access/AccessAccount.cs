@@ -1,16 +1,14 @@
-using System.Collections.Immutable;
-
 namespace Agni.Web.Access;
 
 internal sealed record AccessAccount(
+    long Number,
     Guid Id,
+    string Name,
     string PasswordHash,
     string SealedPhone,
     long LastPhoneStep,
     Guid CredentialVersion,
-    Guid ChallengeVersion,
-    ImmutableHashSet<string> RecoveryHashes,
-    ImmutableHashSet<string> Sessions)
+    Guid ChallengeVersion)
 {
     public override string ToString() => nameof(AccessAccount);
 }

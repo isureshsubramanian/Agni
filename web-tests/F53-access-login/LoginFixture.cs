@@ -54,5 +54,8 @@ internal sealed class LoginFixture : IDisposable
         return [AccessCookies.SessionName + "=" + result.Value];
     }
 
+    internal ValueTask<T> Peek<T>(Func<IAccessTransaction, CancellationToken, ValueTask<T>> read, CancellationToken cancellationToken) =>
+        ((IAccessStore)Store).ExecuteAsync(Clock, (transaction, _, token) => read(transaction, token), cancellationToken);
+
     public void Dispose() => Store.Dispose();
 }

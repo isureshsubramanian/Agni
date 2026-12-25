@@ -3,34 +3,31 @@ namespace Agni.Web.Access;
 public sealed class MemoryAccessStore : IAccessStore, IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1);
-    private readonly Dictionary<(Type Type, string Key), MemoryAccessEntry> _entries = [];
+    private readonly SessionWatches _watches = new();
+    private MemoryAccessState _state = MemoryAccessState.Empty;
     private DateTimeOffset _nextCleanup = DateTimeOffset.MinValue;
 
-    public async ValueTask<TResult> ExecuteAsync<TResult>(
+    async ValueTask<TResult> IAccessStore.ExecuteAsync<TResult>(
         TimeProvider clock,
-        Func<IAccessTransaction, DateTimeOffset, TResult> operation,
+        Func<IAccessTransaction, DateTimeOffset, CancellationToken, ValueTask<TResult>> operation,
         CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            DateTimeOffset now = clock.GetUtcNow();
+            DateTimeOffset now = AccessTime.Now(clock);
             if (now >= _nextCleanup)
             {
-                foreach (var key in _entries.Where(pair => pair.Value.Expires <= now).Select(pair => pair.Key).ToArray())
-                {
-                    MemoryAccessEntry entry = _entries[key];
-                    _entries.Remove(key);
-                    AccessCancellation.Signal(entry.Removal);
-                }
-
+                _state = _state.WithoutExpired(now, out IReadOnlyList<string> ended);
+                _watches.EndAll(ended);
                 _nextCleanup = now.AddMinutes(1);
             }
 
-            var transaction = new MemoryAccessTransaction(_entries, now);
-            TResult result = operation(transaction, now);
-            transaction.Commit();
+            var transaction = new MemoryAccessTransaction(_state, now, _watches);
+            TResult result = await operation(transaction, now, cancellationToken).ConfigureAwait(false);
+            _state = transaction.State;
+            _watches.EndAll(transaction.EndedSessions);
             return result;
         }
         finally

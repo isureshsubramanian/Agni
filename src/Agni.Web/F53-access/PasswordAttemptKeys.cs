@@ -10,23 +10,24 @@ internal sealed record PasswordAttemptKeys(string Network, string Account)
         return new($"network:{NetworkName(network)}:{credentialVersion:N}:{accountKey}", accountKey);
     }
 
-    internal TimeSpan Reserve(IAccessTransaction transaction, DateTimeOffset now)
+    internal async ValueTask<TimeSpan> ReserveAsync(IAccessTransaction transaction, DateTimeOffset now,
+        CancellationToken cancellationToken)
     {
-        TimeSpan networkWait = AttemptLimit.PerNetwork.Wait(transaction, Network, now);
-        TimeSpan accountWait = AttemptLimit.PerAccount.Wait(transaction, Account, now);
+        TimeSpan networkWait = await AttemptLimit.PerNetwork.WaitAsync(transaction, Network, now, cancellationToken).ConfigureAwait(false);
+        TimeSpan accountWait = await AttemptLimit.PerAccount.WaitAsync(transaction, Account, now, cancellationToken).ConfigureAwait(false);
         TimeSpan wait = networkWait > accountWait ? networkWait : accountWait;
         if (wait > TimeSpan.Zero)
             return wait;
 
-        AttemptLimit.PerNetwork.Count(transaction, Network, now);
-        AttemptLimit.PerAccount.Count(transaction, Account, now);
+        await AttemptLimit.PerNetwork.CountAsync(transaction, Network, now, cancellationToken).ConfigureAwait(false);
+        await AttemptLimit.PerAccount.CountAsync(transaction, Account, now, cancellationToken).ConfigureAwait(false);
         return TimeSpan.Zero;
     }
 
-    internal void Clear(IAccessTransaction transaction)
+    internal async ValueTask ClearAsync(IAccessTransaction transaction, CancellationToken cancellationToken)
     {
-        transaction.Remove<AttemptWindow>(Network);
-        transaction.Remove<AttemptWindow>(Account);
+        await transaction.RemoveCounterAsync(Network, cancellationToken).ConfigureAwait(false);
+        await transaction.RemoveCounterAsync(Account, cancellationToken).ConfigureAwait(false);
     }
 
     private static string NetworkName(IPAddress? network)

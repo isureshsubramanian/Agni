@@ -4,7 +4,6 @@ namespace Agni.Web.Access;
 
 internal sealed class CookieProtection(SecretStorage secrets)
 {
-    private const string Current = "current";
     private const int KeyIdSize = 16;
     private const int TokenEnd = KeyIdSize + AccessTokens.Size;
     private const int SignatureSize = 32;
@@ -12,34 +11,30 @@ internal sealed class CookieProtection(SecretStorage secrets)
     internal const byte Session = 1;
     internal const byte Challenge = 2;
 
-    internal string? Create(IAccessTransaction transaction, DateTimeOffset now, byte purpose, out string digest)
+    internal async ValueTask<IssuedCookie?> CreateAsync(IAccessTransaction transaction, DateTimeOffset now, byte purpose,
+        CancellationToken cancellationToken)
     {
-        digest = "";
-        string? id = transaction.Read<CurrentCookieKey>(Current)?.Id;
-        CookieSigningKey? stored = id is null ? null : transaction.Read<CookieSigningKey>(id);
-        Span<byte> key = stackalloc byte[SignatureSize];
+        CookieSigningKey? stored = await transaction.FindNewestCookieKeyAsync(cancellationToken).ConfigureAwait(false);
+        byte[] key = new byte[SignatureSize];
         try
         {
-            if (stored is not null && !secrets.TryDecrypt(stored.SealedKey, key, "cookie:" + id))
+            if (stored is not null && !secrets.TryDecrypt(stored.SealedKey, key, "cookie:" + stored.Id))
                 return null;
 
+            string id;
             if (stored is null || now - stored.Created >= TimeSpan.FromDays(90))
             {
                 id = Convert.ToHexString(RandomNumberGenerator.GetBytes(KeyIdSize));
                 RandomNumberGenerator.Fill(key);
-                transaction.Write(id, new CookieSigningKey(now, secrets.Encrypt(key, "cookie:" + id)), now.AddDays(92));
-                transaction.Write(Current, new CurrentCookieKey(id));
+                await transaction.AddCookieKeyAsync(new CookieSigningKey(id, now, secrets.Encrypt(key, "cookie:" + id)),
+                    now.AddDays(92), cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                id = stored.Id;
             }
 
-            Span<byte> payload = stackalloc byte[WireSize];
-            if (!AccessTokens.Decode(id, payload[..KeyIdSize]))
-                return null;
-
-            Span<byte> number = payload[KeyIdSize..TokenEnd];
-            RandomNumberGenerator.Fill(number);
-            Sign(key, purpose, payload[..TokenEnd], payload[TokenEnd..]);
-            digest = AccessTokens.Digest(number);
-            return Convert.ToHexString(payload);
+            return Issue(key, id, purpose);
         }
         finally
         {
@@ -47,20 +42,38 @@ internal sealed class CookieProtection(SecretStorage secrets)
         }
     }
 
-    internal string? Open(IAccessTransaction transaction, string? value, byte purpose)
+    internal async ValueTask<string?> OpenAsync(IAccessTransaction transaction, string? value, byte purpose,
+        CancellationToken cancellationToken)
+    {
+        byte[] payload = new byte[WireSize];
+        if (!AccessTokens.Decode(value, payload) || !payload.AsSpan(TokenEnd).ContainsAnyExcept((byte)0))
+            return null;
+
+        string id = Convert.ToHexString(payload.AsSpan(0, KeyIdSize));
+        if (await transaction.FindCookieKeyAsync(id, cancellationToken).ConfigureAwait(false) is not { } stored)
+            return null;
+
+        return Verify(stored, payload, purpose);
+    }
+
+    private static IssuedCookie? Issue(ReadOnlySpan<byte> key, string id, byte purpose)
     {
         Span<byte> payload = stackalloc byte[WireSize];
-        if (!AccessTokens.Decode(value, payload) || !payload[TokenEnd..].ContainsAnyExcept((byte)0))
+        if (!AccessTokens.Decode(id, payload[..KeyIdSize]))
             return null;
 
-        string id = Convert.ToHexString(payload[..KeyIdSize]);
-        if (transaction.Read<CookieSigningKey>(id) is not { } stored)
-            return null;
+        Span<byte> number = payload[KeyIdSize..TokenEnd];
+        RandomNumberGenerator.Fill(number);
+        Sign(key, purpose, payload[..TokenEnd], payload[TokenEnd..]);
+        return new IssuedCookie(Convert.ToHexString(payload), AccessTokens.Digest(number));
+    }
 
+    private string? Verify(CookieSigningKey stored, ReadOnlySpan<byte> payload, byte purpose)
+    {
         Span<byte> key = stackalloc byte[SignatureSize];
         try
         {
-            if (!secrets.TryDecrypt(stored.SealedKey, key, "cookie:" + id))
+            if (!secrets.TryDecrypt(stored.SealedKey, key, "cookie:" + stored.Id))
                 return null;
 
             Span<byte> expected = stackalloc byte[SignatureSize];
