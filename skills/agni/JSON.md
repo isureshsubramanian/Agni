@@ -90,7 +90,7 @@ A `JsonError` has a `kind` and a list `problems`; each `JsonProblem` has a `plac
 A place looks like `lines[2].quantity` or `labels["gift"]`. A message never repeats the refused value,
 so it is safe to send back to the sender.
 
-Limits that cannot be changed: 32 levels, 200 fields in one object. Comments, commas at the end,
+Limits that cannot be changed: 32 levels, 200 fields in one object (199 in a case, where `kind` is one more). Comments, commas at the end,
 fields that are there twice, half characters and the characters reserved by Unicode are refused.
 
 ## Proofs

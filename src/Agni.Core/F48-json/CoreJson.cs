@@ -23,7 +23,7 @@ public static class CoreJson
     {
         CoreOperation.JsonStart => 0,
         CoreOperation.JsonOpen => 3,
-        CoreOperation.JsonReport or CoreOperation.JsonErrorPlace or CoreOperation.JsonErrorMessage or CoreOperation.JsonBeginRecord
+        CoreOperation.JsonIsGood or CoreOperation.JsonReport or CoreOperation.JsonErrorPlace or CoreOperation.JsonErrorMessage or CoreOperation.JsonBeginRecord
             or CoreOperation.JsonReadName or CoreOperation.JsonFindKind or CoreOperation.JsonWriteInt or CoreOperation.JsonWriteIntText
             or CoreOperation.JsonWriteFloat or CoreOperation.JsonWriteBool or CoreOperation.JsonWriteByte or CoreOperation.JsonWriteText
             or CoreOperation.JsonOpenObject or CoreOperation.JsonField or CoreOperation.JsonEntry => 2,
@@ -76,6 +76,8 @@ internal sealed partial class CoreMachine
         {
             case CoreOperation.JsonFailures:
                 return AgniJson.Failures(input);
+            case CoreOperation.JsonIsGood:
+                return AgniJson.IsGood(input, (long)a[1]!);
             case CoreOperation.JsonFinish:
                 return AgniJson.Finish(input);
             case CoreOperation.JsonReport:

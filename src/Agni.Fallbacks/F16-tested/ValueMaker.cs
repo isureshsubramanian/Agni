@@ -108,6 +108,11 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
                     return "a DbError comes only from a database, so it is not generated";
                 }
 
+                if (data.Origin == CoreDataOrigin.Json)
+                {
+                    return "a " + type.Name + " is made only by 'from_json' and 'to_json', so it is not generated";
+                }
+
                 if (data.IsKeeper && !data.KeeperRulesKnown)
                 {
                     return "the keeper " + type.Name + " is declared in another file, so its invariant cannot be checked on generated values";

@@ -321,6 +321,11 @@ internal static class GeneratedTestCommand
             if (build.Refused || build.Files is null)
             {
                 Diagnostic? first = build.Diagnostics.FirstOrDefault(static d => d.Severity == Severity.Error);
+                if (first?.Code == DiagnosticCodes.JsonErrorMade.Code)
+                {
+                    return ("no test can hold its input, because a JsonError or JsonProblem is made only by 'from_json' and 'to_json'", null);
+                }
+
                 string why = first is null ? string.Join("; ", build.Problems) : first.Code;
                 return ("the test Agni wrote for it does not compile (" + why + "), so it was not saved; this is a bug in agni, please report it", null);
             }

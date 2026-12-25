@@ -130,6 +130,9 @@ internal static class JsonReadingTests
                 new("most: for a map (D3)", "map", "{\"a\":1,\"b\":2,\"c\":3,\"d\":4}", Refused("the whole text: has more than 3 entries", "TooLarge"), 2),
                 .. BrokenTexts
                     .Select(static t => new Row("broken (D4) " + t.Text, "ints", t.Text, Broken("line 1, column " + t.Column))),
+                new("an optional record from no text", "maybe", "", Broken("line 1, column 1")),
+                new("an optional record from half a character", "maybe", "\"\\ud800\"", Broken("line 1, column 2", "half a character is not allowed")),
+                new("a value after the 20th problem", "keyed", "{" + string.Join(",", Enumerable.Range(0, 20).Select(static i => "\"key" + i + "\":{\"currency\":\"E\",\"rate\":1}")) + "}", "DoesNotFit" + string.Concat(Enumerable.Range(0, 20).Select(static i => " | [\"key" + i + "\"]: has a name that must have at most 3 characters"))),
                 new("broken on the second line (C5)", "rate", "{\"currency\": 5,\n \"\u00E9\": tru }", Broken("line 2, column 10")),
                 .. HalfCharacters.Select(static t => new Row("half a character (F4) " + t, "text", t, Broken("line 1, column " + (t[1] == 'a' ? 3 : 2), "half a character is not allowed"))),
                 new("half a character in a skipped name (F4)", "rate", "{\"\\ud800\":1}", Broken("line 1, column 3", "half a character is not allowed"), 1),

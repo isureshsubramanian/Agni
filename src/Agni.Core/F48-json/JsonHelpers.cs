@@ -108,7 +108,7 @@ internal sealed partial class JsonHelpers
         }
 
         private static CorePrimitive IsGood(CoreLocal input, CoreLocal before) =>
-            Do(CoreOperation.Equal, CoreType.Bool, Do(CoreOperation.JsonFailures, CoreType.IntType, Get(input)), Get(before));
+            Do(CoreOperation.JsonIsGood, CoreType.Bool, Get(input), Get(before));
 
         private static CoreDo Report(CoreLocal input, string message) => new(Do(CoreOperation.JsonReport, CoreType.Nothing, Get(input), Text(message)), default);
 

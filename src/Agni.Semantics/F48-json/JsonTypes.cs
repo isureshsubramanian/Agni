@@ -63,6 +63,28 @@ public static class JsonTypes
         }
     }
 
+    internal static AgniType? OpenArgument(AgniType type)
+    {
+        if (type.Kind == TypeKind.TypeParameter)
+        {
+            return type;
+        }
+
+        IEnumerable<AgniType?> parts = type.Data is { IsBuiltIn: false } data ? data.Arguments : new AgniType?[] { type.Key, type.Element, type.Failure }.Concat(type.Parameters);
+        return parts.OfType<AgniType>().Select(OpenArgument).FirstOrDefault(static open => open is not null);
+    }
+
+    internal static RangeTypeSymbol? RuleInside(AgniType type)
+    {
+        var seen = new HashSet<AgniType>(ReferenceEqualityComparer.Instance);
+        return Walk(type);
+
+        RangeTypeSymbol? Walk(AgniType part) =>
+            part.Range is { } range ? range
+            : !seen.Add(part) ? null
+            : Inside(part).Select(Walk).FirstOrDefault(static found => found is not null);
+    }
+
     internal static IEnumerable<AgniType> Inside(AgniType type) => type.Kind switch
     {
         TypeKind.Range => [type.Base!],

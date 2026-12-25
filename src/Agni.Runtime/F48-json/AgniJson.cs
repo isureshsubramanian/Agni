@@ -6,6 +6,8 @@ public static class AgniJson
 
     public static long Failures(JsonInput input) => Of(input).Failures;
 
+    public static bool IsGood(JsonInput input, long before) => Of(input).IsGood(before);
+
     public static bool Finish(JsonInput input) => Of(input).Finish();
 
     public static void Report(JsonInput input, string message) => Of(input).Report(message);

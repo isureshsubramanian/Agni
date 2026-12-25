@@ -113,6 +113,7 @@ public enum CoreOperation
 
     JsonOpen,
     JsonFailures,
+    JsonIsGood,
     JsonFinish,
     JsonReport,
     JsonErrorKind,

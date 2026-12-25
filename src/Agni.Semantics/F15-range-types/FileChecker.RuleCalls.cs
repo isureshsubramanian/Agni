@@ -61,6 +61,8 @@ internal sealed partial class FileChecker
                 if (node.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(node, out Symbol? symbol) && symbol is FunctionSymbol called)
                 {
                     if (called == BuiltIns.Round) return $"{function.Name} rounds a Float to Int without a proven bound";
+                    if (called == JsonFunctions.From && _jsonCalls.TryGetValue(node, out JsonCall? json) && JsonTypes.RuleInside(json.Type) is { } inside)
+                        return $"{function.Name} reads JSON into {json.Type}, which checks the rule of {inside.Name} again";
                     if (called == BuiltIns.Unwrap) return $"{function.Name} calls .unwrap()";
                     if (called.Foreign is not null) return $"{function.Name} calls a .NET function";
                     if (!called.IsBuiltIn && RuleCallReason(called, range, path) is { } nested)

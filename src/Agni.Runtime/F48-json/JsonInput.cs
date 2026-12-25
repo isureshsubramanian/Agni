@@ -53,6 +53,8 @@ public sealed partial class JsonInput
 
     internal long Failures => _failures;
 
+    internal bool IsGood(long before) => _stopped is null && _failures == before;
+
     internal string ErrorKind => _stopped ?? JsonMessages.DoesNotFit;
 
     internal IReadOnlyList<(string Place, string Message)> Problems => _problems;

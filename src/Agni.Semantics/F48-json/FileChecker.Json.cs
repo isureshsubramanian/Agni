@@ -254,6 +254,7 @@ internal sealed partial class FileChecker
             TypeKind.Range or TypeKind.List or TypeKind.Set => null,
             TypeKind.Option => type.Element!.Plain.Kind == TypeKind.Option ? "has two '?', and JSON has only one way to say that a value is absent" : null,
             TypeKind.Map => type.Key!.Plain == AgniType.Text ? null : $"is {WithShownArticle(type)}, and the names in a JSON object are always texts. Use a Map with Text keys",
+            TypeKind.Record or TypeKind.Choice when JsonTypes.OpenArgument(type) is { } open => $"is {WithShownArticle(type)} with the type parameter '{open}', so its real type is not known here. Use from_json and to_json where the type is known",
             TypeKind.Record or TypeKind.Choice when type is { IsBuiltInData: false, Data: { IsKeeper: false } } => null,
             TypeKind.TypeParameter => $"has the type parameter '{type}', so its real type is not known here. Use from_json and to_json where the type is known",
             _ => $"is {WithShownArticle(type)}, which JSON cannot hold. Use Int, Float, Bool, Text, Byte, a type with a rule, 'T?', List, Set, Map with Text keys, records and choices",
@@ -276,9 +277,11 @@ internal sealed partial class FileChecker
 
         foreach (CaseSymbol made in data.Cases)
         {
-            if (made.Fields.Count > JsonFieldNames.MostFields)
+            int most = JsonFieldNames.MostFields - (data.IsChoice ? 1 : 0);
+            if (made.Fields.Count > most)
             {
-                return $"'{made.Name}' has {made.Fields.Count} fields, and a JSON object may have at most {JsonFieldNames.MostFields}. Group some of them in a record of their own.";
+                string counted = data.IsChoice ? "a JSON object for a case may have at most " + most + ", because \"kind\" is one more" : "a JSON object may have at most " + most;
+                return $"'{made.Name}' has {made.Fields.Count} fields, and {counted}. Group some of them in a record of their own.";
             }
 
             if (data.IsChoice && made.Fields.FirstOrDefault(static f => f.JsonName == JsonFieldNames.Kind) is { } kind)

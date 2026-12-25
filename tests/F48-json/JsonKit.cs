@@ -13,6 +13,7 @@ internal static class JsonKit
         type Quantity = Int where value >= 1 and value <= 1000
         type Small = Quantity where value < 100
         type Note = Text where value.length <= 200
+        type Name = Text where value.length <= 3
         type Even = Int where value % 2 == 0
 
         choice Delivery { Standard json "standard", Express json "express" }
@@ -66,7 +67,7 @@ internal static class JsonKit
     [
         ("order", "Order"), ("lines", "List<Line>"), ("rate", "Rate"), ("all", "All"), ("payment", "Payment"), ("tree", "Tree"),
         ("int", "Int"), ("float", "Float"), ("byte", "Byte"), ("text", "Text"), ("ints", "List<Int>"), ("set", "Set<Int>"), ("map", "Map<Text, Int>"),
-        ("rules", "Map<Text, Small?>"), ("page", "Page<Delivery>"), ("payments", "List<Payment>"),
+        ("rules", "Map<Text, Small?>"), ("page", "Page<Delivery>"), ("payments", "List<Payment>"), ("maybe", "Order?"), ("keyed", "Map<Name, Rate?>"),
     ];
 
     private static readonly string[] Options = ["", ", ignore_unknown: true", ", most: 3"];

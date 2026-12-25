@@ -69,6 +69,18 @@ internal static class JsonWritingTests
                 return Ok(p)
             }
 
+            record Own {
+                a: Int
+
+                fn to_json(n: Int) -> Text {
+                    return "mine {a} {n}"
+                }
+
+                fn told() -> Text {
+                    return to_json(5)
+                }
+            }
+
             fn whole(n: Int) -> Int
                 requires to_json(n) != Ok("3")
                 ensures result == n
@@ -79,7 +91,7 @@ internal static class JsonWritingTests
             async fn main() {
                 let json = "json is a free name"
                 print("{json} {both("\{\"ex\":1}")} {await later("\{\"ex\":2}")} {whole(4)}")
-                print("{both("\{\"ex\":5}")}")
+                print("{both("\{\"ex\":5}")} {Own(a: 1).told()}")
                 let written: fn(P) -> Bool = fn(p: P) -> Bool { to_json(p) == Ok("\{\"ex\":1}") }
                 print("{written(P(x: 1))} {written(P(x: 2))}")
                 let read: Result<List<Int>, JsonError> = from_json("[1,2]")
@@ -97,7 +109,7 @@ internal static class JsonWritingTests
         await BehaviourKit.SameAsInterpreterAsync(
             "f48places",
             Source.ReplaceLineEndings("\n"),
-            "json is a free name Ok(P(x: 1)) Ok(P(x: 2)) 4\nErr(JsonError(kind: \"TooLarge\", problems: [JsonProblem(place: \"the whole text\", message: \"'most:' must be from 1 to 1000000\")]))\ntrue false\n[1, 2, 3] [1, 2]\n",
+            "json is a free name Ok(P(x: 1)) Ok(P(x: 2)) 4\nErr(JsonError(kind: \"TooLarge\", problems: [JsonProblem(place: \"the whole text\", message: \"'most:' must be from 1 to 1000000\")])) mine 1 5\ntrue false\n[1, 2, 3] [1, 2]\n",
             0,
             null,
             cancellationToken).ConfigureAwait(false);
@@ -117,6 +129,9 @@ internal static class JsonWritingTests
             ("a Result inside", "record R { r: List<Result<Int, Text>> }\n" + Read + "R" + Body, DiagnosticCodes.JsonTypeWrong, "from_json"),
             ("a map with other keys", Read + "Map<Int, Int>" + Body, DiagnosticCodes.JsonTypeWrong, "from_json"),
             ("a type parameter", "fn read<T>(t: Text) -> Result<List<T>" + Body, DiagnosticCodes.JsonTypeWrong, "from_json"),
+            ("a type parameter no field uses", "record P<T> { n: Int }\nfn f<T>(p: P<T>) -> Result<Text, JsonError> {\n    return to_json(p)\n}\n", DiagnosticCodes.JsonTypeWrong, "p"),
+            ("a rule that reads its own type", "type N = Int where fits(value)\nfn fits(n: Int) -> Bool {\n    let r: Result<N, JsonError> = from_json(\"{n}\")\n    return match r {\n        Ok(_) => true\n        Err(_) => false\n    }\n}\n", DiagnosticCodes.RangeRuleCallMayStop, "fits(value)"),
+            ("200 fields and a kind", "choice C { One(" + string.Join(", ", Enumerable.Range(0, 200).Select(static i => "f" + i + ": Int")) + "), Two }\n" + Read + "C" + Body, DiagnosticCodes.JsonTypeWrong, "from_json"),
             ("a case field called kind", "choice C { One(kind: Int), Two }\n" + Read + "C" + Body, DiagnosticCodes.JsonTypeWrong, "from_json"),
             ("two fields with one name", "record R { a: Int json \"x\", b: Int json \"x\" }\n", DiagnosticCodes.JsonNameWrong, "\"x\""),
             ("two cases with one name", "choice C { A, B json \"A\" }\n", DiagnosticCodes.JsonNameWrong, "\"A\""),
@@ -161,6 +176,21 @@ internal static class JsonWritingTests
         }
 
         return Task.CompletedTask;
+    }
+
+    [Test]
+    private static async Task Errors_are_never_made_up_as_inputs(CancellationToken cancellationToken)
+    {
+        const string Source = "fn first(e: JsonError) -> Int\n    ensures result <= 3\n{\n    return e.problems.length\n}\n\nfn fits(p: List<JsonProblem>) -> Bool\n    ensures result\n{\n    return p.length < 2\n}\n" + Main;
+        using CliKit kit = CliKit.Open("json-inputs");
+        string path = await kit.WriteAsync("inputs.agni", Source, cancellationToken).ConfigureAwait(false);
+        foreach (string[] command in new[] { new[] { "test", "--generated", "--save", path }, ["verify", "--save", path] })
+        {
+            ProcessResult result = await kit.AgniAsync(cancellationToken, command).ConfigureAwait(false);
+            string output = string.Join(' ', (result.Output + result.Error).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            Check.DoesNotContain("bug in agni", output);
+            Check.Contains("is made only by 'from_json' and 'to_json'", output);
+        }
     }
 
     [Test]
