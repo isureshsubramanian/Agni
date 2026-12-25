@@ -146,6 +146,11 @@ internal sealed partial class FileChecker
             return CollectionTypes.ListOf(resolved[0]);
         }
 
+        if (ReportSecretKey(resolved[0], arguments[0].Span, "a key of a map"))
+        {
+            return AgniType.Error;
+        }
+
         if (!CollectionTypes.IsKeyType(resolved[0]))
         {
             ReportNotYetSupported(arguments[0].Span, $"A map whose keys are {resolved[0]} (keys may be Int, Text, Byte, Bool or range types based on those types; which other types may be keys is not decided yet) is");

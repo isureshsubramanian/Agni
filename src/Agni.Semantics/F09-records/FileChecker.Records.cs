@@ -414,7 +414,7 @@ internal sealed partial class FileChecker
 
         foreach (FieldSymbol field in owner.Cases[0].Fields)
         {
-            if (_fileScope.Lookup(field.Name) is FunctionSymbol { IsBuiltIn: true })
+            if (_fileScope.Lookup(field.Name) is FunctionSymbol { IsBuiltIn: true } builtIn && !WebValueFunctions.IsWebValueFunction(builtIn))
             {
                 continue;
             }
@@ -424,7 +424,7 @@ internal sealed partial class FileChecker
 
         foreach (MemberFunction member in owner.Members)
         {
-            if (_fileScope.Lookup(member.Function.Name) is FunctionSymbol { IsBuiltIn: true } builtIn && !JsonFunctions.Contains(builtIn))
+            if (_fileScope.Lookup(member.Function.Name) is FunctionSymbol { IsBuiltIn: true } builtIn && !JsonFunctions.Contains(builtIn) && !WebValueFunctions.IsWebValueFunction(builtIn))
             {
                 continue;
             }

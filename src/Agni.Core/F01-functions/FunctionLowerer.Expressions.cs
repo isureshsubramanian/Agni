@@ -194,7 +194,7 @@ internal sealed partial class FunctionLowerer
 
         if (comparison is { } compare)
         {
-            return new CorePrimitive(compare, operands, CoreType.Bool, op.Span);
+            return OrderedWebValues(binary, compare, operands, op.Span) ?? new CorePrimitive(compare, operands, CoreType.Bool, op.Span);
         }
 
         CoreOperation operation = Arithmetic(op, operandType, expression);
@@ -306,6 +306,11 @@ internal sealed partial class FunctionLowerer
             return LowerUnwrap(call, new FieldAccessSyntax(syntax.Callee), into);
         }
 
+        if (WebValueFunctions.ConvertedType(function) is { } checkedType)
+        {
+            return LowerWebValueConversion(call, checkedType, into);
+        }
+
         CoreType type = function.IsGeneric ? TypeOf(call) : Names.TypeOf(function.ReturnType);
         if (syntax.Callee.Kind == SyntaxKind.FieldAccessExpression && function.IsBuiltIn)
         {
@@ -359,6 +364,11 @@ internal sealed partial class FunctionLowerer
             }
 
             return new CoreCall(CoreNamedProperties.FunctionName(function.Name, item), arguments, CoreType.Bool, call.Span);
+        }
+
+        if (WebValueFunctions.IsWebValueFunction(function))
+        {
+            return LowerWebValueCall(call, function, arguments);
         }
 
         if (function.IsBuiltIn)

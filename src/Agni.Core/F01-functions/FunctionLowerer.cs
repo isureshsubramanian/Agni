@@ -66,7 +66,8 @@ internal sealed partial class FunctionLowerer
             SequenceEntryChecks = sequenceEntry,
             Promises = Describe(_file, function, _owner, Names),
             TypeParameters = _typeParameters,
-            ReturnRange = Names.Range(function.ReturnType),
+            GivesSecret = WebValueTypes.HoldsSecret(function.ReturnType),
+            ReturnRange = function.ReturnType.Range is null ? null : Names.Range(function.ReturnType),
             Decreases = LowerFunctionDecreases(node, function),
             EntryChecks = entry,
         };

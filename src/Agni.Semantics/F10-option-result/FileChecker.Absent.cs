@@ -388,6 +388,12 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        if (ReportSecretInUnwrap(nameToken, type))
+        {
+            CheckArgumentsQuietly(arguments);
+            return type.Element ?? AgniType.Error;
+        }
+
         _symbols[callee] = BuiltIns.Unwrap;
         _symbols[call] = BuiltIns.Unwrap;
         if (arguments.Length != 0)

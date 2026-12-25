@@ -8,6 +8,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../src/Agni.Cli/Agni.Cli.csproj" />
     <ProjectReference Include="../src/Agni.Emit/Agni.Emit.csproj" />
+    <ProjectReference Include="../src/Agni.Fallbacks/Agni.Fallbacks.csproj" />
     <ProjectReference Include="../src/Agni.Runtime/Agni.Runtime.csproj" />
     <ProjectReference Include="../src/Agni.Web/Agni.Web.csproj" />
     <ProjectReference Include="../src/Agni.TestRunner/Agni.TestRunner.csproj" />

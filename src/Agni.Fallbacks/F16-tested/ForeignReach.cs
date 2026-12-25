@@ -9,6 +9,10 @@ internal sealed class ForeignReach
 
     public const string DotnetReason = "it calls .NET, directly or through another function, and such a call may change things outside the program";
 
+    public const string ClockReason = "it reads the clock with now(), directly or through another function, so each run may answer differently";
+
+    private readonly HashSet<string> _clocks = new(StringComparer.Ordinal);
+
     private readonly CoreProgram _program;
 
     private readonly DatabaseUse _databases;
@@ -24,11 +28,12 @@ internal sealed class ForeignReach
 
     public bool UsesDatabase(string name) => _databases.Uses(name);
 
-    public string Why(string name) => UsesDatabase(name) ? DatabaseUse.NotRun : DotnetReason;
+    public string Why(string name) => UsesDatabase(name) ? DatabaseUse.NotRun : Reaches(name) && _clocks.Contains(name) ? ClockReason : DotnetReason;
 
     public bool UsesDatabase(CoreFunction test) => _databases.UsedBy(test);
 
-    public string WhyFromTest(CoreFunction test) => UsesDatabase(test) ? DatabaseUse.NotRun : DotnetReason;
+    public string WhyFromTest(CoreFunction test) => UsesDatabase(test) ? DatabaseUse.NotRun
+        : Walk(test.Body) is { } uses && (uses.Clock || uses.Calls.Any(call => Reaches(call) && _clocks.Contains(call))) ? ClockReason : DotnetReason;
 
     public bool Reaches(string name)
     {
@@ -45,8 +50,14 @@ internal sealed class ForeignReach
         var seen = new HashSet<string>(StringComparer.Ordinal) { name };
         var waiting = new Stack<string>();
         waiting.Push(name);
-        bool reaches = Follow(waiting, seen, new Uses());
+        var found = new Uses();
+        bool reaches = Follow(waiting, seen, found);
         _known[name] = reaches;
+        if (reaches && found.Clock)
+        {
+            _clocks.Add(name);
+        }
+
         return reaches;
     }
 
@@ -57,6 +68,7 @@ internal sealed class ForeignReach
             string next = waiting.Pop();
             if (_known.TryGetValue(next, out bool settled) && settled)
             {
+                values.Clock = _clocks.Contains(next);
                 return true;
             }
 
@@ -68,6 +80,7 @@ internal sealed class ForeignReach
             Uses uses = Direct(function);
             if (uses.Foreign)
             {
+                values.Clock = uses.Clock;
                 return true;
             }
 
@@ -292,6 +305,9 @@ internal sealed class ForeignReach
                 uses.ValueCalls.Add(target);
                 PushAll(waiting, indirect.Arguments);
                 return false;
+            case CorePrimitive { Operation: CoreOperation.WebNow }:
+                uses.Clock = true;
+                return true;
             case CorePrimitive primitive:
                 PushAll(waiting, primitive.Arguments);
                 return false;
@@ -328,6 +344,8 @@ internal sealed class ForeignReach
     private sealed class Uses
     {
         public bool Foreign { get; set; }
+
+        public bool Clock { get; set; }
 
         public bool CallsValue { get; set; }
 

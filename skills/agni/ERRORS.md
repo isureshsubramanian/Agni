@@ -596,6 +596,21 @@ How a program reads and writes JSON is in [JSON.md](JSON.md#call-it).
 
 A program that uses JSON on a .NET older than 11.0.1 does not start; install the newest .NET 11.
 
+## Checked values and secrets
+
+How `Secret`, `Email`, `Date`, `Moment`, `FilePath`, `HeaderValue`, `SitePath` and `WebAddress` work is in [WEB.md](WEB.md#checked-values-secret-email-date-and-friends).
+
+| Code | Sample that is refused | Fix |
+|---|---|---|
+| `AGNI3820` | `print("{password}")` with `password: Secret` | A Secret is never printed, inserted into a text, used as Text, written by `to_json` or given to a .NET method. Keep it a Secret: pass it to a Secret field or parameter, or as a `sql"..."` value. |
+| `AGNI3821` | `return a == b` with two Secrets | Write `same_secret(a, b)`, which takes the same time for every pair. For records that hold a Secret, compare the other fields and the Secrets with `same_secret`. |
+| `AGNI3822` | `seen: Set<Secret>` | Keep the Secret in a record field and use another value, such as an id, as the key or item. |
+| `AGNI3823` | `found.unwrap()` with `found: Result<Int, Secret>` | `.unwrap()` would show the Err value. Handle the Err case with `match` or pass it on with `?`. |
+| `AGNI3824` | `let password = test_secret("hunter2")` in `main` | Use `test_secret` only in a `test` block or in a function that `main` and the public functions never reach. |
+| `AGNI3825` | `first(passwords)` with `fn first<T>(items: List<T>) -> T?` and `passwords: List<Secret>`; or a record that holds a Secret given where an interface is wanted | Code for any type, or for any value of an interface, may print or compare its values. Write a function or record that takes the Secret by its own type, or pass the Secret on its own. |
+| `AGNI3826` | `return "2027-02-29"` in a function that gives back a `Date` | Write a value of the right form, such as `"2028-02-29"`; the message says what is wrong. |
+| `AGNI3827` | `return text` with `text: Text` in a function that gives back a `Date` | Check the text first: `return Date.from(text)` in a function that gives back `Result<Date, Text>`, or `match` on it. |
+
 ## Additional diagnostic codes
 
 | Code | What it means and what to do |

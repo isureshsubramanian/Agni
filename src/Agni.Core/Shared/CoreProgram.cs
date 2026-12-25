@@ -57,6 +57,8 @@ public sealed record CoreFunction(
 
     public string? ReturnRange { get; init; }
 
+    public bool GivesSecret { get; init; }
+
     public CoreLoopPromise? Decreases { get; init; }
 
     public bool IsLemma { get; init; }

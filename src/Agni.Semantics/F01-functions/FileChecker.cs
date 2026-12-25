@@ -75,6 +75,7 @@ internal sealed partial class FileChecker
             }
         }
 
+        DeclareWebValueFunctions();
         ReportFunctionsNamedLikeMembers();
         CheckConformance();
         CheckRefines();
@@ -100,6 +101,7 @@ internal sealed partial class FileChecker
         CheckWrittenNumbers();
         CheckNothingInstantiations();
         CheckDatabaseRules();
+        CheckWebValueRules();
 
         RenameBySymbol();
         AddLabelRenames();
@@ -481,6 +483,11 @@ internal sealed partial class FileChecker
         if (_unsupportedTypeNames.Contains(name))
         {
             return AgniType.Error;
+        }
+
+        if (WebValueTypes.Find(name) is { } webValue && typeReference.ChildNode(SyntaxKind.TypeArgumentList) is null)
+        {
+            return webValue;
         }
 
         SyntaxNode? argumentList = typeReference.ChildNode(SyntaxKind.TypeArgumentList);

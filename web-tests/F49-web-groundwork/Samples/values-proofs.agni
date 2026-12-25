@@ -1,0 +1,54 @@
+record Stay {
+    from_day: Date
+    key: Secret
+    many: List<Email>
+}
+
+fn clock() -> Moment {
+    return now()
+}
+
+fn steady() {
+    assert clock() == clock()
+}
+
+fn order(a: Date, b: Date) -> Bool
+    requires a < b
+    ensures result
+{
+    return not (b < a)
+}
+
+fn move(mut stay: Stay, day: Date)
+    requires day > stay.from_day
+    ensures stay.from_day > old(stay.from_day)
+{
+    stay.from_day = day
+}
+
+fn written(day: Date) -> Text
+    ensures result != ""
+{
+    return day
+}
+
+fn same_again(a: Secret, b: Secret) -> Bool
+    ensures result == same_secret(b, a)
+{
+    return same_secret(a, b)
+}
+
+fn wrong_day(day: Date) -> Bool
+    ensures result
+{
+    return day == "2026-12-25"
+}
+
+fn wrong_stay(stay: Stay) -> Int
+    ensures result > 0
+{
+    return stay.many.length
+}
+
+fn main() {
+}

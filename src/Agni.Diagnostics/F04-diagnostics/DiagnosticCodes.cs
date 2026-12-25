@@ -2068,6 +2068,46 @@ public static class DiagnosticCodes
         "Database values have incompatible types",
         "Compare or store values with matching types.");
 
+    public static readonly DiagnosticCodeInfo SecretShown = new(
+        "AGNI3820",
+        "Secret shown",
+        "A Secret is never printed, put in a text, written as JSON, used as Text or given to .NET. Keep it in its Secret field and pass it on as a Secret.");
+
+    public static readonly DiagnosticCodeInfo SecretCompared = new(
+        "AGNI3821",
+        "Secret compared with ==",
+        "Compare two Secrets with same_secret(a, b), which takes the same time for every pair.");
+
+    public static readonly DiagnosticCodeInfo SecretAsKey = new(
+        "AGNI3822",
+        "Secret as a key or set item",
+        "Keep the Secret in a record field; use another value, such as an id, as the key.");
+
+    public static readonly DiagnosticCodeInfo SecretInUnwrap = new(
+        "AGNI3823",
+        "Secret in an unwrap message",
+        "Handle the Err case with match or ?, so the Secret is never put in a stop message.");
+
+    public static readonly DiagnosticCodeInfo TestSecretOutsideTests = new(
+        "AGNI3824",
+        "test_secret outside tests",
+        "Use test_secret only in a test block or in a function that only tests reach.");
+
+    public static readonly DiagnosticCodeInfo SecretInGeneric = new(
+        "AGNI3825",
+        "Secret given to a type parameter or an interface",
+        "Write a function or record that takes the Secret, or the record that holds it, by its own type.");
+
+    public static readonly DiagnosticCodeInfo CheckedValueWritten = new(
+        "AGNI3826",
+        "Written value does not fit its type",
+        "Write a value of the right form, as in \"2026-12-25\" for a Date.");
+
+    public static readonly DiagnosticCodeInfo CheckedValueUnchecked = new(
+        "AGNI3827",
+        "Text used as a checked value",
+        "Check the text with Type.from(text), which gives a Result, and handle the Err case.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -2406,6 +2446,14 @@ public static class DiagnosticCodes
         JsonAsTextWrong,
         JsonOptionWrong,
         JsonErrorMade,
+        SecretShown,
+        SecretCompared,
+        SecretAsKey,
+        SecretInUnwrap,
+        TestSecretOutsideTests,
+        SecretInGeneric,
+        CheckedValueWritten,
+        CheckedValueUnchecked,
         OwnerSqlCommand,
         OwnerSqlStructure,
         OwnerSqlType,

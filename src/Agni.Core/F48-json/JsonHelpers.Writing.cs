@@ -38,7 +38,7 @@ internal sealed partial class JsonHelpers
                 case TypeKind.Byte:
                     Put(CoreOperation.JsonWriteByte, value, output, into);
                     break;
-                case TypeKind.Text:
+                case TypeKind.Text or TypeKind.CheckedText:
                     Put(CoreOperation.JsonWriteText, value, output, into);
                     break;
                 default:

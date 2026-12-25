@@ -60,7 +60,7 @@ internal sealed class CoreNames(CheckedProgram? program, IReadOnlySet<AgniType>?
 
     public string Member(MemberFunction member) => Qualify(member.Owner.Definition, member.QualifiedName);
 
-    public string? Range(AgniType type) => type.Range is { } range ? Qualify(range, range.Name) : null;
+    public string? Range(AgniType type) => type.Range is { } range ? Qualify(range, range.Name) : BuiltInRules.NameOf(type);
 
     public string Rule(RangeTypeSymbol range) => Qualify(range, range.Helper);
 
@@ -94,7 +94,7 @@ internal sealed class CoreNames(CheckedProgram? program, IReadOnlySet<AgniType>?
         TypeKind.IntType => CoreType.IntType,
         TypeKind.FloatType => CoreType.FloatType,
         TypeKind.Bool => CoreType.Bool,
-        TypeKind.Text => CoreType.Text,
+        TypeKind.Text or TypeKind.Secret or TypeKind.CheckedText => CoreType.Text,
         TypeKind.Byte => CoreType.Byte,
         TypeKind.Interface => CoreType.Interface(type.Interface is { } iface ? Interface(iface) : type.Name),
         TypeKind.Record => DeclaredDataType(type, CoreTypeKind.Record),
@@ -298,7 +298,7 @@ public static partial class CoreLowering
             DataTypes = [.. types.Values],
             LibraryTypes = program.Contracts.SelectMany(module => module.Value.Types.Select(type => (Name: module.Key + "." + type.Key, type.Value)))
                 .ToDictionary(static type => type.Name, static type => type.Value, StringComparer.Ordinal),
-            RangeTypes = ranges,
+            RangeTypes = [.. ranges.DistinctBy(static range => range.Name, StringComparer.Ordinal)],
             Database = program.Files.Values.Select(static file => file.DatabaseSettings).FirstOrDefault(static settings => settings is not null),
             InterfaceImplementations = implementations,
             InterfaceContracts = contracts,

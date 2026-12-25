@@ -132,7 +132,7 @@ internal sealed partial class FileChecker
             }
 
             AgniType type = CheckValue(inserted);
-            if (ReportDatabasePrinting(inserted, type) || ReportForeignObjectPrinting(inserted, type) || ReportSequencePrinting(inserted, type) || ReportKeeperPrinted(inserted, type))
+            if (ReportSecretShown(inserted, type, "inserted into a text") || ReportDatabasePrinting(inserted, type) || ReportForeignObjectPrinting(inserted, type) || ReportSequencePrinting(inserted, type) || ReportKeeperPrinted(inserted, type))
             {
                 continue;
             }
@@ -415,7 +415,7 @@ internal sealed partial class FileChecker
             case TokenKind.EqualEqual:
             case TokenKind.BangEqual:
                 TakeByteLiteralInComparison(left, ref leftType, right, ref rightType);
-                if (ReportInterfaceComparison(op, leftType, rightType) || ReportSequenceComparison(op, left, leftType, right, rightType)
+                if (ReportSecretCompared(op, leftType, rightType) || ReportInterfaceComparison(op, leftType, rightType) || ReportSequenceComparison(op, left, leftType, right, rightType)
                     || ReportKeeperCompared(op, leftType, rightType))
                 {
                     return AgniType.Error;
@@ -465,6 +465,11 @@ internal sealed partial class FileChecker
             return;
         }
 
+        if (leftType != rightType && CompareWebValueWithText(op, left, leftType, right, rightType))
+        {
+            return;
+        }
+
         if (leftType != rightType)
         {
             Report(
@@ -508,7 +513,12 @@ internal sealed partial class FileChecker
             return;
         }
 
-        if (leftType == rightType && leftType.Kind is TypeKind.IntType or TypeKind.FloatType or TypeKind.Byte)
+        if (leftType == rightType && (leftType.Kind is TypeKind.IntType or TypeKind.FloatType or TypeKind.Byte || WebValueTypes.IsOrdered(leftType)))
+        {
+            return;
+        }
+
+        if ((WebValueTypes.IsOrdered(leftType) || WebValueTypes.IsOrdered(rightType)) && CompareWebValueWithText(op, left, leftType, right, rightType))
         {
             return;
         }
@@ -645,8 +655,18 @@ internal sealed partial class FileChecker
             return true;
         }
 
+        if (ExpectWebValue(expected, actual, value, context) is { } webValue)
+        {
+            return webValue;
+        }
+
         if (InterfaceWidens(expected, actual))
         {
+            if (ReportSecretBehindInterface(value, actual, expected))
+            {
+                return false;
+            }
+
             RecordInterfaceConversion(value, actual, expected.Interface!);
             return true;
         }
@@ -1119,6 +1139,11 @@ internal sealed partial class FileChecker
         if (CheckRangeCall(call, callee, arguments, nameToken) is { } converted)
         {
             return converted;
+        }
+
+        if (CheckWebValueConversion(call, receiver, arguments, nameToken) is { } webValue)
+        {
+            return webValue;
         }
 
         string name = TextOf(nameToken);
