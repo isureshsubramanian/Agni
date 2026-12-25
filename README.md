@@ -318,6 +318,54 @@ write-ahead logging, and PostgreSQL 18.7 ran in a container on the same machine.
 gives other numbers. SQL Server works too, but its licence does not allow publishing test results
 without Microsoft's written approval.
 
+## Reading and writing JSON
+
+`from_json` reads a JSON text into a type you declare, and `to_json` writes a value as JSON:
+
+```agni
+type Quantity = Int where value >= 1 and value <= 1000
+
+record Order {
+    item_id: Int json "itemId"
+    quantity: Quantity
+    note: Text?
+}
+
+fn read_order(body: Text) -> Result<Order, JsonError> {
+    return from_json(body)
+}
+```
+
+- **The type is the check.** `{"itemId": 7, "quantity": 2}` gives an `Order`. Missing, unknown and
+  repeated fields are refused, and so is a value that breaks a rule. Only a `T?` field may be missing.
+- **All mistakes come together,** up to 20. `{"itemId": "seven", "quantity": 5000}` gives
+  `itemId: must be a whole number` and `quantity: must be from 1 to 1000`.
+- **A bad text never stops the program.** It gives an `Err`, and its messages never repeat the refused
+  value.
+- **Size is limited.** A list has at most 1,000 items unless you write `most:`.
+- **JSON names are watched.** In a file with an approval file, Agni warns when the JSON names of its
+  `pub` types change, because other programs may rely on them.
+
+Programs that use JSON need .NET 11.0.1 or later. Everything else is in the
+[JSON guide](skills/agni/JSON.md).
+
+### How fast JSON is
+
+Time for one call, in milliseconds, next to .NET's own `System.Text.Json`:
+
+| Orders | Size of the text | Read, Agni | Read, .NET | Write, Agni | Write, .NET |
+|---|---|---|---|---|---|
+| 100 | 6.5 KB | 0.033 | 0.043 | 0.015 | 0.009 |
+| 10,000 | 680 KB | 6.5 | 4.9 | 1.5 | 1.0 |
+| 100,000 | 6.9 MB | 74 | 72 | 29 | 12 |
+
+Reading takes about as long as in .NET, and writing takes 1.5 to 2.6 times as long. An order has the
+fields above and a choice of delivery. Agni also checked the rule of `Quantity` for every order; the
+.NET program did not. .NET used generated code (`JsonSerializerContext`).
+
+Each number is the middle one of five runs after a warm-up; the first call in a program takes longer.
+Measured in December 2026 with the code of Agni 1.4.0 on the computer described above, with .NET 11.0.1.
+
 ## Using Agni from C# and `dotnet build`
 
 An Agni project is a .NET assembly like any other. Its public (`pub`) functions become static
@@ -433,6 +481,10 @@ Database access, new in 1.3.0, was tried with 47 real programs on each of SQLite
 SQL Server, on Linux. 20 false promises about database code were tried too, and none got a
 `Proved`. A separate review then found five faults, such as a read inside a transaction that could
 still change data on PostgreSQL. All five were fixed before release.
+
+Reading JSON, new in 1.4.0, was compared with a second, separately written reader on 3,000,000 random
+texts. The two never disagreed, and nothing crashed. Separate reviews found ten faults, such as a type
+rule that made reading run without end. All ten were fixed before release.
 
 Of the ten causes, the other four came from the targeted attack above and from the work on the
 fixes. Before each of the main fixes, a script tried to break the same area in related ways. It

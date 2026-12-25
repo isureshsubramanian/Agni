@@ -364,15 +364,23 @@ internal static class SdkBuildTests
                 }
             }
 
-            Check.SameItems(["release.yml"], Directory.GetFiles(Path.Combine(Repo.Root, ".github", "workflows")).Select(Path.GetFileName), "workflow files");
-            string[] lines = File.ReadAllLines(Path.Combine(Repo.Root, ".github", "workflows", "release.yml"));
-            int on = Array.IndexOf(lines, "on:");
-            Check.True(on >= 0, "the workflow has an on: block");
-            string[] triggers = [.. lines.Skip(on + 1).TakeWhile(static l => l.Length == 0 || l.StartsWith(' ')).Where(static l => l.Trim().Length > 0)];
-            Check.SameItems(["  push:", "    tags: ['v*']", "  workflow_dispatch:"], triggers, "only the tag and manual triggers");
-            string workflow = string.Join("\n", lines);
-            Check.Contains("      id-token: write\n", workflow);
-            Check.DoesNotContain("secrets.", workflow);
+            string workflows = Path.Combine(Repo.Root, ".github", "workflows");
+            Check.SameItems(["release.yml", "extensions.yml"], Directory.GetFiles(workflows).Select(Path.GetFileName), "workflow files");
+            foreach ((string name, string[] expected) in new (string, string[])[]
+            {
+                ("release.yml", ["  push:", "    tags: ['v*']", "  workflow_dispatch:"]),
+                ("extensions.yml", ["  push:", "    tags: ['extensions-*']"]),
+            })
+            {
+                string[] lines = File.ReadAllLines(Path.Combine(workflows, name));
+                int on = Array.IndexOf(lines, "on:");
+                Check.True(on >= 0, name + " has an on: block");
+                string[] triggers = [.. lines.Skip(on + 1).TakeWhile(static l => l.Length == 0 || l.StartsWith(' ')).Where(static l => l.Trim().Length > 0)];
+                Check.SameItems(expected, triggers, name + " starts only from its tag or by hand");
+                string workflow = string.Join("\n", lines);
+                Check.Contains("      id-token: write\n", workflow);
+                Check.DoesNotContain("secrets.", workflow);
+            }
         }
         finally
         {
