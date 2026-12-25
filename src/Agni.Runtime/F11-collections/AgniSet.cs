@@ -3,7 +3,7 @@ namespace Agni.Runtime;
 public sealed class AgniSet<T> : ISharedValue, TextBoundary.ICollection, TextBoundary.IMemberItems
     where T : notnull
 {
-    private const int SpareEntries = 16;
+    private const int LargestSpare = 64;
     private static readonly bool s_mayHoldReferences = !typeof(T).IsValueType;
     private SetStore<T> _store;
     private int _version;
@@ -17,6 +17,11 @@ public sealed class AgniSet<T> : ISharedValue, TextBoundary.ICollection, TextBou
         for (int i = 0; i < items.Length; i++)
         {
             Put(items.ItemAt(i));
+        }
+
+        if (_store.Capacity > LargestSpare && _store.Used < _store.Capacity / 4)
+        {
+            _store = Copy(_count)._store;
         }
     }
 
@@ -39,7 +44,7 @@ public sealed class AgniSet<T> : ISharedValue, TextBoundary.ICollection, TextBou
             SizeLimit.TooLarge("set", "items", SizeLimit.LargestCollection);
         }
 
-        if (!IsWorn && _store.TryAdd(item, _version))
+        if (!_store.IsWorn && _store.TryAdd(item, _version))
         {
             return new AgniSet<T>(_store, _version + 1, _count + 1);
         }
@@ -56,9 +61,10 @@ public sealed class AgniSet<T> : ISharedValue, TextBoundary.ICollection, TextBou
             return this;
         }
 
-        if (!IsWorn && _store.TryRemove(item, _version))
+        if (!_store.IsWorn && _store.TryRemove(item, _version))
         {
-            return new AgniSet<T>(_store, _version + 1, _count - 1);
+            var left = new AgniSet<T>(_store, _version + 1, _count - 1);
+            return _store.IsWorn ? left.Copy(_count) : left;
         }
 
         AgniSet<T> copy = Copy(_count);
@@ -115,8 +121,6 @@ public sealed class AgniSet<T> : ISharedValue, TextBoundary.ICollection, TextBou
     }
 
     public AgniList<T> Items() => AgniList<T>.Holding(_store.Items(_version, _count));
-
-    private bool IsWorn => _store.Used - _count > _count + SpareEntries;
 
     private AgniSet<T> Copy(int capacity)
     {

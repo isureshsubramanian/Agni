@@ -136,19 +136,21 @@ internal static class CollectionRunTests
         await TestRows.RunAsync("changes in a loop do not copy", Changes_in_a_loop_do_not_copy, cancellationToken).ConfigureAwait(false);
         await TestRows.RunAsync("chosen numbers do not slow a map or set", Chosen_numbers_do_not_slow_a_map_or_set, cancellationToken).ConfigureAwait(false);
         await TestRows.RunAsync("set versions stay apart", Set_versions_stay_apart, cancellationToken).ConfigureAwait(false);
+        await TestRows.RunAsync("replaced values leave the memory", Replaced_values_leave_the_memory, cancellationToken).ConfigureAwait(false);
+        await TestRows.RunAsync("list and map versions stay apart", List_and_map_versions_stay_apart, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task Changes_in_a_loop_do_not_copy(CancellationToken cancellationToken)
     {
         const string Name = "pushcopies";
         string source = "type Price = Int where value >= 0\n\nrecord Item { price: Price }\n\n"
-            + "record Bag {\n    seen: Set<Int>\n\n    mut fn see(item: Int) {\n        mut seen.add(item)\n    }\n}\n\nkeeper Shelf { var seen: Set<Int> }\n\n"
+            + "record Bag {\n    seen: Set<Int>\n    items: List<Int>\n    prices: Map<Int, Int>\n\n    mut fn put(item: Int) {\n        mut items.push(item)\n        mut items.set(0, item)\n        mut prices.set(item, 1)\n        mut prices.set(0, item)\n    }\n\n    mut fn see(item: Int) {\n        mut seen.add(item)\n    }\n}\n\nkeeper Shelf { var seen: Set<Int> }\n\n"
             + Intent("Fills and changes the collections.") + "pub fn fill(size: Int) -> Int {\n    var items: List<Item> = []\n    var prices: Map<Int, Price> = [:]\n"
             + "    for i in 0..size {\n        mut items.push(Item(price: i * 2))\n        mut items.set(i, Item(price: i * 3))\n        mut prices.set(i, i * 2)\n    }\n"
             + "    return items.length + prices.length\n}\n\n"
             + Intent("Adds to a set and removes from it.") + "pub fn seen(size: Int) -> Int {\n    var all = Set([0])\n    for i in 0..size {\n        mut all.add(i)\n    }\n"
             + "    let count = all.length\n    for i in 0..size {\n        mut all.remove(i)\n    }\n    return count + all.length\n}\n\n"
-            + Intent("Adds to a set in a record.") + "pub fn bagged(size: Int) -> Int {\n    var bag = Bag(seen: Set([0]))\n    for i in 0..size {\n        mut bag.see(i)\n    }\n    return bag.seen.length\n}\n\n"
+            + Intent("Adds to a set in a record.") + "pub fn bagged(size: Int) -> Int {\n    var bag = Bag(seen: Set([0]), items: [], prices: [:])\n    for i in 0..size {\n        mut bag.see(i)\n        mut bag.put(i)\n    }\n    return bag.seen.length + bag.items.length + bag.prices.length\n}\n\n"
             + Intent("Adds to a set in a keeper.") + "pub fn shelved(size: Int) -> Int {\n    let shelf = Shelf(seen: Set([0]))\n    var count = 0\n    for i in 0..size {\n        with shelf {\n            mut shelf.seen.add(i)\n            count = shelf.seen.length\n        }\n    }\n    return count\n}\n\nfn main() {}\n";
         using CodeGenKit kit = CodeGenKit.Open(Name);
         ProgramFiles files = await kit.CompileOrFailAsync(source, Name + ".agni", cancellationToken).ConfigureAwait(false);
@@ -158,14 +160,20 @@ internal static class CollectionRunTests
         {
             using var stream = new MemoryStream(image);
             Type program = context.LoadFromStream(stream).GetType(Name) ?? throw new CheckFailedException("the program has no class");
-            foreach ((string function, long items) in new[] { ("fill", 4_000L), ("seen", 2_000L), ("bagged", 2_000L), ("shelved", 2_000L) })
+            foreach ((string function, long itemsPerTurn) in new[] { ("fill", 2L), ("seen", 1L), ("bagged", 3L), ("shelved", 1L) })
             {
                 var turns = program.GetMethod(function)?.CreateDelegate<Func<long, long>>() ?? throw new CheckFailedException(function + " is not callable from C#");
                 turns(10);
+                long few = BytesFor(turns, 2_000, itemsPerTurn, function);
+                long many = BytesFor(turns, 8_000, itemsPerTurn, function);
+                Check.True(many < few * 6, $"4 times the turns of {function} must not take much more than 4 times the memory, but {few} bytes became {many}");
+            }
+
+            static long BytesFor(Func<long, long> turns, long size, long itemsPerTurn, string function)
+            {
                 long before = GC.GetAllocatedBytesForCurrentThread();
-                Check.Equal(items, turns(2_000), "every item is there: " + function);
-                long used = GC.GetAllocatedBytesForCurrentThread() - before;
-                Check.True(used < 2_000_000, $"2,000 turns of {function} take little memory, but took {used} bytes");
+                Check.Equal(size * itemsPerTurn, turns(size), "every item is there: " + function);
+                return GC.GetAllocatedBytesForCurrentThread() - before;
             }
         }
         finally
@@ -220,6 +228,83 @@ internal static class CollectionRunTests
                 Check.Equal(string.Join(' ', items), string.Join(' ', Enumerable.Range(0, (int)order.Length).Select(order.ItemAt)), "items in order");
                 Check.Equal((long)items.Length, kept.Length, "length");
                 Check.True(Enumerable.Range(0, 40).All(i => kept.Contains(i * 4_294_967_297) == items.Contains(i * 4_294_967_297)), "contains agrees");
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static Task Replaced_values_leave_the_memory(CancellationToken cancellationToken)
+    {
+        const int Turns = 2_000;
+        const int Size = 20_000;
+        var at = new SourceLocation("memory", 1, 1);
+        var list = new AgniList<string>(0);
+        var map = new AgniMap<long, string>(0);
+        var set = new AgniSet<string>(new AgniList<string>(0));
+        for (int i = 0; i < Turns; i++)
+        {
+            list = list.Push("item");
+            map = map.Set(i, "item");
+            set = set.Add("item " + i);
+        }
+
+        long before = GC.GetTotalMemory(forceFullCollection: true);
+        string last = "item 0";
+        for (int i = 0; i < Turns; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string text = new((char)('a' + (i % 26)), Size + i);
+            list = list.Share().Set(0, text, at);
+            map = map.Share().Set(0, text);
+            set = set.Remove(last).Add(text);
+            last = text;
+        }
+
+        long kept = GC.GetTotalMemory(forceFullCollection: true) - before;
+        Check.True(kept < 5_000_000, $"replaced texts must be freed, but {kept} bytes stayed");
+        Check.Equal((3L * Turns) + last.Length, list.Length + map.Length + set.Length + list.ItemAt(0).Length, "nothing is lost");
+        return Task.CompletedTask;
+    }
+
+    private static Task List_and_map_versions_stay_apart(CancellationToken cancellationToken)
+    {
+        var random = new Random(20261226);
+        var at = new SourceLocation("versions", 1, 1);
+        long[] start = [.. Enumerable.Range(0, 50).Select(static i => (long)i)];
+        var list = new AgniList<long>(0);
+        var map = new AgniMap<long, long>(0);
+        foreach (long i in start)
+        {
+            list = list.Push(i);
+            map = map.Set(i, i);
+        }
+
+        var versions = new List<(AgniList<long> List, AgniMap<long, long> Map, long[] Items, KeyValuePair<long, long>[] Prices)>
+        {
+            (list.Share(), map.Share(), start, [.. start.Select(static i => KeyValuePair.Create(i, i))]),
+        };
+        for (int step = 0; step < 4_000; step++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var from = versions[random.Next(4) == 0 ? random.Next(versions.Count) : versions.Count - 1];
+            long value = random.Next();
+            int place = random.Next(from.Items.Length);
+            bool push = random.Next(8) == 0;
+            long key = random.Next(70);
+            long[] items = push ? [.. from.Items, value] : [.. from.Items.Select((x, i) => i == place ? value : x)];
+            KeyValuePair<long, long>[] prices = from.Prices.Any(p => p.Key == key)
+                ? [.. from.Prices.Select(p => p.Key == key ? KeyValuePair.Create(key, value) : p)]
+                : [.. from.Prices, KeyValuePair.Create(key, value)];
+            versions.Add(((push ? from.List.Push(value) : from.List.Set(place, value, at)).Share(), from.Map.Set(key, value).Share(), items, prices));
+            foreach (var kept in new[] { from, versions[^1], versions[random.Next(versions.Count)] })
+            {
+                Check.Equal(string.Join(' ', kept.Items), string.Join(' ', Enumerable.Range(0, (int)kept.List.Length).Select(kept.List.ItemAt)), "items");
+                AgniList<long> keys = kept.Map.Keys();
+                Check.Equal(
+                    string.Join(' ', kept.Prices.Select(static p => p.Key + ":" + p.Value)),
+                    string.Join(' ', Enumerable.Range(0, (int)keys.Length).Select(i => keys.ItemAt(i) + ":" + kept.Map.Value(keys.ItemAt(i)))),
+                    "keys and values");
             }
         }
 

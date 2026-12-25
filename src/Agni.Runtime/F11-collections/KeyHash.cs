@@ -15,7 +15,7 @@ internal static class KeyHash<T>
         }
 
         int hash = EqualityComparer<T>.Default.GetHashCode(key);
-        return typeof(T).IsValueType ? WholeNumberHash.Of(hash) : hash;
+        return WholeNumberHash.Of(hash);
     }
 
     private sealed class WholeNumberComparer : IEqualityComparer<long>

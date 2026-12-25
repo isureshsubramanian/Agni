@@ -6,12 +6,16 @@ internal sealed class SetStore<T>
     where T : notnull
 {
     private const int Smallest = 4;
+    private const int ItemWeight = 16;
+    private const int SpareWeight = 256;
     private const int NeverRemoved = int.MaxValue;
     private readonly int[] _first;
     private readonly Key[] _keys;
     private readonly Stay[] _stays;
     private int _keyCount;
     private int _version;
+    private long _live;
+    private long _dead;
 
     public SetStore(int capacity)
     {
@@ -22,6 +26,10 @@ internal sealed class SetStore<T>
     }
 
     public int Used { get; private set; }
+
+    public int Capacity => _stays.Length;
+
+    public bool IsWorn => _dead > _live + SpareWeight || _version >= NeverRemoved - 2;
 
     public bool Contains(T item, int version) => FindStay(FindKey(item, KeyHash<T>.Of(item)), version) >= 0;
 
@@ -50,6 +58,7 @@ internal sealed class SetStore<T>
             Volatile.Write(ref _keys[at].Latest, Used);
         }
 
+        _live += Weight(item);
         Used++;
         return true;
     }
@@ -63,6 +72,8 @@ internal sealed class SetStore<T>
         }
 
         Volatile.Write(ref _stays[at].Removed, version + 1);
+        _live -= Weight(item);
+        _dead += Weight(item);
         return true;
     }
 
@@ -81,6 +92,8 @@ internal sealed class SetStore<T>
 
         return items;
     }
+
+    private static int Weight(T item) => item is string text ? text.Length + ItemWeight : ItemWeight;
 
     private bool TryClaim(int version) => Interlocked.CompareExchange(ref _version, version + 1, version) == version;
 
