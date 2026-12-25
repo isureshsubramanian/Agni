@@ -222,6 +222,7 @@ agni explain main.agni:7
 | List promises in plain words | `agni contracts main.agni` |
 | Build a .NET assembly | `agni build main.agni` |
 | Add a NuGet package | `agni add Humanizer` |
+| Check database commands against the database | `agni database check main.agni` |
 
 Run `agni <command> --help` for every option. Commands exit with `0` on success, `1` when
 something is wrong with the code (a mistake, a failed test, a broken promise) and `2` when the
@@ -271,6 +272,30 @@ them in `agni.lock` with exact versions and content hashes, so every machine bui
 generic types such as `Queue<T>` can be used too. See the network example in
 [`skills/agni/examples/network`](skills/agni/examples/network).
 
+## Using a database
+
+Agni programs can read and change data in SQLite, PostgreSQL and SQL Server:
+
+```agni
+record Item { id: Int, name: Text, price: Int }
+
+async fn find_items(db: Database, word: Text) -> Result<List<Item>, DbError> {
+    return await db.read(sql"select id, name, price from item where name = $1", word, most: 100)
+}
+```
+
+- **Values stay out of the command.** They are given after it, for `$1`, `$2` and so on, so a
+  value can never become part of the command.
+- **Commands are checked before the program runs.** `agni database check` compares each one with
+  the real database: its tables, its columns and their types.
+- **A person approves the commands.** A new or changed command stops the build until then.
+- **Mistakes stay small.** `most:` limits the number of rows, `update` and `delete` need a
+  `where`, and `await transaction db { ... }?` saves everything or nothing.
+- **Agni never changes the structure of your database.**
+
+The setup and all the calls are in the [database guide](skills/agni/DATABASE.md), and
+[`samples/database-shop`](samples/database-shop/) is a complete program.
+
 ## Using Agni from C# and `dotnet build`
 
 An Agni project is a .NET assembly like any other. Its public (`pub`) functions become static
@@ -296,8 +321,9 @@ promises, and `agni verify --libraries` re-checks the library from its packaged 
 
 ## Samples
 
-The [`samples/`](samples/) folder has three complete projects, an invoice library with a C#
-caller, an inventory service and a config-file parser, with every promise Proved.
+The [`samples/`](samples/) folder has four complete projects. An invoice library with a C#
+caller, an inventory service and a config-file parser have every promise Proved. The fourth is
+a shop that uses a database.
 
 ## Working with AI coding agents
 
@@ -380,6 +406,11 @@ This is what the hunt tried, on a build of 1.1.3 with some later work in it:
 The text functions, new in 1.2.0, got their own attack before release: 600,000 random cases and
 14,640 random functions with promises, on macOS, Linux and Windows. It found no wrong result and
 no wrong `Proved`, only an odd-looking example input, which is fixed.
+
+Database access, new in 1.3.0, was tried with 47 real programs on each of SQLite, PostgreSQL and
+SQL Server, on Linux. 20 false promises about database code were tried too, and none got a
+`Proved`. A separate review then found five faults, such as a read inside a transaction that could
+still change data on PostgreSQL. All five were fixed before release.
 
 Of the ten causes, the other four came from the targeted attack above and from the work on the
 fixes. Before each of the main fixes, a script tried to break the same area in related ways. It
