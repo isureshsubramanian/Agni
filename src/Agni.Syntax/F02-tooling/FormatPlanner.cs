@@ -182,8 +182,11 @@ internal sealed partial class FormatPlanner
                 }
 
                 break;
-            case SyntaxKind.InterfaceMember:
             case SyntaxKind.FunctionDeclaration:
+                AnnotateRoute(node);
+                AnnotatePromises(node);
+                break;
+            case SyntaxKind.InterfaceMember:
             case SyntaxKind.WhileStatement:
             case SyntaxKind.ForStatement:
                 AnnotatePromises(node);

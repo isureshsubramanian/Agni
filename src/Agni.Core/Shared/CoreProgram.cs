@@ -102,6 +102,8 @@ public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> 
 
     public IReadOnlyList<string> Handlers { get; init; } = [];
 
+    public IReadOnlyList<CoreRoute> Routes { get; init; } = [];
+
     public IReadOnlyList<CoreDataType> DataTypes { get; init; } = [];
 
     public IReadOnlyList<CoreRangeType> RangeTypes { get; init; } = [];

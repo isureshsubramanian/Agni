@@ -11,6 +11,8 @@ internal sealed class ModuleScope(Dictionary<string, CheckedFile?> imports, Dict
 
     public bool TryGet(string name, out CheckedFile? file) => imports.TryGetValue(name, out file);
 
+    public IEnumerable<CheckedFile> Imported => imports.Values.OfType<CheckedFile>();
+
     public SourceFile SourceOf(Symbol symbol, SourceFile fallback) =>
         FileOf(symbol)?.Tree.File ?? fallback;
 

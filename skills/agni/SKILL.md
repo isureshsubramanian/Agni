@@ -18,7 +18,7 @@ yet; they are listed under "Not available yet" in `ERRORS.md`. The compiler refu
 This file holds the rules for ordinary code, the commands and the verdict words. The guides
 in this folder hold the rest. Before you use `foreign`, `async`, `T?` or `Result`, records,
 choices, lists, maps, sequences, function values or `mut`, read `LANGUAGE.md`. Before you use
-a database, read `DATABASE.md`. Before you read or write JSON, read `JSON.md`. Before you use `Secret`, `Email`, `Date` or `now()`, read `WEB.md`. Before you write a promise
+a database, read `DATABASE.md`. Before you read or write JSON, read `JSON.md`. Before you use `Secret`, `Email`, `Date` or `now()`, or write a route line, read `WEB.md`. Before you write a promise
 (`requires`, `ensures`, `invariant`), a lemma or a `type ... where` line, read `PROOFS.md`. When
 `agni verify`, `agni test --generated`, `agni contracts` or a library build prints a reason or a
 message about a proof (a `not sure` reason, a Broken line, `NOT TESTED`), find its words in
@@ -32,6 +32,7 @@ message about a proof (a `not sure` reason, a Broken line, `NOT TESTED`), find i
 | [Database access](DATABASE.md#set-up-a-project) in `DATABASE.md` | you open a database or write a `sql"..."` command |
 | [Reading and writing JSON](JSON.md#call-it) in `JSON.md` | you turn text into values with `from_json` or values into text with `to_json` |
 | [Checked values](WEB.md#checked-values-secret-email-date-and-friends) in `WEB.md` | you hold a password, an email address, a date, the time, a file path or a web address |
+| [Web routes](WEB.md#write-a-route) in `WEB.md` | you write a route line such as `get "/items/{id}" access public` above a function |
 | [Absent values and failures](LANGUAGE.md#absent-values-and-failures-t-and-result) in `LANGUAGE.md` | you use `T?`, `Result`, `?` or `.unwrap()` |
 | [Records, choices and `match`](LANGUAGE.md#records-choices-and-match) in `LANGUAGE.md` | you write a `record`, a `choice` or a `match` |
 | [Lists, maps and generic functions](LANGUAGE.md#lists-maps-and-generic-functions) in `LANGUAGE.md` | you use a list, a map, a set or `fn name<T>` |

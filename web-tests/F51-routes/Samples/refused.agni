@@ -1,0 +1,41 @@
+// === no-access
+// A.
+get "/a"
+fn a() {
+}
+// === needs-after-with
+// A.
+get "/a" access public with rows: 3 needs fresh
+fn a() {
+}
+// === no-caller
+// A.
+get "/a" access
+fn a() {
+}
+// === nothing-after-or
+// A.
+get "/a" access public or
+fn a() {
+}
+// === nothing-after-key
+// A.
+get "/a" access key
+fn a() {
+}
+// === no-number
+// A.
+get "/a" access public with rows
+fn a() {
+}
+// === header-without-name
+// A.
+get "/a" access public
+fn a(x: Int header) {
+}
+// === apart
+// A.
+get "/a" access public
+
+fn a() {
+}

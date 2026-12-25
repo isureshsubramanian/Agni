@@ -1,0 +1,5 @@
+// Says the program is well.
+get "/health/deep" access public
+fn deep_health() -> Text {
+    return "well"
+}

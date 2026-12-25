@@ -2108,6 +2108,81 @@ public static class DiagnosticCodes
         "Text used as a checked value",
         "Check the text with Type.from(text), which gives a Result, and handle the Err case.");
 
+    public static readonly DiagnosticCodeInfo RouteNotAboveFunction = new(
+        "AGNI3880",
+        "Route line not directly above a function",
+        "A route line such as 'get \"/items/{id}\" access public' stands on the line directly above the function that answers it, below the intent comment. Move it there, or remove it.");
+
+    public static readonly DiagnosticCodeInfo RouteLineWrong = new(
+        "AGNI3881",
+        "Route line cannot be read",
+        "A route line is written method, address, 'access' and who may call, then optionally 'needs' and 'with', always in this order, as in 'put \"/items/{id}\" access Staff needs fresh with seconds: 60'.");
+
+    public static readonly DiagnosticCodeInfo RouteAddressWrong = new(
+        "AGNI3882",
+        "Route address not usable",
+        "An address starts with '/', has pieces split by '/', each a fixed word of lower-case letters, digits and -_.~ or exactly one {name}, and may end with ?name={parameter}&... . It has no empty piece, no '.' or '..' piece and no '/' at the end.");
+
+    public static readonly DiagnosticCodeInfo RouteAddressReserved = new(
+        "AGNI3883",
+        "Route address belongs to the framework",
+        "Addresses below /account and /health are answered by the framework itself. Choose another first piece.");
+
+    public static readonly DiagnosticCodeInfo RouteAccessWrong = new(
+        "AGNI3884",
+        "Route access not usable",
+        "After 'access' stands 'public' alone, or 'signed_in', roles and 'key Name' joined by 'or'. Roles are cases without fields of one choice used by every route; keys are cases without fields of one other choice.");
+
+    public static readonly DiagnosticCodeInfo RouteNeedsWrong = new(
+        "AGNI3885",
+        "Route needs not usable",
+        "'needs' lists 'fresh' and 'device', each once, and only on a route that every caller reaches as a signed-in person: not with 'public' or 'key'.");
+
+    public static readonly DiagnosticCodeInfo RouteLimitWrong = new(
+        "AGNI3886",
+        "Route limit not usable",
+        "'with' sets body: (bytes, at most 104_857_600), seconds: (at most 300), rows: (at most 1000) and per_minute: (at most 6000), each once and at least 1.");
+
+    public static readonly DiagnosticCodeInfo RouteNameNotFound = new(
+        "AGNI3887",
+        "Address name without a parameter",
+        "Every {name} in the address fills the parameter of that name, and each name is used once. Rename the piece or add the parameter.");
+
+    public static readonly DiagnosticCodeInfo RouteParameterNotFilled = new(
+        "AGNI3888",
+        "Parameter that nothing fills",
+        "A parameter of a route function is filled by a {name} of the address, by 'header \"Name\"', by the body (a record) or by a type the framework hands over, such as Database.");
+
+    public static readonly DiagnosticCodeInfo RouteValueTypeWrong = new(
+        "AGNI3889",
+        "Value type not usable in an address or header",
+        "Values from the path, the query or a header are Int, Float, Bool, Text, range types or choices without fields. Only query and header values may be optional with T?.");
+
+    public static readonly DiagnosticCodeInfo RouteBodyWrong = new(
+        "AGNI3890",
+        "Body not usable",
+        "A route has at most one body: a record read from JSON, or a record marked 'form'. get and delete have no body.");
+
+    public static readonly DiagnosticCodeInfo RouteFunctionWrong = new(
+        "AGNI3891",
+        "Function cannot answer a route",
+        "A route function is a plain function or async function: not generic, not a sequence, not a lemma, without mut parameters and without function values as parameters.");
+
+    public static readonly DiagnosticCodeInfo RouteClash = new(
+        "AGNI3892",
+        "Two routes with the same address shape",
+        "Two routes with the same method have the same address shape, such as /items/{id} and /items/{name}. Change one address or its method.");
+
+    public static readonly DiagnosticCodeInfo RouteOutsideWebProgram = new(
+        "AGNI3893",
+        "Route outside a web program",
+        "Routes stand only in programs whose agni.toml has a [web] part. A library and a proof file cannot have routes.");
+
+    public static readonly DiagnosticCodeInfo RouteMarkWithoutRoute = new(
+        "AGNI3894",
+        "'form' or 'header' outside a route",
+        "'form' and 'header \"Name\"' after a parameter type belong to functions with a route line. Remove the mark or add the route line.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -2457,6 +2532,21 @@ public static class DiagnosticCodes
         OwnerSqlCommand,
         OwnerSqlStructure,
         OwnerSqlType,
+        RouteNotAboveFunction,
+        RouteLineWrong,
+        RouteAddressWrong,
+        RouteAddressReserved,
+        RouteAccessWrong,
+        RouteNeedsWrong,
+        RouteLimitWrong,
+        RouteNameNotFound,
+        RouteParameterNotFilled,
+        RouteValueTypeWrong,
+        RouteBodyWrong,
+        RouteFunctionWrong,
+        RouteClash,
+        RouteOutsideWebProgram,
+        RouteMarkWithoutRoute,
         FailureChoiceCodes.ChoiceFromField,
         FailureChoiceCodes.ChoiceFromTwice,
         FailureChoiceCodes.ChoiceFromSelf,

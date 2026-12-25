@@ -210,7 +210,23 @@ item          = function | lemma | test | foreign | record | choice | range_type
    Quantity.from(n) gives Ok(n) when n keeps the rule and Err(message) when it does not. *)
 range_type    = [ "pub" ] "type" TYPENAME "=" ( "Int" | "Float" | "Text" | "Byte" | qualified_type ) "where" expr ;
 
-function      = [ "pub" ] [ "async" ] "fn" NAME [ type_params ] "(" [ parameters ] ")" [ "->" type ] { promise } [ decreases ] block ;
+function      = [ route_line NL ] [ "pub" ] [ "async" ] "fn" NAME [ type_params ] "(" [ parameters ] ")" [ "->" type ] { promise } [ decreases ] block ;
+
+(* get "/items/{id}" access public stands on the line directly above a function of a program whose
+   agni.toml has [web], below its intent comment; the function then answers the route and counts as
+   pub. get, post, put, delete, access, needs, public, signed_in, key, fresh, device, form and
+   header are ordinary NAMEs everywhere else. The address is plain text without escapes: "/", or
+   pieces after "/" that are a fixed word (a .. z, 0 .. 9, - _ . ~, not . or ..) or one {name},
+   then optionally ?name={name} pairs joined by &. Not below /account or /health. A role is a case
+   without fields of one choice; a key is a case of another. needs only where every caller is
+   signed in. with sets body: (bytes, at most 104_857_600, else 1_048_576), seconds: (at most 300,
+   else 30), rows: (at most 1000, else 50) and per_minute: (at most 6000, else 300), each once. *)
+route_line    = ( "get" | "post" | "put" | "delete" ) TEXT "access" callers [ "needs" need { "," need } ]
+                [ "with" route_limit { "," route_limit } ] ;
+callers       = "public" | caller { "or" caller } ;
+caller        = "signed_in" | TYPENAME | "key" TYPENAME ;
+need          = "fresh" | "device" ;
+route_limit   = ( "body" | "seconds" | "rows" | "per_minute" ) ":" INT ;
 type_params   = "<" type_param { "," type_param } [ "," ] ">" ;
 type_param    = TYPENAME [ ":" limit ] ;
 limit         = TYPENAME ;
@@ -236,7 +252,12 @@ promise       = ( "requires" | "ensures" ) expr ;
 loop_promise  = "invariant" expr | decreases ;
 decreases     = "decreases" expr ;
 parameters    = parameter { "," parameter } [ "," ] ;
-parameter     = [ "mut" | "owned" ] NAME ":" type ;
+parameter     = [ "mut" | "owned" ] NAME ":" type [ source_mark ] ;
+
+(* Only on a route function: a record marked form is the body sent as a form; header "Name" takes
+   the value from that request header. A {name} of the address fills the parameter of that name,
+   an unmarked record is the body as JSON, and Database is handed over by the framework. *)
+source_mark   = "form" | "header" TEXT ;
 type          = ( "Result" "<" type "," type ">" | "List" "<" type ">" | "Map" "<" type "," type ">"
                 | "Set" "<" type ">" | "Seq" "<" type ">" | fn_type | qualified_type [ "<" type { "," type } [ "," ] ">" ] ) [ "?" ] ;
 

@@ -611,6 +611,28 @@ How `Secret`, `Email`, `Date`, `Moment`, `FilePath`, `HeaderValue`, `SitePath` a
 | `AGNI3826` | `return "2027-02-29"` in a function that gives back a `Date` | Write a value of the right form, such as `"2028-02-29"`; the message says what is wrong. |
 | `AGNI3827` | `return text` with `text: Text` in a function that gives back a `Date` | Check the text first: `return Date.from(text)` in a function that gives back `Result<Date, Text>`, or `match` on it. |
 
+## Web routes
+
+How route lines are written is in [WEB.md](WEB.md#write-a-route).
+
+| Code | Fix |
+|---|---|
+| `AGNI3880` | Put the route line on the line directly above its function, below the intent comment, with no blank line between. |
+| `AGNI3881` | Write the method, the address, `access` and who may call, then `needs`, then `with`, in this order. |
+| `AGNI3882` | Write the address as `/` and pieces of `a`-`z`, `0`-`9`, `-_.~` or one `{name}`, with no empty, `.` or `..` piece and no `/` at the end; after `?` write `name={parameter}` pairs joined by `&`. |
+| `AGNI3883` | Choose an address that is not below `/account` or `/health`; the framework answers those. |
+| `AGNI3884` | Write `access public` alone, or join `signed_in`, roles and `key Name` with `or`. Roles are cases without fields of one choice, keys of another. |
+| `AGNI3885` | Write `needs fresh` or `needs device` only on a route without `public` and `key`, each once. |
+| `AGNI3886` | Use only `body:`, `seconds:`, `rows:` and `per_minute:`, each once, from 1 to 104_857_600, 300, 1000 and 6000. |
+| `AGNI3887` | Give every `{name}` of the address a parameter of that name, and use each name once. |
+| `AGNI3888` | Fill the parameter: add `{name}` to the address, mark it `header "Name"`, make it a record that comes as the body, or remove it. |
+| `AGNI3889` | Use `Int`, `Float`, `Bool`, `Text`, a range type or a choice without fields; write `T?` only for a query or header value. |
+| `AGNI3890` | Keep one body, a record or a record marked `form`, and use `post` or `put` for it. |
+| `AGNI3891` | Make the route function plain: not generic, not a sequence or lemma, without `mut` or function-value parameters. |
+| `AGNI3892` | Change the address or the method of one of the two routes. |
+| `AGNI3893` | Add `[web]` to the program's `agni.toml`, or remove the route line; a library and a `.proof.agni` file have no routes. |
+| `AGNI3894` | Remove `form` or `header "Name"`, or put a route line above the function. |
+
 ## Additional diagnostic codes
 
 | Code | What it means and what to do |

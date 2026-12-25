@@ -1,0 +1,5 @@
+// Shows the report.
+get "/report" access public needs fresh
+fn report() -> Text {
+    return "all fine"
+}

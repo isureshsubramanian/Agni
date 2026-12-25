@@ -54,7 +54,7 @@ internal sealed partial class FileChecker
     private void CheckIntentLine(SyntaxNode node, string? owner)
     {
         var function = new FunctionSyntax(node);
-        if (function.IsPublic)
+        if (function.IsPublic || RouteLineSyntax.Of(node) is not null)
         {
             CheckIntentLine(node, function.Name, owner, "function");
         }

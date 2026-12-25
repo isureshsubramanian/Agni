@@ -1,0 +1,5 @@
+// Counts the items.
+get "/items/" access public
+fn count_items() -> Int {
+    return 3
+}
