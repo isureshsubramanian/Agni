@@ -1,0 +1,103 @@
+// === shop main.agni
+shared "item"
+
+pub record Item {
+    id: Int
+    name: Text
+}
+
+choice ShopProblem {
+    StorageFailed(problem: DbError) from DbError status 503 "The shop could not read its items"
+}
+
+// Lists the items, one page at a time.
+get "/items" access public with rows: 200
+async fn list_items(db: Database, page: PageRequest) -> Result<Page<Item>, ShopProblem> {
+    let rows: List<Item> = await db.read(sql"select id, name from item where id > $1 order by id limit $2", page.after, page.fetch, most: page.fetch)?
+    return Ok(page.cut(rows, fn(item: Item) -> Int { return item.id }))
+}
+
+// Lists the newest items first, which pages cannot follow.
+get "/newest" access public with rows: 3
+async fn newest_items(db: Database, page: PageRequest) -> Result<Page<Item>, ShopProblem> {
+    let rows: List<Item> = await db.read(sql"select id, name from item order by id desc limit $1", page.fetch, most: page.fetch)?
+    return Ok(page.cut(rows, fn(item: Item) -> Int { return item.id }))
+}
+
+// Lists every item at once.
+get "/all" access public
+async fn all_items(db: Database) -> Result<List<Item>, ShopProblem> {
+    return Ok(await db.read(sql"select id, name from item order by id", most: 100)?)
+}
+
+// Gives the page a visitor asked for, without reading.
+get "/asked" access public
+fn asked(page: PageRequest) -> Text {
+    return "{page.after} {page.rows} {page.fetch}"
+}
+
+async fn main() {
+    match await open_database() {
+        Ok(db) => await serve(db)
+        Err(problem) => print("{problem}")
+    }
+}
+// === paged main.agni
+use lists
+use words
+
+pub record Item {
+    id: Int
+    name: Text
+}
+
+// Gives the page a visitor asked for.
+get "/asked" access public with rows: 5
+fn asked(page: PageRequest) -> Page<Item> {
+    return page.cut([Item(id: 1, name: "tea")], fn(item: Item) -> Int { return item.id })
+}
+
+fn first_page(rows: List<Item>) -> Page<Item> {
+    return PageRequest(after: 0, rows: 2, fetch: 3).cut(rows, fn(item: Item) -> Int { return item.id })
+}
+
+test "a page keeps its rows and names the next marker" {
+    let page: Page<Item> = first_page([Item(id: 4, name: "tea"), Item(id: 7, name: "cake"), Item(id: 9, name: "jam")])
+    assert page.items.length == 2
+    assert page.next == Some(7)
+}
+
+test "the last page has no next marker" {
+    let page: Page<Item> = first_page([Item(id: 4, name: "tea")])
+    assert page.items.length == 1
+    assert page.next == None
+}
+
+test "a page can be written by hand in a test" {
+    let page: Page<Item> = Page<Item>(items: [], next: None)
+    assert page.items.length == 0
+}
+
+async fn main() {
+    await serve()
+}
+
+test "another file takes the page and gives one back" {
+    let page: Page<Int> = lists.numbers(PageRequest(after: 0, rows: 2, fetch: 3), 1)
+    assert page.next == Some(2)
+    assert words.numbers(PageRequest(after: 0, rows: 5, fetch: 6), 1).items.length == 3
+}
+
+test "the stop names the file of the call" {
+    assert words.numbers(PageRequest(after: 0, rows: 2, fetch: 3), 0).items.length == 2
+}
+// === paged lists.agni
+// Gives numbers page by page.
+pub fn numbers(page: PageRequest, first: Int) -> Page<Int> {
+    return page.cut([first, 2, 3], fn(number: Int) -> Int { return number })
+}
+// === paged words.agni
+// Gives numbers page by page.
+pub fn numbers(page: PageRequest, first: Int) -> Page<Int> {
+    return page.cut([first, 2, 3], fn(number: Int) -> Int { return number })
+}

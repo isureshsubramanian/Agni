@@ -135,7 +135,7 @@ internal static class RouteCheckTests
             ("get \"/feed\" access signed_in or key StockFeed", "fn a() {\n}"),
             ("get \"/a-b_c.d~e/0x\" access public", "fn a() {\n}"),
             ("get \"/accounts/healthy\" access public", "fn a() {\n}"),
-            ("get \"/items?word={word}&sort={order}&page={page}\" access public with rows: 1000", "fn a(word: Text?, order: Sort?, page: Int) {\n}"),
+            ("get \"/items?word={word}&sort={order}&page={page}\" access public with rows: 1000", "fn a(word: Text?, order: Sort?, page: Int, paging: PageRequest) {\n}"),
             ("get \"/items/{id}/details\" access public", "fn a(id: Int, language: Text? header \"Accept-Language\", tag: Sort header \"X-Sort\") {\n}"),
             ("get \"/items/keys\" access public", "fn a(first: Secret header \"X-First\", other: Secret? header \"X-Other\") {\n}"),
             ("post \"/items\" access Staff or Manager or key StockFeed with body: 104_857_600, seconds: 300, per_minute: 6000", "fn a(item: Item) {\n}"),

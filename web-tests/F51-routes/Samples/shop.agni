@@ -36,7 +36,7 @@ fn get_item(id: ItemId) -> Text {
 
 // Finds items by a word.
 get "/items?word={word}&sort={order}" access signed_in with rows: 200
-fn find_items(word: Text?, order: Sort?) -> Text {
+fn find_items(word: Text?, order: Sort?, page: PageRequest) -> Text {
     match word {
         Some(found) => return found
         None => return "all"

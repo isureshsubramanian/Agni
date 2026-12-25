@@ -1193,6 +1193,11 @@ internal sealed partial class FileChecker
             return CheckDatabaseCall(call, callee, receiver, nameToken, arguments, expected);
         }
 
+        if (PageNames.IsRequest(known))
+        {
+            return CheckPageCall(call, nameToken, arguments);
+        }
+
         if (known.Kind == TypeKind.TypeParameter)
         {
             return CheckLimitedMemberCall(call, known, nameToken, arguments);

@@ -81,7 +81,12 @@
     "src/Agni.Web/F55-files-routes": ["F55-files-routes"],
     "src/Agni.Lock/F55-files-routes": ["F55-files-routes"],
     "src/Agni.Cli/F55-files-routes": ["F55-files-routes"],
-    "src/Agni.Cli/README.md": ["F34-nuget-build"],
+    "src/Agni.Diagnostics/F57-web-tools": ["F57-web-tools"],
+    "src/Agni.Semantics/F57-web-tools": ["F57-web-tools"],
+    "src/Agni.Core/F57-web-tools": ["F57-web-tools"],
+    "src/Agni.Web/F57-web-tools": ["F57-web-tools"],
+    "src/Agni.Cli/F57-web-tools": ["F57-web-tools"],
+    "src/Agni.Cli/README.md": ["F34-nuget-build", "F57-web-tools"],
     "src/Agni.Runtime/README.md": ["F34-nuget-build"],
     "tests/F34-nuget-build": ["F34-nuget-build"],
     "tests/_fixtures/LibraryReader": ["F34-nuget-build"],
@@ -111,8 +116,8 @@
     "skills/agni/LANGUAGE.md": ["F05-agentkit", "F25-float-text", "F30-keepers", "F31-parallel", "F28-sequences", "F27-interfaces", "F29-refinement", "F34-nuget-build", "F35-libraries", "F46-text-functions"],
     "skills/agni/DATABASE.md": ["F05-agentkit", "F47-database"],
     "skills/agni/JSON.md": ["F05-agentkit", "F48-json"],
-    "skills/agni/WEB.md": ["F05-agentkit", "F51-routes", "F53-access-lines", "F55-files-calls", "F55-files-routes"],
-    "skills/agni/WEB-ERRORS.md": ["F05-agentkit", "F51-routes", "F53-access-lines", "F55-files-routes"],
+    "skills/agni/WEB.md": ["F05-agentkit", "F51-routes", "F53-access-lines", "F55-files-calls", "F55-files-routes", "F57-web-tools"],
+    "skills/agni/WEB-ERRORS.md": ["F05-agentkit", "F51-routes", "F53-access-lines", "F55-files-routes", "F57-web-tools"],
     "skills/agni/PROOFS.md": ["F05-agentkit", "F25-float-text", "F30-keepers", "F31-parallel", "F32-spec-quality", "F39-weak-spots", "F41-second-opinion", "F27-interfaces", "F29-refinement", "F35-libraries", "F36-cache", "F24-bits-nonlinear"],
     "skills/agni/PROOF-MESSAGES.md": ["F05-agentkit", "F25-float-text", "F30-keepers", "F31-parallel", "F32-spec-quality", "F39-weak-spots", "F41-second-opinion", "F27-interfaces", "F29-refinement", "F35-libraries", "F36-cache", "F24-bits-nonlinear", "F46-text-functions"],
     "skills/agni/ERRORS.md": ["F05-agentkit", "F25-float-text", "F30-keepers", "F31-parallel", "F32-spec-quality", "F33-audit-explain", "F41-second-opinion", "F28-sequences", "F27-interfaces", "F29-refinement", "F34-nuget-build", "F35-libraries", "F36-cache", "F37-agent", "F46-text-functions"],
@@ -131,7 +136,7 @@
     "skills/agni/examples/shapes.out": ["F05-agentkit", "F27-interfaces"],
     "src/Agni.Obligations/F29-refinement": ["F29-refinement"],
     "src/Agni.Fallbacks/F29-refinement": ["F29-refinement"],
-    "src/Agni.Cli/F02-tooling/CommandCatalog.cs": ["F02-tooling", "F34-nuget-build", "F35-libraries", "F36-cache", "F37-agent"],
+    "src/Agni.Cli/F02-tooling/CommandCatalog.cs": ["F02-tooling", "F34-nuget-build", "F35-libraries", "F36-cache", "F37-agent", "F57-web-tools"],
     "src/Agni.Cli/F34-nuget-build": ["F34-nuget-build", "F02-tooling", "F08-targets"]
   }
 }

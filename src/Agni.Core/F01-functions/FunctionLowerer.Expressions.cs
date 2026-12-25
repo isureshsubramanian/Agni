@@ -325,6 +325,11 @@ internal sealed partial class FunctionLowerer
             return LowerWebValueConversion(call, checkedType, into);
         }
 
+        if (ReferenceEquals(function, PageNames.Cut))
+        {
+            return LowerPageCut(call, into);
+        }
+
         CoreType type = function.IsGeneric ? TypeOf(call) : Names.TypeOf(function.ReturnType);
         if (syntax.Callee.Kind == SyntaxKind.FieldAccessExpression && function.IsBuiltIn)
         {

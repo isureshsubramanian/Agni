@@ -22,7 +22,7 @@ internal static class SingleFileCommands
 
     public static StringComparison ExtensionComparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
-    public static bool IsBuilt(string name) => name is "database" or "check" or "build" or "run" or "fmt" or "test" or "contracts" or "spec" or "audit" or "verify" or "edit" or "explain" or "doc" or "assist";
+    public static bool IsBuilt(string name) => name is "database" or "check" or "build" or "run" or "fmt" or "test" or "contracts" or "spec" or "audit" or "verify" or "edit" or "explain" or "doc" or "assist" or WebCommand.Name;
 
     public static string? Detail(string name) => name switch
     {
@@ -42,6 +42,7 @@ internal static class SingleFileCommands
         "doc" => DocCommand.Detail,
         "assist" => AssistCommand.Detail,
         NewCommand.Name => NewCommand.Detail,
+        WebCommand.Name => WebCommand.Detail,
         _ => null,
     };
 
@@ -116,6 +117,17 @@ internal static class SingleFileCommands
             }
 
             fileOperands = [fileOperands[1]];
+        }
+
+        if (command.Name == WebCommand.Name)
+        {
+            if (WebCommand.FileOperand(input) is not { } webFile)
+            {
+                return await AgniCommandLine.ReportUsageAsync([WebCommand.UsageProblem(input) ?? WebCommand.Usage],
+                    input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
+            fileOperands = [webFile];
         }
 
         if (!IsBuilt(command.Name) || fileOperands.Count == 0)
@@ -307,6 +319,11 @@ internal static class SingleFileCommands
         if (command.Name == "database")
         {
             return await DatabaseCheckCommand.RunAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (command.Name == WebCommand.Name)
+        {
+            return await WebCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         TargetProfile profile = ProjectTarget.Current;

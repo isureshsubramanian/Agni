@@ -64,6 +64,9 @@ public sealed class RouteParts
                 case WebInputSource.Service when string.Equals(input.Key, FilesKey, StringComparison.Ordinal):
                     texts[at] = UploadReading.FilesText;
                     break;
+                case WebInputSource.Page:
+                    texts[at] = PageQuery.Text(route.Compiled?.Limits.Rows ?? PageQuery.UsualRows, address.Query, problems);
+                    break;
                 default:
                     values[at] = string.Equals(input.Key, SettingsKey, StringComparison.Ordinal) ? _settings : _database;
                     break;

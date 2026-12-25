@@ -87,6 +87,8 @@ internal sealed class ProjectPackages
                 $"The package '{use.Name}' has no .NET library for the target {target}, so nothing in it can be called."))];
     }
 
+    public bool KeepsLock { get; set; }
+
     public Task<PackagePreparation> PrepareAsync(IReadOnlyList<string> used, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(used);
@@ -152,7 +154,7 @@ internal sealed class ProjectPackages
         }
 
         string newLock = PackageLock.Write(restored.Packages.Select(static p => (p.Name, p.Version, p.Hash)));
-        if (!string.Equals(newLock, lockText, StringComparison.Ordinal))
+        if (!KeepsLock && !string.Equals(newLock, lockText, StringComparison.Ordinal))
         {
             try
             {

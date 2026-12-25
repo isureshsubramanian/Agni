@@ -202,6 +202,9 @@ agni explain main.agni:7
 | List promises in plain words | `agni contracts main.agni` |
 | Build a .NET assembly | `agni build main.agni` |
 | Add a NuGet package | `agni add Humanizer` |
+| List the routes of a web program, one line each | `agni web routes main.agni` |
+| Check the settings of a web installation without starting it | `agni web check main.agni` |
+| Write an OpenAPI 3.1 file and name breaking changes | `agni web describe main.agni --compare old.openapi.json` |
 
 Run `agni <command> --help` for every option. Commands exit with `0` on success, `1` when
 something is wrong with the code (a mistake, a failed test, a broken promise) and `2` when the

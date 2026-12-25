@@ -1,0 +1,5 @@
+// Lists the items.
+get "/items" access public with rows: 20
+fn items() -> List<Int> {
+    return [1]
+}
