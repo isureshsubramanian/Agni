@@ -125,6 +125,11 @@ internal static class DataTypes
     public static ClrType ClrTypeOf(CoreType type)
     {
         ArgumentNullException.ThrowIfNull(type);
+        if (CoreBuiltInData.IsJson(type))
+        {
+            return ClrType.Runtime(RuntimeData.Namespace, type.Name);
+        }
+
         ClrType definition = ClrTypeOf(DefinitionName(type), type.Arguments.Count);
         return type.Arguments.Count == 0 ? definition : ClrType.GenericInstance(definition, [.. type.Arguments.Select(CodeGenerator.ClrTypeOf)]);
     }
@@ -140,7 +145,7 @@ internal static class DataTypes
         IReadOnlyDictionary<string, ClassWriter>? modules = null)
     {
         var defined = new Dictionary<string, DataTypeWriter>(StringComparer.Ordinal);
-        foreach (CoreDataType type in program.DataTypes.Where(static t => t.Origin is not (CoreDataOrigin.Option or CoreDataOrigin.Result)
+        foreach (CoreDataType type in program.DataTypes.Where(static t => t.Origin is not (CoreDataOrigin.Option or CoreDataOrigin.Result or CoreDataOrigin.Json)
             && !t.IsKeeper && (t.GenericDefinition is null || t.IsGenericDefinition)))
         {
             string name = type.GenericDefinition ?? type.Name;

@@ -69,14 +69,15 @@ public sealed class LiftedFunctions
     {
     }
 
-    internal LiftedFunctions(CoreNames names) : this(names, [])
+    internal LiftedFunctions(CoreNames names, JsonHelpers? json = null) : this(names, [], json)
     {
     }
 
-    private LiftedFunctions(CoreNames names, Dictionary<string, (CheckedFile File, CoreNames Names)> specializations)
+    private LiftedFunctions(CoreNames names, Dictionary<string, (CheckedFile File, CoreNames Names)> specializations, JsonHelpers? json)
     {
         Names = names;
         Entry = new EntryChecks(Functions, names);
+        Json = json ?? new JsonHelpers(Functions, names);
         Specializations = specializations;
     }
 
@@ -84,11 +85,13 @@ public sealed class LiftedFunctions
 
     internal Dictionary<string, (CheckedFile File, CoreNames Names)> Specializations { get; }
 
-    internal LiftedFunctions WithNames(CoreNames names) => new(names, Specializations);
+    internal LiftedFunctions WithNames(CoreNames names) => new(names, Specializations, Json);
 
     internal CoreNames Names { get; }
 
     internal EntryChecks Entry { get; }
+
+    internal JsonHelpers Json { get; }
 
     private int _next;
 

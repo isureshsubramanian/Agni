@@ -40,6 +40,8 @@ public enum StopKind
 
     EmptyTextToFind = 18,
 
+    DotNetTooOld = 19,
+
     RequiresBroken = 20,
 
     EnsuresBroken = 21,

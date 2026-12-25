@@ -325,7 +325,7 @@ public static class ValueText
             ParameterInfo[] parameters = constructors[0].GetParameters();
             string[] names = [.. parameters.Select(static p => p.Name!)];
             Func<object, object?>[] fields = [.. names.Select(field => Reader(type, field))];
-            bool isRuntime = type.Namespace == "Agni.Runtime";
+            bool isRuntime = type.Namespace == "Agni.Runtime" && type != typeof(JsonError) && type != typeof(JsonProblem);
             return new Shape(name, isRuntime, names, fields, constructors[0])
             {
                 HoldsReferences = parameters.Any(static p => !p.ParameterType.IsValueType),

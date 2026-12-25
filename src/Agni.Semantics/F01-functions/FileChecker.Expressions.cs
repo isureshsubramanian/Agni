@@ -743,7 +743,7 @@ internal sealed partial class FileChecker
             return CheckConstruction(call, callee, maker, arguments, argumentList, expected);
         }
 
-        if (ReportDatabaseTypeMade(token, arguments))
+        if (ReportDatabaseTypeMade(token, arguments) || ReportJsonTypeMade(token, arguments))
         {
             return AgniType.Error;
         }
@@ -834,6 +834,11 @@ internal sealed partial class FileChecker
         if (NamedProperties.IsProperty(function) || function == BuiltIns.Sort)
         {
             return CheckPropertyCall(call, function, arguments, argumentList, expected);
+        }
+
+        if (JsonFunctions.Contains(function))
+        {
+            return CheckJsonCall(call, function, arguments, token, _wantedJson.GetValueOrDefault(call) ?? expected);
         }
 
         if (function.IsGeneric)

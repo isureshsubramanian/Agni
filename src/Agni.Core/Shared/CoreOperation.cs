@@ -110,6 +110,49 @@ public enum CoreOperation
     TextJoin,
     TextToInt,
     TextToFloat,
+
+    JsonOpen,
+    JsonFailures,
+    JsonFinish,
+    JsonReport,
+    JsonErrorKind,
+    JsonErrorCount,
+    JsonErrorPlace,
+    JsonErrorMessage,
+    JsonIsNull,
+    JsonReadInt,
+    JsonReadIntText,
+    JsonReadFloat,
+    JsonReadBool,
+    JsonReadByte,
+    JsonReadText,
+    JsonBeginList,
+    JsonNextItem,
+    JsonBeginMap,
+    JsonNextEntry,
+    JsonEntryKey,
+    JsonBeginRecord,
+    JsonNextField,
+    JsonReadName,
+    JsonFindKind,
+    JsonStart,
+    JsonWritten,
+    JsonWrittenText,
+    JsonWritePlace,
+    JsonWriteMessage,
+    JsonWriteInt,
+    JsonWriteIntText,
+    JsonWriteFloat,
+    JsonWriteBool,
+    JsonWriteByte,
+    JsonWriteText,
+    JsonWriteNull,
+    JsonOpenList,
+    JsonOpenObject,
+    JsonItem,
+    JsonField,
+    JsonEntry,
+    JsonClose,
 }
 
 public static class CoreOperations
@@ -123,10 +166,11 @@ public static class CoreOperations
 
     public static bool HasEffect(CoreOperation operation) => operation is CoreOperation.Print or CoreOperation.CallValue or CoreOperation.FirstVisit
         or CoreOperation.SequenceToList or CoreOperation.TaskStart or CoreOperation.KeeperMake or CoreOperation.KeeperSet
-        or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave;
+        or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave || CoreJson.Has(operation);
 
     public static int ArgumentCount(CoreOperation operation) => operation switch
     {
+        >= CoreOperation.JsonOpen => CoreJson.ArgumentCount(operation),
         CoreOperation.NegateInt or CoreOperation.BitNot or CoreOperation.NegateFloat or CoreOperation.Not
             or CoreOperation.FloatIsNaN or CoreOperation.FloatIsFinite or CoreOperation.SequenceToList or CoreOperation.ListSort or CoreOperation.ListIsSorted
             or CoreOperation.IntToFloat or CoreOperation.RoundToInt or CoreOperation.ByteToInt or CoreOperation.TextOf or CoreOperation.Print

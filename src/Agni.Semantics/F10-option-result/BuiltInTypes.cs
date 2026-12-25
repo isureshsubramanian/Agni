@@ -2,7 +2,7 @@ using System.Runtime.CompilerServices;
 
 namespace Agni.Semantics;
 
-public static class BuiltInTypes
+public static partial class BuiltInTypes
 {
     public const string Some = "Some";
 

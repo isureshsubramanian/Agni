@@ -37,6 +37,7 @@ internal sealed partial class FileChecker
             return;
         }
 
+        NoteWantedJson(expression, expected);
         SyntaxNode node = expression;
         AgniType wanted = expected;
         while (node.Kind == SyntaxKind.TryExpression && TreeReader.FirstExpression(node) is { } tried)

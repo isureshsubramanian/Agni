@@ -55,6 +55,8 @@ public sealed class CheckedFile
 
     internal IReadOnlySet<FunctionSymbol> DatabaseUsers { get; init; } = new HashSet<FunctionSymbol>();
 
+    public IReadOnlyDictionary<SyntaxNode, JsonCall> JsonCalls { get; init; } = new Dictionary<SyntaxNode, JsonCall>(ReferenceEqualityComparer.Instance);
+
     public DatabaseSettings? DatabaseSettings { get; init; }
 
     public string? ModuleName { get; internal set; }
@@ -198,6 +200,11 @@ public sealed class CheckedFile
         foreach (DataTypeSymbol data in DataTypes)
         {
             Add(data.Type);
+        }
+
+        foreach (AgniType made in JsonTypes.MadeWhileReading(JsonCalls.Values, found))
+        {
+            Add(made);
         }
 
         return found;

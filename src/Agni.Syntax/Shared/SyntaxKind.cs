@@ -99,4 +99,5 @@ public enum SyntaxKind
 
     SqlExpression,
     TransactionExpression,
+    JsonMark,
 }

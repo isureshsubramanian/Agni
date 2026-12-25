@@ -5,7 +5,7 @@ namespace Agni.Core;
 
 public static partial class CoreLowering
 {
-    private static IEnumerable<CoreFunction> PromiseHelpers(CheckedFile file, FunctionSymbol function, DataTypeSymbol? owner, string name, CoreNames names)
+    private static IEnumerable<CoreFunction> PromiseHelpers(CheckedFile file, FunctionSymbol function, DataTypeSymbol? owner, string name, LiftedFunctions lifted)
     {
         int requires = 0;
         int ensures = 0;
@@ -13,7 +13,7 @@ public static partial class CoreLowering
         {
             int number = promise.IsRequires ? ++requires : ++ensures;
             string helper = FunctionLowerer.HelperName(name, !promise.IsRequires, number);
-            yield return new FunctionLowerer(file, new LiftedFunctions(names)).LowerPromiseHelper(function, owner, helper, promise, refinementOldNodes: RefinementOldNodes(file, function));
+            yield return new FunctionLowerer(file, new LiftedFunctions(lifted.Names, lifted.Json)).LowerPromiseHelper(function, owner, helper, promise, refinementOldNodes: RefinementOldNodes(file, function));
         }
     }
 }

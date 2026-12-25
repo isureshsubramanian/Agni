@@ -60,10 +60,10 @@ public sealed partial class DataTypeSymbol
 
     private IReadOnlyList<CaseSymbol> AppliedCases() => _appliedCases ??= [.. Definition.Cases.Select(original =>
     {
-        var made = new CaseSymbol(original.Name, this, original.Index, original.Declaration, original.NameSpan);
+        var made = new CaseSymbol(original.Name, this, original.Index, original.Declaration, original.NameSpan) { JsonName = original.JsonName };
         foreach (FieldSymbol field in original.Fields)
         {
-            made.Add(new FieldSymbol(field.Name, Substitute(field.Type), made, field.Index, field.Declaration, field.NameSpan));
+            made.Add(new FieldSymbol(field.Name, Substitute(field.Type), made, field.Index, field.Declaration, field.NameSpan) { JsonName = field.JsonName, IsJsonText = field.IsJsonText });
         }
 
         return made;

@@ -2000,6 +2000,36 @@ public static class DiagnosticCodes
         "Database library in a foreign signature",
         "Use open_database() and db to access the database.");
 
+    public static readonly DiagnosticCodeInfo JsonTypeUnknown = new(
+        "AGNI3800",
+        "JSON type not known",
+        "Write the type where the result is kept, as in 'let order: Order = from_json(text)?'.");
+
+    public static readonly DiagnosticCodeInfo JsonTypeWrong = new(
+        "AGNI3801",
+        "Type cannot be JSON",
+        "Use Int, Float, Bool, Text, Byte, types with a rule, T?, List, Set, Map with Text keys, records and choices.");
+
+    public static readonly DiagnosticCodeInfo JsonNameWrong = new(
+        "AGNI3802",
+        "JSON name not usable",
+        "Write a name of its own in quotes, as in json \"itemId\".");
+
+    public static readonly DiagnosticCodeInfo JsonAsTextWrong = new(
+        "AGNI3803",
+        "'as text' on something else than a whole number",
+        "Write 'as text' only after a field that holds an Int.");
+
+    public static readonly DiagnosticCodeInfo JsonOptionWrong = new(
+        "AGNI3804",
+        "from_json option not usable",
+        "Write 'most:' from 1 to 1_000_000 and 'ignore_unknown: true' after the text.");
+
+    public static readonly DiagnosticCodeInfo JsonErrorMade = new(
+        "AGNI3805",
+        "JsonError made by hand",
+        "Declare a record or a choice for your own failures.");
+
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
         NoPackagesAllowed,
@@ -2328,6 +2358,12 @@ public static class DiagnosticCodes
         DatabaseForeignBlock,
         DatabasePackageUse,
         DatabaseForeignSignature,
+        JsonTypeUnknown,
+        JsonTypeWrong,
+        JsonNameWrong,
+        JsonAsTextWrong,
+        JsonOptionWrong,
+        JsonErrorMade,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

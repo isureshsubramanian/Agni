@@ -30,11 +30,11 @@ public static partial class CoreLowering
             {
                 case SyntaxKind.FunctionDeclaration when file.SymbolOf(item) is FunctionSymbol lemma && ProofCode.IsLemma(lemma):
                     lemmas.Add(new FunctionLowerer(file, lifted).LowerFunction(item, lemma) with { IsLemma = true });
-                    lemmas.AddRange(PromiseHelpers(file, lemma, null, names.Function(lemma), names));
+                    lemmas.AddRange(PromiseHelpers(file, lemma, null, names.Function(lemma), lifted));
                     break;
                 case SyntaxKind.FunctionDeclaration when file.SymbolOf(item) is FunctionSymbol function:
                     functions.Add(new FunctionLowerer(file, lifted).LowerFunction(item, function));
-                    functions.AddRange(PromiseHelpers(file, function, null, names.Function(function), names));
+                    functions.AddRange(PromiseHelpers(file, function, null, names.Function(function), lifted));
                     functions.AddRange(RefinementPromiseHelpers(file, function, lifted));
                     break;
                 case SyntaxKind.TestDeclaration when file.SymbolOf(item) is TestSymbol test:

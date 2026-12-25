@@ -605,6 +605,11 @@ internal sealed partial class Walker
             CallsInCircle(mine, theirs, call, values, path);
         }
 
+        if (call.Function.StartsWith(CoreJson.Prefix, StringComparison.Ordinal))
+        {
+            return JsonResult(call, values, path, promise);
+        }
+
         if (facts.Find(call.Function) is not { } callee || CoreDataNames.IsHelper(call.Function))
         {
             return Limited(call.Function.StartsWith(CoreDataNames.TextPrefix, StringComparison.Ordinal) ? Limits.DecimalsAndText : Limits.Unknown, call.Type, "call", path);

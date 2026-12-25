@@ -178,6 +178,7 @@ internal sealed partial class FileChecker
             }
 
             symbol.Add(caseSymbol);
+            NoteJsonMark(caseSymbol, caseNode);
             if (ClaimTypeName(caseName, caseToken.Span))
             {
                 _cases[caseName] = caseSymbol;
@@ -198,7 +199,7 @@ internal sealed partial class FileChecker
     private bool ClaimTypeName(string name, TextSpan span)
     {
         string? builtIn = AgniType.FromName(name) is not null || LaterFeatureTypes.Contains(name) || TypeParameterLimit.IsBuiltInName(name)
-            || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal) || IsDatabaseTypeName(name)
+            || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal) || IsDatabaseTypeName(name) || IsJsonTypeName(name)
             ? "the built-in type"
             : BuiltInCaseNames.Contains(name) ? "a built-in case" : null;
         if (builtIn is not null)
@@ -303,6 +304,7 @@ internal sealed partial class FileChecker
         }
 
         owner.Add(symbol);
+        NoteJsonMark(symbol, field);
     }
 
     private void DeclareMember(DataTypeSymbol owner, SyntaxNode node, List<(SyntaxNode, BodyContext, IReadOnlyList<ParameterSymbol>)> bodies)

@@ -103,6 +103,7 @@ public static class AgniTestCompiler
         }
 
         PackageLibrarySet libraries = PackageLibraries.Current;
+        writer.Value.OldestVersion = JsonCode.OldestVersion(program);
         writer.Value.InvariantGlobalization = !PackageRuntime.NeedsCultures(libraries.PortableRuntime);
         string publicationFolder = OutputLock.ResolveOutputFolder(outputFolder);
         string lockPath = Path.Combine(publicationFolder, ".agni", "test.lock");
