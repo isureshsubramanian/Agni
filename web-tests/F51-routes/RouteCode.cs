@@ -14,7 +14,7 @@ using WebRoute = Agni.Runtime.WebRoute;
 
 internal static class RouteCode
 {
-    public const string Kinds = """
+    public const string PlainKinds = """
         pub type ItemId = Int where value >= 1 and value <= 1000
 
         pub record Item {
@@ -64,6 +64,11 @@ internal static class RouteCode
     }
 
     public static string Intent { get; } = new string('/', 2) + " Does a thing.\n";
+
+    public static string Accounts { get; } = "accounts access Manager sign_up invited\n\nchoice MailError {\n    Down status 503 \"Not sent\"\n}\n\n"
+        + new string('/', 2) + " Sends the account messages.\non account_message\nasync fn send_account_message(message: AccountMessage) -> Result<Nothing, MailError> {\n    return Ok()\n}\n\n";
+
+    public static string Kinds { get; } = PlainKinds + Accounts;
 
     public static string Part(string sample, string name)
     {

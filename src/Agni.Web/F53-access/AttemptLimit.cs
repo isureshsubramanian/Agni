@@ -4,7 +4,9 @@ internal sealed record AttemptLimit(int Threshold, int LongestSeconds)
 {
     internal static AttemptLimit PerNetwork { get; } = new(5, 900);
 
-    internal static AttemptLimit PerAccount { get; } = new(50, 60);
+    internal static AttemptLimit PerBrowser { get; } = new(5, 900);
+
+    internal static AttemptLimit PerSession { get; } = new(50, 60);
 
     internal static AttemptLimit PerFactor { get; } = new(5, 900);
 

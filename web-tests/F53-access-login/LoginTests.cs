@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Net;
 using Agni.TestRunner;
 using Agni.Web.Access;
@@ -21,6 +22,8 @@ internal static class LoginTests
             ("       #", true), (new string('x', 129), false), ("very common", false)
         ];
 
+        Check.Equal(10_000, CommonPasswords.Count, "the list");
+        Check.True(await fixture.NewLogin().EnrollAsync("listed", "PassWord1", cancellationToken).ConfigureAwait(false) is null, "the list is used without being asked for");
         for (int index = 0; index < cases.Length; index++)
         {
             var result = await login.EnrollAsync($"user{index}", cases[index].Password, cancellationToken).ConfigureAwait(false);
@@ -127,28 +130,153 @@ internal static class LoginTests
     private static async Task ConcurrentNetworksShareTheAccountLimit(CancellationToken cancellationToken)
     {
         using var fixture = new LoginFixture();
-        await fixture.Enroll(cancellationToken).ConfigureAwait(false);
-        var checks = Enumerable.Range(1, 56).Select(index => fixture.Login.CheckPasswordAsync(
-            LoginFixture.Account, "incorrect", IPAddress.Parse($"198.51.100.{index}"), cancellationToken).AsTask());
-        var results = await Task.WhenAll(checks).ConfigureAwait(false);
-        Check.Equal(50, results.Count(result => result.Status == AccessStatus.Rejected));
-        Check.Equal(6, results.Count(result => result.Status == AccessStatus.SlowDown));
-
-        for (int seconds = 2; seconds <= 128; seconds *= 2)
+        var enrolled = await fixture.Enroll(cancellationToken).ConfigureAwait(false);
+        const string unknown = "unknown@example.com";
+        foreach (string account in new[] { LoginFixture.Account, unknown })
         {
-            var blocked = await fixture.Login.CheckPasswordAsync(LoginFixture.Account, LoginFixture.Password, LoginFixture.Network, cancellationToken).ConfigureAwait(false);
-            int delay = Math.Min(seconds, 60);
-            Check.Equal(AccessStatus.SlowDown, blocked.Status);
-            Check.Equal(TimeSpan.FromSeconds(delay), blocked.RetryAfter);
-            fixture.Clock.Advance(TimeSpan.FromSeconds(delay));
-            if (seconds == 128)
-                break;
-
-            var allowed = await fixture.Login.CheckPasswordAsync(LoginFixture.Account, "incorrect", LoginFixture.Network, cancellationToken).ConfigureAwait(false);
-            Check.Equal(AccessStatus.Rejected, allowed.Status);
+            var checks = Enumerable.Range(1, 56).Select(index =>
+                fixture.TryPassword("incorrect", $"198.51.100.{index}", cancellationToken, account).AsTask());
+            var results = await Task.WhenAll(checks).ConfigureAwait(false);
+            Check.Equal(50, results.Count(result => result.Status == AccessStatus.Rejected), account);
+            Check.Equal(6, results.Count(result => result.Status == AccessStatus.PuzzleRequired), account);
         }
 
-        await fixture.Start(cancellationToken).ConfigureAwait(false);
+        int network = 0;
+        string Network() => $"203.0.113.{++network}";
+        ValueTask<AccessResult> Right(SignInExtras extras, string account = LoginFixture.Account) =>
+            fixture.TryPassword(LoginFixture.Password, Network(), extras, cancellationToken, account);
+        string Text(SignInExtras extras, int at, string part) => extras.Puzzle![..at] + part + extras.Puzzle[(at + part.Length)..];
+        SignInExtras used = await fixture.Solved(cancellationToken).ConfigureAwait(false);
+        (string Name, Func<Task<AccessResult>> Try, AccessStatus Expected)[] rows =
+        [
+            ("the right password without a solution", async () => await Right(new()).ConfigureAwait(false), AccessStatus.PuzzleRequired),
+            ("a right solution", async () => await Right(used).ConfigureAwait(false), AccessStatus.Accepted),
+            ("the same solution again", async () => await Right(used).ConfigureAwait(false), AccessStatus.PuzzleRequired),
+            ("the same solution in small letters", async () => await Right(used with { Puzzle = used.Puzzle!.ToLowerInvariant() }).ConfigureAwait(false), AccessStatus.PuzzleRequired),
+            ("a right solution with a wrong password", async () => await fixture.TryPassword("incorrect", Network(), await fixture.Solved(cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false), AccessStatus.Rejected),
+            ("a right solution for an unknown address", async () => await Right(await fixture.Solved(cancellationToken, unknown).ConfigureAwait(false), unknown).ConfigureAwait(false), AccessStatus.Rejected),
+            ("a solution made for another address", async () => await Right(await fixture.Solved(cancellationToken, unknown).ConfigureAwait(false)).ConfigureAwait(false), AccessStatus.PuzzleRequired),
+            ("a puzzle made easier by hand", async () => { var solved = await fixture.Solved(cancellationToken).ConfigureAwait(false); return await Right(solved with { Puzzle = Text(solved, 16, "00") }).ConfigureAwait(false); }, AccessStatus.PuzzleRequired),
+            ("a puzzle made longer by hand", async () => { var solved = await fixture.Solved(cancellationToken).ConfigureAwait(false); return await Right(solved with { Puzzle = Text(solved, 0, "00FF") }).ConfigureAwait(false); }, AccessStatus.PuzzleRequired),
+            ("a solution with one part missing", async () => { var solved = await fixture.Solved(cancellationToken).ConfigureAwait(false); return await Right(solved with { Solution = solved.Solution!.Split('-')[0] }).ConfigureAwait(false); }, AccessStatus.PuzzleRequired),
+            ("a solution with one part too many", async () => { var solved = await fixture.Solved(cancellationToken).ConfigureAwait(false); return await Right(solved with { Solution = solved.Solution + "-1" }).ConfigureAwait(false); }, AccessStatus.PuzzleRequired),
+            ("a solution that is no number", async () => { var solved = await fixture.Solved(cancellationToken).ConfigureAwait(false); return await Right(solved with { Solution = "x-\u0661" }).ConfigureAwait(false); }, AccessStatus.PuzzleRequired),
+            ("a solution just in time", async () => { var solved = await fixture.Solved(cancellationToken).ConfigureAwait(false); fixture.Clock.Advance(TimeSpan.FromSeconds(119)); return await Right(solved).ConfigureAwait(false); }, AccessStatus.Accepted),
+            ("a solution after two minutes", async () => { var solved = await fixture.Solved(cancellationToken).ConfigureAwait(false); fixture.Clock.Advance(TimeSpan.FromSeconds(120)); return await Right(solved).ConfigureAwait(false); }, AccessStatus.PuzzleRequired),
+            ("one solution on two servers at the same moment", async () =>
+            {
+                var solved = await fixture.Solved(cancellationToken).ConfigureAwait(false);
+                string[] networks = [Network(), Network()];
+                var both = await Task.WhenAll(networks.Select(from => Task.Run(async () => await fixture.NewLogin()
+                    .CheckPasswordAsync(LoginFixture.Account, LoginFixture.Password, IPAddress.Parse(from), solved, cancellationToken).ConfigureAwait(false), cancellationToken))).ConfigureAwait(false);
+                Check.Equal(1, both.Count(result => result.Status == AccessStatus.Accepted));
+                return both.Single(result => result.Status != AccessStatus.Accepted);
+            }, AccessStatus.PuzzleRequired)
+        ];
+        foreach (var (name, attempt, expected) in rows)
+            Check.Equal(expected, (await attempt().ConfigureAwait(false)).Status, name);
+
+        var costs = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string account in new[] { LoginFixture.Account, unknown })
+        {
+            foreach (SignInExtras extras in new[] { new SignInExtras(), await fixture.Solved(cancellationToken, account).ConfigureAwait(false) })
+            {
+                var counting = new CountingStore(fixture.Store);
+                await fixture.NewLogin(counting).CheckPasswordAsync(account, "incorrect", IPAddress.Parse(Network()), extras, cancellationToken).ConfigureAwait(false);
+                costs.Add((extras.Puzzle is null) + " " + counting);
+            }
+        }
+
+        Check.Equal(2, costs.Count, "known and unknown addresses cost the same database work: " + string.Join(", ", costs));
+        await KnownBrowsersPassTheAttack(fixture, enrolled, cancellationToken).ConfigureAwait(false);
+        foreach (var (tries, bits) in new[] { (50, 15), (199, 15), (200, 16), (799, 16), (800, 17), (1_000_000, 17) })
+            Check.Equal(bits, PuzzleLevels.Product.BitsFor(tries), tries + " tries");
+
+        fixture.Clock.Advance(TimeSpan.FromHours(2));
+        Check.Equal(AccessStatus.Accepted, (await Right(new()).ConfigureAwait(false)).Status, "after a quiet hour nobody gets a puzzle");
+    }
+
+    private static async Task KnownBrowsersPassTheAttack(LoginFixture fixture, AccountEnrollment enrolled, CancellationToken cancellationToken)
+    {
+        int network = 0;
+        int code = 0;
+        string password = LoginFixture.Password;
+        string Network() => $"192.0.2.{100 + ++network}";
+        async Task<(string Mark, AccessSession Session)> SignIn()
+        {
+            await fixture.Attack(1_000, cancellationToken).ConfigureAwait(false);
+            var solved = await fixture.Solved(cancellationToken).ConfigureAwait(false);
+            var first = await fixture.TryPassword(password, Network(), solved, cancellationToken).ConfigureAwait(false);
+            var second = await fixture.Login.CompleteSignInAsync([AccessCookies.ChallengeName + "=" + first.Value], enrolled.RecoveryCodes[code++], cancellationToken).ConfigureAwait(false);
+            Check.Equal(AccessStatus.Accepted, second.Status);
+            var session = await fixture.Login.FindSessionAsync([AccessCookies.SessionName + "=" + second.Value], cancellationToken).ConfigureAwait(false);
+            return (second.KnownBrowser!, session!);
+        }
+
+        async Task<AccessStatus> Try(string mark, string with, string account = LoginFixture.Account) =>
+            (await fixture.TryPassword(with, Network(), new SignInExtras(KnownBrowser: mark), cancellationToken, account).ConfigureAwait(false)).Status;
+        var (known, lease) = await SignIn().ConfigureAwait(false);
+        await fixture.Attack(1_000, cancellationToken).ConfigureAwait(false);
+        Check.Equal(AccessStatus.Accepted, await Try(known, password).ConfigureAwait(false), "a known browser needs no puzzle");
+        Check.Equal(AccessStatus.PuzzleRequired, await Try("", password).ConfigureAwait(false), "its sign-in does not end the puzzles of others");
+        Check.Equal(AccessStatus.PuzzleRequired, await Try(known[..^1] + (known[^1] == '0' ? '1' : '0'), password).ConfigureAwait(false), "a changed marker");
+        Check.Equal(AccessStatus.PuzzleRequired, await Try(known, password, "unknown@example.com").ConfigureAwait(false), "a marker of another person");
+        for (int index = 0; index < 4; index++)
+            Check.Equal(AccessStatus.Rejected, await Try(known, "incorrect").ConfigureAwait(false), "a stolen marker still needs the password");
+
+        for (int seconds = 2; seconds <= 1024; seconds *= 2)
+        {
+            Check.Equal(AccessStatus.SlowDown, await Try(known, password).ConfigureAwait(false), "a stolen marker has five tries, whatever its network");
+            fixture.Clock.Advance(TimeSpan.FromSeconds(Math.Min(seconds, 900) - 1));
+            Check.Equal(AccessStatus.SlowDown, await Try(known, password).ConfigureAwait(false), $"and then waits {seconds} seconds");
+            fixture.Clock.Advance(TimeSpan.FromSeconds(1));
+            Check.Equal(AccessStatus.Rejected, await Try(known, "incorrect").ConfigureAwait(false), "one try after the wait");
+        }
+
+        (string Name, Func<AccessSession, Task> End)[] ends =
+        [
+            ("signing out everywhere", async session => await fixture.Login.SignOutEverywhereAsync(session, cancellationToken).ConfigureAwait(false)),
+            ("a new password during the attack", async session => Check.Equal(AccessStatus.Accepted, (await fixture.Login.ChangePasswordAsync(session, password, password = "new password", LoginFixture.Network, cancellationToken).ConfigureAwait(false)).Status)),
+            ("a reset", async _ => await fixture.Login.FinishResetAsync((await fixture.Login.IssueResetCodeAsync(LoginFixture.Account, cancellationToken).ConfigureAwait(false))!, password = "newer password", cancellationToken).ConfigureAwait(false)),
+            ("a phone restarted by a manager", async session =>
+            {
+                const string boss = "boss@example.com";
+                AccountEnrollment manager = (await fixture.Login.EnrollAsync(boss, LoginFixture.Password, cancellationToken).ConfigureAwait(false))!;
+                AccessResult step = await fixture.TryPassword(LoginFixture.Password, Network(), cancellationToken, boss).ConfigureAwait(false);
+                AccessResult signedIn = await fixture.Login.CompleteSignInAsync([AccessCookies.ChallengeName + "=" + step.Value], manager.RecoveryCodes[0], cancellationToken).ConfigureAwait(false);
+                AccessSession by = (await fixture.Login.FindSessionAsync([AccessCookies.SessionName + "=" + signedIn.Value], cancellationToken).ConfigureAwait(false))!;
+                Check.Equal(PeopleChange.NotManager, (await fixture.Login.RestartPhoneAsync(by, "Manager", session.PersonNumber, personChecked: false, cancellationToken).ConfigureAwait(false)).Change, "without the role");
+                await fixture.Login.ChangeRoleAsync(manager.PersonNumber, "Manager", give: true, "Manager", cancellationToken).ConfigureAwait(false);
+                PhoneRestart restart = await fixture.Login.RestartPhoneAsync(by, "Manager", session.PersonNumber, personChecked: false, cancellationToken).ConfigureAwait(false);
+                enrolled = (await fixture.Login.FinishPhoneRestartAsync(restart.Code!, password, cancellationToken).ConfigureAwait(false))!;
+                code = 0;
+            }),
+            ("a manager ending the sessions", async session => await fixture.Login.EndSessionsAsync(session.PersonNumber, cancellationToken).ConfigureAwait(false)),
+            ("a new phone", async session =>
+            {
+                AccessResult secret = await fixture.Login.StartPhoneEnrollmentAsync(session, password, enrolled.RecoveryCodes[code++], LoginFixture.Network, cancellationToken).ConfigureAwait(false);
+                Check.Equal(AccessStatus.Accepted, await fixture.Login.ConfirmPhoneEnrollmentAsync(session, PhoneNow(fixture, Convert.FromHexString(secret.Value!)), cancellationToken).ConfigureAwait(false));
+            }),
+            ("180 days", _ => { fixture.Clock.Advance(TimeSpan.FromDays(180)); return Task.CompletedTask; }),
+            ("closing and opening again", async session =>
+            {
+                Check.Equal(PeopleChange.Done, await fixture.Login.CloseAsync(session.PersonNumber, close: true, "Manager", cancellationToken).ConfigureAwait(false));
+                await fixture.Login.CloseAsync(session.PersonNumber, close: false, "Manager", cancellationToken).ConfigureAwait(false);
+            })
+        ];
+        foreach (var (name, end) in ends)
+        {
+            var (mark, session) = await SignIn().ConfigureAwait(false);
+            Check.Equal(AccessStatus.Accepted, await Try(mark, password).ConfigureAwait(false), name + ": known before");
+            await end(session).ConfigureAwait(false);
+            await fixture.Attack(1_000, cancellationToken).ConfigureAwait(false);
+            Check.Equal(AccessStatus.PuzzleRequired, await Try(mark, password).ConfigureAwait(false), name + " ends the marker");
+        }
+
+        password = LoginFixture.Password;
+        Check.True(await fixture.Login.IsSessionActiveAsync(lease, cancellationToken).ConfigureAwait(false) is false, "the first session ended too");
+        string reset = (await fixture.Login.IssueResetCodeAsync(LoginFixture.Account, cancellationToken).ConfigureAwait(false))!;
+        Check.Equal(AccessStatus.Accepted, await fixture.Login.FinishResetAsync(reset, password, cancellationToken).ConfigureAwait(false));
     }
 
     [Test]
@@ -237,6 +365,27 @@ internal static class LoginTests
 
         foreach (string header in new[] { "other=1; " + valid, "consent=a,b; " + valid, valid + "; consent=a,b" })
             Check.True(await fixture.Login.FindSessionAsync([header], cancellationToken).ConfigureAwait(false) is not null, "An unrelated cookie must coexist with a valid session cookie.");
+
+        string madeUp = new string('A', 156);
+        (string Name, Func<int, string> Cookie, int Most)[] forged =
+        [
+            ("a wrong signature under the real key", at => valid[..^4] + (Convert.ToInt32(valid[^4..], 16) ^ (at + 1)).ToString("X4", CultureInfo.InvariantCulture), 1),
+            ("a made-up key", at => AccessCookies.SessionName + "=" + (at + 0x1000).ToString("X4", CultureInfo.InvariantCulture) + madeUp, 1),
+            ("no cookie at all", _ => "other=1", 0)
+        ];
+        foreach (var (name, cookie, most) in forged)
+        {
+            var counting = new CountingStore(fixture.Store);
+            AccessLogin asked = fixture.NewLogin(counting);
+            for (int at = 0; at < 200; at++)
+            {
+                Check.True(await asked.IdentifyAsync([cookie(at)], cancellationToken).ConfigureAwait(false) is null, name + " is nobody");
+                Check.True(await asked.FindSessionAsync([cookie(at)], cancellationToken).ConfigureAwait(false) is null, name + " has no session");
+            }
+
+            Check.True(counting.Transactions <= most, name + ": 400 tries cost " + counting + ", at most " + most + " wanted.");
+            Check.True(await asked.IdentifyAsync([valid], cancellationToken).ConfigureAwait(false) is not null, name + ": the real person still gets in");
+        }
 
         CookieOptions options = AccessCookies.SessionOptions();
         Check.True(options.Secure && options.HttpOnly && options.Domain is null, "The session cookie must be secure, HTTP only, and host only.");
@@ -356,6 +505,36 @@ internal static class LoginTests
         var fresh = await fixture.Start(cancellationToken, newPassword).ConfigureAwait(false);
         var recovery = await fixture.Login.CompleteSignInAsync(fresh, enrolled.RecoveryCodes[1], cancellationToken).ConfigureAwait(false);
         Check.Equal(AccessStatus.Accepted, recovery.Status);
+
+        const string invited = "invited@example.com";
+        await fixture.Login.InviteAsync(invited, [], TimeSpan.FromHours(1), cancellationToken).ConfigureAwait(false);
+        const string joining = "joining@example.com";
+        string accepted = (await fixture.Login.InviteAsync(joining, ["Manager"], TimeSpan.FromHours(1), cancellationToken).ConfigureAwait(false))!.Code!;
+        Check.True(await fixture.Login.AcceptInvitationAsync(accepted, newPassword, "Manager", cancellationToken).ConfigureAwait(false) is not null, "accepted");
+        fixture.Clock.Advance(TimeSpan.FromMinutes(11));
+        (string Name, string Account, bool Code)[] asked =
+        [
+            ("a known person", LoginFixture.Account, true), ("a stranger", "nobody@example.com", false),
+            ("a stranger again", "nobody@example.com", false), ("an invited person", invited, false),
+            ("a person who accepted and never signed in", joining, false),
+            ("a known person, second", LoginFixture.Account, true), ("a known person, third", LoginFixture.Account, true),
+            ("a known person after three codes", LoginFixture.Account, false)
+        ];
+        foreach (var (name, account, code) in asked)
+        {
+            var counting = new CountingStore(fixture.Store);
+            string? given = await fixture.NewLogin(counting).IssueResetCodeAsync(account, cancellationToken).ConfigureAwait(false);
+            Check.Equal(code, given is not null, name);
+            Check.Equal("transactions 1, reads 3, writes 1", counting.ToString(), name + " costs the same database work as everybody");
+        }
+
+        foreach (var (name, account, known) in new[] { ("a sign-up of a stranger", "new@example.com", false), ("a sign-up of a known person", LoginFixture.Account, true), ("a sign-up of a person who may still repeat the invitation", joining, true) })
+        {
+            var counting = new CountingStore(fixture.Store);
+            Invitation? given = await fixture.NewLogin(counting).SignUpAsync(account, TimeSpan.FromHours(1), cancellationToken).ConfigureAwait(false);
+            Check.Equal(known, given is { Known: true, Code: null }, name);
+            Check.True(counting.ToString().EndsWith("writes 3", StringComparison.Ordinal), name + " costs the same writes as everybody: " + counting);
+        }
     }
 
     [Test]
@@ -408,9 +587,11 @@ internal static class LoginTests
 
             Check.True(interrupted || !cancelled, name + ": the try must be interrupted.");
             var blocked = await fixture.TryPassword(LoginFixture.Password, "192.0.2.1", cancellationToken).ConfigureAwait(false);
-            Check.True(blocked.Status == AccessStatus.SlowDown && blocked.RetryAfter == TimeSpan.FromSeconds(2), name + ": the try must be counted.");
-            fixture.Clock.Advance(TimeSpan.FromSeconds(2));
-            var owner = await fixture.TryPassword(LoginFixture.Password, "192.0.2.1", cancellationToken).ConfigureAwait(false);
+            Check.Equal(sameNetwork ? AccessStatus.SlowDown : AccessStatus.PuzzleRequired, blocked.Status, name + ": the try must be counted.");
+            Check.Equal(TimeSpan.FromSeconds(sameNetwork ? 2 : 0), blocked.RetryAfter);
+            fixture.Clock.Advance(blocked.RetryAfter);
+            SignInExtras extras = sameNetwork ? new() : await fixture.Solved(cancellationToken).ConfigureAwait(false);
+            var owner = await fixture.TryPassword(LoginFixture.Password, "192.0.2.1", extras, cancellationToken).ConfigureAwait(false);
             Check.True(owner.Status == AccessStatus.Accepted, name + ": the owner must get in after the wait.");
         }
     }
@@ -460,6 +641,28 @@ internal static class LoginTests
         await Task.WhenAll(working).ConfigureAwait(false);
         Check.Equal(AccessStatus.Accepted, owner.Status);
         Check.Equal(300, results.Count(result => result.Status == AccessStatus.SlowDown));
+
+        var queue = new PasswordQueue(1);
+        PasswordOwner Net(string network) => PasswordOwner.Visitor(IPAddress.Parse(network));
+        Check.True(await queue.EnterAsync(Net("203.0.113.1"), cancellationToken).ConfigureAwait(false), "The first try starts at once.");
+        Task<bool>[] flood = [.. Enumerable.Range(0, 300).Select(_ => queue.EnterAsync(Net("203.0.113.1"), cancellationToken).AsTask())];
+        using var leaves = new CancellationTokenSource();
+        Task<bool> left = queue.EnterAsync(Net("203.0.113.3"), leaves.Token).AsTask();
+        Task<bool> neighbour = queue.EnterAsync(Net("203.0.113.2"), cancellationToken).AsTask();
+        Task<bool> person = queue.EnterAsync(PasswordOwner.Person("a person"), cancellationToken).AsTask();
+        Check.True(!neighbour.IsCompleted && !person.IsCompleted, "A full queue of one network still takes others.");
+        await leaves.CancelAsync().ConfigureAwait(false);
+        Check.True(await left.ContinueWith(static task => task.IsCanceled, cancellationToken, TaskContinuationOptions.None, TaskScheduler.Default).ConfigureAwait(false), "A visitor who leaves gives the place back.");
+        queue.Leave();
+        Check.True(await person.ConfigureAwait(false), "A signed-in person comes first.");
+        queue.Leave();
+        queue.Leave();
+        Check.True(await neighbour.ConfigureAwait(false), "Another network waits for one try of the flood, not for all.");
+        for (int index = 0; index < 300; index++)
+            queue.Leave();
+
+        bool[] served = await Task.WhenAll(flood).ConfigureAwait(false);
+        Check.Equal(PasswordQueue.MostWaiting - 2, served.Count(static entered => entered));
     }
 
     [Test]
@@ -467,8 +670,10 @@ internal static class LoginTests
     {
         using var fixture = new LoginFixture();
         await fixture.Enroll(cancellationToken).ConfigureAwait(false);
+        string[] challenge = await fixture.Start(cancellationToken).ConfigureAwait(false);
         for (int index = 0; index < 5; index++)
         {
+            await fixture.Login.CompleteSignInAsync(challenge, "incorrect", cancellationToken).ConfigureAwait(false);
             await fixture.TryPassword("incorrect", "192.0.2.1", cancellationToken).ConfigureAwait(false);
             await fixture.TryPassword("incorrect", "198.51.100.1", cancellationToken).ConfigureAwait(false);
         }
@@ -505,6 +710,8 @@ internal static class LoginTests
         {
             var result = await fixture.TryPassword("new password", network, cancellationToken).ConfigureAwait(false);
             Check.Equal(AccessStatus.Accepted, result.Status);
+            var guess = await fixture.Login.CompleteSignInAsync([AccessCookies.ChallengeName + "=" + result.Value], "incorrect", cancellationToken).ConfigureAwait(false);
+            Check.True(guess.Status == AccessStatus.SlowDown, "A reset code must not give new guesses at the phone code.");
         }
     }
 

@@ -36,10 +36,11 @@ public static class WebSite
         ArgumentNullException.ThrowIfNull(stop);
         IReadOnlyList<WebRoute> routes = entry is null ? [] : Routes(entry, database, settings);
         Func<long, WebCall, Task> answer = entry is null ? NothingToAnswer : Method(entry, "Answer").CreateDelegate<Func<long, WebCall, Task>>();
-        await using var log = new WebLog(logTo, new WebRoutes(routes.Select(static route => route.PathTemplate).Concat(HealthAnswers.Addresses)));
+        await using var log = new WebLog(logTo, new WebRoutes(routes.Select(static route => route.PathTemplate).Concat(HealthAnswers.Addresses).Concat(entry is not null && Access.AccountSite.Accounts(entry) is not null ? Access.AccountDoor.Addresses : [])));
         WebServerSettings used = StaticSite.Prepare(site(new WebLogLines(log)), routes, entry is null ? [] : StaticSite.FilesOf(entry));
         KeepThreadsReady(used.PerVisitor);
-        await using (var server = new WebServer(routes, answer, used) { Health = HealthAnswers.For(database, used.Log, used.Clock) })
+        await using Access.AccountDoor? door = entry is null ? null : await Access.AccountSite.OpenAsync(entry, routes, answer, database, settings, used, SettingsSteps.Value, cancellationToken).ConfigureAwait(false);
+        await using (var server = new WebServer(Access.AccountSite.Served(routes, entry is null ? null : Access.AccountSite.Accounts(entry)), answer, used, door) { Health = HealthAnswers.For(database, used.Log, used.Clock) })
         {
             await server.StartAsync(cancellationToken).ConfigureAwait(false);
             IEnumerable<string> addresses = server.Addresses.Select(address => Shown(address, used.SiteNames)).Distinct(StringComparer.Ordinal);
@@ -132,6 +133,10 @@ public static class WebSite
         catch (ListenRefusedException refused)
         {
             ProgramStop.Stop(StopKind.ServerNotStarted, location, refused.Message);
+        }
+        catch (Access.AccountsNotReadyException notReady)
+        {
+            ProgramStop.Stop(StopKind.ServerNotStarted, location, notReady.Message);
         }
 
         Interlocked.Exchange(ref ended, Environment.TickCount64);

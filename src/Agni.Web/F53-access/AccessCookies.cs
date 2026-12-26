@@ -6,6 +6,7 @@ public static class AccessCookies
 {
     public const string SessionName = "__Host-session";
     public const string ChallengeName = "__Host-step";
+    public const string KnownBrowserName = "__Host-known";
 
     public static CookieOptions SessionOptions() => new()
     {
@@ -23,6 +24,15 @@ public static class AccessCookies
         Path = "/"
     };
 
+    public static CookieOptions KnownBrowserOptions() => new()
+    {
+        Secure = true,
+        HttpOnly = true,
+        SameSite = SameSiteMode.Lax,
+        Path = "/",
+        MaxAge = KnownBrowsers.Life
+    };
+
     internal static string? Read(IEnumerable<string?> headers, string name)
     {
         string? value = null;
@@ -35,7 +45,7 @@ public static class AccessCookies
             {
                 ReadOnlySpan<char> pair = header.AsSpan()[range];
                 int separator = pair.IndexOf('=');
-                ReadOnlySpan<char> candidate = (separator < 0 ? pair : pair[..separator]).Trim();
+                ReadOnlySpan<char> candidate = (separator < 0 ? pair : pair[..separator]).Trim(" \t");
                 if (!candidate.Equals(name, StringComparison.OrdinalIgnoreCase))
                     continue;
 

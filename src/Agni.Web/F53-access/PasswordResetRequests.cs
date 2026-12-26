@@ -1,3 +1,4 @@
+using System.Net;
 using System.Threading.Channels;
 
 namespace Agni.Web.Access;
@@ -7,7 +8,8 @@ public sealed class PasswordResetRequests : IAsyncDisposable
     private const int QueueLimit = 1000;
     private static readonly TimeSpan s_deliveryLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan s_stopLimit = TimeSpan.FromSeconds(5);
-    private readonly Channel<string> _accounts = Channel.CreateBounded<string>(QueueLimit);
+    private readonly Channel<(string Name, IPAddress? Network)> _accounts = Channel.CreateBounded<(string Name, IPAddress? Network)>(QueueLimit);
+    private readonly WaitingShare _share = new();
     private readonly CancellationTokenSource _stopping = new();
     private readonly AccessLogin _login;
     private readonly Func<string, string, CancellationToken, Task> _deliver;
@@ -24,10 +26,22 @@ public sealed class PasswordResetRequests : IAsyncDisposable
 
     public long Failures => Interlocked.Read(ref _failures);
 
-    public void Request(string? account)
+    public void Request(string? account, IPAddress? network = null)
     {
-        if (AccessLogin.AccountName(account) is { } name && !_accounts.Writer.TryWrite(name))
+        if (AccessLogin.AccountName(account) is not { } name)
+            return;
+
+        if (!_share.Take(network))
+        {
             Interlocked.Increment(ref _failures);
+            return;
+        }
+
+        if (!_accounts.Writer.TryWrite((name, network)))
+        {
+            _share.Release(network);
+            Interlocked.Increment(ref _failures);
+        }
     }
 
     public async ValueTask DisposeAsync()
@@ -51,17 +65,21 @@ public sealed class PasswordResetRequests : IAsyncDisposable
 
     private async Task DeliverAllAsync()
     {
-        await foreach (string account in _accounts.Reader.ReadAllAsync(CancellationToken.None).ConfigureAwait(false))
+        await foreach ((string account, IPAddress? network) in _accounts.Reader.ReadAllAsync(CancellationToken.None).ConfigureAwait(false))
         {
             using var deadline = new CancellationTokenSource(s_deliveryLimit, _login.Clock);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token, deadline.Token);
             try
             {
-                await DeliverAsync(account, limit.Token).WaitAsync(limit.Token).ConfigureAwait(false);
+                await Task.Run(() => DeliverAsync(account, limit.Token), CancellationToken.None).WaitAsync(limit.Token).ConfigureAwait(false);
             }
             catch (Exception)
             {
                 Interlocked.Increment(ref _failures);
+            }
+            finally
+            {
+                _share.Release(network);
             }
         }
     }

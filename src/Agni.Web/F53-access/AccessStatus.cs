@@ -7,5 +7,6 @@ public enum AccessStatus
     SlowDown,
     Busy,
     InvalidInput,
-    ProofRequired
+    ProofRequired,
+    PuzzleRequired
 }

@@ -118,4 +118,7 @@ public enum SyntaxKind
 
     StaticLine,
     LinkExpression,
+
+    AccountsLine,
+    AccountMessageLine,
 }

@@ -25,6 +25,8 @@ public sealed class WebRequestCall : WebCall
 
     public CancellationToken Stopping { get; }
 
+    public override WebCaller Caller => Person is { Number: { } number } ? WebCaller.Person(number, Person.Roles) : WebCaller.Nobody;
+
     internal bool Given => Volatile.Read(ref _given) == 1;
 
     internal object? Answer => Volatile.Read(ref _answer);

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Security.Cryptography;
 
 namespace Agni.Web.Access;
@@ -10,6 +11,22 @@ internal sealed class CookieProtection(SecretStorage secrets)
     private const int WireSize = TokenEnd + SignatureSize;
     internal const byte Session = 1;
     internal const byte Challenge = 2;
+
+    private ImmutableDictionary<string, CookieSigningKey> _keys = ImmutableDictionary<string, CookieSigningKey>.Empty;
+
+    internal void Learn(IEnumerable<CookieSigningKey> keys) =>
+        Volatile.Write(ref _keys, keys.ToImmutableDictionary(static key => key.Id, StringComparer.Ordinal));
+
+    internal bool? IsSigned(string? value, byte purpose)
+    {
+        byte[] payload = new byte[WireSize];
+        if (!AccessTokens.Decode(value, payload))
+            return false;
+
+        return Volatile.Read(ref _keys).TryGetValue(Convert.ToHexString(payload.AsSpan(0, KeyIdSize)), out CookieSigningKey? key)
+            ? Verify(key, payload, purpose) is not null
+            : null;
+    }
 
     internal async ValueTask<IssuedCookie?> CreateAsync(IAccessTransaction transaction, DateTimeOffset now, byte purpose,
         CancellationToken cancellationToken)
@@ -35,6 +52,20 @@ internal sealed class CookieProtection(SecretStorage secrets)
             }
 
             return Issue(key, id, purpose);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+    }
+
+    internal async ValueTask<bool> FitsAsync(IAccessTransaction transaction, CancellationToken cancellationToken)
+    {
+        byte[] key = new byte[SignatureSize];
+        try
+        {
+            return await transaction.FindNewestCookieKeyAsync(cancellationToken).ConfigureAwait(false) is not { } stored ||
+                secrets.TryDecrypt(stored.SealedKey, key, "cookie:" + stored.Id);
         }
         finally
         {

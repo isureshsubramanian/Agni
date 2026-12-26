@@ -316,6 +316,11 @@ internal static class SingleFileCommands
         {
             return await ReportInputProblemsAsync(path, ["The input file is not valid UTF-8."], msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
+        if (command.Name == WebCommand.Name && WebAccountsCommand.IsAction(input.Operands[0]))
+        {
+            return await WebAccountsCommand.RunAsync(input.Operands[0], source, input.Options.GetValueOrDefault(WebAccountsCommand.EmailOption), output, error, cancellationToken).ConfigureAwait(false);
+        }
+
         if (command.Name == "database")
         {
             return await DatabaseCheckCommand.RunAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false);

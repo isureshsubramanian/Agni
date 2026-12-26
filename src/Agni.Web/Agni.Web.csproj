@@ -6,6 +6,8 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" PrivateAssets="all" />
     <ProjectReference Include="../Agni.Runtime/Agni.Runtime.csproj" />
+    <EmbeddedResource Include="F53-access/Server/puzzle.js" LogicalName="Agni.Web.Access.puzzle.js" />
     <InternalsVisibleTo Include="Agni.Web.Tests" />
+    <EmbeddedResource Include="F53-access/common-passwords.txt.gz" LogicalName="common-passwords.txt.gz" />
   </ItemGroup>
 </Project>

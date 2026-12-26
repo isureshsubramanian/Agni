@@ -2,13 +2,17 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Agni.Runtime;
+using Agni.Web.Access;
 using Microsoft.AspNetCore.Http;
 
 namespace Agni.Web;
 
 internal static class AnswerWriter
 {
+    private static readonly JsonSerializerOptions s_problem = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+
     public static async Task WriteAsync(HttpContext context, WebAnswer answer, bool head, CancellationToken cancellationToken)
     {
         HttpResponse response = context.Response;
@@ -64,7 +68,7 @@ internal static class AnswerWriter
 
         byte[] data = answer.Text is not null ? Encoding.UTF8.GetBytes(answer.Text)
             : answer.JsonText is not null ? Encoding.UTF8.GetBytes(answer.JsonText) : JsonSerializer.SerializeToUtf8Bytes(answer.Json);
-        response.ContentType = answer.Text is not null ? "text/plain; charset=utf-8" : "application/json; charset=utf-8";
+        response.ContentType = answer.Text is not null ? answer.TextType ?? "text/plain; charset=utf-8" : "application/json; charset=utf-8";
         response.ContentLength = data.Length;
         if (!head)
         {
@@ -113,6 +117,7 @@ internal static class AnswerWriter
             response.Headers.Connection = "close";
         }
 
+        SignInPuzzle? puzzle = failure.Puzzle;
         byte[] data = JsonSerializer.SerializeToUtf8Bytes(new
         {
             type = "about:blank#" + failure.Kind,
@@ -120,7 +125,8 @@ internal static class AnswerWriter
             status = failure.Status,
             number,
             problems = failure.Problems.Select(static problem => new { place = problem.Place, message = problem.Message }),
-        });
+            puzzle = puzzle is null ? null : new { text = puzzle.Text, bits = puzzle.Bits, parts = puzzle.Parts, seconds = puzzle.Seconds },
+        }, s_problem);
         response.ContentType = "application/problem+json; charset=utf-8";
         response.ContentLength = data.Length;
         if (HttpMethods.IsHead(context.Request.Method))

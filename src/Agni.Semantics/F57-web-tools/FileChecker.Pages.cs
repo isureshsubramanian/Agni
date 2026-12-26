@@ -164,16 +164,17 @@ internal sealed partial class FileChecker
         }
     }
 
-    private void CheckPagePlaces()
+    private void CheckPagePlaces() => ReportMadeOutsideTests(PageCodes.PageMadeByHand, [.. PagesMade()]);
+
+    private void ReportMadeOutsideTests(DiagnosticCodeInfo code, List<(SyntaxNode Node, TextSpan At, string Message)> made)
     {
-        List<(SyntaxNode Node, TextSpan At, string Message)> made = [.. PagesMade()];
         if (made.Count == 0)
         {
             return;
         }
 
         FunctionSymbol[] functions = [.. _functions.Concat(_dataTypes.Values.SelectMany(static d => d.Members).Select(static m => m.Function))];
-        HashSet<FunctionSymbol> reached = ReachedFromOutside(functions, functions.Where(static f => f.Declaration is { } node && RouteLineSyntax.Of(node) is not null));
+        HashSet<FunctionSymbol> reached = ReachedFromOutside(functions, functions.Where(static f => f.Declaration is { } node && (RouteLineSyntax.Of(node) is not null || AccountMessageLineSyntax.Of(node) is not null)));
         var allowed = new HashSet<SyntaxNode>(ReferenceEqualityComparer.Instance);
         foreach (SyntaxNode place in _tests.Select(static t => t.Declaration).OfType<SyntaxNode>()
             .Concat(functions.Where(f => !reached.Contains(f)).Select(static f => f.Declaration).OfType<SyntaxNode>()))
@@ -183,7 +184,7 @@ internal sealed partial class FileChecker
 
         foreach ((_, TextSpan at, string message) in made.Where(m => !allowed.Contains(m.Node)).OrderBy(static m => m.At.Start))
         {
-            Report(PageCodes.PageMadeByHand, at, message);
+            Report(code, at, message);
         }
     }
 
@@ -199,7 +200,7 @@ internal sealed partial class FileChecker
             {
                 yield return (node, new CallSyntax(node).Callee.Span, MadeByHand(PageNames.IsRequest(read)));
             }
-            else if (ChangedPart(node) is { } changed && ChangedPage(changed) is { } page)
+            else if (ChangedPart(node) is { } changed && ChangedBuiltIn(changed, static type => PageNames.IsRequest(type) || PageNames.IsPage(type)) is { } page)
             {
                 yield return (node, changed.Span, $"A {(PageNames.IsRequest(page) ? PageNames.RequestName : PageNames.PageName)} stays as the framework made it, so its fields are only read. Change it only in a 'test' block.");
             }
@@ -228,13 +229,13 @@ internal sealed partial class FileChecker
         _ => null,
     };
 
-    private AgniType? ChangedPage(SyntaxNode changed)
+    private AgniType? ChangedBuiltIn(SyntaxNode changed, Func<AgniType, bool> isBuiltIn)
     {
         for (SyntaxNode part = TreeReader.Unwrap(changed); part.Kind == SyntaxKind.FieldAccessExpression;)
         {
             part = TreeReader.Unwrap(new FieldAccessSyntax(part).Target);
             AgniType type = TypeOfRecorded(part);
-            if (PageNames.IsRequest(type) || PageNames.IsPage(type))
+            if (isBuiltIn(type))
             {
                 return type;
             }

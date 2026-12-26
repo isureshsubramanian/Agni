@@ -33,7 +33,7 @@ internal static class FileRouteGuideTests
         try
         {
             FileRouteKit.Site(folder);
-            CheckedFile file = await FileRouteKit.CheckAsync(folder, example + "\nfn main() {\n    print(\"hi\")\n}\n", cancellationToken).ConfigureAwait(false);
+            CheckedFile file = await FileRouteKit.CheckAsync(folder, example + "\n" + FileRouteKit.Login + "fn main() {\n    print(\"hi\")\n}\n", cancellationToken).ConfigureAwait(false);
             string[] errors = [.. file.AllDiagnostics.Where(static d => d.Severity == Severity.Error).Select(static d => d.Code + " " + d.Message)];
             Check.True(errors.Length == 0, string.Join("\n", errors));
             Check.Equal(4, file.Routes.Count, "routes of the example");

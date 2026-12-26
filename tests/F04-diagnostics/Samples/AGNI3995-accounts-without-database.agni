@@ -1,0 +1,20 @@
+choice Role {
+    Member
+    Manager
+}
+
+accounts access Manager sign_up invited
+
+choice MailError {
+    Down status 503 "Not sent"
+}
+
+// Sends the account messages.
+on account_message
+async fn send_mail(message: AccountMessage) -> Result<Nothing, MailError> {
+    return Ok()
+}
+
+async fn main() {
+    await serve()
+}

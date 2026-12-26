@@ -31,6 +31,18 @@ fn contact(note: Note) -> Int {
 fn main() {
     print(get_item(5))
 }
+
+accounts access Manager sign_up invited
+
+choice MailError {
+    Down status 503 "Not sent"
+}
+
+// Sends the account messages.
+on account_message
+async fn send_account_message(message: AccountMessage) -> Result<Nothing, MailError> {
+    return Ok()
+}
 // === two-modules main.agni
 use items
 

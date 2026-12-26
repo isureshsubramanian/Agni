@@ -6,10 +6,12 @@ public sealed partial class AccessLogin
 {
     private readonly IAccessStore _store;
     private readonly TimeProvider _clock;
-    private readonly Func<string, bool>? _isCommonPassword;
+    private readonly Func<string, bool> _isCommonPassword;
     private readonly Action<AccessChange>? _onChange;
     private readonly SecretStorage _secrets;
     private readonly CookieProtection _cookies;
+    private readonly PuzzleMaker _puzzles;
+    private readonly KnownBrowsers _browsers;
     private long _failedChangeReports;
 
     public AccessLogin(IAccessStore store, TimeProvider clock, ReadOnlySpan<byte> masterKey,
@@ -17,15 +19,19 @@ public sealed partial class AccessLogin
     {
         _store = store;
         _clock = clock;
-        _isCommonPassword = isCommonPassword;
+        _isCommonPassword = isCommonPassword ?? CommonPasswords.Contains;
         _onChange = onChange;
         _secrets = new SecretStorage(masterKey);
         _cookies = new CookieProtection(_secrets);
+        _puzzles = new PuzzleMaker(_secrets.Derive("sign-in puzzle"));
+        _browsers = new KnownBrowsers(_secrets.Derive("known browser"));
     }
 
     public long FailedChangeReports => Interlocked.Read(ref _failedChangeReports);
 
     internal TimeProvider Clock => _clock;
+
+    internal PuzzleLevels Puzzles { get; init; } = PuzzleLevels.Product;
 
     public async ValueTask<AccountEnrollment?> EnrollAsync(
         string account, string password, CancellationToken cancellationToken)
@@ -34,7 +40,7 @@ public sealed partial class AccessLogin
         if (name is null || !GoodPassword(password))
             return null;
 
-        var (entered, hash) = await PasswordWork.RunAsync(() => AccessPasswords.Hash(password), cancellationToken).ConfigureAwait(false);
+        var (entered, hash) = await PasswordWork.RunAsync(PasswordOwner.Person(name), () => AccessPasswords.Hash(password), cancellationToken).ConfigureAwait(false);
         if (!entered || hash is null)
             return null;
 
@@ -54,7 +60,7 @@ public sealed partial class AccessLogin
     }
 
     private bool GoodPassword(string password) =>
-        AccessPasswords.Fits(password, minimum: 8) && _isCommonPassword?.Invoke(password) != true;
+        AccessPasswords.Fits(password, minimum: 8) && !_isCommonPassword(password);
 
     internal static string? AccountName(string? account) =>
         account is { Length: > 0 and <= 320 } && !string.IsNullOrWhiteSpace(account) && StoresExactly(account.Trim())

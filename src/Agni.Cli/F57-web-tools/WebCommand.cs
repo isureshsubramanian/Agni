@@ -18,21 +18,26 @@ internal static class WebCommand
 
     public const string CompareOption = "--compare";
 
-    public const string Usage = "Write agni web routes, agni web check or agni web describe, followed by one .agni file.";
+    public const string Usage = "Write agni web routes, check, describe, tables, first-account or restart-phone, followed by one .agni file.";
 
     public static OptionInfo Out { get; } = new(OutOption, "<file>", "with describe: write the OpenAPI file here instead of beside the program");
 
     public static OptionInfo Compare { get; } = new(CompareOption, "<file>", "with describe: name the breaking and harmless changes against an older OpenAPI file");
 
+    public static OptionInfo Email { get; } = new(WebAccountsCommand.EmailOption, "<address>", "with first-account or restart-phone, the address of the manager");
+
     public const string Detail =
         "routes lists one line per route and static line, sorted by address: method, who may call, needs, limits, inputs, answers, failure statuses, tables, labels and whether a public one waits for approval. "
-        + "check tests the settings of this installation without starting the server: every WEB_ setting, the program's own settings, the certificate, the listen addresses, the built static files, the database and .NET; it never shows a value. "
-        + "describe writes an OpenAPI 3.1 file, name.openapi.json beside the program, and lists the rules OpenAPI cannot hold; with --compare it names the breaking changes and gives 1 when there is one. All three change nothing in the program.";
+        + "check tests the settings of this installation without starting the server: every WEB_ setting, the program's own settings, the certificate, the listen addresses, the built static files, the database, the key and tables of the login, and .NET; it never shows a value. "
+        + "describe writes an OpenAPI 3.1 file, name.openapi.json beside the program, and lists the rules OpenAPI cannot hold; with --compare it names the breaking changes and gives 1 when there is one. All three change nothing in the program. "
+        + "tables prints the script of the login tables for the database kind in agni.toml and changes nothing. "
+        + "first-account, with --email, prints a one-time code for the first manager, valid for 30 minutes; it is refused once a manager exists. "
+        + "restart-phone, with --email, prints a one-time code for the last manager who lost the phone, valid for 30 minutes and only together with their password; it is refused while another manager can sign in.";
 
     public static string? FileOperand(CommandLineInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
-        return UsageProblem(input) is null && input.Operands is [Routes or Check or Describe, var file] ? file : null;
+        return UsageProblem(input) is null && input.Operands is [Routes or Check or Describe or WebAccountsCommand.Tables or WebAccountsCommand.FirstAccount or WebAccountsCommand.RestartPhone, var file] ? file : null;
     }
 
     public static string? UsageProblem(CommandLineInput input)
@@ -42,6 +47,11 @@ internal static class WebCommand
         if (!describing && (input.Options.ContainsKey(OutOption) || input.Options.ContainsKey(CompareOption)))
         {
             return "--out and --compare belong to agni web describe.";
+        }
+
+        if (input.Options.ContainsKey(WebAccountsCommand.EmailOption) && !(input.Operands.Count > 0 && (input.Operands[0] is WebAccountsCommand.FirstAccount or WebAccountsCommand.RestartPhone)))
+        {
+            return "--email belongs to agni web first-account and restart-phone.";
         }
 
         if (input.Options.GetValueOrDefault(OutOption) is { } written && !written.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
@@ -92,7 +102,7 @@ internal static class WebCommand
         {
             Routes => await WebRoutesCommand.WriteAsync(source.Path, facts, input.Json, output, stop).ConfigureAwait(false),
             Check => await WebCheckCommand.RunAsync(source.Path, program, core, facts, input.Json, output, error, stop).ConfigureAwait(false),
-            _ => await WebDescribeCommand.RunAsync(source.Path, facts, input, output, error, stop).ConfigureAwait(false),
+            _ => await WebDescribeCommand.RunAsync(source.Path, facts, ProgramCommands.InFileOrder(program).Any(static file => file.AccountsLines.Count > 0), input, output, error, stop).ConfigureAwait(false),
         };
     }
 

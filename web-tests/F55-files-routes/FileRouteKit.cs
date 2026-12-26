@@ -20,7 +20,7 @@ internal sealed class FileRouteKit : IAsyncDisposable
 
     public static string Written(string source) => source.Replace("INTENT", Slashes, StringComparison.Ordinal).Replace("SLASHES", Slashes, StringComparison.Ordinal);
 
-    public const string Session = "5e55105e55105e55105e55105e55105e55105e55105e55105e55105e55105e55";
+    public static string Login { get; } = "choice Role {\n    Manager\n}\n\n" + Routes.RouteCode.Accounts;
 
     private readonly TaskCompletionSource _stop = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly MemoryStream _log = new();
@@ -83,6 +83,8 @@ internal sealed class FileRouteKit : IAsyncDisposable
         File.WriteAllText(Path.Combine(folder, "site", "notes.txt"), "0123456789");
         File.WriteAllText(Path.Combine(folder, "site", ".secret"), "hidden");
         File.WriteAllText(Path.Combine(folder, "private", "list.txt"), "staff only");
+        Directory.CreateDirectory(Path.Combine(folder, "account-site", "account"));
+        File.WriteAllText(Path.Combine(folder, "account-site", "account", "me"), "a file in the way");
     }
 
     public static async Task<CheckedFile> CheckAsync(string folder, string source, CancellationToken cancellationToken)
@@ -199,18 +201,7 @@ internal sealed class FileRouteKit : IAsyncDisposable
         Endpoints = [new WebEndpoint(new IPEndPoint(IPAddress.Loopback, 0))],
         UploadFolder = Uploads,
         FilesFolder = withFiles ? Files : null,
-        WhoIsAsking = new OnePerson(),
     };
-
-    private sealed class OnePerson : IWhoIsAsking
-    {
-        public ValueTask<PersonSession?> FindSessionAsync(string sessionNumber, CancellationToken cancellationToken) =>
-            ValueTask.FromResult(string.Equals(sessionNumber, Session, StringComparison.Ordinal)
-                ? new PersonSession("pat", [], DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, Device: false)
-                : null);
-
-        public ValueTask<ProgramKey?> FindKeyAsync(string key, CancellationToken cancellationToken) => ValueTask.FromResult<ProgramKey?>(null);
-    }
 
     private sealed class SharedLog(MemoryStream inner) : Stream
     {

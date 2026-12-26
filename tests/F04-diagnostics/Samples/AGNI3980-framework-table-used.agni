@@ -11,9 +11,13 @@ async fn sessions(db: Database) -> Int {
 }
 
 // Says hello.
-get "/hello" access signed_in
+get "/hello" access key Stock
 fn hello() -> Text {
     return "hello"
 }
 
 fn main() {}
+
+choice Feed {
+    Stock
+}

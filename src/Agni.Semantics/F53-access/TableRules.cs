@@ -34,7 +34,7 @@ internal static partial class TableRules
         }
 
         CheckedTableLine[] lines = [.. CheckLines(running, found)];
-        TableRoute[] routes = [.. running.SelectMany(static file => file.Routes.Select(route => new TableRoute(file, route)))];
+        TableRoute[] routes = [.. running.SelectMany(static file => file.Routes.Concat(file.AccountMessage is { } message ? [message] : []).Select(route => new TableRoute(file, route)))];
         CheckRoles(running, lines, routes, found);
         CheckFrameworkTables(commands, routes, found);
         if (commands.Length == 0)

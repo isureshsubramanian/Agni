@@ -1,0 +1,25 @@
+choice Role {
+    Member
+    Manager
+}
+
+accounts access Manager sign_up invited
+
+choice MailError {
+    Down status 503 "Not sent"
+}
+
+// Sends the account messages.
+on account_message
+async fn send_mail(message: AccountMessage) -> Result<Nothing, MailError> {
+    return Ok()
+}
+
+// Says a number.
+get "/other" access signed_in
+fn other(user: User) -> Int {
+    let made: User = User(id: 1, email: user.email, roles: Set(["Manager"]))
+    return made.id
+}
+
+fn main() {}

@@ -14,4 +14,8 @@ public sealed class AccessResult
     public string? Value { get; }
 
     public TimeSpan RetryAfter { get; }
+
+    internal SignInPuzzle? Puzzle { get; init; }
+
+    internal string? KnownBrowser { get; init; }
 }

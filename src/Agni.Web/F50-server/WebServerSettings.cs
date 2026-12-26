@@ -40,6 +40,8 @@ public sealed partial class WebServerSettings
 
     public string? FilesFolder { get; init; }
 
+    internal Access.PuzzleLevels Puzzles { get; set; } = Access.PuzzleLevels.Product;
+
     internal List<string> Problems()
     {
         var problems = new List<string>();

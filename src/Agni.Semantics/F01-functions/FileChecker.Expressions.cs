@@ -1208,6 +1208,11 @@ internal sealed partial class FileChecker
             return CheckInterfaceCall(call, iface, nameToken, arguments);
         }
 
+        if (AccountTypes.IsUser(known) && name == AccountTypes.HasName)
+        {
+            return CheckUserHas(call, callee, arguments);
+        }
+
         if (known.Kind == TypeKind.Option && name == BuiltIns.OrErr.Name)
         {
             return CheckOrErr(call, callee, arguments, known, expected);

@@ -16,13 +16,17 @@ public sealed partial class AccessLogin
 
         return InStore(async (transaction, now, token) =>
         {
-            if (await transaction.FindPersonAsync(name, forUpdate: true, token).ConfigureAwait(false) is not { } person)
-                return null;
-
-            int issued = await transaction.CountResetCodesAsync(person.Number, now - s_resetWindow, now + s_resetWindow, token)
+            AccessAccount? person = await transaction.FindPersonAsync(name, forUpdate: true, token).ConfigureAwait(false);
+            IReadOnlyList<string> roles = await transaction.ReadRolesAsync(person?.Number ?? 0, token).ConfigureAwait(false);
+            bool shut = roles.Contains(AccessMarks.Closed, StringComparer.Ordinal) || roles.Contains(AccessMarks.Joining, StringComparer.Ordinal);
+            int issued = await transaction.CountResetCodesAsync(person?.Number ?? 0, now - s_resetWindow, now + s_resetWindow, token)
                 .ConfigureAwait(false);
-            if (issued >= ResetCodesPerWindow)
+            if (person is null || person.PasswordHash == AccessMarks.Invited || shut || issued >= ResetCodesPerWindow)
+            {
+                await transaction.WriteCounterAsync("no-reset:" + AccessTokens.DigestText(name), new AttemptWindow(0, now), now + s_resetWindow, token)
+                    .ConfigureAwait(false);
                 return null;
+            }
 
             string code = AccessTokens.Create();
             await transaction.AddResetCodeAsync(AccessTokens.Digest(code)!, new PasswordReset(person.Number, person.CredentialVersion, now),
@@ -44,7 +48,7 @@ public sealed partial class AccessLogin
         if (!issued)
             return AccessStatus.Rejected;
 
-        var (entered, fresh) = await PasswordWork.RunAsync(() => AccessPasswords.Hash(newPassword), cancellationToken).ConfigureAwait(false);
+        var (entered, fresh) = await PasswordWork.RunAsync(PasswordOwner.Person(digest), () => AccessPasswords.Hash(newPassword), cancellationToken).ConfigureAwait(false);
         if (!entered || fresh is null)
             return AccessStatus.Busy;
 
@@ -61,7 +65,7 @@ public sealed partial class AccessLogin
                 ChallengeVersion = Guid.NewGuid()
             }, token).ConfigureAwait(false);
             await transaction.UseResetCodeAsync(digest, token).ConfigureAwait(false);
-            await transaction.RemoveCounterAsync(FactorKey(person.Name), token).ConfigureAwait(false);
+            await transaction.AddRoleAsync(person.Number, AccessMarks.MailedPassword, now, token).ConfigureAwait(false);
             await PasswordAttemptKeys.For(person.Name, person.CredentialVersion, null).ClearAsync(transaction, token).ConfigureAwait(false);
             return new AccessChange(person.Name, AccessChangeKind.PasswordReset, now);
         }, cancellationToken).ConfigureAwait(false);
@@ -75,6 +79,7 @@ public sealed partial class AccessLogin
             await transaction.FindPersonAsync(reset.Person, forUpdate, cancellationToken).ConfigureAwait(false) is not { } person)
             return null;
 
-        return person.CredentialVersion == reset.CredentialVersion ? person : null;
+        return person.CredentialVersion == reset.CredentialVersion && person.PasswordHash != AccessMarks.Invited &&
+            !await AccessMarks.HasAsync(transaction, person.Number, AccessMarks.Joining, cancellationToken).ConfigureAwait(false) ? person : null;
     }
 }

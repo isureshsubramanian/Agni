@@ -186,6 +186,18 @@ async fn main() {
         Err(problem) => print("{problem}")
     }
 }
+
+accounts access Manager sign_up invited
+
+choice MailError {
+    Down status 503 "Not sent"
+}
+
+// Sends the account messages.
+on account_message
+async fn send_account_message(message: AccountMessage) -> Result<Nothing, MailError> {
+    return Ok()
+}
 // === shop stock.agni
 record NoteRow {
     id: Int

@@ -6,12 +6,12 @@ record ShopSettings {
     shx_port: Port
 }
 
-choice Role {
-    Manager
+choice Feed {
+    DoorFeed
 }
 
 // Gives the number of open doors.
-get "/doors" access Manager
+get "/doors" access key DoorFeed
 fn doors() -> Int {
     return 1
 }

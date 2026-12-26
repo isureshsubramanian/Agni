@@ -12,7 +12,13 @@ public sealed partial class JsonInput
         if (Word() is { } written && long.TryParse(written, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long value)
             && string.Equals(value.ToString(CultureInfo.InvariantCulture), written, StringComparison.Ordinal))
         {
-            return value;
+            if (value is >= -JsonMessages.LargestNumber and <= JsonMessages.LargestNumber)
+            {
+                return value;
+            }
+
+            Wrong(JsonMessages.NumberRange);
+            return 0;
         }
 
         Wrong(JsonMessages.WholeNumber);

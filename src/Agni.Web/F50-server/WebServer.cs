@@ -22,11 +22,16 @@ public sealed class WebServer : IAsyncDisposable
     private readonly IDisposable _watching;
 
     public WebServer(IReadOnlyList<WebRoute> routes, Func<long, WebCall, Task> answer, WebServerSettings settings)
+        : this(routes, answer, settings, null)
+    {
+    }
+
+    internal WebServer(IReadOnlyList<WebRoute> routes, Func<long, WebCall, Task> answer, WebServerSettings settings, Access.AccountDoor? door)
     {
         ArgumentNullException.ThrowIfNull(routes);
         ArgumentNullException.ThrowIfNull(answer);
         ArgumentNullException.ThrowIfNull(settings);
-        var problems = new List<string>(RouteCheck.Problems(routes));
+        var problems = new List<string>(RouteCheck.Problems(door is null ? routes : [.. routes, .. door.Routes]));
         problems.AddRange(settings.Problems());
         if (problems.Count > 0)
         {
@@ -37,7 +42,7 @@ public sealed class WebServer : IAsyncDisposable
         var log = new GuardedLog(settings.Log, settings.Clock);
         var refused = new RefusedLog(log, settings.Clock);
         _uploads = new UploadRemover(log, settings.Clock);
-        _layer = new RequestLayer(routes, answer, settings, log, refused, _uploads);
+        _layer = new RequestLayer(routes, answer, settings, log, refused, _uploads, door);
         AppContext.SetSwitch(LineFeedSwitch, true);
         WebApplicationBuilder builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
         builder.WebHost.UseKestrelCore();

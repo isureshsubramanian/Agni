@@ -4,6 +4,8 @@ foreign "System.Threading.Tasks.Task" {
 
 pub type ItemId = Int where value >= 1 and value <= 1000
 
+pub type OrderNumber = Int where value >= 0 and value <= 9223372036854775807
+
 pub record Item {
     name: Text
     count: Int
@@ -27,8 +29,8 @@ choice PersonError {
     Unknown(person: Person) status 404 "No such person"
 }
 
-choice Role {
-    Manager
+choice Feed {
+    ShopFeed
 }
 
 choice Sort {
@@ -72,7 +74,7 @@ fn new_item() -> Text {
 }
 
 // Takes an item out of the shop.
-delete "/items/{id}" access Manager
+delete "/items/{id}" access key ShopFeed
 fn remove_item(id: ItemId) -> Int {
     return id
 }
@@ -95,6 +97,12 @@ fn find(word: Text?, order: Sort?) -> Text {
         Some(found) => return "{found} {sorted}"
         None => return "all {sorted}"
     }
+}
+
+// Tells an order number and the most wanted.
+get "/orders/{id}?most={most}" access public
+fn order_line(id: OrderNumber, most: Int?, who: Int? header "X-Who") -> Text {
+    return "{id} {most} {who}"
 }
 
 // Tells the day.

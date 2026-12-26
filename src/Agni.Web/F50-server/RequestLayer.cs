@@ -1,7 +1,9 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using Agni.Runtime;
+using Agni.Web.Access;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 
@@ -20,13 +22,15 @@ internal sealed class RequestLayer
     private readonly IRequestLog _log;
     private readonly RefusedLog _refused;
     private readonly UploadRemover _uploads;
+    private readonly Access.AccountDoor? _door;
     private int _running;
 
-    public RequestLayer(IReadOnlyList<WebRoute> routes, Func<long, WebCall, Task> answer, WebServerSettings settings, IRequestLog log, RefusedLog refused, UploadRemover uploads)
+    public RequestLayer(IReadOnlyList<WebRoute> routes, Func<long, WebCall, Task> answer, WebServerSettings settings, IRequestLog log, RefusedLog refused, UploadRemover uploads, Access.AccountDoor? door = null)
     {
         _settings = settings;
         _answer = answer;
-        _routes = new RouteFinder(routes);
+        _door = door;
+        _routes = new RouteFinder(door is null ? routes : [.. routes, .. door.Routes]);
         _files = settings.Files.ToDictionary(static file => file.Address, StringComparer.Ordinal);
         _clock = settings.Clock;
         Anonymous = new MinuteCounter(CountedVisitors, _clock);
@@ -72,8 +76,20 @@ internal sealed class RequestLayer
             {
                 Access(state);
                 CrossSite(state);
-                object?[] inputs = await InputAsync(context, state, match, address).ConfigureAwait(false);
-                await HandlerAsync(state, inputs).ConfigureAwait(false);
+                if (_door is { } door && state.Route is { } own && door.Owns(own))
+                {
+                    state.Answer = await door.AnswerAsync(own, context, state.Asker.Person, state.SessionUse == SessionUse.Allowed, state.Address, state.Time!.Token).ConfigureAwait(false);
+                }
+                else
+                {
+                    if (state.Asker.Person is { Ended.CanBeCanceled: true } person)
+                    {
+                        state.Time?.EndWith(person.Ended);
+                    }
+
+                    object?[] inputs = await InputAsync(context, state, match, address).ConfigureAwait(false);
+                    await HandlerAsync(state, inputs).ConfigureAwait(false);
+                }
             }
         }
         catch (Exception problem)
@@ -107,7 +123,7 @@ internal sealed class RequestLayer
             throw new WebFailureException(400, "bad-request", "The request is not clear") { CloseConnection = true };
         }
 
-        state.Asker = await AskerReader.FindAsync(context.Request, _settings.WhoIsAsking, context.RequestAborted).ConfigureAwait(false);
+        state.Asker = await AskerReader.FindAsync(context.Request, _door?.Who ?? _settings.WhoIsAsking, context.RequestAborted).ConfigureAwait(false);
         state.Address = VisitorAddress.Of(context, _settings.Proxies);
         state.SessionUse = CrossSiteCheck.Judge(context.Request, _settings.SiteNames, _settings.OtherSites);
         state.CountedAsker = state.SessionUse is SessionUse.Allowed or SessionUse.Opened ? state.Asker : state.Asker with { Person = null };
@@ -252,7 +268,7 @@ internal sealed class RequestLayer
         WebRoute route = state.Route;
         if (route.Parts is { } parts)
         {
-            return await parts.ReadAsync(route, match, address, context, state.Limits, () => state.UploadedFile = UploadRemover.NewPath(_settings.UploadFolder), state.Time!.Token).ConfigureAwait(false);
+            return await parts.ReadAsync(route, match, address, context, state.Limits, () => state.UploadedFile = UploadRemover.NewPath(_settings.UploadFolder), state.Asker.Person, state.Time!.Token).ConfigureAwait(false);
         }
 
         object?[] inputs = InputReader.Read(route, match, address, context.Request.Headers);
@@ -286,6 +302,8 @@ internal sealed class RequestLayer
         {
             case ContainedEnding.CheckFailed:
                 throw new WebFailureException(500, "stopped", "Something went wrong", new InvalidOperationException(done.Stop?.Message));
+            case ContainedEnding.TimeUp or ContainedEnding.VisitorLeft when time.Revoked:
+                throw AccessCheck.NoLogin();
             case ContainedEnding.TimeUp or ContainedEnding.VisitorLeft when time.IsOver:
                 throw new WebFailureException(503, "too-slow", "The request took too long");
             case ContainedEnding.TimeUp or ContainedEnding.VisitorLeft:
@@ -360,14 +378,21 @@ internal sealed class RequestLayer
         WebFailureException failure = problem switch
         {
             WebFailureException known => known,
+            OperationCanceledException when state.Time is { Revoked: true } => AccessCheck.NoLogin(),
             OperationCanceledException when timeOver => new WebFailureException(503, "too-slow", "The request took too long"),
             BadHttpRequestException { StatusCode: 413 } => new WebFailureException(413, "too-large", "The request is too large"),
             BadHttpRequestException bad => new WebFailureException(bad.StatusCode, "bad-request", "The request is not clear") { CloseConnection = true },
+            DbException or AccessStorageException => new WebFailureException(503, "busy", "The service is busy") { RetryAfter = 2 },
             _ => new WebFailureException(500, "unexpected", "Something went wrong"),
         };
         state.Failure = failure;
         state.Reason = failure.Kind;
-        state.Detail = problem is WebFailureException ? problem.InnerException?.Message ?? string.Empty : problem.Message;
+        state.Detail = problem switch
+        {
+            WebFailureException => problem.InnerException?.Message ?? string.Empty,
+            OperationCanceledException when state.Time is { Revoked: true } => string.Empty,
+            _ => problem.Message,
+        };
     }
 
     private void Finish(RequestState state)

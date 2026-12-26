@@ -44,7 +44,7 @@ fn find_items(word: Text?, order: Sort?, page: PageRequest) -> Text {
 }
 
 // Takes an item out of the shop.
-delete "/items/{id}" access Manager needs fresh, device
+delete "/items/{id}" access Manager needs fresh
 fn remove_item(id: ItemId) -> Int
     requires id != 13
 {
@@ -79,4 +79,16 @@ fn new_item_page() -> Text {
 fn main() {
     print(get_item(5))
     print("{remove_item(7)}")
+}
+
+accounts access Manager sign_up invited
+
+choice MailError {
+    Down status 503 "Not sent"
+}
+
+// Sends the account messages.
+on account_message
+async fn send_account_message(message: AccountMessage) -> Result<Nothing, MailError> {
+    return Ok()
 }

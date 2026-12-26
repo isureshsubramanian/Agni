@@ -9,11 +9,13 @@ internal static class WebDescribeCommand
 {
     private const string Command = "web describe";
 
+    private const string LoginRule = "sign-in: people sign in at the addresses below /account, which the framework answers and this file leaves out; while an account is being guessed at, a new browser first solves a puzzle there, with GET /account/puzzle.js";
+
     private const long LargestOldFile = 64 * 1024 * 1024;
 
     public static string DefaultPath(string program) => Path.ChangeExtension(program, ".openapi.json");
 
-    public static async Task<int> RunAsync(string path, WebFacts facts, CommandLineInput input, TextWriter output, TextWriter error, CancellationToken stop)
+    public static async Task<int> RunAsync(string path, WebFacts facts, bool hasLogin, CommandLineInput input, TextWriter output, TextWriter error, CancellationToken stop)
     {
         ArgumentNullException.ThrowIfNull(input);
         string destination = input.Options.GetValueOrDefault(WebCommand.OutOption) ?? DefaultPath(path);
@@ -48,6 +50,11 @@ internal static class WebDescribeCommand
         ProjectFile? project = ProjectTarget.Project?.Project;
         string title = project?.Name is { Length: > 0 } name ? name : Path.GetFileNameWithoutExtension(path);
         OpenApiResult result = OpenApiDocument.Build(title, project?.Version is { Length: > 0 } version ? version : "1.0.0", facts);
+        if (hasLogin)
+        {
+            result = result with { Rules = [.. result.Rules, LoginRule] };
+        }
+
         string text = OpenApiDocument.Text(result.Document);
         try
         {

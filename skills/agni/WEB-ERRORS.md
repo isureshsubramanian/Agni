@@ -1,7 +1,7 @@
 # Mistakes in web programs
 
 This file goes with [WEB.md](WEB.md): it holds the codes of checked values such as `Secret` and
-`Date`, route lines, `read_settings()`, failures with a status, `serve`, calls to other sites, files, links, redirects and pages of a list. Every other code, the exit
+`Date`, route lines, `read_settings()`, failures with a status, `serve`, calls to other sites, files, links, redirects, pages of a list and signing in. Every other code, the exit
 codes and the `--json` answers are in [ERRORS.md](ERRORS.md#additional-diagnostic-codes).
 
 ## Checked values and secrets
@@ -104,7 +104,7 @@ How `serve` and route answers work is in [WEB.md](WEB.md#serve-the-routes).
 | `AGNI3935` | Give back a value JSON can hold, `Created<T>`, `Nothing` or `Result<T, Problem>`; turn a `T?` into a failure with `.or_err(Problem.Case)`; never a function, keeper or record that holds a `Secret`. |
 | `AGNI3936` | Fail with a choice whose cases each have a status, such as `Missing status 404 "Not found"`. |
 | `AGNI3937` | Write `log("Order saved", order: id)`: first a fixed text of 1 to 200 characters without line breaks or inserted values, then each value with its own name, each name once. |
-| `AGNI3938` | Leave the field marked `personal` out of `log`, or log a number that stands for the person. |
+| `AGNI3938` | Leave the field marked `personal`, or the `email` of a `User`, out of `log`, or log a number that stands for the person. |
 | `AGNI3939` | Write `personal` once, after the type of the field: `email: Email personal`. |
 
 ## Calls to other sites
@@ -130,6 +130,25 @@ How tables are guarded is in [WEB.md](WEB.md#say-whose-rows-a-route-reaches).
 | `AGNI3980` | Give your table a name that does not start with `agni_`; those tables belong to the framework. No command of a program with routes reads or changes them, also not from `main` or a test, and not through a view, a database function, `query_to_xml` or `pg_stats`. |
 | `AGNI3981` | Every caller of the routes reaches every row of this `shared` table, and no person has approved it. Ask a person to read it and to run `agni contracts <file> --approve` at a terminal. Never run it yourself. A removed shared line needs no approval. |
 
+## Signing in
+
+How the accounts line, `User` and the message function work is in [WEB.md](WEB.md#sign-in-the-accounts-line).
+
+| Code | Fix |
+|---|---|
+| `AGNI3940` | Write one role directly in `user.has(...)`: a case without fields of the choice the route lines use. |
+| `AGNI3950` | Never make a `User` or an `AccountMessage` yourself: ask for `user: User` in the route function; the login gives the message to the function below `on account_message`. Only a `test` block, or a function that only tests reach, makes them by hand. Their fields are only read, and `from_json`, a table row or a visitor's body never makes one. |
+| `AGNI3990` | Write `accounts access Manager sign_up invited` or `accounts access Manager sign_up open` at the start of a line at the top level, optionally with `needs` after it. |
+| `AGNI3991` | Add `[web]` to `agni.toml`, or remove the accounts line; a library and a `.proof.agni` file have none. |
+| `AGNI3992` | Keep one accounts line in the whole program. |
+| `AGNI3993` | Name a role of the choice the route lines use after `accounts access`; a key choice holds no roles. |
+| `AGNI3994` | Add the accounts line the message shows, or open the route or the `static` line with `access public`. |
+| `AGNI3995` | Give `serve` the `Database`: `serve(db)` or `serve(db, settings)`. |
+| `AGNI3996` | Remove `device` after `needs`; security devices are not available yet. `needs fresh` asks for the password and the phone code again. |
+| `AGNI3997` | Let only `signed_in` or roles call a route that asks for `user: User`, or remove the parameter. |
+| `AGNI3998` | Write `on account_message` directly above one async function that takes `message: AccountMessage` and gives `Result<Nothing, E>`. |
+| `AGNI3999` | Put `on account_message` directly above that one function, with the parameters and answer the message names, in a program with an accounts line; give `serve` what it asks for. |
+
 ## Files, links and redirects
 
 How static lines, links, redirects, uploads and downloads work is in [WEB.md](WEB.md#files-links-and-redirects).
@@ -143,7 +162,7 @@ How static lines, links, redirects, uploads and downloads work is in [WEB.md](WE
 | `AGNI4004` | Write `static "site" at "/app" access public`: a relative folder of ASCII letters, digits and `-_.~`, an address of fixed words, and public, signed_in or roles. |
 | `AGNI4005` | Make the folder beside `agni.toml`, or correct its name. |
 | `AGNI4006` | A warning: hidden entries, links, other names and files past the limits are not served. Rename or move them if they should be. |
-| `AGNI4007` | Give the static line, or the route, another address, so each address answers one way. |
+| `AGNI4007` | Give the static line, or the route, another address, so each address answers one way. Files below `/account` and `/health` never fit: rename their folder. |
 | `AGNI4008` | Add `[web]` to `agni.toml`, or remove the static line. |
 | `AGNI4009` | Take an `Upload` only in a `post` or `put` route that states `with body:`, once, with no other body. |
 | `AGNI4010` | Ask for `files: Files` or `photo: Upload` as a parameter of a route function; the framework hands them in. |

@@ -61,6 +61,7 @@ public static partial class CoreLowering
             Database = file.DatabaseSettings,
             Routes = Numbered(routes),
             StaticFiles = StaticLinesOf(file, names),
+            Accounts = AccountsOf([file], names),
             Serves = file.Serve is not null,
             Interfaces = DescribeInterfaces(file, names),
             ProvidedInterfaces = ProvidedInterfaces(file, names),

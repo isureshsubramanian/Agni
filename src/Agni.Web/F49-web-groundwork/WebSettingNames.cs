@@ -14,6 +14,8 @@ public static class WebSettingNames
 
     public const string Files = "WEB_FILES";
 
+    public const string AccountsKey = "WEB_ACCOUNTS_KEY";
+
     public const string ThisComputer = "127.0.0.1:8080";
 
     public const string ThisComputerName = "localhost";

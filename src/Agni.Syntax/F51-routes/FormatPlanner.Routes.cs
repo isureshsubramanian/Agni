@@ -4,7 +4,7 @@ internal sealed partial class FormatPlanner
 {
     private void AnnotateRoute(SyntaxNode function)
     {
-        if (function.Children[0] is not SyntaxNode { Kind: SyntaxKind.RouteLine })
+        if (function.Children[0] is not SyntaxNode { Kind: SyntaxKind.RouteLine or SyntaxKind.AccountMessageLine })
         {
             return;
         }
