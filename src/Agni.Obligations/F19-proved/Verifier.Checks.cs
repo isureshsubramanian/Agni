@@ -89,9 +89,11 @@ public static partial class Verifier
                 continue;
             }
 
+            var neverRun = new HashSet<CoreExpression>(
+                CoreWalk.Statements(function.Body).OfType<CoreProof>().SelectMany(static p => CoreWalk.Expressions([p])), ReferenceEqualityComparer.Instance);
             foreach (CorePrimitive operation in CoreWalk.Expressions(function.Body).OfType<CorePrimitive>().Distinct<CorePrimitive>(ReferenceEqualityComparer.Instance))
             {
-                if (operation is { Span.Length: > 0, IsLoopIncrement: false } && MayStop(operation, function.IsSequence) && !known(operation))
+                if (operation is { Span.Length: > 0, IsLoopIncrement: false } && MayStop(operation) && !neverRun.Contains(operation) && !known(operation))
                 {
                     verdicts.Add(new OverflowVerdict(owner, operation, false, crowded));
                 }
@@ -99,15 +101,18 @@ public static partial class Verifier
         }
     }
 
-    private static bool MayStop(CorePrimitive primitive, bool inSequence) => primitive.Operation switch
+    private static bool MayStop(CorePrimitive primitive) => primitive.Operation switch
     {
-        CoreOperation.ListSlice or CoreOperation.ListGet or CoreOperation.ListSet => primitive.Written || inSequence,
+        CoreOperation.ListSlice or CoreOperation.ListGet or CoreOperation.ListSet => primitive.Written,
+        CoreOperation.DivideInt => primitive.Arguments is not [_, CoreConstant { Value: long and not (0 or -1) }],
+        CoreOperation.RemainderInt => primitive.Arguments is not [_, CoreConstant { Value: long and not 0 }],
+        CoreOperation.ShiftLeft or CoreOperation.ShiftRight => primitive.Arguments is not [_, CoreConstant { Value: long and >= 0 and <= 63 }],
         CoreOperation.TextSplit or CoreOperation.TextReplace => primitive.Arguments is not [_, CoreConstant { Value: string { Length: > 0 } }, ..],
         _ => IsCheckedArithmetic(primitive.Operation),
     };
 
     private static bool IsCheckedArithmetic(CoreOperation operation) => operation is CoreOperation.AddInt or CoreOperation.SubtractInt or CoreOperation.MultiplyInt
-        or CoreOperation.NegateInt or CoreOperation.DivideInt or CoreOperation.RemainderInt or CoreOperation.ShiftLeft or CoreOperation.ShiftRight
+        or CoreOperation.NegateInt
         or CoreOperation.RoundToInt or CoreOperation.TextPart or CoreOperation.TextAt;
 
     private static IEnumerable<CoreCheck> RuntimeChecks(IEnumerable<CoreStatement> statements)
