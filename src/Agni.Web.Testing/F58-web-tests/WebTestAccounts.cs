@@ -40,10 +40,10 @@ internal sealed class WebTestAccounts : IAsyncDisposable
         program.Visitor.Key = secret;
     }
 
-    public async Task SignInAsync(WebTestPerson signed, CancellationToken cancellationToken)
+    public async Task<long> SignInAsync(WebTestPerson signed, CancellationToken cancellationToken)
     {
         IAccessStore store = _store;
-        string value = await store.ExecuteAsync(_clock, async (transaction, now, token) =>
+        (string value, long number) = await store.ExecuteAsync(_clock, async (transaction, now, token) =>
         {
             AccessAccount person = await transaction.FindPersonAsync(signed.Name, forUpdate: true, token).ConfigureAwait(false)
                 ?? await AddAsync(transaction, signed.Name, token).ConfigureAwait(false);
@@ -64,9 +64,10 @@ internal sealed class WebTestAccounts : IAsyncDisposable
                 ?? throw new InvalidOperationException("The session of a test could not be made.");
             var session = new SessionEntry(cookie.Digest, person.Number, person.Id, signed.Fresh ? now : now - s_notFresh, now, null);
             await transaction.AddSessionAsync(session, AccessLogin.SessionExpiry(session), token).ConfigureAwait(false);
-            return cookie.Value;
+            return (cookie.Value, person.Number);
         }, cancellationToken).ConfigureAwait(false);
         signed.Visitor.Keep(AccessCookies.SessionName, value);
+        return number;
     }
 
     public async ValueTask DisposeAsync()

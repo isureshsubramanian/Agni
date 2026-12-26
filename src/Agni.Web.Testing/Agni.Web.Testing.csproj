@@ -8,5 +8,6 @@
     <ProjectReference Include="../Agni.Runtime/Agni.Runtime.csproj" />
     <ProjectReference Include="../Agni.Web/Agni.Web.csproj" />
     <InternalsVisibleTo Include="Agni.Web.Tests" />
+    <InternalsVisibleTo Include="agni" />
   </ItemGroup>
 </Project>

@@ -7,6 +7,8 @@ internal static partial class TableRules
 {
     private static readonly string[] PersonWords = ["owner", "customer", "user", "person", "account", "member"];
 
+    internal static bool NamesPerson(string column) => PersonWords.Any(word => column.Contains(word, StringComparison.OrdinalIgnoreCase));
+
     private static void CheckCommands(CheckedFile[] files, TableCommand[] commands, CheckedTableLine[] lines, TableRoute[] routes, Dictionary<CheckedFile, List<Diagnostic>> found)
     {
         if (routes.Length == 0)
@@ -136,7 +138,7 @@ internal static partial class TableRules
         }
 
         string? column = saved?.Fields.Where(field => OwnerColumnTypes.Read(engine, field.Type) == "Int").Select(static field => field.Name)
-            .FirstOrDefault(static name => PersonWords.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase)));
+            .FirstOrDefault(NamesPerson);
         meaning = column is null
             ? $"With owned, each person reaches only the rows whose column holds their own number; no column of {table} looks like one, so name it in place of owner_id."
             : $"With owned, each person reaches only the rows whose {column} is their own number; name another column if {column} is not the number of a person.";
