@@ -268,6 +268,7 @@ public static partial class Verifier
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(set);
         program = Obligations.ProofSteps.View(program);
+        set = WithEveryFunction(program, set, onlyFunctions, cancellationToken);
         var cache = new Dictionary<string, ObligationResult>(StringComparer.Ordinal);
         Dictionary<CacheKey, CachedProof>? pending = effort.CertificateStore is null ? null : new();
         var broken = replayed?.Results.Where(static result => result.Counterexample is not null).ToLookup(static result => Site(result.Obligation));
@@ -744,6 +745,7 @@ public static partial class Verifier
         var walkedTests = tests.Where(static t => t.TooComplex is null).Select(static t => t.Name).ToHashSet(StringComparer.Ordinal);
         var crowdedTests = tests.Where(static t => t.TooComplex is not null).Select(static t => t.Name).ToList();
         HashSet<string> uncheckedCallees = UncheckedCallees(program, summaries, walkedTests, cancellationToken);
+        Dictionary<string, string> missingChecks = MissingPromiseChecks(program, summaries, walkedTests, results, cancellationToken);
         foreach (CoreFunction function in program.Functions)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -762,7 +764,7 @@ public static partial class Verifier
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (function.Library is not null && (promise.Kind == CorePromiseKind.Ensures
-                    || (!notVisited && !results.Any(r => r.Obligation.Helper == promise.Helper)
+                    || (!notVisited && !missingChecks.ContainsKey(promise.Helper) && !results.Any(r => r.Obligation.Helper == promise.Helper)
                         && !crowded.Any(c => facts.Calls(c, function.Name))
                         && !crowdedTests.Any(t => TestCalls(program, t, function.Name)))))
                 {
@@ -774,6 +776,11 @@ public static partial class Verifier
                     : Requires(program, function.Name, promise, results, crowded.Any(c => facts.Calls(c, function.Name)) || crowdedTests.Any(t => TestCalls(program, t, function.Name)),
                         notVisited || (function.InheritedPromises.Contains(promise) && UncheckedInterfaceCaller(program, summaries, walkedTests, promise.Helper, cancellationToken)),
                         crowded.Any(c => facts.Calls(c, function.Name) && summaries[c].TooComplex is Limits.DatabaseNotFollowed) ? Limits.DatabaseNotFollowed : Limits.TooManyPaths);
+                if ((verdict.Proved || verdict.NoCaller) && missingChecks.TryGetValue(promise.Helper, out string? missed))
+                {
+                    verdict = new PromiseVerdict(function.Name, promise, false, missed);
+                }
+
                 bool callsValue = string.Equals(verdict.Reason, Limits.MayNotFinishValue, StringComparison.Ordinal);
                 if ((verdict.Proved || callsValue) && promise.Kind == CorePromiseKind.Ensures
                     && facts.MayNotFinish(function.Name, f => Finishes(program, facts, summaries, f, results)) is { } endless)
@@ -812,6 +819,11 @@ public static partial class Verifier
             {
                 PromiseVerdict verdict = Requires(program, iface + "." + member, promise, results, crowdedCaller: false,
                     UncheckedInterfaceCaller(program, summaries, walkedTests, promise.Helper, cancellationToken));
+                if ((verdict.Proved || verdict.NoCaller) && missingChecks.TryGetValue(promise.Helper, out string? missed))
+                {
+                    verdict = new PromiseVerdict(iface + "." + member, promise, false, missed);
+                }
+
                 if (!packaged || !verdict.NoCaller)
                 {
                     verdicts.Add(verdict);
@@ -978,7 +990,7 @@ public static partial class Verifier
             }
         }
 
-        AddUnfollowed(program, functions, verdicts, index.ContainsKey, only, cancellationToken);
+        AddMissingOperations(program, functions, verdicts, results, only, cancellationToken);
         return verdicts;
     }
 

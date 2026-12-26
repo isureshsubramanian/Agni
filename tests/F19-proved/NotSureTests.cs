@@ -15,6 +15,7 @@ internal static class NotSureTests
                 ("loops and recursion", Loops_and_recursion_leave_promises_not_sure),
                 ("unsupported values", Unsupported_values_leave_promises_not_sure),
                 ("reason details", Not_sure_reasons_name_the_actual_source),
+                ("a lost check", A_check_the_prover_loses_is_never_silent),
                 ("no caller", A_requires_with_no_call_in_the_file_is_not_judged),
             ],
             cancellationToken);
@@ -165,6 +166,87 @@ internal static class NotSureTests
                     ]),
             ],
             cancellationToken);
+    }
+
+    private static async Task A_check_the_prover_loses_is_never_silent(CancellationToken cancellationToken)
+    {
+        const string Source = """
+            foreign "System.Math" {
+                fn BigMul(a: Int, b: Int) -> Result<Int, ForeignError>
+            }
+
+            type Share = Int where value >= 1 and value <= 100
+
+            keeper Till {
+                var money: Int
+
+                invariant money >= 0
+            }
+
+            fn after(n: Int) -> Int
+                requires n >= 0
+                ensures result >= 0
+            {
+                if n > 100 {
+                    return 50
+                }
+                return n + 1
+            }
+
+            fn work(xs: List<Int>, t: Text, n: Int, people: Share) -> Int
+                requires xs.length > 3 and t.length > 2
+                requires n >= 1 and n <= 100
+            {
+                let first: Share = n
+                let maybe: Int? = Some(3)
+                assert first > 0
+                let till = Till(money: n)
+                with till {
+                    till.money = n + 1
+                }
+                var i = 0
+                while i < 5
+                    invariant i <= 5
+                    decreases 5 - i
+                {
+                    i += 1
+                }
+                print("{t[0..1]} {xs[1..2].length} {xs[0]} {maybe.unwrap()} {100 / people} {i}")
+                print(match BigMul(3, 4) {
+                    Ok(_) => "good"
+                    Err(_) => "bad"
+                })
+                return after(20)
+            }
+
+            fn main() {
+                print("{work([1, 2, 3, 4], "abc", 7, 5)}")
+            }
+            """;
+        Agni.Core.CoreProgram program = Agni.Tests.Functions.CoreKit.Lower(Source, "lost.agni");
+        ObligationSet set = ObligationGenerator.Generate(program);
+        VerificationReport Prove(ObligationSet some) => Verifier.ProveAll(program, some, Agni.Prover.AutoProver.DefaultStepBudget, cancellationToken);
+        VerificationReport whole = await Task.Run(() => Prove(set), cancellationToken).ConfigureAwait(false);
+        Check.True(whole.AllProved, "the whole program is Proved: " + string.Join("; ", whole.Results.Where(static r => !r.Proved).Select(static r => r.Reason)));
+        var sites = set.Obligations.Where(static o => o.Operation is not { IsLoopIncrement: true })
+            .GroupBy(static o => (object?)o.Check ?? (object?)o.DotNetCall ?? (object?)o.Operation ?? o.Helper ?? string.Empty).ToList();
+        Check.True(sites.Count >= 14, "the program has a check of each kind: " + sites.Count);
+        foreach (var site in sites)
+        {
+            VerificationReport less = await Task.Run(() => Prove(set with { Obligations = [.. set.Obligations.Where(o => !site.Contains(o))] }), cancellationToken).ConfigureAwait(false);
+            Check.True(!less.AllProved, "losing " + site.First().Kind + " at " + site.First().Span + " is reported");
+        }
+
+        foreach (string name in new[] { "after", "work" })
+        {
+            ObligationSet without = set with
+            {
+                Functions = [.. set.Functions.Where(f => f.Name != name)],
+                Obligations = [.. set.Obligations.Where(o => o.Function != name)],
+            };
+            VerificationReport less = await Task.Run(() => Prove(without), cancellationToken).ConfigureAwait(false);
+            Check.True(less.Overflows.Any(o => o.Function == name && !o.Proved), "losing the function " + name + " is reported");
+        }
     }
 
     [Test]
