@@ -778,7 +778,7 @@ public static partial class Verifier
                     : Requires(program, function.Name, promise, results, crowded.Any(c => facts.Calls(c, function.Name)) || crowdedTests.Any(t => TestCalls(program, t, function.Name)),
                         notVisited || (function.InheritedPromises.Contains(promise) && UncheckedInterfaceCaller(program, summaries, walkedTests, promise.Helper, cancellationToken)),
                         crowded.Any(c => facts.Calls(c, function.Name) && summaries[c].TooComplex is Limits.DatabaseNotFollowed) ? Limits.DatabaseNotFollowed : Limits.TooManyPaths);
-                if ((verdict.Proved || verdict.NoCaller) && missingChecks.TryGetValue(promise.Helper, out string? missed))
+                if ((verdict.Proved || verdict.NoCaller || string.Equals(verdict.Reason, Limits.UncheckedCaller, StringComparison.Ordinal)) && missingChecks.TryGetValue(promise.Helper, out string? missed))
                 {
                     verdict = new PromiseVerdict(function.Name, promise, false, missed) { HasUntriedCall = !missed.EndsWith(LoopVerdicts.NotReached, StringComparison.Ordinal) };
                 }
@@ -821,7 +821,7 @@ public static partial class Verifier
             {
                 PromiseVerdict verdict = Requires(program, iface + "." + member, promise, results, crowdedCaller: false,
                     UncheckedInterfaceCaller(program, summaries, walkedTests, promise.Helper, cancellationToken));
-                if ((verdict.Proved || verdict.NoCaller) && missingChecks.TryGetValue(promise.Helper, out string? missed))
+                if ((verdict.Proved || verdict.NoCaller || string.Equals(verdict.Reason, Limits.UncheckedCaller, StringComparison.Ordinal)) && missingChecks.TryGetValue(promise.Helper, out string? missed))
                 {
                     verdict = new PromiseVerdict(iface + "." + member, promise, false, missed) { HasUntriedCall = !missed.EndsWith(LoopVerdicts.NotReached, StringComparison.Ordinal) };
                 }

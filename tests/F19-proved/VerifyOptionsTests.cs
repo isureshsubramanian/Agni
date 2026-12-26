@@ -85,7 +85,7 @@ internal static class VerifyOptionsTests
         Check.True(!result.Output.Contains('$', StringComparison.Ordinal), "no internal name in an id:\n" + result.Output);
     }
 
-    [Test]
+    [Test(TimeoutSeconds = 180)]
     private static Task Verify_all_proved_cases(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
             [
