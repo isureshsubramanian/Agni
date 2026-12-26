@@ -70,12 +70,6 @@ internal sealed partial class FileChecker
             }
         }
 
-        foreach ((_, DataTypeSymbol choice) in declared.Where(pair => pair.Symbol.IsChoice))
-        {
-            _typeParameters = choice.TypeParameters;
-            CheckChoiceFailureMarks(choice);
-        }
-
         _typeParameters = [];
         DataTypeSymbol[] definitions = [.. declared.Select(d => d.Symbol)];
         ReportExpandingData(definitions);
@@ -414,7 +408,7 @@ internal sealed partial class FileChecker
 
         foreach (FieldSymbol field in owner.Cases[0].Fields)
         {
-            if (_fileScope.Lookup(field.Name) is FunctionSymbol { IsBuiltIn: true } builtIn && !WebValueFunctions.GivesWayToOwnNames(builtIn))
+            if (_fileScope.Lookup(field.Name) is FunctionSymbol { IsBuiltIn: true })
             {
                 continue;
             }
@@ -424,7 +418,7 @@ internal sealed partial class FileChecker
 
         foreach (MemberFunction member in owner.Members)
         {
-            if (_fileScope.Lookup(member.Function.Name) is FunctionSymbol { IsBuiltIn: true } builtIn && !JsonFunctions.Contains(builtIn) && !WebValueFunctions.GivesWayToOwnNames(builtIn))
+            if (_fileScope.Lookup(member.Function.Name) is FunctionSymbol { IsBuiltIn: true } builtIn && !JsonFunctions.Contains(builtIn))
             {
                 continue;
             }
@@ -733,7 +727,7 @@ internal sealed partial class FileChecker
             return field.Type;
         }
 
-        if (IsBrokenData(targetType) || ReportWebTestField(nameToken, targetType))
+        if (IsBrokenData(targetType))
         {
             return AgniType.Error;
         }

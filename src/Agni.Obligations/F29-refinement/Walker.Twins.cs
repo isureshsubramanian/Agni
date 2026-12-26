@@ -9,8 +9,7 @@ public static class TwinPromises
     {
         if (!function.IsPublic || function.IsLemma || function.Name.Contains('$', StringComparison.Ordinal)
             || program.Modules is not { } modules || !modules.FunctionModules.TryGetValue(function.Name, out string? owner)
-            || !modules.Refinements.TryGetValue(owner, out string? simple)
-            || program.Routes.Any(route => !route.IsWrittenPublic && string.Equals(route.Function, function.Name, StringComparison.Ordinal)))
+            || !modules.Refinements.TryGetValue(owner, out string? simple))
         {
             return null;
         }

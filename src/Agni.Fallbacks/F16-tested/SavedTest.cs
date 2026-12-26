@@ -42,7 +42,7 @@ public static class SavedTest
         for (int i = 0; i < function.Parameters.Count; i++)
         {
             CoreLocal parameter = function.Parameters[i];
-            string text = program is null ? inputs[i].Source : Source(program, function, inputs[i], parameter.RangeShape);
+            string text = program is null ? inputs[i].Source : Source(program, function, inputs[i]);
             if (string.Equals(parameter.Name, SelfName, StringComparison.Ordinal))
             {
                 if (program is not null && KeeperInputs.IsKeeperFunction(program, function))
@@ -91,32 +91,22 @@ public static class SavedTest
         return (setup, visited is null ? awaited : "with " + visited + " { " + awaited + " }");
     }
 
-    internal static string Source(CoreProgram program, CoreFunction function, Generated value, CoreRangeShape? shape) =>
-        program.Modules is null && !program.RangeTypes.Any(static range => range.Name == BuiltInRules.Secret)
-            ? value.Source
-            : SourceIn(program, program.ModuleAt(function.Span)?.Name, value, shape);
+    internal static string Source(CoreProgram program, CoreFunction function, Generated value) =>
+        program.Modules is null ? value.Source : SourceIn(program, program.ModuleAt(function.Span)?.Name, value);
 
-    private static string SourceIn(CoreProgram program, string? module, Generated value, CoreRangeShape? shape)
+    private static string SourceIn(CoreProgram program, string? module, Generated value)
     {
-        if (shape?.Range == BuiltInRules.Secret)
-        {
-            return "test_secret(" + value.Source + ")";
-        }
-
+        string[] parts = [.. value.Parts.Select(part => SourceIn(program, module, part))];
         if (value is { Data: { } data, Case: { } made })
         {
-            return ValueMaker.DataSource(data, made with { Name = CaseName(data, made, module) },
-                [.. value.Parts.Select((part, i) => SourceIn(program, module, part, ValueMaker.ShapeOf(data, made, i, shape)))]);
+            return ValueMaker.DataSource(data, made with { Name = CaseName(data, made, module) }, parts);
         }
 
         if (value is { Value: CoreKeeperValue keeper } && program.FindDataType(keeper.Type) is { Cases: [CoreCase fields, ..] })
         {
-            return ValueMaker.DataSource(program.FindDataType(keeper.Type)!, fields with { Name = Owner(keeper.Type, module) + fields.Name },
-                [.. value.Parts.Select((part, i) => SourceIn(program, module, part, ValueMaker.ShapeOf(fields.Fields[i])))]);
+            return ValueMaker.DataSource(program.FindDataType(keeper.Type)!, fields with { Name = Owner(keeper.Type, module) + fields.Name }, parts);
         }
 
-        bool isMap = value.Type?.Kind == CoreTypeKind.Map;
-        string[] parts = [.. value.Parts.Select((part, i) => SourceIn(program, module, part, shape?.Argument(isMap ? i % 2 : 0)))];
         return parts.Length == 0 ? value.Source : value.Type?.Kind switch
         {
             CoreTypeKind.List => "[" + string.Join(", ", parts) + "]",
@@ -140,7 +130,7 @@ public static class SavedTest
     {
         if (shape?.Range is { } range)
         {
-            return BuiltInRules.Shown(range);
+            return range;
         }
 
         string Argument(int i) => CollectionTypeSource(type.Arguments[i], shape?.Argument(i));
@@ -205,7 +195,7 @@ public static class SavedTest
             Parameters = [.. function.Parameters.Select((p, i) => p with { Name = Local(prefix + p.Name), WrittenType = fast.Parameters[i].WrittenType })],
         };
 
-        inputs = [.. inputs.Select((input, i) => input with { Source = Source(program, fast, input, fast.Parameters[i].RangeShape) })];
+        inputs = [.. inputs.Select(input => input with { Source = Source(program, fast, input) })];
 
         CoreFunction fastCall = LocalsFor(fast, "fast_input_");
         CoreFunction simpleCall = LocalsFor(simple, "simple_input_");

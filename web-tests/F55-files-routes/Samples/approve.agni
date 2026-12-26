@@ -1,5 +1,0 @@
-static "site" at "/app" access public
-
-fn main() {
-    print("hi")
-}

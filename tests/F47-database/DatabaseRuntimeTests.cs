@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Diagnostics;
 using System.Security.Authentication;
 using Agni.Runtime;
 using Agni.TestRunner;
@@ -21,7 +20,6 @@ internal static class DatabaseRuntimeTests
             ("postgresql", "postgresql://u:p@localhost/db", "SSL Mode", "Prefer"),
             ("sqlserver", "sqlserver://u:p@somewhere.test/db", "Trust Server Certificate", "False"),
             ("sqlserver", "sqlserver://u:p@localhost/db", "Trust Server Certificate", "True"),
-            ("sqlserver", "sqlserver://u:p@localhost/db", "Max Pool Size", "40"),
         ];
         foreach ((string engine, string address, string package) in new[]
         {
@@ -190,7 +188,7 @@ internal static class DatabaseRuntimeTests
             PretendDatabase.Execution audit = provider.Commands.Last();
             Check.Equal("tester", (string)audit.Values[3]!);
             Check.Equal(Insert.Written, (string)audit.Values[1]!);
-            Check.Equal(1, audit.Timeout);
+            Check.Equal(2, audit.Timeout);
             Check.Equal("BadValue", (await bound.Change(Insert, new DatabaseValues().AddText("hidden\0"), 1).ConfigureAwait(false)).FailureKind);
             Check.Equal("BadValue", (await bound.Save().ConfigureAwait(false)).FailureKind);
             Check.Equal("NotAllowed", (await bound.Undo().ConfigureAwait(false)).FailureKind);
@@ -269,108 +267,11 @@ internal static class DatabaseRuntimeTests
             Check.Equal(1L, (await saved.Change(Insert, new DatabaseValues().AddInt(5), 1).ConfigureAwait(false)).Changed);
             Check.True(!(await saved.Save().ConfigureAwait(false)).Failed, "A successful transaction should save.");
             Check.Equal("NotAllowed", (await saved.Read(select, new(), 1).ConfigureAwait(false)).FailureKind);
-            provider.Events.Clear();
-            await Forget(database).ConfigureAwait(false);
-            provider.Commands.Clear();
-            for (int i = 0; i < 100 && !provider.Events.Contains("close"); i++)
-            {
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
-                await Task.Delay(20, cancellationToken).ConfigureAwait(false);
-            }
-
-            Check.Equal("open begin rollback close", string.Join(" ", provider.Events), "a forgotten transaction is rolled back after collection");
-            await A_busy_file_is_waited_for_in_short_parts(provider, database, select, cancellationToken).ConfigureAwait(false);
-            await An_interrupt_is_repeated_until_the_work_ends(provider, database, select, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             Environment.SetEnvironmentVariable("DATABASE_URL", previous);
         }
-    }
-
-    private static async Task A_busy_file_is_waited_for_in_short_parts(
-        PretendDatabase provider, AgniDatabase database, DatabaseCommand select, CancellationToken cancellationToken)
-    {
-        int busyTurns = int.MaxValue;
-        void Busy(int seconds)
-        {
-            if (Interlocked.Decrement(ref busyTurns) >= 0)
-            {
-                Thread.Sleep(TimeSpan.FromSeconds(seconds));
-                throw new PretendDatabase.Failure("private value", 5);
-            }
-        }
-
-        Func<PretendDatabase.Execution, DbDataReader> read = provider.Read;
-        provider.Read = call =>
-        {
-            Busy(call.Timeout);
-            return read(call);
-        };
-        provider.Change = call =>
-        {
-            Busy(call.Timeout);
-            return 1;
-        };
-        async Task<string> Kind(string work, int limit)
-        {
-            AgniDatabase used = database.WithLimit(limit);
-            provider.Starting = work == "begin" ? Busy : static _ => { };
-            return work switch
-            {
-                "read" => (await used.Read(select, new(), 1).ConfigureAwait(false)).FailureKind,
-                "change" => (await used.Change(Insert, new DatabaseValues().AddInt(1), 1).ConfigureAwait(false)).FailureKind,
-                _ => (await used.Begin().ConfigureAwait(false)).FailureKind,
-            };
-        }
-
-        foreach (string work in new[] { "read", "change", "begin" })
-        {
-            string? seen = null;
-            long started = Stopwatch.GetTimestamp();
-            ContainedResult result = await ContainedWork.Run(async () => seen = await Kind(work, 4).ConfigureAwait(false),
-                TimeSpan.FromMilliseconds(200), cancellationToken).ConfigureAwait(false);
-            Check.Equal(ContainedEnding.TimeUp, result.Ending, work);
-            Check.Equal<string?>(null, seen, work);
-            Check.True(Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(3), work + " held its request for " + Stopwatch.GetElapsedTime(started));
-        }
-
-        long alone = Stopwatch.GetTimestamp();
-        Check.Equal("TimeLimit", await Kind("change", 2).ConfigureAwait(false), "a file that stays busy");
-        Check.True(Stopwatch.GetElapsedTime(alone) > TimeSpan.FromSeconds(1.9), "The whole limit is still waited for.");
-        busyTurns = 1;
-        Check.Equal("", await Kind("change", 30).ConfigureAwait(false), "a file that becomes free");
-        provider.Read = read;
-        provider.Change = static _ => 1;
-        provider.Starting = static _ => { };
-    }
-
-    private static async Task An_interrupt_is_repeated_until_the_work_ends(
-        PretendDatabase provider, AgniDatabase database, DatabaseCommand select, CancellationToken cancellationToken)
-    {
-        Func<PretendDatabase.Execution, DbDataReader> read = provider.Read;
-        SQLitePCL.PretendHandle handle = new();
-        provider.Handle = handle;
-        provider.Read = _ =>
-        {
-            SpinWait.SpinUntil(() => handle.Interrupts >= 3, TimeSpan.FromSeconds(5));
-            throw new PretendDatabase.Failure("private value", 9);
-        };
-        Check.Equal("TimeLimit", (await database.WithLimit(1).Read(select, new(), 1).ConfigureAwait(false)).FailureKind);
-        int interrupts = handle.Interrupts;
-        Check.True(interrupts >= 3, $"A lost interrupt is sent again; {interrupts} arrived.");
-        await Task.Delay(200, cancellationToken).ConfigureAwait(false);
-        Check.Equal(interrupts, handle.Interrupts, "interrupts after the work ended");
-        provider.Handle = null;
-        provider.Read = read;
-    }
-
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static async Task Forget(AgniDatabase database)
-    {
-        AgniDatabase forgotten = (await database.Begin().ConfigureAwait(false)).Database;
-        Check.Equal(1L, (await forgotten.Change(Insert, new DatabaseValues().AddInt(6), 1).ConfigureAwait(false)).Changed);
     }
 
     private static PretendDatabase Install(string engine)

@@ -19,12 +19,9 @@
     <Project Path="src/Agni.SpecQuality/Agni.SpecQuality.csproj" />
     <Project Path="src/Agni.Syntax/Agni.Syntax.csproj" />
     <Project Path="src/Agni.TestRunner/Agni.TestRunner.csproj" />
-    <Project Path="src/Agni.Web/Agni.Web.csproj" />
-    <Project Path="src/Agni.Web.Testing/Agni.Web.Testing.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Agni.Tests.csproj" />
     <Project Path="tests/_fixtures/Planted/Planted.csproj" />
-    <Project Path="web-tests/Agni.Web.Tests.csproj" />
   </Folder>
 </Solution>

@@ -1,5 +1,0 @@
-static "../site" at "/app" access signed_in
-
-fn main() {
-    print("hi")
-}

@@ -73,7 +73,6 @@ public static class CommandCatalog
         new(McpServer.Name, "serve Agni tools over MCP on standard input and output", "F37", [], ""),
         new("assist", "let an AI model write code, checked and repaired by Agni", "F37", [AssistCommand.Rounds, AssistCommand.Tasks, AssistCommand.Runs], "<file.agni> \"<task>\""),
         new("edit", "change code by structured instruction", "F38", EditCommand.Options, "<file.agni> <instruction>"),
-        new(WebCommand.Name, "list, check and describe a web program; prepare its login", "F57", [WebCommand.Out, WebCommand.Compare, WebCommand.Email], "routes|check|describe|tables|first-account|restart-phone <file.agni>"),
     ];
 
     public static CommandInfo? Find(string name) =>

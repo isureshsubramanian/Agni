@@ -1,9 +1,0 @@
-choice Role {
-    Manager
-}
-
-// Shows the report.
-get "/report" access public or Manager
-fn report() -> Text {
-    return "all fine"
-}

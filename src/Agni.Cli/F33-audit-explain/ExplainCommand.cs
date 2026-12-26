@@ -17,9 +17,6 @@ internal static class ExplainCommand
         "Use file.agni:12 to explain goals on line 12, or file.agni:total to explain goals with the id total from agni verify --json. "
         + "When the current folder contains exactly one .agni file, an id alone also works.";
 
-    public const string HelpDetail = Detail
-        + " For a pub function it also says what the function can touch and through which calls: reads database, changes database, network, reads files, writes files, other .NET code.";
-
     public static async Task<(ExplainSubject? Subject, string? Problem)> ParseSubjectAsync(IReadOnlyList<string> operands, CancellationToken cancellationToken)
     {
         string malformed = DiagnosticCodes.ExplainSubjectMalformed.Code + ": 'agni explain' takes one subject. " + Detail;
@@ -178,7 +175,6 @@ internal static class ExplainCommand
             && HasFunctionWithoutGoals(program, goals, namedPath, emptyId))
         {
             string message = $"'{emptyId}' has no goals in {source.Path}.";
-            IReadOnlyList<ExplainedLabels> empty = ExplainLabels.Of([(program, emptyId)]);
             if (json)
             {
                 await SingleFileCommands.WriteJsonAsync(output, "explain", source.Path, "explained", ExitCodes.Success, diagnostics, [], writer =>
@@ -186,13 +182,12 @@ internal static class ExplainCommand
                     writer.WriteString("message", message);
                     writer.WriteStartArray("goals");
                     writer.WriteEndArray();
-                    ExplainLabels.Write(writer, empty);
                 }, cancellationToken).ConfigureAwait(false);
             }
             else
             {
                 await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
-                await output.WriteLineAsync((message + ExplainLabels.Text(empty)).AsMemory(), cancellationToken).ConfigureAwait(false);
+                await output.WriteLineAsync(message.AsMemory(), cancellationToken).ConfigureAwait(false);
             }
 
             return ExitCodes.Success;
@@ -212,7 +207,6 @@ internal static class ExplainCommand
             return await AgniCommandLine.ReportUsageAsync([message], json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        IReadOnlyList<ExplainedLabels> labels = ExplainLabels.Of(matches.Select(static match => (match.Program, match.Goal.Id)));
         if (json)
         {
             await SingleFileCommands.WriteJsonAsync(output, "explain", source.Path, "explained", ExitCodes.Success, diagnostics, [], writer =>
@@ -257,7 +251,6 @@ internal static class ExplainCommand
                 }
 
                 writer.WriteEndArray();
-                ExplainLabels.Write(writer, labels);
             }, cancellationToken).ConfigureAwait(false);
         }
         else
@@ -296,7 +289,6 @@ internal static class ExplainCommand
                 }
             }
 
-            text.Append(ExplainLabels.Text(labels).TrimStart('\n')).Append(labels.Count > 0 ? "\n" : string.Empty);
             await output.WriteAsync(text.ToString().AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 

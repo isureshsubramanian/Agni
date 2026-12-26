@@ -156,8 +156,7 @@ internal sealed partial class FormatPlanner
             case SyntaxKind.File:
                 foreach (SyntaxNode child in node.ChildNodes())
                 {
-                    Flag(child, child.Kind is SyntaxKind.UseLine or SyntaxKind.RefinesLine ? ItemFlags.TopLevelStart | ItemFlags.UseLine
-                        : child.Kind == SyntaxKind.TableLine ? ItemFlags.TopLevelStart | ItemFlags.TableLine : ItemFlags.TopLevelStart);
+                    Flag(child, child.Kind is SyntaxKind.UseLine or SyntaxKind.RefinesLine ? ItemFlags.TopLevelStart | ItemFlags.UseLine : ItemFlags.TopLevelStart);
                 }
 
                 break;
@@ -183,11 +182,8 @@ internal sealed partial class FormatPlanner
                 }
 
                 break;
-            case SyntaxKind.FunctionDeclaration:
-                AnnotateRoute(node);
-                AnnotatePromises(node);
-                break;
             case SyntaxKind.InterfaceMember:
+            case SyntaxKind.FunctionDeclaration:
             case SyntaxKind.WhileStatement:
             case SyntaxKind.ForStatement:
                 AnnotatePromises(node);

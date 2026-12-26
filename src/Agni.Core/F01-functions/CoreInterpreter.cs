@@ -13,10 +13,6 @@ public enum CoreRunOutcome
     PackageCall,
 
     DatabaseCall,
-
-    WebCall,
-
-    FileAccess,
 }
 
 public sealed record CoreRunResult(CoreRunOutcome Outcome, int? ExitCode, string? StopMessage, object? Value, long Steps)

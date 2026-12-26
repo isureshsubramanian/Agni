@@ -1,3 +1,0 @@
-fn day(text: Text) -> Date {
-    return text
-}

@@ -8,7 +8,7 @@ project and check the commands against the database.
 
 ```sh
 sqlite3 shop.db < structure.sql
-agni add Microsoft.Data.Sqlite --version 11.0.1
+agni add Microsoft.Data.Sqlite
 export DATABASE_URL="sqlite:$PWD/shop.db"
 agni database check main.agni
 ```

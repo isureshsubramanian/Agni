@@ -1,7 +1,0 @@
-record Shop {
-    web_port: Int
-}
-
-fn main() {
-    let shop: Shop = read_settings().unwrap()
-}

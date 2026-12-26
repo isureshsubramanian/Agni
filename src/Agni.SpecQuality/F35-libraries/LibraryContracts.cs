@@ -150,7 +150,7 @@ public static class LibraryContracts
             Bound = p.Verdict == Verdict.Bounded ? p.Bound : null,
             Broken = p.Broken,
         })];
-        return new LibraryFunction(function.Name, function.Header, function.Intent, promises, Weakest(promises)) { Labels = function.Labels?.All };
+        return new LibraryFunction(function.Name, function.Header, function.Intent, promises, Weakest(promises));
     }
 
     private static Verdict Weakest(LibraryPromise[] promises) =>

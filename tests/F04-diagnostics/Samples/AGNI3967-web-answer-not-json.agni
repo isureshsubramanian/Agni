@@ -1,7 +1,0 @@
-async fn rate() -> Result<fn(Int) -> Int, CallError> {
-    return await web_get(web"https://rates.example.com/latest")
-}
-
-fn main() {
-    print("hi")
-}

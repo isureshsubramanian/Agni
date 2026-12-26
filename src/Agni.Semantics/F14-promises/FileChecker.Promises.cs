@@ -275,20 +275,8 @@ internal sealed partial class FileChecker
                     ? $"A {noun} cannot call the function value '{value.Name}': Agni cannot see what it does, so it may have side effects."
                     : function == BuiltIns.Print
                     ? $"A {noun} cannot write output with 'print': checking a {noun} must not change what the program does."
-                    : WebLogNames.IsLog(function)
-                    ? $"A {noun} cannot write to the log with 'log': checking a {noun} must not change what the program does."
                     : DatabaseFunctions.Contains(function)
                         ? $"A {noun} cannot use the database: checking a {noun} must not read or change what is saved outside the program."
-                    : ReferenceEquals(function, WebValueFunctions.Now)
-                        ? $"A {noun} cannot read the clock with 'now()': the answer is different at every call, so the {noun} could hold now and fail a moment later. Take the time in a parameter instead."
-                    : SettingsFunctions.Contains(function)
-                        ? $"A {noun} cannot read the machine's settings with 'read_settings()': they differ from machine to machine and may change. Take the settings in a parameter instead."
-                    : WebCallFunctions.Contains(function)
-                        ? $"A {noun} cannot call another site with '{function.Name}': the other site may answer differently every time. Take the answer in a parameter instead."
-                    : WebTestFunctions.Contains(function)
-                        ? $"A {noun} cannot use the test server: '{function.Name}' runs the web program, and checking a {noun} must not change what the program does."
-                    : FileFunctions.Contains(function)
-                        ? $"A {noun} cannot keep or remove files: checking a {noun} must not change what is saved outside the program."
                     : function.Foreign is not null
                         ? $"A {noun} cannot call the .NET method '{function.Name}' through 'foreign', because Agni cannot see whether it has side effects."
                         : effects.TryGetValue(function, out string? reason)
@@ -387,14 +375,7 @@ internal sealed partial class FileChecker
                         ? $"calls '{iface.Name}.{callee.Name}' through an interface, which may have side effects"
                         : callee.ValueOf is { } value ? $"calls the function value '{value.Name}', which may have side effects"
                         : callee == BuiltIns.Print ? "writes output with 'print'"
-                        : WebLogNames.IsLog(callee) ? "writes to the log with 'log'"
                         : DatabaseFunctions.Contains(callee) ? "uses the database"
-                        : ReferenceEquals(callee, WebValueFunctions.Now) ? "reads the clock with 'now()'"
-                        : SettingsFunctions.Contains(callee) ? "reads the machine's settings with 'read_settings()'"
-                        : WebSiteNames.IsServe(callee) ? "starts the web server with 'serve'"
-                        : WebCallFunctions.Contains(callee) ? $"calls another site with '{callee.Name}'"
-                        : WebTestFunctions.Contains(callee) ? $"uses the test server with '{callee.Name}'"
-                        : FileFunctions.Contains(callee) ? $"changes the files folder with '{callee.Name}'"
                         : callee.Foreign is not null ? $"calls the .NET method '{callee.Name}' through 'foreign', which Agni cannot look into"
                         : effects.TryGetValue(callee, out string? inner) ? $"calls '{callee.Name}', which {inner}"
                         : null;

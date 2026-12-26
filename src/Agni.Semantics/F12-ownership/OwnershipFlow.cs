@@ -9,7 +9,6 @@ internal sealed class OwnershipFlow
     private const int MaxLaps = 64;
 
     private readonly IReadOnlyDictionary<SyntaxNode, Symbol> _symbols;
-    private readonly IReadOnlyDictionary<SyntaxNode, AgniType> _types;
     private readonly SourceFile _file;
     private readonly Action<DiagnosticCodeInfo, TextSpan, string, IReadOnlyList<RelatedLocation>?> _report;
     private readonly Stack<LoopExits> _loops = new();
@@ -24,12 +23,10 @@ internal sealed class OwnershipFlow
 
     public OwnershipFlow(
         IReadOnlyDictionary<SyntaxNode, Symbol> symbols,
-        IReadOnlyDictionary<SyntaxNode, AgniType> types,
         SourceFile file,
         Action<DiagnosticCodeInfo, TextSpan, string, IReadOnlyList<RelatedLocation>?> report)
     {
         _symbols = symbols;
-        _types = types;
         _file = file;
         _report = report;
     }
@@ -275,13 +272,10 @@ internal sealed class OwnershipFlow
 
     private FlowState? Try(SyntaxNode expression, FlowState state)
     {
-        SyntaxNode? operand = TreeReader.FirstExpression(expression);
-        FlowState? after = Value(operand, state);
-        if (_transactions.TryPeek(out List<FlowState?>? failures)
-            && operand is not null && _types.TryGetValue(operand, out AgniType? type)
-            && FileChecker.IsTransactionFailure(type) && _symbols.GetValueOrDefault(expression) is not CaseSymbol)
+        FlowState? after = Value(TreeReader.FirstExpression(expression), state);
+        if (_transactions.Count > 0)
         {
-            failures.Add(after?.Copy());
+            _transactions.Peek().Add(after?.Copy());
         }
 
         return after;

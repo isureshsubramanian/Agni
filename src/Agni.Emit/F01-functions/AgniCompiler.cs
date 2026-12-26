@@ -48,8 +48,6 @@ public sealed record CompileOptions
     public Action? Waiting { get; init; }
 
     public string? RuntimeFolder { get; init; }
-
-    public Func<ProgramFiles, CancellationToken, Task>? WriteSidecarAsync { get; init; }
 }
 
 public sealed record LibraryOutput(string AssemblyName, IReadOnlyList<EmbeddedResource> Resources);
@@ -97,12 +95,6 @@ public static class AgniCompiler
         ArgumentException.ThrowIfNullOrWhiteSpace(dotnetRoot);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentException.ThrowIfNullOrWhiteSpace(options.RuntimeLibraryPath);
-        Outcome<IReadOnlyList<string>> web = await WebLibraries.ReferencesAsync(profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
-        if (!web.Succeeded)
-        {
-            return Refused([], web.Problems);
-        }
-
         PackageLibrarySet libraries = options.Libraries ?? PackageLibraries.Current;
 
         SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(fileName, sourceText)), cancellationToken).ConfigureAwait(false);
@@ -136,33 +128,20 @@ public static class AgniCompiler
         PackageLibrarySet libraries, CancellationToken cancellationToken, IReadOnlyList<PackageContractModule>? contracts = null,
         IReadOnlyDictionary<string, string>? sources = null, DatabaseSettings? databaseSettings = null)
     {
-        CheckedProgram program = await LoadWithBindingsAsync(entry, profile, dotnetRoot, libraries, contracts, sources, databaseSettings, cancellationToken).ConfigureAwait(false);
-        RouteRules.Check(program, profile.IsWeb);
-        WebCallRules.Check(program, profile.IsWeb, profile.WebCalls, profile.IsLibrary);
-        FileRouteRules.Check(program, profile.SiteFolder, cancellationToken);
-        WebTestRules.Check(program, profile.IsWeb, profile.WebCalls);
-        return program;
-    }
-
-    private static async Task<CheckedProgram> LoadWithBindingsAsync(SourceFile entry, TargetProfile profile, string dotnetRoot,
-        PackageLibrarySet libraries, IReadOnlyList<PackageContractModule>? contracts,
-        IReadOnlyDictionary<string, string>? sources, DatabaseSettings? databaseSettings, CancellationToken cancellationToken)
-    {
-        CheckedProgram program = await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, contracts: contracts, sources: sources, database: databaseSettings, isWeb: profile.IsWeb).ConfigureAwait(false);
+        CheckedProgram program = await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, contracts: contracts, sources: sources, database: databaseSettings).ConfigureAwait(false);
         if (!program.Files.Values.Any(file => ForeignCheck.HasBindings(file.Tree)))
         {
             return program;
         }
 
         Outcome<string> folder = await ReferencePack.LocateAsync(profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
-        Outcome<IReadOnlyList<string>> web = await WebLibraries.ReferencesAsync(profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
-        if (!folder.Succeeded || !web.Succeeded)
+        if (!folder.Succeeded)
         {
             return program;
         }
 
-        using ReferenceSet references = await PackageLibraries.OpenReferencesAsync(folder.Value, libraries, web.Value, cancellationToken).ConfigureAwait(false);
-        return await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, references, contracts, sources, databaseSettings, profile.IsWeb).ConfigureAwait(false);
+        using ReferenceSet references = await PackageLibraries.OpenReferencesAsync(folder.Value, libraries, cancellationToken).ConfigureAwait(false);
+        return await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, references, contracts, sources, databaseSettings).ConfigureAwait(false);
     }
 
     public static async Task<IReadOnlyList<string>> CheckLibraryLinksAsync(
@@ -318,20 +297,8 @@ public static class AgniCompiler
                 await OutputFiles.CopyRuntimeAsync(runtimeLibraryPath, Path.Combine(staging, RuntimeLibraryName), cancellationToken).ConfigureAwait(false);
             }
 
-            await WebLibraries.CopyAsync(profile, staging, cancellationToken).ConfigureAwait(false);
-            if (await StaticFileCopies.WriteAsync(program, staging, staged.ProgramPath, cancellationToken).ConfigureAwait(false) is { } changed)
-            {
-                return Refused(diagnostics, [changed]);
-            }
-
             await PackageLibraries.CopyRuntimeAsync(publicationFolder, staging, staged.ProgramPath, profile, libraries, cancellationToken).ConfigureAwait(false);
-            if (options.WriteSidecarAsync is { } writeSidecar)
-            {
-                await writeSidecar(staged, cancellationToken).ConfigureAwait(false);
-            }
-
             OutputFiles.Commit(staging, publicationFolder, libraries.PortableRuntime.Count == 0 ? PackageRuntime.ManifestName(staged.ProgramPath) : null);
-            StaticFileCopies.RemoveOld(program, publicationFolder, staged.ProgramPath);
             var files = new ProgramFiles(
                 Path.Combine(outputFolder, Path.GetFileName(staged.ProgramPath)),
                 Path.Combine(outputFolder, Path.GetFileName(staged.PdbPath)),

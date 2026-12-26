@@ -1,9 +1,0 @@
-// Counts the items.
-get "/items" access public
-async fn count_items(db: Database) -> Int {
-    return 3
-}
-
-async fn main() {
-    await serve()
-}

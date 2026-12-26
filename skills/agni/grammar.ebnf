@@ -1,7 +1,6 @@
 (* The Agni grammar: exactly what the Agni 1.0 compiler accepts.
 
    Agni today has functions, tests, foreign bindings to .NET methods and objects, the types Int, Float, Bool, Text and Byte,
-   the checked values Secret, Email, Date, Moment, FilePath, HeaderValue, SitePath and WebAddress,
    let / var, if / else, while, for over a range, assert and print, and records, choices and match,
    and changing data safely with mut, owned and frozen, and absent values and failures as values:
    T?, Some / None, Result<T, E>, Ok / Err, ? and .unwrap(), waiting with async and await,
@@ -16,7 +15,6 @@
    a for loop or .to_list().
    A database is used with open_database(), sql"..." commands and await transaction db { ... }.
    JSON is read with from_json(text) and written with to_json(value).
-   Other sites are called with web_get, web_post, web_put and web_delete on a web"https://..." address.
    Everything else in the language is designed but not built yet; see the list at the end.
 
    How to read this file
@@ -65,18 +63,15 @@
      invariant, and forbids decreases and changing the source variable within the loop. A sequence can
      be read by for or .to_list(), with no arguments to .to_list(). Equality, printing, interpolation,
      forall and exists do not work on sequences;
-     every type name is Int, Float, Bool, Text, Byte, ForeignError, Secret, Email, Date, Moment, FilePath,
-     HeaderValue, SitePath, WebAddress (each unless the file declares its own type of that name), a record, choice or range type of the file,
+     every type name is Int, Float, Bool, Text, Byte, ForeignError, a record, choice or range type of the file,
      an interface, or a declared type parameter; List and Seq take one type in < > and Map two; generic records and choices take their declared type arguments; a map key is
      Int, Text, Byte or Bool; all items of a list, and all keys and all values of a map, have one type, and an
      empty [] or [:] stands where its type is written; a generic function learns each type parameter from its
      arguments; a list index is an Int; a list or map changes only through mut xs.push(item) and mut m.set(k, v);
      a >> that closes two type argument lists counts as two >;
      a value that may be absent (T?) or may be a failure (Result) is handled with match, ? or .unwrap()
-     before it is used, and a Result is never left unused; .or_err(problem) on T? returns a Result;
-     ? passes on an absence or failure the function can return, including failures converted by from;
-     within a transaction it can also pass a DbError to the result of the transaction;
-     None, Ok and Err are written where their type is known;
+     before it is used, and a Result is never left unused; ? is written only where the function gives
+     back the same kind of T? or Result; None, Ok and Err are written where their type is known;
      Nothing is written only inside Result<Nothing, E>, and its Ok is written Ok(); a match handles
      every case, and no arm is hidden by the arms above it; a pattern text has no {inserted values};
      a record or case value gives every field by name, in the declared order; a program has exactly one main, written
@@ -131,7 +126,7 @@
 
 (* ---------- Tokens: characters ---------- *)
 
-TOKEN          = SQL | WEB | RESERVED | SETTER_NAME | NAME | TYPENAME | FLOAT | INT | TEXT | SYMBOL | "_" ;
+TOKEN          = SQL | RESERVED | SETTER_NAME | NAME | TYPENAME | FLOAT | INT | TEXT | SYMBOL | "_" ;
 
 SPACE          = " " | ? tab ? ;
 LINE_BREAK     = ? carriage return ? ? line feed ? | ? line feed ? | ? carriage return ? ;
@@ -188,10 +183,6 @@ INSERT         = "{" ? expr ? "}" ;
 SQL            = 'sql"' { SQL_CHARACTER | ESCAPE } '"' ;
 SQL_CHARACTER  = ? any character ? - ( '"' | "\" | "{" | "}" | LINE_BREAK ) ;
 
-(* An address of another site: web right in front of the quote. It is written like a TEXT, and its
-   {inserted values} stand only in a piece of the path or a query value. web on its own is a NAME. *)
-WEB            = 'web"' { TEXT_CHARACTER | ESCAPE | INSERT } '"' ;
-
 SYMBOL         = "->" | "=>" | "==" | "!=" | "<=" | ">=" | "<<" | ">>" | ".."
                | "+=" | "-=" | "*=" | "/=" | "%="
                | "+" | "-" | "*" | "/" | "%" | "<" | ">" | "=" | "&" | "|" | "^" | "~"
@@ -209,56 +200,13 @@ GOES_ON_BEFORE = "else" | "{" | "." | "requires" | "ensures" | "invariant" | "de
 file          = [ refines_line NL ] { use_line NL } { item NL } ;
 refines_line  = "refines" NAME ;
 use_line      = "use" ( NAME | "package" TEXT ) ;  (* A package name is plain text without interpolation. *)
-item          = function | lemma | test | foreign | record | choice | range_type | keeper | interface_decl | table_line | static_line | accounts_line ;
-
-(* static "site" at "/app" access public serves the files of the folder site beside agni.toml at
-   /app, from the list made when the program is built. It stands at the start of a line at the top
-   level of a program whose agni.toml has [web]. The folder is pieces of A .. Z, a .. z, 0 .. 9,
-   - _ . ~ split by /; the address is fixed words only. static and at are ordinary NAMEs everywhere
-   else. *)
-static_line   = "static" TEXT "at" TEXT "access" callers ;
-
-(* owned "orders.customer_id" says that a row of orders belongs to the person whose number is in
-   customer_id; shared "item" says that every caller of a route reaches every row of item. A row of
-   a through table belongs to the owner of its parent row: owned "order_line.order_id" through
-   "orders.id". After also, read or change names roles that reach every row. The line stands at the
-   start of a line at the top level of a file of a program whose agni.toml has [web]; each table a
-   route reaches has exactly one. shared, also, through, read and change are ordinary NAMEs
-   everywhere else; owned is a word of its own, as it is for parameters. Names are ASCII letters,
-   digits and _, without a schema. In sql"..." $owner is the person who is asking. *)
-table_line    = "owned" TEXT ( "through" TEXT | [ "also" "read" roles ] [ "also" "change" roles ] ) | "shared" TEXT ;
-roles         = TYPENAME { "," TYPENAME } ;
-
-(* accounts access Manager sign_up invited switches on signing in for a program whose agni.toml has
-   [web]: at most one, at the start of a line at the top level of a file. Manager is the role of the
-   route lines that invites people and gives roles; sign_up open lets everybody make an account.
-   needs device is not available yet. on account_message stands directly above the one async
-   function that sends the account messages. accounts, sign_up, invited, open, on and
-   account_message are ordinary NAMEs everywhere else. *)
-accounts_line = "accounts" "access" TYPENAME "sign_up" ( "invited" | "open" ) [ "needs" need { "," need } ] ;
+item          = function | lemma | test | foreign | record | choice | range_type | keeper | interface_decl ;
 
 (* type Quantity = Int where value >= 1 and value <= 1000 gives a kind of value its rule once.
    Quantity.from(n) gives Ok(n) when n keeps the rule and Err(message) when it does not. *)
 range_type    = [ "pub" ] "type" TYPENAME "=" ( "Int" | "Float" | "Text" | "Byte" | qualified_type ) "where" expr ;
 
-function      = [ route_line NL | "on" "account_message" NL ] [ "pub" ] [ "async" ] "fn" NAME [ type_params ] "(" [ parameters ] ")" [ "->" type ] { promise } [ decreases ] block ;
-
-(* get "/items/{id}" access public stands on the line directly above a function of a program whose
-   agni.toml has [web], below its intent comment; the function then answers the route and counts as
-   pub. get, post, put, delete, access, needs, public, signed_in, key, fresh, device, form and
-   header are ordinary NAMEs everywhere else. The address is plain text without escapes: "/", or
-   pieces after "/" that are a fixed word (a .. z, 0 .. 9, - _ . ~, not . or ..) or one {name},
-   then optionally ?name={name} pairs joined by &. Not below /account or /health. A role is a case
-   without fields of one choice; a key is a case of another. signed_in and a role do not stand
-   together. needs only where every caller is
-   signed in. with sets body: (bytes, at most 104_857_600, else 1_048_576), seconds: (at most 300,
-   else 30), rows: (at most 1000, else 50) and per_minute: (at most 6000, else 300), each once. *)
-route_line    = ( "get" | "post" | "put" | "delete" ) TEXT "access" callers [ "needs" need { "," need } ]
-                [ "with" route_limit { "," route_limit } ] ;
-callers       = "public" | caller { "or" caller } ;
-caller        = "signed_in" | TYPENAME | "key" TYPENAME ;
-need          = "fresh" | "device" ;
-route_limit   = ( "body" | "seconds" | "rows" | "per_minute" ) ":" INT ;
+function      = [ "pub" ] [ "async" ] "fn" NAME [ type_params ] "(" [ parameters ] ")" [ "->" type ] { promise } [ decreases ] block ;
 type_params   = "<" type_param { "," type_param } [ "," ] ">" ;
 type_param    = TYPENAME [ ":" limit ] ;
 limit         = TYPENAME ;
@@ -284,12 +232,7 @@ promise       = ( "requires" | "ensures" ) expr ;
 loop_promise  = "invariant" expr | decreases ;
 decreases     = "decreases" expr ;
 parameters    = parameter { "," parameter } [ "," ] ;
-parameter     = [ "mut" | "owned" ] NAME ":" type [ source_mark ] ;
-
-(* Only on a route function: a record marked form is the body sent as a form; header "Name" takes
-   the value from that request header. A {name} of the address fills the parameter of that name,
-   an unmarked record is the body as JSON, and Database is handed over by the framework. *)
-source_mark   = "form" | "header" TEXT ;
+parameter     = [ "mut" | "owned" ] NAME ":" type ;
 type          = ( "Result" "<" type "," type ">" | "List" "<" type ">" | "Map" "<" type "," type ">"
                 | "Set" "<" type ">" | "Seq" "<" type ">" | fn_type | qualified_type [ "<" type { "," type } [ "," ] ">" ] ) [ "?" ] ;
 
@@ -340,11 +283,7 @@ keeper_next   = NL keeper_member | keeper_rule ;
 keeper_member = "var" NAME ":" type | keeper_rule | function | mut_function ;
 keeper_rule   = "invariant" expr ;
 choice        = [ "pub" ] "choice" TYPENAME [ type_params ] "{" [ case { separator case } [ separator ] ] "}" ;
-case          = TYPENAME [ "(" field { "," field } [ "," ] ")" ] ( json_name failure_marks | failure_marks [ json_name ] ) ;
-failure_marks = [ "from" type ] [ "status" INT TEXT ] ;
-(* from and status are contextual names. A from case has exactly one field of the indicated type.
-   Statuses require [web] and must cover every case. The code is three decimal digits from 400 to
-   599 except 401 and 403. Its text has 1 to 200 characters, no line breaks and no inserted values. *)
+case          = TYPENAME [ "(" field { "," field } [ "," ] ")" ] [ json_name ] ;
 separator     = "," | NL ;
 
 block         = "{" [ statement { NL statement } [ NL ] ] "}" ;
@@ -403,14 +342,9 @@ access        = "." ( NAME | TYPENAME ) [ "(" [ arguments ] ")" ] ;
 (* await waits for the call right after it; a ? after the call applies to the waited value:
    await read(path)? is (await read(path))? . *)
 awaited       = "await" ( primary | transaction ) { access } { "?" { access } } ;
-primary       = INT | FLOAT | TEXT | SQL | WEB | "true" | "false" | link | call | NAME | TYPENAME | "(" expr ")" | if | match
+primary       = INT | FLOAT | TEXT | SQL | "true" | "false" | call | NAME | TYPENAME | "(" expr ")" | if | match
               | map | list | "result" | "old" "(" expr ")" | "value" | fn_value | quantifier
               | parallel | parallel_for | with ;
-
-(* link get_item(id: 5) is the SitePath of a route function, with each value of its address named;
-   link "/app/thanks.html" is the SitePath of a file that a static line serves. link is an ordinary
-   NAME everywhere else. *)
-link          = "link" ( TEXT | NAME [ "." NAME ] "(" [ arguments ] ")" ) ;
 
 (* await transaction db { ... }? saves every change of its block together, or none of them. db is a
    local or a parameter of type Database. transaction is not reserved: elsewhere it is a NAME. *)

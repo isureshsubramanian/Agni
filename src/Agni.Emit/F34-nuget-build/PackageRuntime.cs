@@ -24,24 +24,16 @@ internal static class PackageRuntime
             app += ".0";
         }
         string target = ".NETCoreApp,Version=v" + profile.Major.ToString(CultureInfo.InvariantCulture) + ".0";
-        var own = new Dictionary<string, object>(StringComparer.Ordinal)
-        {
-            [library] = new { },
-            [AgniCompiler.RuntimeLibraryName] = new { },
-        };
-        if (profile.IsWeb)
-        {
-            own.Add(WebLibraries.LibraryName, new { });
-        }
-
-        if (File.Exists(Path.Combine(folder, WebLibraries.TestLibraryName)))
-        {
-            own.Add(WebLibraries.TestLibraryName, new { });
-        }
-
         var entries = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
         {
-            [app] = new { runtime = own },
+            [app] = new
+            {
+                runtime = new Dictionary<string, object>(StringComparer.Ordinal)
+                {
+                    [library] = new { },
+                    [AgniCompiler.RuntimeLibraryName] = new { },
+                },
+            },
         };
         var libraries = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
         {

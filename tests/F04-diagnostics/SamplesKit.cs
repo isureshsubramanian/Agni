@@ -291,128 +291,6 @@ internal static class SamplesKit
         ["AGNI3803"] = (2, 16, "as"),
         ["AGNI3804"] = (2, 34, "0"),
         ["AGNI3805"] = (2, 12, "JsonError"),
-        ["AGNI3820"] = (2, 13, "password"),
-        ["AGNI3821"] = (2, 14, "=="),
-        ["AGNI3822"] = (1, 20, "Secret"),
-        ["AGNI3823"] = (2, 18, "unwrap"),
-        ["AGNI3824"] = (2, 20, "test_secret"),
-        ["AGNI3825"] = (6, 12, "first"),
-        ["AGNI3826"] = (2, 12, "\"2027-02-29\""),
-        ["AGNI3827"] = (2, 12, "text"),
-        ["AGNI3863"] = (1, 7, "\"orders\""),
-        ["AGNI3864"] = (1, 1, "shared"),
-        ["AGNI3865"] = (2, 1, "shared \"Orders\""),
-        ["AGNI3866"] = (9, 1, "owned \"orders.customer_id\" also read StockFeed"),
-        ["AGNI3867"] = (8, 60, "sql\"select name from item\""),
-        ["AGNI3868"] = (8, 110, "$owner"),
-        ["AGNI3869"] = (10, 110, "$owner"),
-        ["AGNI3870"] = (10, 60, "sql\"select name from item\""),
-        ["AGNI3871"] = (5, 1, "owned \"orders.buyer_id\""),
-        ["AGNI3872"] = (11, 105, "wanted"),
-        ["AGNI3880"] = (2, 1, "get \"/hello\" access public"),
-        ["AGNI3881"] = (2, 47, "needs fresh"),
-        ["AGNI3882"] = (2, 5, "\"/items/\""),
-        ["AGNI3883"] = (2, 5, "\"/health/deep\""),
-        ["AGNI3884"] = (6, 22, "public"),
-        ["AGNI3885"] = (2, 29, "needs fresh"),
-        ["AGNI3886"] = (2, 39, "5000"),
-        ["AGNI3887"] = (2, 5, "\"/items/{id}\""),
-        ["AGNI3888"] = (3, 10, "count"),
-        ["AGNI3889"] = (3, 9, "id"),
-        ["AGNI3890"] = (7, 9, "filter"),
-        ["AGNI3891"] = (3, 4, "item"),
-        ["AGNI3892"] = (8, 1, "get \"/items/{name}\" access public"),
-        ["AGNI3893"] = (2, 1, "get"),
-        ["AGNI3894"] = (5, 26, "form"),
-        ["AGNI3895"] = (2, 1, "get \"/hello\" access public"),
-        ["AGNI3896"] = (null, null, null),
-        ["AGNI3897"] = (4, 5, "print"),
-        ["AGNI3898"] = (2, 5, "log"),
-        ["AGNI3899"] = (7, 31, "order"),
-        ["AGNI3900"] = (1, 27, "Text"),
-        ["AGNI3901"] = (1, 74, "Text"),
-        ["AGNI3902"] = (1, 45, "Problem"),
-        ["AGNI3903"] = (1, 23, "status"),
-        ["AGNI3904"] = (1, 30, "403"),
-        ["AGNI3905"] = (1, 34, "\"\""),
-        ["AGNI3906"] = (1, 42, "Unknown"),
-        ["AGNI3920"] = (2, 17, "read_settings"),
-        ["AGNI3921"] = (6, 22, "read_settings"),
-        ["AGNI3922"] = (6, 22, "read_settings"),
-        ["AGNI3923"] = (7, 22, "read_settings"),
-        ["AGNI3924"] = (6, 22, "read_settings"),
-        ["AGNI3925"] = (2, 16, "SettingsError"),
-        ["AGNI3926"] = (6, 35, "(\"shop\")"),
-        ["AGNI3927"] = (10, 22, "read_settings"),
-        ["AGNI3930"] = (2, 11, "serve"),
-        ["AGNI3931"] = (3, 11, "serve"),
-        ["AGNI3932"] = (3, 11, "serve"),
-        ["AGNI3933"] = (2, 11, "serve(5)"),
-        ["AGNI3934"] = (3, 22, "db"),
-        ["AGNI3935"] = (7, 26, "Item?"),
-        ["AGNI3936"] = (11, 26, "Result<Item, Trouble>"),
-        ["AGNI3937"] = (3, 9, "\"Order {id} saved\""),
-        ["AGNI3938"] = (8, 30, "person.name"),
-        ["AGNI3939"] = (3, 25, "personal"),
-        ["AGNI3940"] = (25, 21, "Calm"),
-        ["AGNI3950"] = (21, 22, "User"),
-        ["AGNI3960"] = (6, 26, "web\"http://rates.example.com/latest\""),
-        ["AGNI3961"] = (6, 39, "country"),
-        ["AGNI3962"] = (6, 68, "key"),
-        ["AGNI3963"] = (6, 26, "web\"https://prices.example.com/latest\""),
-        ["AGNI3964"] = (6, 26, "web\"https://rates.example.com/latest\""),
-        ["AGNI3965"] = (7, 26, "address"),
-        ["AGNI3966"] = (6, 73, "key"),
-        ["AGNI3967"] = (2, 18, "web_get"),
-        ["AGNI3968"] = (3, 26, "web_delete"),
-        ["AGNI3969"] = (10, 1, "get \"/start\" access public"),
-        ["AGNI3970"] = (6, 35, "web_get"),
-        ["AGNI3971"] = (3, 9, "web\"https://rates.example.com/latest\""),
-        ["AGNI3972"] = (6, 24, "web_get"),
-        ["AGNI3980"] = (6, 63, "sql\"select id from agni_sessions\""),
-        ["AGNI3981"] = (1, 1, "shared \"item\""),
-        ["AGNI3990"] = (6, 33, "maybe"),
-        ["AGNI3991"] = (6, 1, "accounts"),
-        ["AGNI3992"] = (7, 1, "accounts access Manager sign_up open"),
-        ["AGNI3993"] = (10, 1, "accounts access StockFeed sign_up invited"),
-        ["AGNI3994"] = (7, 1, "get \"/members\" access Member"),
-        ["AGNI3995"] = (19, 11, "serve"),
-        ["AGNI3996"] = (6, 47, "device"),
-        ["AGNI3997"] = (20, 10, "user"),
-        ["AGNI3998"] = (6, 1, "accounts access Manager sign_up invited"),
-        ["AGNI3999"] = (13, 1, "on account_message"),
-        ["AGNI4000"] = (6, 17, "total()"),
-        ["AGNI4001"] = (8, 17, "get_item()"),
-        ["AGNI4002"] = (4, 12, "link \"/app/gone.html\""),
-        ["AGNI4003"] = (4, 25, "\"/thanks\""),
-        ["AGNI4004"] = (1, 8, "\"../site\""),
-        ["AGNI4005"] = (1, 1, "static \"site\" at \"/app\" access signed_in"),
-        ["AGNI4006"] = (1, 1, "static \"site\" at \"/app\" access signed_in"),
-        ["AGNI4007"] = (1, 1, "static \"site\" at \"/app\" access signed_in"),
-        ["AGNI4008"] = (1, 1, "static"),
-        ["AGNI4009"] = (3, 9, "photo"),
-        ["AGNI4010"] = (2, 17, "Files"),
-        ["AGNI4011"] = (8, 27, "keep"),
-        ["AGNI4012"] = (12, 28, "keep"),
-        ["AGNI4030"] = (2, 33, "rows: 20"),
-        ["AGNI4031"] = (8, 12, "PageRequest"),
-        ["AGNI4032"] = (2, 5, "\"/items?after={after}\""),
-        ["AGNI4033"] = (4, 17, "size"),
-        ["AGNI4050"] = (2, 22, "test_server"),
-        ["AGNI4051"] = (8, 22, "test_server"),
-        ["AGNI4052"] = (8, 34, "3"),
-        ["AGNI4053"] = (9, 30, "(\"ann@example.com\")"),
-        ["AGNI4054"] = (25, 47, "device"),
-        ["AGNI4055"] = (25, 54, "Staff"),
-        ["AGNI4056"] = (9, 28, "\"ann@example.com\""),
-        ["AGNI4057"] = (9, 45, "\"/numbers/1\""),
-        ["AGNI4058"] = (9, 71, "3"),
-        ["AGNI4059"] = (9, 18, "\"https://rates.example.com\""),
-        ["AGNI4060"] = (10, 50, "send"),
-        ["AGNI4061"] = (10, 24, "read"),
-        ["AGNI4062"] = (8, 15, "Visitor"),
-        ["AGNI4070"] = (29, 35, "StockFeed"),
-        ["AGNI4071"] = (13, 36, "StockFeed"),
     };
 
     public static readonly IReadOnlyDictionary<string, string[]> EditArguments = new Dictionary<string, string[]>(StringComparer.Ordinal)
@@ -450,11 +328,11 @@ internal static class SamplesKit
 
     public static readonly string[] ProducedOnlyWithAModel = ["AGNI3651", "AGNI3652", "AGNI3653", "AGNI3654", "AGNI3655", "AGNI3656", "AGNI3657", "AGNI3658"];
 
-    public static readonly string[] NoteCodes = ["AGNI2903", "AGNI3048", "AGNI3049", "AGNI3184", "AGNI3717", "AGNI3718", "AGNI4006"];
+    public static readonly string[] NoteCodes = ["AGNI2903", "AGNI3048", "AGNI3049", "AGNI3184", "AGNI3717", "AGNI3718"];
 
     public static readonly string[] ProjectFileCodes =
         ["AGNI3600", "AGNI3601", "AGNI3602", "AGNI3603", "AGNI3604", "AGNI3605", "AGNI3606", "AGNI3607", "AGNI3608", "AGNI3609", "AGNI3676",
-        "AGNI3764", "AGNI3765", "AGNI3766", "AGNI3767", "AGNI3768", "AGNI3769", "AGNI3780", "AGNI3781", "AGNI3782"];
+        "AGNI3764", "AGNI3765", "AGNI3766", "AGNI3767", "AGNI3768", "AGNI3769"];
 
     public static bool IsUsageCode(string code) => code == "AGNI3640" || ExplainSubjects.ContainsKey(code) || AssistTasks.ContainsKey(code) || (BuildArguments.ContainsKey(code) && !BuildDiagnosticCodes.Contains(code, StringComparer.Ordinal))
         || ProjectFileCodes.Contains(code, StringComparer.Ordinal);
@@ -485,16 +363,6 @@ internal static class SamplesKit
                 await moduleKit.WriteAsync(Path.GetFileName(dependency), content, cancellationToken).ConfigureAwait(false);
             }
 
-            foreach (string folder in Directory.EnumerateDirectories(dependencies))
-            {
-                foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
-                {
-                    string target = Path.Combine(moduleKit.Folder, Path.GetRelativePath(dependencies, file));
-                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                    await File.WriteAllBytesAsync(target, await File.ReadAllBytesAsync(file, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
-                }
-            }
-
             string projectFile = Path.Combine(dependencies, "agni.toml");
             if (File.Exists(projectFile))
             {
@@ -517,7 +385,6 @@ internal static class SamplesKit
             }
 
             string[] command = CodeOf(sampleName) == "AGNI3740" ? ["database", "check", sampleName, .. options]
-                : CodeOf(sampleName) == "AGNI3896" ? ["contracts", sampleName, "--approve", .. options]
                 : BuildArguments.TryGetValue(CodeOf(sampleName), out string[]? build) ? ["build", sampleName, .. build, .. options] : ["check", sampleName, .. options];
             ProcessResult result = await moduleKit.AgniAsync(cancellationToken, command).ConfigureAwait(false);
             string prefix = JsonEncodedText.Encode(moduleKit.Folder + Path.DirectorySeparatorChar).ToString();

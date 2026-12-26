@@ -1,1 +1,0 @@
-{"command":"check","ok":false,"status":"usage-error","exitCode":2,"formatVersion":1,"diagnostics":[],"problems":["AGNI3782: agni.toml:2:15: Write other_sites as a comma-separated list of HTTPS sites, such as https://example.com, without credentials, paths, queries or fragments."]}

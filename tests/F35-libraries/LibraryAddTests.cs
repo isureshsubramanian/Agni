@@ -1,7 +1,6 @@
 using System.IO.Compression;
 using System.Text;
 using Agni.TestRunner;
-using Agni.Tests.NugetBuild;
 using Agni.Tests.Tooling;
 
 namespace Agni.Tests.Libraries;
@@ -38,17 +37,8 @@ internal static class LibraryAddTests
         const string original = "\uFEFF# café\r\nname = \"shop\"\r\n";
         string project = await kit.WriteAsync("agni.toml", original, cancellationToken).ConfigureAwait(false);
         string lockPath = Path.Combine(kit.Folder, "agni.lock");
-        ProcessResult redirected = await kit.AgniAsync(cancellationToken, "add", Package, "--version", "1.0.0").ConfigureAwait(false);
-        Check.Equal(2, redirected.ExitCode, "without a terminal nothing is approved");
-        Check.Contains("requires a terminal", redirected.Error);
-        Check.True(!File.Exists(lockPath), "a refused add writes nothing");
-        if (!TerminalRun.Available)
-        {
-            return;
-        }
-
-        ProcessResult added = await TerminalRun.AgniAsync(child, ["add", Package, "--version", "1.0.0"], cancellationToken).ConfigureAwait(false);
-        Check.Contains("\"urgent\": {", await File.ReadAllTextAsync(Path.Combine(kit.Folder, "agni.packages.json"), cancellationToken).ConfigureAwait(false));
+        ProcessResult added = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [Tooling.Agni.Program, "add", Package, "--version", "1.0.0"],
+            child, CliKit.NoModelEnvironment, cancellationToken).ConfigureAwait(false);
         Check.Equal(0, added.ExitCode, added.Error);
         string wanted = original + "[packages]\r\n" + Package + " = \"1.0.0\"\r\n";
         Check.True((await File.ReadAllBytesAsync(project, cancellationToken).ConfigureAwait(false)).AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(wanted)),
@@ -57,7 +47,7 @@ internal static class LibraryAddTests
 
         string formatted = original + "  [ packages ] \r\n# local dependencies\r\n  " + Package + "\t=  \"1.0.0\" \r\n# end";
         await kit.WriteAsync("agni.toml", formatted, cancellationToken).ConfigureAwait(false);
-        ProcessResult updated = await TerminalRun.AgniAsync(kit.Folder, ["add", Package.ToLowerInvariant()], cancellationToken).ConfigureAwait(false);
+        ProcessResult updated = await kit.AgniAsync(cancellationToken, "add", Package.ToLowerInvariant()).ConfigureAwait(false);
         Check.Equal(0, updated.ExitCode, updated.Error);
         Check.True((await File.ReadAllBytesAsync(project, cancellationToken).ConfigureAwait(false)).AsSpan().SequenceEqual(
             Encoding.UTF8.GetBytes(formatted.Replace("1.0.0", "2.0.0", StringComparison.Ordinal))),
@@ -69,21 +59,16 @@ internal static class LibraryAddTests
 
     private static async Task AlreadyThereAsync(CancellationToken cancellationToken)
     {
-        if (!TerminalRun.Available)
-        {
-            return;
-        }
-
         using CliKit kit = CliKit.Open("l4-present");
         await ConfigureSourceAsync(kit, cancellationToken).ConfigureAwait(false);
         string project = await kit.WriteAsync("agni.toml", "name = \"shop\"\n", cancellationToken).ConfigureAwait(false);
         string lockPath = Path.Combine(kit.Folder, "agni.lock");
-        ProcessResult first = await TerminalRun.AgniAsync(kit.Folder, ["add", Package], cancellationToken).ConfigureAwait(false);
+        ProcessResult first = await kit.AgniAsync(cancellationToken, "add", Package).ConfigureAwait(false);
         Check.Equal(0, first.ExitCode, first.Error);
         string before = await File.ReadAllTextAsync(project, cancellationToken).ConfigureAwait(false);
         string locked = await File.ReadAllTextAsync(lockPath, cancellationToken).ConfigureAwait(false);
 
-        ProcessResult repeated = await TerminalRun.AgniAsync(kit.Folder, ["add", Package.ToLowerInvariant(), "--version", "2.0.0"], cancellationToken).ConfigureAwait(false);
+        ProcessResult repeated = await kit.AgniAsync(cancellationToken, "add", Package.ToLowerInvariant(), "--version", "2.0.0").ConfigureAwait(false);
         Check.Equal(0, repeated.ExitCode, repeated.Error);
         Check.Contains("already listed", repeated.Output);
         Check.Equal(before, await File.ReadAllTextAsync(project, cancellationToken).ConfigureAwait(false), "project is unchanged");
@@ -92,23 +77,18 @@ internal static class LibraryAddTests
 
     private static async Task NotFoundAsync(CancellationToken cancellationToken)
     {
-        if (!TerminalRun.Available)
-        {
-            return;
-        }
-
         using CliKit kit = CliKit.Open("l4-missing");
         await ConfigureSourceAsync(kit, cancellationToken).ConfigureAwait(false);
         string project = await kit.WriteAsync("agni.toml", "name = \"shop\"\n", cancellationToken).ConfigureAwait(false);
         string lockPath = Path.Combine(kit.Folder, "agni.lock");
-        ProcessResult first = await TerminalRun.AgniAsync(kit.Folder, ["add", Package, "--version", "1.0.0"], cancellationToken).ConfigureAwait(false);
+        ProcessResult first = await kit.AgniAsync(cancellationToken, "add", Package, "--version", "1.0.0").ConfigureAwait(false);
         Check.Equal(0, first.ExitCode, first.Error);
         string before = await File.ReadAllTextAsync(project, cancellationToken).ConfigureAwait(false);
         string locked = await File.ReadAllTextAsync(lockPath, cancellationToken).ConfigureAwait(false);
 
         foreach (string[] args in new[] { new[] { Package, "--version", "9.0.0" }, ["Agni.AddFixture.Missing"] })
         {
-            ProcessResult refused = await TerminalRun.AgniAsync(kit.Folder, ["add", .. args], cancellationToken).ConfigureAwait(false);
+            ProcessResult refused = await kit.AgniAsync(cancellationToken, ["add", .. args]).ConfigureAwait(false);
             Check.Equal(2, refused.ExitCode, refused.Error);
             Check.Contains("AGNI3672", refused.Error);
             Check.Equal(before, await File.ReadAllTextAsync(project, cancellationToken).ConfigureAwait(false), "project is unchanged");
@@ -133,6 +113,5 @@ internal static class LibraryAddTests
               <auditSources><clear /><add key="local" value="source" /></auditSources>
             </configuration>
             """, cancellationToken).ConfigureAwait(false);
-        await PackageApprovals.SaveVulnerabilityAnswerAsync(kit.Folder, cancellationToken).ConfigureAwait(false);
     }
 }

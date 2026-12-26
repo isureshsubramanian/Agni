@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using Agni.Runtime;
@@ -27,7 +26,7 @@ internal static class ProgramRunner
         CancellationToken cancellationToken) =>
         RunAsync(dotnet, programPath, arguments, environment, output, error, false, cancellationToken);
 
-    public static Task<int> RunAsync(
+    public static async Task<int> RunAsync(
         string dotnet,
         string programPath,
         IReadOnlyList<string> arguments,
@@ -35,27 +34,6 @@ internal static class ProgramRunner
         TextWriter output,
         TextWriter error,
         bool closeInput,
-        CancellationToken cancellationToken) =>
-        RunAsync(dotnet, programPath, arguments, environment, output, error, closeInput, TimeSpan.Zero, cancellationToken);
-
-    public static Task<int> RunLettingEndAsync(
-        string dotnet,
-        string programPath,
-        TextWriter output,
-        TextWriter error,
-        TimeSpan letEnd,
-        CancellationToken cancellationToken) =>
-        RunAsync(dotnet, programPath, [], new Dictionary<string, string>(StringComparer.Ordinal), output, error, false, letEnd, cancellationToken);
-
-    private static async Task<int> RunAsync(
-        string dotnet,
-        string programPath,
-        IReadOnlyList<string> arguments,
-        IReadOnlyDictionary<string, string> environment,
-        TextWriter output,
-        TextWriter error,
-        bool closeInput,
-        TimeSpan letEnd,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(environment);
@@ -66,7 +44,7 @@ internal static class ProgramRunner
             RedirectStandardError = true,
             RedirectStandardInput = closeInput,
             UseShellExecute = false,
-            CreateNoWindow = letEnd == TimeSpan.Zero || !OperatingSystem.IsWindows(),
+            CreateNoWindow = true,
             WorkingDirectory = Environment.CurrentDirectory,
             StandardOutputEncoding = direct ? null : new UTF8Encoding(false),
             StandardErrorEncoding = new UTF8Encoding(false),
@@ -101,21 +79,8 @@ internal static class ProgramRunner
 
         void StopOnExit(object? sender, EventArgs e) => Stop(process);
         AppDomain.CurrentDomain.ProcessExit += StopOnExit;
-        using var asked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        void Terminate(PosixSignalContext context)
-        {
-            if (letEnd == TimeSpan.Zero)
-            {
-                Stop(process);
-                return;
-            }
-
-            context.Cancel = true;
-            asked.Cancel();
-        }
-
         using PosixSignalRegistration? onTerminate = OperatingSystem.IsWindows() ? null
-            : PosixSignalRegistration.Create(PosixSignal.SIGTERM, Terminate);
+            : PosixSignalRegistration.Create(PosixSignal.SIGTERM, _ => Stop(process));
         using PosixSignalRegistration? onHangUp = OperatingSystem.IsWindows() ? null
             : PosixSignalRegistration.Create(PosixSignal.SIGHUP, _ => Stop(process));
         try
@@ -124,16 +89,10 @@ internal static class ProgramRunner
             Task pumpError = PumpAsync(process.StandardError, error, CancellationToken.None);
             try
             {
-                await process.WaitForExitAsync(asked.Token).ConfigureAwait(false);
+                await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-                if (letEnd > TimeSpan.Zero && await EndedAsync(process, letEnd).ConfigureAwait(false))
-                {
-                    await Task.WhenAll(pumpOutput, pumpError).ConfigureAwait(false);
-                    return process.ExitCode;
-                }
-
                 Stop(process);
                 await Task.WhenAll(pumpOutput, pumpError).ConfigureAwait(false);
                 throw;
@@ -145,36 +104,6 @@ internal static class ProgramRunner
         finally
         {
             AppDomain.CurrentDomain.ProcessExit -= StopOnExit;
-        }
-    }
-
-    private static async Task<bool> EndedAsync(Process process, TimeSpan letEnd)
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            AskToEnd(process);
-        }
-
-        try
-        {
-            await process.WaitForExitAsync(CancellationToken.None).WaitAsync(letEnd).ConfigureAwait(false);
-            return true;
-        }
-        catch (TimeoutException)
-        {
-            return false;
-        }
-    }
-
-    private static void AskToEnd(Process process)
-    {
-        try
-        {
-            using Process? signal = Process.Start(new ProcessStartInfo("kill") { ArgumentList = { "-s", "TERM", process.Id.ToString(CultureInfo.InvariantCulture) }, UseShellExecute = false });
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
-        {
-            return;
         }
     }
 

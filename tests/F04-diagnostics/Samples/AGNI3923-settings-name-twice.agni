@@ -1,8 +1,0 @@
-record Shop {
-    shop_name: Text
-    shop_Name: Text
-}
-
-fn main() {
-    let shop: Shop = read_settings().unwrap()
-}

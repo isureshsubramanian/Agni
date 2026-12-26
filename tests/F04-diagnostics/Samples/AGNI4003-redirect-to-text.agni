@@ -1,9 +1,0 @@
-// Ends the order.
-post "/done" access public
-fn done() -> Redirect {
-    return Redirect(to: "/thanks")
-}
-
-fn main() {
-    print("hi")
-}

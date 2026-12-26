@@ -116,12 +116,6 @@ internal sealed partial class CoreMachine
                 return;
             }
 
-            if (type.Origin == CoreDataOrigin.Settings)
-            {
-                text.AppendJoin(CoreSettings.LineBreak, ((ImmutableList<object?>)record.Fields[0]!).Select(static line => (string?)line));
-                return;
-            }
-
             CoreCase made = type.FindCase(record.Case)!;
             text.Append(made.Name);
             if (record.Fields.Count == 0 && type.Origin != CoreDataOrigin.Result)
@@ -134,7 +128,7 @@ internal sealed partial class CoreMachine
             bool positional = type.Origin is CoreDataOrigin.Option or CoreDataOrigin.Result;
             for (int i = record.Fields.Count - 1; i >= 0; i--)
             {
-                pending.Push(made.Fields[i].IsPersonal ? (CoreLowering.PersonalText, false) : (record.Fields[i], true));
+                pending.Push((record.Fields[i], true));
                 if (!positional)
                 {
                     pending.Push((made.Fields[i].Name + ": ", false));

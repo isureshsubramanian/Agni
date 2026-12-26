@@ -56,9 +56,7 @@ internal static class CheckedReach
         return Reach(uncheckedWaysIn, uses, allValues);
     }
 
-    public static IReadOnlySet<string> InCallCycles(CoreProgram program) => CallCycles.Find(Edges(program));
-
-    public static IReadOnlyDictionary<string, List<string>> Edges(CoreProgram program)
+    public static IReadOnlySet<string> InCallCycles(CoreProgram program)
     {
         var edges = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var uses = program.Functions.ToDictionary(static f => f.Name, Collect, StringComparer.Ordinal);
@@ -85,7 +83,7 @@ internal static class CheckedReach
             edges[name] = [.. next.Where(uses.ContainsKey).Distinct(StringComparer.Ordinal)];
         }
 
-        return edges;
+        return CallCycles.Find(edges);
     }
 
     public static IReadOnlySet<string> ReachableFromDotNet(CoreProgram program)
@@ -93,12 +91,6 @@ internal static class CheckedReach
         return new HashSet<string>(
             program.InterfaceImplementations.Where(p => !program.LibraryTypes.ContainsKey(p.Key.Record)).Select(static p => p.Value),
             StringComparer.Ordinal);
-    }
-
-    public static (IReadOnlyList<string> Next, bool TestParts, bool StartsServer) WebTests(CoreFunction function)
-    {
-        Uses uses = Collect(function);
-        return ([.. uses.Calls, .. uses.Values], uses.TestParts, uses.StartsServer);
     }
 
     private static HashSet<string> Reach(IEnumerable<string> roots, Dictionary<string, Uses> uses, HashSet<string> allValues)
@@ -165,12 +157,7 @@ internal static class CheckedReach
             || data.Cases.SelectMany(static c => c.Fields).Any(f => MayChangeAfterEntry(f.Type, program, seen));
     }
 
-    private sealed record Uses(HashSet<string> Calls, HashSet<string> Values, bool CallsValue, bool CallsInterface, List<CoreExpression> Sequences, List<CoreCall> NamedCalls)
-    {
-        public bool TestParts { get; init; }
-
-        public bool StartsServer { get; init; }
-    }
+    private sealed record Uses(HashSet<string> Calls, HashSet<string> Values, bool CallsValue, bool CallsInterface, List<CoreExpression> Sequences, List<CoreCall> NamedCalls);
 
     private static Uses Collect(CoreFunction function)
     {
@@ -195,13 +182,10 @@ internal static class CheckedReach
         Statements(function.SequenceEntryChecks, expressions, calls, sequences);
         Statements(function.Body, expressions, calls, sequences);
         var pending = new Stack<CoreExpression>(expressions);
-        bool testParts = false;
-        bool startsServer = false;
         while (pending.Count > 0)
         {
             CoreExpression expression = pending.Pop();
             IEnumerable<CoreExpression> parts = [];
-            testParts |= CoreWebTests.IsTestType(expression.Type);
             switch (expression)
             {
                 case CoreCall call:
@@ -219,8 +203,6 @@ internal static class CheckedReach
                     break;
                 case CorePrimitive primitive:
                     callsValue |= primitive.Operation == CoreOperation.CallValue;
-                    testParts |= CoreWebTests.Has(primitive.Operation);
-                    startsServer |= primitive.Operation == CoreOperation.WebTestServer;
                     parts = primitive.Arguments;
                     if (primitive.Operation == CoreOperation.SequenceToList)
                     {
@@ -262,7 +244,7 @@ internal static class CheckedReach
             }
         }
 
-        return new Uses(calls, values, callsValue, callsInterface, sequences, namedCalls) { TestParts = testParts, StartsServer = startsServer };
+        return new Uses(calls, values, callsValue, callsInterface, sequences, namedCalls);
     }
 
     private static void Statements(IEnumerable<CoreStatement> statements, List<CoreExpression> expressions, HashSet<string> calls, List<CoreExpression> sequences)

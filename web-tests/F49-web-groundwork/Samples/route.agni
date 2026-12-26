@@ -1,5 +1,0 @@
-// Gives its own number.
-pub fn r0() -> Int {
-    return 0
-}
-

@@ -9,18 +9,6 @@ internal sealed class ForeignReach
 
     public const string DotnetReason = "it calls .NET, directly or through another function, and such a call may change things outside the program";
 
-    public const string ClockReason = "it reads the clock with now(), directly or through another function, so each run may answer differently";
-
-    public const string WebCallReason = "it calls another site with web_get, web_post, web_put or web_delete, directly or through another function, so each run may answer differently";
-
-    public const string FilesReason = "it keeps or removes a file in the files folder with files.keep or files.remove, directly or through another function, so each run may find the folder different";
-
-    public const string WebTestReason = "it runs the web program with test_server(), directly or through another function, and that belongs to 'agni test'";
-
-    public const string SettingsReason = "it reads the machine's settings with read_settings(), directly or through another function, so each machine may answer differently";
-
-    private readonly Dictionary<string, string> _causes = new(StringComparer.Ordinal);
-
     private readonly CoreProgram _program;
 
     private readonly DatabaseUse _databases;
@@ -36,12 +24,11 @@ internal sealed class ForeignReach
 
     public bool UsesDatabase(string name) => _databases.Uses(name);
 
-    public string Why(string name) => UsesDatabase(name) ? DatabaseUse.NotRun : Reaches(name) ? _causes.GetValueOrDefault(name, DotnetReason) : DotnetReason;
+    public string Why(string name) => UsesDatabase(name) ? DatabaseUse.NotRun : DotnetReason;
 
     public bool UsesDatabase(CoreFunction test) => _databases.UsedBy(test);
 
-    public string WhyFromTest(CoreFunction test) => UsesDatabase(test) ? DatabaseUse.NotRun
-        : Walk(test.Body) is { } uses && (uses.Cause ?? uses.Calls.Where(Reaches).Select(call => _causes.GetValueOrDefault(call)).FirstOrDefault(static cause => cause is not null)) is { } found ? found : DotnetReason;
+    public string WhyFromTest(CoreFunction test) => UsesDatabase(test) ? DatabaseUse.NotRun : DotnetReason;
 
     public bool Reaches(string name)
     {
@@ -58,14 +45,8 @@ internal sealed class ForeignReach
         var seen = new HashSet<string>(StringComparer.Ordinal) { name };
         var waiting = new Stack<string>();
         waiting.Push(name);
-        var found = new Uses();
-        bool reaches = Follow(waiting, seen, found);
+        bool reaches = Follow(waiting, seen, new Uses());
         _known[name] = reaches;
-        if (reaches && found.Cause is { } cause)
-        {
-            _causes[name] = cause;
-        }
-
         return reaches;
     }
 
@@ -76,7 +57,6 @@ internal sealed class ForeignReach
             string next = waiting.Pop();
             if (_known.TryGetValue(next, out bool settled) && settled)
             {
-                values.Cause = _causes.GetValueOrDefault(next);
                 return true;
             }
 
@@ -88,7 +68,6 @@ internal sealed class ForeignReach
             Uses uses = Direct(function);
             if (uses.Foreign)
             {
-                values.Cause = uses.Cause;
                 return true;
             }
 
@@ -134,9 +113,7 @@ internal sealed class ForeignReach
     {
         if (!_direct.TryGetValue(function.Name, out Uses? found))
         {
-            found = function.Parameters.Any(static parameter => CoreWebTests.IsTestType(parameter.Type))
-                ? new Uses { Foreign = true, Cause = WebTestReason }
-                : Walk(function.EntryChecks.Concat(function.Body));
+            found = Walk(function.EntryChecks.Concat(function.Body));
             _direct[function.Name] = found;
         }
 
@@ -315,21 +292,6 @@ internal sealed class ForeignReach
                 uses.ValueCalls.Add(target);
                 PushAll(waiting, indirect.Arguments);
                 return false;
-            case CorePrimitive { Operation: CoreOperation.WebNow }:
-                uses.Cause = ClockReason;
-                return true;
-            case CorePrimitive { Operation: CoreOperation.SettingsValue }:
-                uses.Cause = SettingsReason;
-                return true;
-            case CorePrimitive { Operation: CoreOperation.WebCall }:
-                uses.Cause = WebCallReason;
-                return true;
-            case CorePrimitive { Operation: CoreOperation.FilesKeep or CoreOperation.FilesRemove }:
-                uses.Cause = FilesReason;
-                return true;
-            case CorePrimitive primitive when CoreWebTests.HasEffect(primitive.Operation):
-                uses.Cause = WebTestReason;
-                return true;
             case CorePrimitive primitive:
                 PushAll(waiting, primitive.Arguments);
                 return false;
@@ -366,8 +328,6 @@ internal sealed class ForeignReach
     private sealed class Uses
     {
         public bool Foreign { get; set; }
-
-        public string? Cause { get; set; }
 
         public bool CallsValue { get; set; }
 

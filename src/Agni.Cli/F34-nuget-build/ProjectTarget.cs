@@ -21,13 +21,13 @@ internal static class ProjectTarget
 
     public static string? Namespace => ChosenNamespace.Value;
 
-    public static void UseProject(ProjectFile project, string fullPath, string shownPath, string text, DatabaseSettings? databaseSettings, bool checkUnusedPackages = false)
+    public static void UseProject(ProjectFile project, string fullPath, string shownPath, string text, DatabaseSettings? databaseSettings)
     {
         ArgumentNullException.ThrowIfNull(project);
         Chosen.Value = project.Target;
         ChosenNamespace.Value = CodeGenerator.NamespaceFor(project.Name);
         ChosenDatabase.Value = databaseSettings;
-        ChosenProject.Value = new ProjectPackages(project, fullPath, shownPath, text, PackageLibraries.Begin()) { ChecksUnusedPackages = checkUnusedPackages };
+        ChosenProject.Value = new ProjectPackages(project, fullPath, shownPath, text, PackageLibraries.Begin());
     }
 
     public static void Use(TargetProfile profile) => Chosen.Value = profile;

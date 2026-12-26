@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
 using System.Diagnostics;
@@ -9,8 +8,6 @@ public sealed partial class AgniDatabase
 {
     private async Task<DatabaseAnswer> Run(DatabaseCommand command, DatabaseValues values, long most, bool reads, bool changes, bool many)
     {
-        ContainedWork.Continue();
-        (command, values) = RouteCommands.Choose(command, values, many);
         return await Timed(async stop =>
         {
             if (binding is { } bound)
@@ -79,7 +76,7 @@ public sealed partial class AgniDatabase
                     lease.Gate.Release();
                 }
             }
-        }, Failure, saving: changes && binding is null).ConfigureAwait(false);
+        }, Failure).ConfigureAwait(false);
     }
 
     private async Task<DatabaseAnswer> ReadAlone(DatabaseCommand command, DatabaseValues values, long most, CancellationToken stop)
@@ -88,7 +85,7 @@ public sealed partial class AgniDatabase
         try
         {
             await using DbConnection connection = await ConnectWork(session.ReadAddress, stop).ConfigureAwait(false);
-            using var interrupt = session.Driver.Interrupt(connection, stop);
+            using var interrupt = session.Driver.Interrupt(connection, seconds, stop);
             return await Execute(connection, null, command, values, most, reads: true, changes: false, many: false, stop).ConfigureAwait(false);
         }
         finally
@@ -99,7 +96,6 @@ public sealed partial class AgniDatabase
 
     public Task<DatabaseOpening> Begin() => Timed(async stop =>
     {
-        ContainedWork.Continue();
         if (binding is not null || session.Ended)
         {
             return new DatabaseOpening(null, NotAllowed());
@@ -107,14 +103,6 @@ public sealed partial class AgniDatabase
 
         long started = Stopwatch.GetTimestamp();
         Lease lease = await Take("agni_work", stop).ConfigureAwait(false);
-        if (stop.IsCancellationRequested)
-        {
-            await lease.Abandon().ConfigureAwait(false);
-            stop.ThrowIfCancellationRequested();
-        }
-
-        ContainedWork.Current?.AtEnd(lease.Abandon);
-        OpenTransactions.Add(() => !lease.Closed);
         return new DatabaseOpening(new(session, new Binding(lease, started, TimeSpan.FromSeconds(seconds)), user, seconds), null);
     }, static failure => new DatabaseOpening(null, failure));
 
@@ -144,7 +132,7 @@ public sealed partial class AgniDatabase
             bound.Lease.Gate.Release();
             GC.KeepAlive(bound);
         }
-    }, Failure, saving: save);
+    }, Failure);
 
     private async Task<DbConnection> ConnectWork(string address, CancellationToken stop)
     {
@@ -180,21 +168,20 @@ public sealed partial class AgniDatabase
             }
 
             connection = session.TestConnection ?? await ConnectWork(session.WriteAddress, stop).ConfigureAwait(false);
-            using var interrupt = session.Driver.Interrupt(connection, stop);
+            using var interrupt = session.Driver.Interrupt(connection, seconds, stop);
             DbTransaction transaction;
             if (session.Outer is { } outer)
             {
-                await BusyDatabase.Wait(() => outer.SaveAsync(mark, stop), stop).ConfigureAwait(false);
+                await outer.SaveAsync(mark, stop).ConfigureAwait(false);
                 transaction = outer;
             }
             else
             {
-                transaction = await BusyDatabase.Wait(() => connection.BeginTransactionAsync(stop).AsTask(), stop).ConfigureAwait(false);
+                transaction = await connection.BeginTransactionAsync(stop).ConfigureAwait(false);
             }
 
-            Lease lease = new(session, connection, transaction, mark);
+            Lease lease = new(session, connection, transaction, mark, seconds);
             session.SetTestLease(lease);
-            session.Keep(lease);
             taken = true;
             return lease;
         }
@@ -227,7 +214,7 @@ public sealed partial class AgniDatabase
         DatabaseAnswer answer;
         try
         {
-            using var interrupt = session.Driver.Interrupt(lease.Connection, stop);
+            using var interrupt = session.Driver.Interrupt(lease.Connection, seconds, stop);
             bool guarded = !changes && Engine == "postgresql";
             if (guarded)
             {
@@ -268,7 +255,6 @@ public sealed partial class AgniDatabase
     private sealed class Session(DatabaseDriver driver, string writeAddress, string readAddress, DbConnection? testConnection, DbTransaction? outer)
     {
         private readonly Lock testLock = new();
-        private readonly ConcurrentDictionary<Lease, bool> open = new();
         private Lease? testLease;
         private volatile bool ended;
 
@@ -281,10 +267,6 @@ public sealed partial class AgniDatabase
         internal SemaphoreSlim Writers { get; } = new(20);
         internal DatabaseTurns? Turns { get; } = driver.Engine == "sqlite" || outer is not null ? new() : null;
         internal bool Ended => ended;
-
-        internal void Keep(Lease lease) => open[lease] = true;
-
-        internal void Forget(Lease lease) => open.TryRemove(lease, out _);
 
         internal void SetTestLease(Lease lease)
         {
@@ -376,7 +358,7 @@ public sealed partial class AgniDatabase
         }
     }
 
-    private sealed class Lease(Session session, DbConnection connection, DbTransaction transaction, string mark)
+    private sealed class Lease(Session session, DbConnection connection, DbTransaction transaction, string mark, int seconds)
     {
         private volatile bool closed;
         private DatabaseFailure? failed;
@@ -389,15 +371,6 @@ public sealed partial class AgniDatabase
         internal void MarkFailed(DatabaseFailure failure) => Interlocked.CompareExchange(ref failed, failure, null);
 
         internal async Task Abandon()
-        {
-            Task ending = Task.Run(End);
-            if (await EndsWithinGrace(ending).ConfigureAwait(false))
-            {
-                await ending.ConfigureAwait(false);
-            }
-        }
-
-        private async Task End()
         {
             await Gate.WaitAsync().ConfigureAwait(false);
             try
@@ -417,26 +390,21 @@ public sealed partial class AgniDatabase
                 return Failure(NotAllowed());
             }
 
-            if (ContainedWork.Current is { Ended: true })
-            {
-                MarkFailed(NotAllowed());
-            }
-
             closed = true;
             bool commit = save && Failed is null;
             try
             {
                 if (commit)
                 {
-                    using var interrupt = session.Driver.Interrupt(Connection, stop);
+                    using var interrupt = session.Driver.Interrupt(Connection, seconds, stop);
                     stop.ThrowIfCancellationRequested();
                     if (session.Outer is null)
                     {
-                        await BusyDatabase.Wait(() => Transaction.CommitAsync(stop), stop).ConfigureAwait(false);
+                        await Transaction.CommitAsync(stop).ConfigureAwait(false);
                     }
                     else if (session.Driver.Engine != "sqlserver")
                     {
-                        await BusyDatabase.Wait(() => Transaction.ReleaseAsync(mark, stop), stop).ConfigureAwait(false);
+                        await Transaction.ReleaseAsync(mark, stop).ConfigureAwait(false);
                     }
                 }
                 else
@@ -472,7 +440,6 @@ public sealed partial class AgniDatabase
                     await DatabaseErrors.Dispose(Connection).ConfigureAwait(false);
                 }
 
-                session.Forget(this);
                 session.ReleaseWriter();
             }
         }

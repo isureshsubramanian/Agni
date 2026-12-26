@@ -1,1 +1,0 @@
-{"command":"check","ok":false,"status":"usage-error","exitCode":2,"formatVersion":1,"diagnostics":[],"problems":["AGNI3780: agni.toml:2:1: A library cannot declare [web]. Put [web] in the agni.toml of the program that uses the library."]}

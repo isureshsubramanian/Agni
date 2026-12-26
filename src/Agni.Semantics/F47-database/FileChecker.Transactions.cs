@@ -13,8 +13,7 @@ internal sealed partial class FileChecker
     private bool InTransaction =>
         _transactions.TryPeek(out OpenTransaction? open) && open.InlineDepth == _inlineFunctions.Count && open.TaskDepth == _parallelTasks.Count;
 
-    internal static bool IsTransactionFailure(AgniType type) =>
-        type.Kind == TypeKind.Result && type.Failure == BuiltInTypes.DatabaseError;
+    private AgniType? PassOnType => InTransaction ? TransactionResult : _body is { IsTest: false } body ? body.ReturnType : null;
 
     private bool IsTransactionDatabase(Symbol symbol) => _transactions.Any(open => ReferenceEquals(open.Database, symbol));
 
@@ -176,21 +175,20 @@ internal sealed partial class FileChecker
         return true;
     }
 
-    private AgniType PassOutOfTransaction(AgniType type, AgniType target, SyntaxToken mark)
+    private AgniType PassOutOfTransaction(AgniType type, SyntaxToken mark)
     {
-        if (IsTransactionFailure(type))
+        if (type.Kind == TypeKind.Result && type.Failure == BuiltInTypes.DatabaseError)
         {
             return type.Element!;
         }
 
-        string help = target.Kind == TypeKind.Result ? ConversionHelp(type, target) : string.Empty;
         string passed = type.Kind == TypeKind.Option
-            ? $"this is an absent value ({ShownType(type)}).{help} Handle it here with 'match' (Some(x) => ..., None => ...)."
-            : $"this fails with {ShownType(type.Failure!)}.{help} Handle it here with 'match' (Ok(x) => ..., Err(e) => ...).";
+            ? $"this is an absent value ({ShownType(type)}). Handle it here with 'match' (Some(x) => ..., None => ...)."
+            : $"this fails with {ShownType(type.Failure!)}. Handle it here with 'match' (Ok(x) => ..., Err(e) => ...).";
         Report(
             DiagnosticCodes.TransactionFailureType,
             mark.Span,
-            $"Inside a 'transaction' block '?' leaves the block and undoes its changes, and it can pass on a {DatabaseTypes.ErrorName} or a failure the surrounding function can carry. Here, " + passed);
+            $"Inside a 'transaction' block '?' leaves the block and undoes its changes, and it passes on only a {DatabaseTypes.ErrorName}, but " + passed);
         return type.Element!;
     }
 

@@ -60,7 +60,7 @@ public sealed partial class AgniDatabase
 
             await using DbCommand audit = Prepare(connection, transaction, RecordSql);
             AddValues(audit.Parameters, record);
-            await BusyDatabase.Wait(() => audit.ExecuteNonQueryAsync(stop), stop).ConfigureAwait(false);
+            await audit.ExecuteNonQueryAsync(stop).ConfigureAwait(false);
         }
 
         if (!answer.Failed)
@@ -76,7 +76,7 @@ public sealed partial class AgniDatabase
         DbCommand command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = sent;
-        command.CommandTimeout = Engine == "sqlite" ? BusyDatabase.DriverSeconds : seconds;
+        command.CommandTimeout = seconds;
         return command;
     }
 
@@ -92,7 +92,7 @@ public sealed partial class AgniDatabase
     {
         if (Engine != "sqlserver")
         {
-            return Changed(await BusyDatabase.Wait(() => command.ExecuteNonQueryAsync(stop), stop).ConfigureAwait(false));
+            return Changed(await command.ExecuteNonQueryAsync(stop).ConfigureAwait(false));
         }
 
         string sent = command.CommandText;

@@ -72,7 +72,7 @@ internal sealed partial class FileChecker
                     $"'{given.Name}' must be public to refine '{name}.{wanted.Name}'.",
                     [Related(wanted, "the simple function is declared here")],
                     [new SuggestedFix($"Add 'pub' to '{given.Name}'",
-                        [new TextEdit(Location(new TextSpan(RouteLineSyntax.AfterRoute(declaration), 0)), "pub ")], false)]);
+                        [new TextEdit(Location(new TextSpan(declaration.Span.Start, 0)), "pub ")], false)]);
                 continue;
             }
 
@@ -86,7 +86,7 @@ internal sealed partial class FileChecker
                     $"'{given.Name}' must match '{name}.{wanted.Name}': {difference}. Use the simple module's types.",
                     [Related(wanted, "the simple function is declared here")],
                     [new SuggestedFix($"Use the header '{header}' and update its body",
-                        [new TextEdit(Location(TextSpan.FromBounds(RouteLineSyntax.AfterRoute(declaration), end)), header)], false)]);
+                        [new TextEdit(Location(TextSpan.FromBounds(declaration.Span.Start, end)), header)], false)]);
                 continue;
             }
 
@@ -121,6 +121,6 @@ internal sealed partial class FileChecker
     {
         SyntaxNode declaration = function.Declaration!;
         int end = (declaration.ChildNode(SyntaxKind.ReturnType) ?? declaration.ChildNode(SyntaxKind.ParameterList))!.Span.End;
-        return file.Tree.File.Text[RouteLineSyntax.AfterRoute(declaration)..end];
+        return file.Tree.File.Text[declaration.Span.Start..end];
     }
 }

@@ -17,20 +17,10 @@ public static class RuntimeConfigWriter
             writer.WriteStartObject();
             writer.WriteStartObject("runtimeOptions");
             writer.WriteString("tfm", profile.Moniker);
-            string coreVersion = profile.Major == JsonVersion.Major && oldestVersion is not null ? oldestVersion : profile.FrameworkMinimumVersion;
-            if (profile.IsWeb)
-            {
-                writer.WriteStartArray("frameworks");
-                WriteFramework(writer, profile.FrameworkName, coreVersion);
-                WriteFramework(writer, TargetProfile.WebFrameworkName, profile.FrameworkMinimumVersion);
-                writer.WriteEndArray();
-            }
-            else
-            {
-                writer.WritePropertyName("framework");
-                WriteFramework(writer, profile.FrameworkName, coreVersion);
-            }
-
+            writer.WriteStartObject("framework");
+            writer.WriteString("name", profile.FrameworkName);
+            writer.WriteString("version", profile.Major == JsonVersion.Major && oldestVersion is not null ? oldestVersion : profile.FrameworkMinimumVersion);
+            writer.WriteEndObject();
             writer.WriteStartObject("configProperties");
             writer.WriteBoolean("System.Globalization.Invariant", invariantGlobalization);
             writer.WriteEndObject();
@@ -39,13 +29,5 @@ public static class RuntimeConfigWriter
         }
 
         return Encoding.UTF8.GetString(stream.ToArray()) + "\n";
-    }
-
-    private static void WriteFramework(Utf8JsonWriter writer, string name, string version)
-    {
-        writer.WriteStartObject();
-        writer.WriteString("name", name);
-        writer.WriteString("version", version);
-        writer.WriteEndObject();
     }
 }

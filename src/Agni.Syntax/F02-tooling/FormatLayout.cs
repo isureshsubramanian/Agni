@@ -47,7 +47,6 @@ internal sealed class FormatLayout
     private int _gapStart;
     private bool _lastWasComma;
     private bool _previousTopLevelWasUse;
-    private bool _previousTopLevelWasTable;
 
     private FormatLayout(string text)
     {
@@ -304,7 +303,7 @@ internal sealed class FormatLayout
         switch (start)
         {
             case LineStart.TopLevel:
-                return (item.Has(ItemFlags.UseLine) && _previousTopLevelWasUse) || (item.Has(ItemFlags.TableLine) && _previousTopLevelWasTable) ? 0 : 1;
+                return item.Has(ItemFlags.UseLine) && _previousTopLevelWasUse ? 0 : 1;
             case LineStart.Closer when !hasComments:
                 return 0;
             case LineStart.Statement when item.Has(ItemFlags.BlankLineBefore):
@@ -356,7 +355,6 @@ internal sealed class FormatLayout
         if (item.Has(ItemFlags.TopLevelStart))
         {
             _previousTopLevelWasUse = item.Has(ItemFlags.UseLine);
-            _previousTopLevelWasTable = item.Has(ItemFlags.TableLine);
         }
 
         _lastWasComma = item.Kind == TokenKind.Comma && !item.IsVerbatim;

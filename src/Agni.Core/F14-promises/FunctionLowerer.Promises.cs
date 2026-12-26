@@ -189,7 +189,7 @@ internal sealed partial class FunctionLowerer
 
     private void AddPublicRequiresEntryChecks(FunctionSymbol function, IReadOnlyList<CoreLocal> parameters, List<CoreStatement> entry)
     {
-        if (IsExposed(function) && !_proofOnly)
+        if (function.IsPublic && !_proofOnly)
         {
             TextSpan at = function.NameSpan;
             CheckDeclaredRequires(function, _owner, [.. parameters.Select(p => new CoreRead(p, at))], at, entry, _ownTypeArguments);

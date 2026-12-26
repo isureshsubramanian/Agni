@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Agni.Diagnostics;
-using Agni.Semantics;
 using Agni.Tests.Tooling;
 using Agni.TestRunner;
 
@@ -201,7 +200,6 @@ internal static class SamplesTests
         await Task.Yield();
         var sampled = new HashSet<string>(SamplesKit.SampleNames().Select(SamplesKit.CodeOf), StringComparer.Ordinal);
         sampled.UnionWith(LibrarySamples.Codes);
-        sampled.UnionWith(OwnerSqlSampleCodes());
         var missing = new List<string>();
         foreach (DiagnosticCodeInfo info in DiagnosticCodes.All)
         {
@@ -227,26 +225,6 @@ internal static class SamplesTests
         foreach (string code in sampled)
         {
             Check.True(DiagnosticCodes.Find(code) is not null, code + " has a sample but is not registered");
-        }
-    }
-
-    private static IEnumerable<string> OwnerSqlSampleCodes()
-    {
-        var structure = new OwnerDatabaseStructure(
-            [new("orders", [new("owner_id", "int", false), new("note", "text", false)])],
-            []);
-        var access = new OwnerAccess(false, true, [], []);
-        OwnerRule[] owned = [new OwnedTable("orders", "owner_id", [], [])];
-        foreach (var (command, rules, code) in new[]
-        {
-            ("select note from orders", owned, DiagnosticCodes.OwnerSqlCommand.Code),
-            ("select note from orders", new OwnerRule[] { new ThroughTable("orders", "owner_id", "orders", "owner_id") }, DiagnosticCodes.OwnerSqlStructure.Code),
-            ("select note from orders where note = 3 and owner_id = $owner", owned, DiagnosticCodes.OwnerSqlType.Code),
-        })
-        {
-            OwnerSqlResult result = OwnerSql.Check(command, DatabaseEngine.Sqlite, structure, rules, access);
-            Check.Equal(code, result.Diagnostics.Single().Code, command);
-            yield return code;
         }
     }
 }

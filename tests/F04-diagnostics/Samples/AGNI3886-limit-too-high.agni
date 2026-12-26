@@ -1,5 +1,0 @@
-// Counts the items.
-get "/items" access public with rows: 5000
-fn count_items() -> Int {
-    return 3
-}

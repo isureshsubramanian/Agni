@@ -183,7 +183,7 @@ internal sealed partial class CoreMachine
             case CoreCheck check:
                 if (check.Kind == CoreCheckKind.Failed)
                 {
-                    throw Stop(check.ShowsSettings ? StopKind.SettingsWrong : StopKind.UnwrappedFailure, check.Span, (string)Evaluate(check.Condition, frame)!);
+                    throw Stop(StopKind.UnwrappedFailure, check.Span, (string)Evaluate(check.Condition, frame)!);
                 }
 
                 if (!(bool)Evaluate(check.Condition, frame)!)
@@ -450,21 +450,6 @@ internal sealed partial class CoreMachine
                 or CoreOperation.TextSplit or CoreOperation.TextLines or CoreOperation.TextReplace or CoreOperation.TextJoin
                 or CoreOperation.TextToInt or CoreOperation.TextToFloat:
                 return ApplyTextFunction(primitive, a);
-            case CoreOperation.WebValueFits or CoreOperation.WebNow or CoreOperation.SecretSame:
-                return ApplyWebValue(primitive.Operation, a);
-            case >= CoreOperation.WebAddressText and <= CoreOperation.WebAnswerBody:
-                return ApplyWebCall(primitive, a);
-            case >= CoreOperation.SiteLink and <= CoreOperation.FilesRead:
-                return ApplyFileRoute(primitive, a);
-            case >= CoreOperation.WebTestServer and <= CoreOperation.WebTestProblem:
-                return ApplyWebTest(primitive.Operation, a);
-            case >= CoreOperation.SettingsValue and <= CoreOperation.SettingsCase:
-                return ApplySettings(primitive.Operation, a);
-            case CoreOperation.WebServe:
-                return null;
-            case CoreOperation.WebLog:
-                WriteLog(a);
-                return null;
             case >= CoreOperation.JsonOpen:
                 return ApplyJson(primitive.Operation, a);
             case CoreOperation.TaskStart or CoreOperation.DeepShare:

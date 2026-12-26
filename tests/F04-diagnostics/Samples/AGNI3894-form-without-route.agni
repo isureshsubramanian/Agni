@@ -1,7 +1,0 @@
-pub record Message {
-    text: Text
-}
-
-fn send(message: Message form) -> Text {
-    return message.text
-}

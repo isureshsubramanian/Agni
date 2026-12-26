@@ -21,8 +21,7 @@ internal static class GeneratedTestCommand
 
     public const string Detail =
         " With --generated it runs no written tests: for every function with an ensures line or a range fit check in its body or requires lines it tries for 100 inputs that meet the requires lines, within the time limit, from a fixed seed (1, or --seed <n>), calls the function on the reference interpreter, and reports each function as TESTED, BROKEN, TOO SLOW or NOT TESTED. "
-        + "The first failing input of a broken function, made as small as possible, is shown and saved as an ordinary test at the end of the file, so 'agni test' repeats it. Twin comparisons are saved when you include --save. TOO SLOW means an input used up the reference interpreter's step budget; it is not saved. It gives 1 when a function is broken or when every input of a function was too slow. "
-        + "For a web program it also makes requests just inside and just outside every rule of the types and the route lines, and asks as one person for the rows of another; it lists what it tried, what failed and what it skipped, counts none of it as tests, and gives 1 when a request failed.";
+        + "The first failing input of a broken function, made as small as possible, is shown and saved as an ordinary test at the end of the file, so 'agni test' repeats it. Twin comparisons are saved when you include --save. TOO SLOW means an input used up the reference interpreter's step budget; it is not saved. It gives 1 when a function is broken or when every input of a function was too slow.";
 
     private const string Indent = "      ";
 
@@ -57,16 +56,10 @@ internal static class GeneratedTestCommand
         }
 
         CoreProgram program = await DeepWork.RunAsync(() => CoreLowering.Lower(checkedProgram), cancellationToken).ConfigureAwait(false);
-        EdgeReport? requests = await EdgeTests.RunAsync(source, checkedProgram, program, limit, cancellationToken).ConfigureAwait(false);
-        if (requests is not null && !input.Json)
-        {
-            await output.WriteLineAsync(requests.Text().AsMemory(), cancellationToken).ConfigureAwait(false);
-        }
-
         if (GeneratedTests.Candidates(program).Count == 0)
         {
             string message = $"{ShownPaths.Slashes(source.Path)} has no function with an ensures line or a range fit check, so no generated tests ran.";
-            return await ReportEmptyAsync(source.Path, diagnostics, message, limit, SeedOf(input), requests, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            return await ReportEmptyAsync(source.Path, diagnostics, message, limit, SeedOf(input), input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         var saved = new Dictionary<GeneratedFunctionReport, Saving>();
@@ -118,7 +111,7 @@ internal static class GeneratedTestCommand
                 message += "\n" + DepthMessage;
             }
 
-            return await ReportTimedOutAsync(source.Path, diagnostics, current, message, inputsTried, limit, SeedOf(input), mainCalled, requests, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            return await ReportTimedOutAsync(source.Path, diagnostics, current, message, inputsTried, limit, SeedOf(input), mainCalled, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         await SaveBrokenAsync(report.Functions).ConfigureAwait(false);
@@ -131,10 +124,10 @@ internal static class GeneratedTestCommand
             }
         }
         watch.Stop();
-        int code = report.Fails || requests is { Fails: true } ? ExitCodes.Failures : ExitCodes.Success;
+        int code = report.Fails ? ExitCodes.Failures : ExitCodes.Success;
         if (input.Json)
         {
-            await WriteJsonAsync(source.Path, diagnostics, report, requests, saved, mainCalled, code, watch.Elapsed, limit, output, cancellationToken).ConfigureAwait(false);
+            await WriteJsonAsync(source.Path, diagnostics, report, saved, mainCalled, code, watch.Elapsed, limit, output, cancellationToken).ConfigureAwait(false);
         }
         else
         {
@@ -522,15 +515,13 @@ internal static class GeneratedTestCommand
     }
 
     private static async Task<int> ReportEmptyAsync(
-        string path, Diagnostic[] diagnostics, string message, TimeSpan limit, ulong seed, EdgeReport? requests, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        string path, Diagnostic[] diagnostics, string message, TimeSpan limit, ulong seed, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
-        int code = requests is { Fails: true } ? ExitCodes.Failures : ExitCodes.Success;
         if (json)
         {
-            await SingleFileCommands.WriteJsonAsync(output, "test", path, requests is { Fails: true } ? "failed" : "no-tests", code, diagnostics, [], w =>
+            await SingleFileCommands.WriteJsonAsync(output, "test", path, "no-tests", ExitCodes.Success, diagnostics, [], w =>
             {
                 WriteHeader(w, limit, seed);
-                requests?.Write(w);
                 w.WriteBoolean("mainCalled", false);
                 w.WriteString("message", message);
                 WriteCounts(w, 0, 0, 0, 0, 0, 0);
@@ -544,18 +535,17 @@ internal static class GeneratedTestCommand
             await output.WriteLineAsync(MainLine(false).AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
-        return code;
+        return ExitCodes.Success;
     }
 
     private static async Task<int> ReportTimedOutAsync(
-        string path, Diagnostic[] diagnostics, string current, string message, int inputsTried, TimeSpan limit, ulong seed, bool mainCalled, EdgeReport? requests, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        string path, Diagnostic[] diagnostics, string current, string message, int inputsTried, TimeSpan limit, ulong seed, bool mainCalled, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         if (json)
         {
             await SingleFileCommands.WriteJsonAsync(output, "test", path, "timed-out", ExitCodes.Failures, diagnostics, [], w =>
             {
                 WriteHeader(w, limit, seed);
-                requests?.Write(w);
                 w.WriteString("message", message);
                 w.WriteString("running", current);
                 w.WriteNumber("inputsTried", inputsTried);
@@ -592,7 +582,6 @@ internal static class GeneratedTestCommand
         string path,
         Diagnostic[] diagnostics,
         GeneratedReport report,
-        EdgeReport? requests,
         Dictionary<GeneratedFunctionReport, Saving> saved,
         bool mainCalled,
         int code,
@@ -601,11 +590,10 @@ internal static class GeneratedTestCommand
         TextWriter output,
         CancellationToken cancellationToken)
     {
-        string status = report.Fails || requests is { Fails: true } ? "failed" : NothingTested(report) ? "nothing-tested" : "passed";
+        string status = report.Fails ? "failed" : NothingTested(report) ? "nothing-tested" : "passed";
         await SingleFileCommands.WriteJsonAsync(output, "test", path, status, code, diagnostics, [], w =>
         {
             WriteHeader(w, limit, report.Seed);
-            requests?.Write(w);
             w.WriteBoolean("mainCalled", mainCalled);
             WriteCounts(w, Count(report, GeneratedOutcome.Tested), Count(report, GeneratedOutcome.Broken), Count(report, GeneratedOutcome.TooSlow), Count(report, GeneratedOutcome.NotTested), Shown(report).Count(), (long)duration.TotalMilliseconds);
             w.WriteStartArray("functions");

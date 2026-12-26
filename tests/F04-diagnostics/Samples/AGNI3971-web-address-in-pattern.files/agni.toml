@@ -1,4 +1,0 @@
-name = "shop"
-
-[web]
-calls = "https://rates.example.com, https://mail.example.com"

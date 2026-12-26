@@ -95,8 +95,6 @@ public static class SheetBuilder
             KeeperRules = keeperRules,
             JsonNames = JsonNameSheet.Collect(checkedFile, program),
             DatabaseCommands = checkedFile is null ? [] : DatabaseSheet.Commands(checkedFile),
-            TableLines = TableLineSheet.Lines(checkedFile),
-            StaticLines = StaticLineSheet.Lines(checkedFile),
         };
     }
 
@@ -229,7 +227,7 @@ public static class SheetBuilder
             reading,
             nameToken.Span)
         {
-            ApprovalIntent = publicInterfaceMember || node.Kind == SyntaxKind.FunctionDeclaration && (new FunctionSyntax(node).IsPublic || RouteLineSyntax.Of(node) is not null)
+            ApprovalIntent = publicInterfaceMember || node.Kind == SyntaxKind.FunctionDeclaration && new FunctionSyntax(node).IsPublic
                 ? string.Join(' ', intent.SelectMany(static line => line[CommentStart.Length..]
                     .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)))
                 : null,

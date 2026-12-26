@@ -60,10 +60,6 @@ public static class AgniCommandLine
             await error.WriteLineAsync("Cancelled.".AsMemory(), CancellationToken.None).ConfigureAwait(false);
             return ExitCodes.Cancelled;
         }
-        catch (PackageProblemsException refused)
-        {
-            return await ReportUsageAsync(refused.Problems, CommandLineInput.AsksForJson(args), output, error, cancellationToken).ConfigureAwait(false);
-        }
         catch (Exception exception) when (FileProblem.Find(exception) is { } problem)
         {
             return await FileProblem.ReportAsync(problem, command, CommandLineInput.AsksForJson(args), args.Contains("--msbuild"), output, error)

@@ -52,11 +52,6 @@ public static class CodeGenerator
             problems.Add("'main' must be written 'fn main()' or 'fn main() -> Int', with or without 'async'.");
         }
 
-        if (WebEntry.Problem(program) is { } handler)
-        {
-            problems.Add(handler);
-        }
-
         return problems;
     }
 
@@ -65,7 +60,6 @@ public static class CodeGenerator
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(catalog);
-        program = WebTestCode.WithoutTestParts(program);
         IReadOnlyList<string> problems = CheckProgram(program, allowLibrary);
         if (problems.Count != 0)
         {
@@ -122,8 +116,6 @@ public static class CodeGenerator
         var context = new CodeGenContext(program, type.Document!, library.Value, methods, ShownPath) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog, Runtime = runtime, Entries = entries };
         InterfaceWriter.Define(writer, context);
         CodeGenBody.WriteFunctions(context, entries, imports.Value);
-        WebEntry.Write(context, writer, type);
-        PersonalTableWriter.Write(context, writer, type);
 
         if (program.Main is not { } main)
         {
@@ -244,8 +236,6 @@ internal sealed record CodeGenContext(
 
     private IReadOnlySet<string>? callsItself;
 
-    private IReadOnlySet<string>? stopsEarly;
-
     public RuntimeLocation Locate(TextSpan span)
     {
         CoreModuleSource? module = Program.ModuleAt(span);
@@ -263,8 +253,6 @@ internal sealed record CodeGenContext(
     public bool MayComeFromDotNet(CoreType function) => LeavingFunctions.Leaves(leaving ??= LeavingFunctions.From(Program), function);
 
     public bool CallsItself(string function) => (callsItself ??= CheckedReach.InCallCycles(Program)).Contains(function);
-
-    public bool StopsEarly(string function) => (stopsEarly ??= HandlerReach.From(Program)).Contains(function);
 
     public bool KeepsChecks(string function) => (keepsChecks ??= CheckedReach.From(Program)).Contains(function);
 }

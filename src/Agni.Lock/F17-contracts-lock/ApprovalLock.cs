@@ -259,7 +259,6 @@ public static class ApprovalLock
         }
         CompareEntries(sheet.Interfaces.SelectMany(iface => iface.Members), baseline.InterfaceMembers, file, diagnostics, interfaceMembers: true);
 
-        LabelApprovals.Compare(sheet, baseline, file, diagnostics);
         CompareTypeFacts(sheet, baseline, file, diagnostics);
         foreach (var (rule, before) in MatchKeeperRules(sheet.KeeperRules, baseline.KeeperRules))
         {

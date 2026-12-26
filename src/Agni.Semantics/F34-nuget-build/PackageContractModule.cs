@@ -17,19 +17,11 @@ public sealed record PackageContractModule(
 
     public IReadOnlyList<PackageInterfaceProvider> Providers { get; init; } = [];
 
-    public IReadOnlyDictionary<string, FunctionLabels> InterfaceLabels { get; init; } =
-        new Dictionary<string, FunctionLabels>(StringComparer.Ordinal);
-
-    public IReadOnlySet<string> Prints { get; init; } = new HashSet<string>(StringComparer.Ordinal);
-
     public IReadOnlyDictionary<string, IReadOnlyList<string>> InterfaceEnsures { get; init; } =
         new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
 
     public IReadOnlyDictionary<string, IReadOnlySet<string>> AssumableInterfaceEnsures { get; init; } =
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
-
-    public bool PrintsIn(string alias, string member) =>
-        Prints.Contains(string.Equals(alias, Alias, StringComparison.Ordinal) ? member : alias + "." + member);
 
     public static string ModuleName(string alias) => ModuleMark + alias;
 
@@ -44,8 +36,6 @@ public sealed record PackageContractFunction(
     string Assembly, string Owner, IReadOnlyList<string> ProvedEnsures, string ClrMember)
 {
     public bool ThroughInterface { get; init; }
-
-    public FunctionLabels? Labels { get; init; }
 }
 
 public sealed record PackageContractType(string Assembly, string Name)

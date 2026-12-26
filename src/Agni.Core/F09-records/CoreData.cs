@@ -1,6 +1,5 @@
 using Agni.Diagnostics;
 using Agni.Runtime;
-using Agni.Semantics;
 
 namespace Agni.Core;
 
@@ -9,14 +8,9 @@ public sealed record CoreField(string Name, CoreType Type)
     public string? RangeType { get; init; }
 
     public CoreRangeShape? RangeShape { get; init; }
-
-    public bool IsPersonal { get; init; }
 }
 
-public sealed record CoreCase(string Name, int Index, IReadOnlyList<CoreField> Fields)
-{
-    public ChoiceHttpStatus? HttpStatus { get; init; }
-}
+public sealed record CoreCase(string Name, int Index, IReadOnlyList<CoreField> Fields);
 
 public sealed record CoreDataType(string Name, bool IsChoice, bool IsPublic, IReadOnlyList<CoreCase> Cases, TextSpan Span)
 {
@@ -90,6 +84,5 @@ public static class CoreDataNames
         functionName.StartsWith(EqualsPrefix, StringComparison.Ordinal) || functionName.StartsWith(TextPrefix, StringComparison.Ordinal)
         || functionName.StartsWith(FitsPrefix, StringComparison.Ordinal)
         || functionName.StartsWith(CoreJson.Prefix, StringComparison.Ordinal)
-        || functionName.StartsWith(CoreSettings.Prefix, StringComparison.Ordinal)
         || CoreNamedProperties.IsProperty(functionName);
 }

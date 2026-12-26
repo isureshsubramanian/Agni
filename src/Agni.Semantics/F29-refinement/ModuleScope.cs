@@ -3,17 +3,13 @@ using Agni.Syntax;
 
 namespace Agni.Semantics;
 
-internal sealed class ModuleScope(Dictionary<string, CheckedFile?> imports, Dictionary<SyntaxNode, CheckedFile> declarations, SyntaxNode? refines, Dictionary<string, CaseSymbol> builtInRecords)
+internal sealed class ModuleScope(Dictionary<string, CheckedFile?> imports, Dictionary<SyntaxNode, CheckedFile> declarations, SyntaxNode? refines)
 {
     public SyntaxNode? Refines { get; } = refines;
-
-    public Dictionary<string, CaseSymbol> BuiltInRecords { get; } = builtInRecords;
 
     public bool Contains(string name) => imports.ContainsKey(name);
 
     public bool TryGet(string name, out CheckedFile? file) => imports.TryGetValue(name, out file);
-
-    public IEnumerable<CheckedFile> Imported => imports.Values.OfType<CheckedFile>();
 
     public SourceFile SourceOf(Symbol symbol, SourceFile fallback) =>
         FileOf(symbol)?.Tree.File ?? fallback;
