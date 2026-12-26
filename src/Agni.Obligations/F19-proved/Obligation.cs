@@ -280,6 +280,10 @@ public static class Limits
 
     public const string QuantifierItemFacts = "the prover cannot use facts established separately for each item of a 'forall' or 'exists'";
 
+    public const string NotFollowed = "the prover did not follow this function, so nothing in it was checked";
+
+    public const string NoPathToOperation = "no path of the function reaches it, so nothing about it was checked";
+
     public const string TooManyPaths = "the function has too many paths through it to check one by one";
 
     public const string NoCaller = "nothing in this file calls the function, so no call was checked against it";

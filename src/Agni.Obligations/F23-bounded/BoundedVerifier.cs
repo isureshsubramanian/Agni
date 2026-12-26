@@ -249,7 +249,7 @@ public static class BoundedVerifier
                 }
             }
 
-            if (!found.Proved && (!allProved || Untried(found.Reason) || string.Equals(found.Reason, Limits.UncheckedCaller, StringComparison.Ordinal)
+            if (!found.Proved && (!allProved || found.HasUntriedCall || Untried(found.Reason) || string.Equals(found.Reason, Limits.UncheckedCaller, StringComparison.Ordinal)
                 || string.Equals(found.Reason, Limits.NoCaller, StringComparison.Ordinal)))
             {
                 ObligationResult? failure = found.IsTwin && mine.Any(static r => r.Obligation.TwinListBound is not null)
@@ -274,7 +274,7 @@ public static class BoundedVerifier
                 }
                 else
                 {
-                    promises.Add(Untried(found.Reason) ? before with { Reason = before.Reason + WithBound(bounded.Bound, found.Reason) } : before);
+                    promises.Add(found.HasUntriedCall || Untried(found.Reason) ? before with { Reason = before.Reason + WithBound(bounded.Bound, found.Reason) } : before);
                 }
 
                 continue;

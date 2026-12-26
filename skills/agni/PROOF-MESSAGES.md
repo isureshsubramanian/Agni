@@ -301,6 +301,8 @@ value read from a map can still give the decimals-or-text reason.
 | `it depends on a keeper declared in another file, whose invariant lines the prover does not see` | accept it |
 | `a value is built from too many operations for the prover to follow` | split the work into helpers with promises |
 | `the function has too many paths through it to check one by one` | split the function |
+| `no path of the function reaches it, so nothing about it was checked` | remove code that can never run; otherwise split the function |
+| `the prover did not follow this function, so nothing in it was checked` | report it as a bug in Agni; the checks still run in the program |
 | `the whole-number search grew beyond 4000 facts` | the prover had too many whole-number facts to combine, usually from a long function with many branches, calls or `var` changes (plain `let` chains of `+`, `-` and `*` by a written number do not cause it): move each stretch into a helper function whose `ensures` states what it computes |
 | `it depends on a construct the prover does not model yet` | accept it |
 | `the prover could not reach this range fit check, so it is still checked as the program runs` | accept it |
