@@ -6,6 +6,8 @@ internal sealed partial class MemoryAccessTransaction(MemoryAccessState state, D
 {
     private readonly List<string> _endedSessions = [];
 
+    internal Func<AccessAccount, CancellationToken, ValueTask<AccessAccount?>>? KeepPerson { get; init; }
+
     internal MemoryAccessState State { get; private set; } = state;
 
     internal IReadOnlyList<string> EndedSessions => _endedSessions;
@@ -16,19 +18,20 @@ internal sealed partial class MemoryAccessTransaction(MemoryAccessState state, D
     public ValueTask<AccessAccount?> FindPersonAsync(long number, bool forUpdate, CancellationToken cancellationToken) =>
         Done(State.People.GetValueOrDefault(number), cancellationToken);
 
-    public ValueTask<long> AddPersonAsync(AccessAccount person, CancellationToken cancellationToken)
+    public async ValueTask<long> AddPersonAsync(AccessAccount person, CancellationToken cancellationToken)
     {
         if (State.Names.ContainsKey(person.Name) || State.People.Values.Any(other => other.Id == person.Id))
             throw new InvalidOperationException("The person already exists.");
 
-        long number = State.LastNumber + 1;
+        AccessAccount? kept = KeepPerson is null ? null : await KeepPerson(person, cancellationToken).ConfigureAwait(false);
+        long number = kept?.Number ?? State.LastNumber + 1;
         State = State with
         {
-            LastNumber = number,
-            People = State.People.Add(number, person with { Number = number }),
+            LastNumber = Math.Max(number, State.LastNumber),
+            People = State.People.Add(number, (kept ?? person) with { Number = number }),
             Names = State.Names.Add(person.Name, number)
         };
-        return Done(number, cancellationToken);
+        return await Done(number, cancellationToken).ConfigureAwait(false);
     }
 
     public ValueTask UpdatePersonAsync(AccessAccount person, CancellationToken cancellationToken)

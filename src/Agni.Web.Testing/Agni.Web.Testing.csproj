@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Agni.Web</RootNamespace>
+    <Description>The test server that only 'agni test' puts beside a test program; no finished program gets it.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" PrivateAssets="all" />
+    <ProjectReference Include="../Agni.Runtime/Agni.Runtime.csproj" />
+    <ProjectReference Include="../Agni.Web/Agni.Web.csproj" />
+    <InternalsVisibleTo Include="Agni.Web.Tests" />
+  </ItemGroup>
+</Project>

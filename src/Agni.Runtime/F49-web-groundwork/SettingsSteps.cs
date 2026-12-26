@@ -4,9 +4,16 @@ namespace Agni.Runtime;
 
 public static class SettingsSteps
 {
+    public const string InWebTest = "a route read the machine's settings in a test; a test never sees them. Give the settings record to 'serve' in main and to 'test_server', and take it as a parameter of the route";
+
     public static string Value(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
+        if (AgniDatabase.ForTests && CurrentAsker.Now is not null)
+        {
+            throw new InvalidOperationException(InWebTest);
+        }
+
         return Environment.GetEnvironmentVariable(name) ?? string.Empty;
     }
 

@@ -23,7 +23,7 @@ a database, read `DATABASE.md`. Before you read or write JSON, read `JSON.md`. B
 `agni verify`, `agni test --generated`, `agni contracts` or a library build prints a reason or a
 message about a proof (a `not sure` reason, a Broken line, `NOT TESTED`), find its words in
 `PROOF-MESSAGES.md`. When `agni` reports a mistake or a program stops, read `ERRORS.md`; for `AGNI3820` to `AGNI3827`
-`AGNI3880` to `AGNI3939` and `AGNI3980` to `AGNI3981`, read `WEB-ERRORS.md`.
+`AGNI3880` to `AGNI3939` and `AGNI3980` to `AGNI4062`, read `WEB-ERRORS.md`.
 
 | Section | Read it when |
 |---|---|
@@ -35,6 +35,7 @@ message about a proof (a `not sure` reason, a Broken line, `NOT TESTED`), find i
 | [Checked values](WEB.md#checked-values-secret-email-date-and-friends) in `WEB.md` | you hold a password, an email address, a date, the time, a file path or a web address |
 | [Web routes](WEB.md#write-a-route) in `WEB.md` | you write a route line such as `get "/items/{id}" access public` above a function |
 | [Serve the routes](WEB.md#serve-the-routes) in `WEB.md` | you start the web server with `await serve()` |
+| [Test the web program](WEB.md#test-the-web-program) in `WEB.md` | you test routes with `test_server`, visitors and pretended sites |
 | [Owned and shared tables](WEB.md#say-whose-rows-a-route-reaches) in `WEB.md` | a route reaches a database table, or you write `$owner` |
 | [Absent values and failures](LANGUAGE.md#absent-values-and-failures-t-and-result) in `LANGUAGE.md` | you use `T?`, `Result`, `?` or `.unwrap()` |
 | [Records, choices and `match`](LANGUAGE.md#records-choices-and-match) in `LANGUAGE.md` | you write a `record`, a `choice` or a `match` |

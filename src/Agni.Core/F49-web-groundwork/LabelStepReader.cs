@@ -127,6 +127,11 @@ internal sealed class LabelStepReader(FunctionReach reach)
                     _step.Touches.Add((FunctionLabels.Network, "calls another site"));
                 }
 
+                if (CoreWebTests.HasEffect(primitive.Operation))
+                {
+                    _step.Touches.Add((FunctionLabels.Everything, "runs the web program for a test"));
+                }
+
                 if (FileRouteLabels.Of(primitive.Operation) is { } files)
                 {
                     _step.Touches.Add(files);

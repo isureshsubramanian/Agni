@@ -16,6 +16,7 @@ public sealed class PasswordResetRequests : IAsyncDisposable
     private readonly Task _worker;
     private long _failures;
     private int _disposed;
+    private int _waiting;
 
     public PasswordResetRequests(AccessLogin login, Func<string, string, CancellationToken, Task> deliver)
     {
@@ -25,6 +26,8 @@ public sealed class PasswordResetRequests : IAsyncDisposable
     }
 
     public long Failures => Interlocked.Read(ref _failures);
+
+    internal bool IsIdle => Volatile.Read(ref _waiting) == 0;
 
     public void Request(string? account, IPAddress? network = null)
     {
@@ -37,8 +40,10 @@ public sealed class PasswordResetRequests : IAsyncDisposable
             return;
         }
 
+        Interlocked.Increment(ref _waiting);
         if (!_accounts.Writer.TryWrite((name, network)))
         {
+            Interlocked.Decrement(ref _waiting);
             _share.Release(network);
             Interlocked.Increment(ref _failures);
         }
@@ -79,6 +84,7 @@ public sealed class PasswordResetRequests : IAsyncDisposable
             }
             finally
             {
+                Interlocked.Decrement(ref _waiting);
                 _share.Release(network);
             }
         }

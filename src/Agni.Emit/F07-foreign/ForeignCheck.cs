@@ -23,6 +23,7 @@ public static class ForeignCheck
         RouteRules.Check(file, profile.IsWeb);
         WebCallRules.Check(file, profile.IsWeb, profile.WebCalls, profile.IsLibrary);
         FileRouteRules.Check(file, profile.SiteFolder, cancellationToken);
+        WebTestRules.Check(file, profile.IsWeb, profile.WebCalls);
         return file;
     }
 

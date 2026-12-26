@@ -25,6 +25,7 @@ internal sealed class AccountWork : IAsyncDisposable
     private readonly TimeSpan _workLimit;
     private readonly Task _workers;
     private long _failures;
+    private int _waiting;
 
     public AccountWork(Func<OutgoingMessage, CancellationToken, Task<bool>> send, IRequestLog log, TimeProvider clock, TimeSpan? workLimit = null)
     {
@@ -40,11 +41,15 @@ internal sealed class AccountWork : IAsyncDisposable
 
     public long Failures => Interlocked.Read(ref _failures);
 
+    internal bool IsIdle => Volatile.Read(ref _waiting) == 0;
+
     public bool Post(AccountRoom room, Func<CancellationToken, Task> work)
     {
+        Interlocked.Increment(ref _waiting);
         bool taken = _rooms[(int)room].Writer.TryWrite(work);
         if (!taken)
         {
+            Interlocked.Decrement(ref _waiting);
             Failed("queue full");
         }
 
@@ -129,6 +134,10 @@ internal sealed class AccountWork : IAsyncDisposable
             catch (Exception problem) when (problem is not OutOfMemoryException)
             {
                 Failed("work stopped");
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _waiting);
             }
         }
     }

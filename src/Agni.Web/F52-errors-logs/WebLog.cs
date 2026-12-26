@@ -177,6 +177,22 @@ public sealed class WebLog : IWebLog, IAsyncDisposable
         }
     }
 
+    internal async Task DrainAsync(CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            lock (gate)
+            {
+                if (failed || (inFlight is null && rooms.All(static room => room.Lines.Count == 0)))
+                {
+                    return;
+                }
+            }
+
+            await Task.Delay(1, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     public Task<bool> StopAsync(CancellationToken cancellationToken = default)
     {
         Task<bool> completion;

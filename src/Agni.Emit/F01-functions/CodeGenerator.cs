@@ -65,6 +65,7 @@ public static class CodeGenerator
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(catalog);
+        program = WebTestCode.WithoutTestParts(program);
         IReadOnlyList<string> problems = CheckProgram(program, allowLibrary);
         if (problems.Count != 0)
         {

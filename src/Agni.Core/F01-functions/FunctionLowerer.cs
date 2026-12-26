@@ -70,6 +70,7 @@ internal sealed partial class FunctionLowerer
             ReturnRange = function.ReturnType.Range is null ? null : Names.Range(function.ReturnType),
             Decreases = LowerFunctionDecreases(node, function),
             EntryChecks = entry,
+            MakesTestSecret = _makesTestSecret,
         };
     }
 

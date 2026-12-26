@@ -112,6 +112,8 @@ public static partial class CoreBuiltInData
                 return DescribeCallError();
             case TypeKind.Record or TypeKind.Choice when BuiltInTypes.IsFileRouteType(type):
                 return DescribeFileRouteType(type);
+            case TypeKind.Record when BuiltInTypes.IsWebTestType(type):
+                return DescribeWebTestType(type, names);
             default:
                 return null;
         }

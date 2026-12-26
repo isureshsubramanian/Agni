@@ -311,6 +311,7 @@ internal sealed partial class FunctionLowerer
         {
             IsAsync = waits,
             IsParallelTask = true,
+            MakesTestSecret = _makesTestSecret,
             TypeParameters = _typeParameters,
         };
     }

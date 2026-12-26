@@ -1,0 +1,26 @@
+choice Role {
+    Staff
+}
+
+choice SendError {
+    Down status 503 "Not sent"
+}
+
+accounts access Staff sign_up invited
+
+// Sends an account message.
+on account_message
+async fn send_message(message: AccountMessage) -> Result<Nothing, SendError> {
+    return Ok()
+}
+
+// Gives a number.
+get "/numbers/{id}" access public
+fn number(id: Int) -> Int {
+    return id
+}
+
+test "numbers" {
+    let shop = await test_server()
+    let ann = shop.visitor("ann@example.com", device: true)
+}

@@ -27,6 +27,11 @@ internal sealed partial class FunctionLowerer
             return LowerKeep(expression, Unwrap(operand), kept, into);
         }
 
+        if (_file.WebCalls.Tests.Calls.TryGetValue(Unwrap(operand), out WebTestUse? test) && test.Function.IsAsync)
+        {
+            return LowerAwaitedWebTest(expression, Unwrap(operand), test, into);
+        }
+
         if (Unwrap(operand) is { Kind: SyntaxKind.TransactionExpression } transaction)
         {
             return LowerTransaction(transaction, into);

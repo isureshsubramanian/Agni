@@ -48,14 +48,7 @@ internal static class AccountSite
             throw new AccountsNotReadyException(problem.Message, problem);
         }
 
-        Agni.Runtime.WebRoute message = routes.Select(static route => route.Compiled).OfType<Agni.Runtime.WebRoute>()
-            .First(route => route.Function == accounts.MessageFunction || route.Function.EndsWith("." + accounts.MessageFunction, StringComparison.Ordinal));
-        var sender = new AccountMessageRoute(message,
-            Method(entry, "Read").CreateDelegate<Action<long, WebCall>>(),
-            answer,
-            Method(entry, "Write").CreateDelegate<Action<long, object?, WebCall>>(),
-            database,
-            settings);
+        AccountMessageRoute sender = Sender(entry, routes, accounts, answer, database, settings);
         var work = new AccountWork(sender.SendAsync, used.Log, used.Clock);
         var login = new AccessLogin(store, used.Clock, key, onChange: change => work.Post(AccountMessageTexts.Changed(change))) { Puzzles = used.Puzzles };
         var door = new AccountDoor(login, accounts, work, store);
@@ -66,6 +59,18 @@ internal static class AccountSite
         }
 
         return door;
+    }
+
+    internal static AccountMessageRoute Sender(Type entry, IReadOnlyList<WebRoute> routes, WebAccountsText accounts, Func<long, WebCall, Task> answer, object? database, object? settings)
+    {
+        Agni.Runtime.WebRoute message = routes.Select(static route => route.Compiled).OfType<Agni.Runtime.WebRoute>()
+            .First(route => route.Function == accounts.MessageFunction || route.Function.EndsWith("." + accounts.MessageFunction, StringComparison.Ordinal));
+        return new AccountMessageRoute(message,
+            Method(entry, "Read").CreateDelegate<Action<long, WebCall>>(),
+            answer,
+            Method(entry, "Write").CreateDelegate<Action<long, object?, WebCall>>(),
+            database,
+            settings);
     }
 
     private static bool IsMessage(WebRoute route, WebAccountsText accounts) =>

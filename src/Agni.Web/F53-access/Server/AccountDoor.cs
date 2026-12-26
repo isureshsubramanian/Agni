@@ -45,6 +45,8 @@ internal sealed partial class AccountDoor : IAsyncDisposable
         PuzzleScript.Address,
     ];
 
+    internal bool IsIdle => _resets.IsIdle && _work.IsIdle;
+
     public IWhoIsAsking Who { get; }
 
     public List<WebRoute> Routes { get; } = [];

@@ -216,6 +216,7 @@ internal sealed partial class FileChecker
         CheckSecretsGivenToDotnet();
         CheckWebCallRules();
         CheckPagePlaces();
+        CheckWebTestPlaces();
         CheckAccountValuePlaces();
     }
 

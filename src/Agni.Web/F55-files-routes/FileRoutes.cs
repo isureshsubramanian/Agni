@@ -72,6 +72,11 @@ public static class FileRoutes
     {
         ArgumentNullException.ThrowIfNull(file);
         ContainedWork.Continue();
+        if (PretendedSites.Now is not null)
+        {
+            return;
+        }
+
         if (FileAccessChecks.Refusal() is { } refusal)
         {
             ProgramStop.Stop(StopKind.WebCallRefused, location, refusal);

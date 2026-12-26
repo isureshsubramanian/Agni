@@ -733,7 +733,7 @@ internal sealed partial class FileChecker
             return field.Type;
         }
 
-        if (IsBrokenData(targetType))
+        if (IsBrokenData(targetType) || ReportWebTestField(nameToken, targetType))
         {
             return AgniType.Error;
         }

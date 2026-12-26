@@ -173,6 +173,7 @@ internal sealed partial class FunctionLowerer
         return new CoreFunction(name, CoreFunctionKind.Function, false, parameters, returnType, [.. _locals], statements, node.Span, node.FirstToken.Span)
         {
             TypeParameters = _typeParameters,
+            MakesTestSecret = _makesTestSecret,
         };
     }
 }

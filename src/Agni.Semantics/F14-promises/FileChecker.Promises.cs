@@ -285,6 +285,8 @@ internal sealed partial class FileChecker
                         ? $"A {noun} cannot read the machine's settings with 'read_settings()': they differ from machine to machine and may change. Take the settings in a parameter instead."
                     : WebCallFunctions.Contains(function)
                         ? $"A {noun} cannot call another site with '{function.Name}': the other site may answer differently every time. Take the answer in a parameter instead."
+                    : WebTestFunctions.Contains(function)
+                        ? $"A {noun} cannot use the test server: '{function.Name}' runs the web program, and checking a {noun} must not change what the program does."
                     : FileFunctions.Contains(function)
                         ? $"A {noun} cannot keep or remove files: checking a {noun} must not change what is saved outside the program."
                     : function.Foreign is not null
@@ -391,6 +393,7 @@ internal sealed partial class FileChecker
                         : SettingsFunctions.Contains(callee) ? "reads the machine's settings with 'read_settings()'"
                         : WebSiteNames.IsServe(callee) ? "starts the web server with 'serve'"
                         : WebCallFunctions.Contains(callee) ? $"calls another site with '{callee.Name}'"
+                        : WebTestFunctions.Contains(callee) ? $"uses the test server with '{callee.Name}'"
                         : FileFunctions.Contains(callee) ? $"changes the files folder with '{callee.Name}'"
                         : callee.Foreign is not null ? $"calls the .NET method '{callee.Name}' through 'foreign', which Agni cannot look into"
                         : effects.TryGetValue(callee, out string? inner) ? $"calls '{callee.Name}', which {inner}"

@@ -16,7 +16,8 @@ public static class WebCalls
         ArgumentNullException.ThrowIfNull(bearer);
         ArgumentNullException.ThrowIfNull(body);
         ContainedWork.Continue();
-        if (WebCallChecks.Refusal(method) is { } refusal)
+        Func<string, Outgoing>? pretended = PretendedSites.Now;
+        if (WebCallChecks.Refusal(method, pretended is not null) is { } refusal)
         {
             ProgramStop.Stop(StopKind.WebCallRefused, location, refusal);
         }
@@ -35,7 +36,7 @@ public static class WebCalls
             content = document.RootElement.Clone();
         }
 
-        Outgoing outgoing = s_sites.GetOrAdd(site, static name => MakeForTests?.Invoke(name) ?? new Outgoing([name]));
+        Outgoing outgoing = pretended?.Invoke(site) ?? s_sites.GetOrAdd(site, static name => MakeForTests?.Invoke(name) ?? new Outgoing([name]));
         CancellationToken stop = ContainedWork.Token;
         try
         {

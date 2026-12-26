@@ -61,6 +61,8 @@ public sealed record CoreFunction(
 
     public bool GivesSecret { get; init; }
 
+    public bool MakesTestSecret { get; init; }
+
     public CoreLoopPromise? Decreases { get; init; }
 
     public bool IsLemma { get; init; }

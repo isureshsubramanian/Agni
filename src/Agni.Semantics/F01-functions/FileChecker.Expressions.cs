@@ -60,6 +60,7 @@ internal sealed partial class FileChecker
     {
         NoteWantedSettings(expression, expected);
         NoteWantedCall(expression, expected);
+        NoteWantedRead(expression, expected);
         if (WebAddressReader.IsWebAddress(expression))
         {
             return CheckWebAddress(expression);
@@ -772,7 +773,7 @@ internal sealed partial class FileChecker
             return CheckConstruction(call, callee, maker, arguments, argumentList, expected);
         }
 
-        if (ReportDatabaseTypeMade(token, arguments) || ReportJsonTypeMade(token, arguments) || ReportSettingsErrorMade(token, arguments) || ReportFrameworkValueMade(token, arguments))
+        if (ReportDatabaseTypeMade(token, arguments) || ReportJsonTypeMade(token, arguments) || ReportSettingsErrorMade(token, arguments) || ReportFrameworkValueMade(token, arguments) || ReportWebTestValueMade(token, arguments))
         {
             return AgniType.Error;
         }
@@ -862,6 +863,11 @@ internal sealed partial class FileChecker
         if (WebSiteNames.IsServe(function))
         {
             return CheckServeCall(call, arguments, token);
+        }
+
+        if (WebTestFunctions.IsServer(function))
+        {
+            return CheckTestServerCall(call, arguments, token);
         }
 
         if (WebLogNames.IsLog(function))
@@ -1181,6 +1187,11 @@ internal sealed partial class FileChecker
         if (CheckKeeperCallOutsideWith(call, receiver, nameToken, arguments, known) is { } refused)
         {
             return refused;
+        }
+
+        if (BuiltInTypes.HasWebTestFunctions(known))
+        {
+            return CheckWebTestCall(call, receiver, nameToken, arguments, known, expected);
         }
 
         if (ReferenceEquals(known, BuiltInTypes.Files))
