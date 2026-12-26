@@ -73,6 +73,19 @@ internal sealed class WebTestServer : IAsyncDisposable
         return WebTestAnswer.Make(exchange.Status, exchange.Headers, exchange.Text);
     }
 
+    internal async Task<long> EnterAsync(WebTestPerson person, CancellationToken cancellationToken) =>
+        _accounts is null ? throw new InvalidOperationException("Nobody signs in to this program.") : await _accounts.SignInAsync(person, cancellationToken).ConfigureAwait(false);
+
+    internal async Task<EdgeReply> AskAsync(WebTestVisitor visitor, EdgeRequest request, CancellationToken cancellationToken)
+    {
+        using var exchange = new WebTestExchange(request.Method, request.Address, visitor.Address, visitor.Cookies, visitor.Key, request.ContentType, request.Body);
+        exchange.Add(request.Headers, request.DeclaredLength);
+        await AnswerAsync(exchange).WaitAsync(cancellationToken).ConfigureAwait(false);
+        await QuietAsync(cancellationToken).ConfigureAwait(false);
+        return new EdgeReply(exchange.Status, exchange.Text, exchange.WasCut, Sites.Missing,
+            exchange.Headers.Where(static header => header.Key is not "Set-Cookie").Select(static header => header.Value).ToArray());
+    }
+
     public async ValueTask DisposeAsync()
     {
         await _server.DisposeAsync().ConfigureAwait(false);

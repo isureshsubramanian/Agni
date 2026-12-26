@@ -1,0 +1,60 @@
+use office
+
+choice Role {
+    Clerk
+    Staff
+}
+
+choice Right {
+    ReadItems
+}
+
+choice SendError {
+    Down status 503 "Not sent"
+}
+
+record Item {
+    id: Int
+    name: Text
+}
+
+accounts access Staff sign_up invited
+
+static "papers" at "/papers" access Staff
+
+// Drops each account message.
+on account_message
+async fn send_message(message: AccountMessage) -> Result<Nothing, SendError> {
+    return Err(Down)
+}
+
+// Gives the items one page at a time.
+get "/items" access public with rows: 5
+fn items(page: PageRequest) -> Page<Item> {
+    let rows: List<Item> = if page.after > 0 { [] } else { [Item(id: 1, name: "tea")] }
+    return page.cut(rows, fn(item: Item) -> Int { return item.id })
+}
+
+// Gives the items to a program.
+get "/export" access key ReadItems
+fn export_items() -> Text {
+    return "tea"
+}
+
+// Takes an order at the desk.
+post "/orders" access Clerk needs fresh with body: 200
+fn take_order(order: office.Order form, settings: office.DeskSettings) -> Text {
+    return "{settings.desk} {order.pieces}"
+}
+
+async fn main() {
+    let known: Result<office.DeskSettings, SettingsError> = read_settings()
+    let opened: Result<Database, DbError> = await open_database()
+    match known {
+        Ok(settings) => match opened {
+            Ok(db) => await serve(db, settings)
+            Err(problem) => print(problem.message)
+        }
+        Err(problem) => print("{problem}")
+    }
+}

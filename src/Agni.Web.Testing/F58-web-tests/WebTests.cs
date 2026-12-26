@@ -97,6 +97,12 @@ public static class WebTests
             ProgramStop.Stop(StopKind.WebTestStopped, location, "this program has no routes, so there is nothing for a test server to answer");
         }
 
+        if (EdgeRun.PlanPath is { } plan)
+        {
+            await EdgeRun.RunAsync(entry, settings, engine, description, plan, location, ContainedWork.Token).ConfigureAwait(false);
+            return 0;
+        }
+
         AgniDatabase? database = null;
         if (engine.Length > 0)
         {

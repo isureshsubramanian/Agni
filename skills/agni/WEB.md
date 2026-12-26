@@ -580,8 +580,53 @@ test "the rate comes from the other site" {
   sessions or pretended sites. The login tables may be missing; when
   `agni_people` is there, a visitor who has a row in it keeps that row's number.
 - Web tests run only in the compiled program, which `agni test` always uses. `agni verify` proves nothing
-  from them, and `agni test --generated` leaves out functions that use them. Uploads are not sent.
+  from them, and the function part of `agni test --generated` leaves out functions that use them. Uploads
+  are not sent.
   The files folder of a test server is empty: `files.remove` finds nothing, and a `Download` of a kept
   file answers 500, as on a real server without that file.
 - **Settings of the machine** never reach a route in a test: a route that calls `read_settings()` itself
   answers 500, and the log says why. Take the settings record as a parameter instead.
+
+## Let Agni make the edge requests
+
+`agni test main.agni --generated` also asks the whole program, on the same test server, with requests
+made from the types and the route lines. You write nothing for it:
+
+- **What it asks:** a missing field, an unknown field, a wrong type, each side of every range limit, very
+  long and empty texts, an unknown choice case, broken checked values, page `rows` beyond the limit, a
+  body that is too large or no JSON, a wrong method, an unknown address, nobody signed in, each role that
+  the route line does not name, and no fresh proof.
+- **Other people's rows:** for every route that reaches an `owned` table it puts a marked row of one person
+  into the test database and asks for it as another. It counts as tried only when the owner reaches the row
+  with the same request. A `shared` table is asked too, on routes for everybody or `signed_in`, when it has a
+  column such as `person_id` or a key to a table of a person. Reaching a row of another person there fails
+  until a person has approved the `shared` line; after that it is no failure, but it is listed under
+  `Open to other people`. **Read that list:** the approval of a new command approves the `shared` lines of the
+  same file too.
+- **What fails:** another status than the rule gives, a refusal that does not name the place, any
+  unexpected 500, a row of another person, or the value of a `Secret` setting (or a `Text` setting with
+  key, secret, password or token as a word of its name, but not `public_key`) in an answer. Where Agni cannot know the right answer it
+  checks only that none of the last three happens and that refusals have the usual form.
+- **Access that was opened by mistake** (a role, `needs fresh`, a static line) is seen only when
+  `main.openapi.json` stands beside the program: a route that lets in more people than that file says fails.
+  If you meant it, run `agni web describe`.
+- **A failed request** is printed with its answer and, where Agni can write it, as a `test` to paste into the
+  program. A usual cause is an `Int` without a range: one more than
+  9007199254740991, the largest a request may hold, does not fit a JSON answer. Give it a range type.
+- **What it skips is listed with the reason:** routes that only a key may ask, uploads, `needs device`, routes that
+  run other .NET code (a made request could delete a real file or call a real site), rows that the test
+  database refuses, a database that does not open. Skipped is not checked. `PARTLY` means that no request got
+  an answer from the function of that route; when that is so for every route, `status` is `nothing-tried`, also
+  with exit code 0.
+- **What it cannot see:** a count or another small number made from rows of others (it says so), a `personal` field
+  in an answer, part of a secret, a range type that is missing while nothing stops, and rows of others on
+  routes only for roles. Write a test for these.
+- **Settings** come from a function without parameters that returns the settings record; otherwise Agni makes
+  stand-ins; a function that touches anything outside the program is not used. Every site in `calls` gets a stand-in answer of the type the program reads. The database is the
+  one in `DATABASE_TEST_URL`, clean for each request, and every change is undone.
+- **Bounds:** at most 60 requests for one route and 1,000 in all, within half of `--time-limit` (5 minutes
+  unless you say otherwise). The same program gives the same requests in the same order.
+- **It proves nothing:** the requests are not counted as tests and never make anything `Tested` or `Proved`. One
+  failed request, or time that ran out, gives exit code 1. With `--json` they stand in `webRequests`:
+  `status` (`passed`, `partly`, `nothing-tried`, `failed` or `timed-out`), `countsAsTests` (always false),
+  `tried`, `failed`, `skipped`, `routes`, `failures`, `notReached`, `open` and `skips`.

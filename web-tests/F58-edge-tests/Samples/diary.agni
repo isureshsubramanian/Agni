@@ -1,0 +1,91 @@
+choice Role {
+    Member
+    Staff
+}
+
+choice SendError {
+    Down status 503 "Not sent"
+}
+
+choice DiaryError {
+    StorageFailed(problem: DbError) from DbError status 503 "The diary is not here now"
+}
+
+record Visit {
+    id: Int
+    done: Bool
+}
+
+record Line {
+    id: Int
+    text: Text
+}
+
+record Move {
+    visit_id: Int
+    day: Date
+}
+
+record Gift {
+    from_id: Int
+    to_id: Int
+}
+
+accounts access Staff sign_up open
+
+owned "visit.person_id"
+owned "visit_line.visit_id" through "visit.id"
+
+// Drops each account message.
+on account_message
+async fn send_message(message: AccountMessage) -> Result<Nothing, SendError> {
+    return Err(Down)
+}
+
+// Lists the visits of the person asking.
+get "/visits" access signed_in
+async fn visits(db: Database) -> Result<List<Visit>, DiaryError> {
+    return Ok(await db.read(sql"select id, done from visit where person_id = $owner order by id", most: 100)?)
+}
+
+// Moves a visit to another day.
+post "/visits/move" access signed_in
+async fn move_visit(db: Database, move: Move) -> Result<Int, DiaryError> {
+    return Ok(await db.change(sql"update visit set day = $1 where id = $2 and person_id = $owner", "{move.day}", move.visit_id, most: 1)?)
+}
+
+// Ends a visit.
+post "/visits/{id}/end" access signed_in needs fresh
+async fn end_visit(db: Database, id: Int) -> Result<Int, DiaryError> {
+    return Ok(await db.change(sql"update visit set done = $1 where id = $2 and person_id = $owner", true, id, most: 1)?)
+}
+
+// Gives the lines of a visit.
+get "/visits/{visit}/lines" access signed_in
+async fn lines(db: Database, visit: Int) -> Result<List<Line>, DiaryError> {
+    return Ok(await db.read(sql"select l.id, l.text from visit_line l join visit v on v.id = l.visit_id where v.id = $1 and v.person_id = $owner order by l.id", visit, most: 100)?)
+}
+
+// Finds lines by a word.
+get "/lines?word={word}" access signed_in
+async fn find_lines(db: Database, word: Text) -> Result<List<Line>, DiaryError> {
+    return Ok(await db.read(sql"select l.id, l.text from visit_line l join visit v on v.id = l.visit_id where v.person_id = $owner and l.text like '%' || $1 || '%' order by l.id", word, most: 100)?)
+}
+
+// Gives a point of one visit to another.
+post "/points" access signed_in
+async fn give_point(db: Database, gift: Gift) -> Result<Nothing, DiaryError> {
+    await transaction db {
+        let _ = await db.change(sql"update visit set points = points - 1 where id = $1 and person_id = $owner", gift.from_id, most: 1)?
+        let _ = await db.change(sql"update visit set points = points + 1 where id = $1 and person_id = $owner", gift.to_id, most: 1)?
+    }?
+    return Ok()
+}
+
+async fn main() {
+    let opened: Result<Database, DbError> = await open_database()
+    match opened {
+        Ok(db) => await serve(db)
+        Err(problem) => print(problem.message)
+    }
+}

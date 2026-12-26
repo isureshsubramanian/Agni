@@ -59,6 +59,19 @@ internal sealed class WebTestExchange : IDisposable
     public IEnumerable<KeyValuePair<string, string>> Headers =>
         _context.Response.Headers.SelectMany(static header => Values(header.Value).Select(value => KeyValuePair.Create(header.Key, value)));
 
+    public void Add(IReadOnlyDictionary<string, string> headers, long? declaredLength)
+    {
+        foreach ((string name, string value) in headers)
+        {
+            _context.Request.Headers[name] = value;
+        }
+
+        if (declaredLength is { } length)
+        {
+            _context.Request.ContentLength = length;
+        }
+    }
+
     public void Dispose()
     {
         _body.Dispose();
