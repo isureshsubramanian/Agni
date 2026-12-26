@@ -18,7 +18,7 @@ internal static class VerifyCommand
     public const string Detail =
         "Tries to prove every promise of the program, and that no whole-number arithmetic can overflow or divide by zero (the arithmetic checks), with no proof lines written. "
         + "Each promise is listed as Proved, Broken or not sure with the reason; a requires that nothing in the program calls, test blocks included, is listed as no caller yet. A proof counts only when the proof kernel accepted its certificate. "
-        + "Each '.unwrap()' in a function is listed the same way, and so is each .NET call that may stop the program: one bound without a Result, or one given a number that may be too big for it. Each 'assert' in a function (not in a test) is listed too, as Proved, Broken or not sure; it is still checked every time the program runs, Proved or not. "
+        + "Each '.unwrap()' in a function is listed the same way, and so is each .NET call that may stop the program: one bound without a Result, or one given a number that may be too big for it. The exit code of main is listed when it may be outside 0 to 255 or is not a fixed number. Each 'assert' in a function (not in a test) is listed too, as Proved, Broken or not sure; it is still checked every time the program runs, Proved or not. "
         + "Broken means the prover's case was turned into concrete inputs and the function really failed when run with them on the reference interpreter; the inputs and the stop are shown. "
         + "A call in a test block that breaks a requires is Broken too, named by the test, once the test block was run and stopped there; --save adds nothing for it, as the test is already in the file. "
         + "An unproved promise is still checked every time the program runs (Guarded), so it never blocks a build. "
@@ -231,6 +231,9 @@ internal static class VerifyCommand
     public const string OnItsOwnNote =
         "this could not be confirmed in compiled code or saved as a test, because when the program runs it stops first at an earlier line this one leans on; the run on the reference interpreter, passing over that earlier line, stopped as shown";
 
+    public const string ExitCodeNotConfirmedNote =
+        "this could not be confirmed in compiled code or saved as a test, because a test that calls main only gets the number back; the run on the reference interpreter stopped as shown";
+
     public static string NotConfirmedNote(string shown) =>
         "this could not be confirmed in compiled code or saved as a test, because a test cannot call " + shown + " by name; the run on the reference interpreter stopped as shown";
 
@@ -279,6 +282,12 @@ internal static class VerifyCommand
             if (result.Counterexample is { OnItsOwn: true } leaning)
             {
                 results.Add(result with { Counterexample = leaning with { Note = (leaning.Note is { } own ? own + "; " : string.Empty) + OnItsOwnNote } });
+                continue;
+            }
+
+            if (result is { Counterexample: { } exit, Obligation.Check.IsExitCode: true })
+            {
+                results.Add(result with { Counterexample = exit with { Note = ExitCodeNotConfirmedNote } });
                 continue;
             }
 
@@ -506,7 +515,7 @@ internal static class VerifyCommand
         int overflowBounded = report.Overflows.Count(static o => o.IsBounded);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{proved} of {report.Promises.Count} {(report.Promises.Count == 1 ? "promise" : "promises")} proved{BoundedCount(bounded)}{BrokenCount(broken)}; {overflowProved} of {report.Overflows.Count} arithmetic {(report.Overflows.Count == 1 ? "check" : "checks")} proved{BoundedCount(overflowBounded)}{BrokenCount(overflowBroken)}{LoopCount(report)}{CheckCount(report.Asserts, "assert")}{CheckCount(report.RangeFits, "range fit check")}{CheckCount(report.Unwraps, "unwrap")}{DotNetCount(report)}{KeeperCount(report)}{ProofOutput.Count(report)}.");
+            $"{proved} of {report.Promises.Count} {(report.Promises.Count == 1 ? "promise" : "promises")} proved{BoundedCount(bounded)}{BrokenCount(broken)}; {overflowProved} of {report.Overflows.Count} arithmetic {(report.Overflows.Count == 1 ? "check" : "checks")} proved{BoundedCount(overflowBounded)}{BrokenCount(overflowBroken)}{LoopCount(report)}{CheckCount(report.Asserts, "assert")}{CheckCount(report.RangeFits, "range fit check")}{CheckCount(report.Unwraps, "unwrap")}{CheckCount(report.ExitCodes, "exit code check")}{DotNetCount(report)}{KeeperCount(report)}{ProofOutput.Count(report)}.");
     }
 
     public static bool AnyBroken(VerificationReport report)
@@ -758,6 +767,7 @@ internal static class VerifyCommand
     internal static string CheckText(CoreCheck check) =>
         check.IsRangeFit ? "value fits " + check.Promiser + " where " + check.Description
         : check.IsUnwrap ? check.Description + (check.Kind == CoreCheckKind.Present ? " finds a value" : " never meets a failure")
+        : check.IsExitCode ? check.Description
         : "assert " + check.Description;
 
     internal static string OperationShown(CoreOperation operation) => operation switch
@@ -857,6 +867,7 @@ internal static class VerifyCommand
         WriteCheckVerdicts(writer, program, "asserts", report.Asserts);
         WriteCheckVerdicts(writer, program, "rangeFits", report.RangeFits);
         WriteCheckVerdicts(writer, program, "unwraps", report.Unwraps);
+        WriteCheckVerdicts(writer, program, "exitCodes", report.ExitCodes);
         writer.WriteStartArray("dotNetCalls");
         foreach (DotNetCallVerdict call in report.DotNetCalls)
         {
@@ -1025,8 +1036,9 @@ internal static class VerifyCommand
             string code = assert.Check.IsRangeFit
                 ? (assert.IsBroken ? "AGNI3128" : "AGNI3129")
                 : assert.Check.IsUnwrap ? (assert.IsBroken ? "AGNI3130" : "AGNI3131")
+                : assert.Check.IsExitCode ? (assert.IsBroken ? "AGNI3133" : "AGNI3134")
                 : (assert.IsBroken ? "AGNI3126" : "AGNI3127");
-            string title = (assert.Check.IsRangeFit ? "Range fit check" : assert.Check.IsUnwrap ? "Unwrap" : "Assert") + (assert.IsBroken ? " broken" : " not proved");
+            string title = (assert.Check.IsRangeFit ? "Range fit check" : assert.Check.IsUnwrap ? "Unwrap" : assert.Check.IsExitCode ? "Exit code" : "Assert") + (assert.IsBroken ? " broken" : " not proved");
             Severity severity = assert.IsBroken ? Severity.Error : Severity.Warning;
             string message = $"{program.ShownName(assert.Function)}: {CheckText(assert.Check)} ({assert.Reason})";
             entries.Add(new SarifEntry(code, severity, message, filePath, pos.Line, pos.Column, title));

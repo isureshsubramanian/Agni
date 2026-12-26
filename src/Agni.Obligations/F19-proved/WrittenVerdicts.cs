@@ -30,6 +30,7 @@ public static class WrittenVerdicts
             Asserts = Checks(report.Asserts),
             RangeFits = Checks(report.RangeFits),
             Unwraps = Checks(report.Unwraps),
+            ExitCodes = Checks(report.ExitCodes),
             DotNetCalls = [.. report.DotNetCalls.Select(c => c with { Function = Written(c.Function) }).DistinctBy(static c => (c.Function, c.Call.Span))],
             Keepers = Merge(report.Keepers, k => (Written(k.Function), k.Check.Span, k.Check.Promiser, k.Check.Description, k.Check.Kind),
                 static k => k.Function, static k => Rank(k.IsBroken, k.Proved, k.Bound)),

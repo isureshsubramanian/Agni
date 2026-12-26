@@ -151,6 +151,10 @@ internal sealed partial class Walker
         }
 
         CompareTwin(value, path);
+        if (value is not null && !Mode.Nested && !Proving(path) && ExitCodeCheck.Of(program, function) is { } exit)
+        {
+            ExitCode(exit, AsTerm(value, path), path);
+        }
     }
 
     private void FollowRecursion(CoreFunction callee, List<Sym> arguments, Sym result, bool changes, Formula fits, PathState path)

@@ -808,7 +808,7 @@ internal static class AuditReport
         {
             if (assert.Proved && string.Equals(assert.Function, functionName, StringComparison.Ordinal))
             {
-                items.Add(new ProvedItem(assert.Check.IsRangeFit ? "range fit" : assert.Check.IsUnwrap ? "unwrap" : "assert", VerifyCommand.CheckText(assert.Check), assert.Check.Span));
+                items.Add(new ProvedItem(assert.Check.IsRangeFit ? "range fit" : assert.Check.IsUnwrap ? "unwrap" : assert.Check.IsExitCode ? "exit code" : "assert", VerifyCommand.CheckText(assert.Check), assert.Check.Span));
             }
         }
 

@@ -123,6 +123,9 @@ These come with `--compiled` or `--save` (which confirm Broken inputs in compile
 - `this could not be confirmed in compiled code or saved as a test, because when the program runs
   it stops first at an earlier line this one leans on; the run on the reference interpreter,
   passing over that earlier line, stopped as shown`: still Broken; fix the earlier line.
+- `this could not be confirmed in compiled code or saved as a test, because a test that calls main only
+  gets the number back; ...`: only the exit code of a whole program is limited to 0 to 255. Run the
+  program to see it stop.
 - `this could not be confirmed in compiled code or saved as a test, because a test cannot call ...
   by name; the run on the reference interpreter stopped as shown`: the Broken is inside a function
   value; still Broken.
@@ -308,6 +311,7 @@ value read from a map can still give the decimals-or-text reason.
 | `the prover could not reach this range fit check, so it is still checked as the program runs` | accept it |
 | `the prover could not check the conversion inside this promise, so it is still checked as the program runs` | accept it |
 | `no path through the function that reaches this assert could be followed, so it is only checked as the program runs` | accept it |
+| `no path through main that reaches its end could be followed, so the exit code is only checked as the program runs` | make `main` simpler, or return a fixed number from 0 to 255 |
 | `no return of the function could be checked` | accept it |
 | `it relies on the lemma call wrong(n) on line 16, column 5, which is not proved` | fix that proof step; its own line gives why |
 
@@ -522,5 +526,5 @@ These do not block a strict build:
 - a lemma that is not proved, as it never runs; a line that relies on it is not sure and does block
 
 A strict build does not find every way a program can end. Not covered: calling functions too deep, a list or text that
-grows too large, running out of memory, an exit code of `main` outside 0 to 255, a .NET method that gives back no value
+grows too large, running out of memory, a .NET method that gives back no value
 where one is promised, a fault inside .NET, and the code inside a used package.

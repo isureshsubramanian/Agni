@@ -43,7 +43,7 @@ internal static class Verdicts
 {
     private static readonly (string Property, string BrokenCode)[] Lists =
     [
-        ("promises", "AGNI3120"), ("loops", "AGNI3122"), ("arithmetic", "AGNI3124"), ("asserts", "AGNI3126"), ("rangeFits", "AGNI3128"), ("keepers", "AGNI3120"),
+        ("promises", "AGNI3120"), ("loops", "AGNI3122"), ("arithmetic", "AGNI3124"), ("asserts", "AGNI3126"), ("rangeFits", "AGNI3128"), ("unwraps", "AGNI3130"), ("exitCodes", "AGNI3133"), ("keepers", "AGNI3120"),
     ];
 
     public static async Task<IReadOnlyList<Verdict>> QuickAsync(Analysis analysis, CancellationToken cancellationToken)
@@ -77,6 +77,7 @@ internal static class Verdicts
             .. report.Asserts.Select(a => Make(a.Check.Span, a.Proved, a.Counterexample, false, a.Reason, "AGNI3126", "assert " + a.Check.Description)),
             .. report.RangeFits.Select(a => Make(a.Check.Span, a.Proved, a.Counterexample, false, a.Reason, "AGNI3128", "The value fits " + a.Check.Promiser)),
             .. report.Unwraps.Select(a => Make(a.Check.Span, a.Proved, a.Counterexample, false, a.Reason, "AGNI3130", a.Check.Description)),
+            .. report.ExitCodes.Select(a => Make(a.Check.Span, a.Proved, a.Counterexample, false, a.Reason, "AGNI3133", a.Check.Description)),
             .. report.DotNetCalls.Select(c => Make(c.Call.Span, false, null, false, c.Reason, "AGNI3132", ".NET call " + c.Call.Target.FullMemberName)),
             .. report.Keepers.Select(k => Make(k.Check.Span, k.Proved, k.Counterexample, false, k.Reason, "AGNI3120", k.Shown)),
         ];

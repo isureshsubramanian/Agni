@@ -800,13 +800,19 @@ internal sealed partial class Replay
 
     private const string SequenceReplayName = "$replay_sequence";
 
-    private static Task<CoreRunResult> RunCandidateAsync(
+    private static async Task<CoreRunResult> RunCandidateAsync(
         CoreProgram program, CoreFunction function, object[] values, CoreRunLimits limits, CancellationToken cancellationToken)
     {
-        return function.IsSequence
+        CoreRunResult run = await (function.IsSequence
             ? CoreInterpreter.CallAsync(WithSequenceReplay(program, function), SequenceReplayName, values, TextWriter.Null, limits, cancellationToken)
-            : CoreInterpreter.CallAsync(program, function.Name, values, TextWriter.Null, limits, cancellationToken);
+            : CoreInterpreter.CallAsync(program, function.Name, values, TextWriter.Null, limits, cancellationToken)).ConfigureAwait(false);
+        return run is { Outcome: CoreRunOutcome.Finished, Value: long code } && !CheckedProgram.IsExitCode(code) && string.Equals(program.Main?.Name, function.Name, StringComparison.Ordinal)
+            ? run with { Outcome = CoreRunOutcome.Stopped, StopMessage = ExitCodeStop(program, function, code) }
+            : run;
     }
+
+    private static string ExitCodeStop(CoreProgram program, CoreFunction main, long code) =>
+        ProgramStop.Format(StopKind.ExitCodeOutOfRange, program.Locate(main.NameSpan), CheckedProgram.ExitCodeDetails(code, main.Name));
 
     private static CoreProgram WithSequenceReplay(CoreProgram program, CoreFunction function)
     {
@@ -819,6 +825,8 @@ internal sealed partial class Replay
         };
         return program with { Functions = [.. program.Functions, wrapper] };
     }
+
+    private const string ExitCodePhrase = "exit code out of range";
 
     private bool SameStop(Obligation obligation, string stop, string? textIndexPromise)
     {
@@ -870,6 +878,11 @@ internal sealed partial class Replay
 
         if (obligation.Kind == ObligationKind.InnerCheck)
         {
+            if (check.IsExitCode)
+            {
+                return stop.EndsWith(at, StringComparison.Ordinal) && string.Equals(StopReason.Key(stop), ExitCodePhrase, StringComparison.Ordinal);
+            }
+
             if (check.IsRangeFit)
             {
                 return string.Equals(ProgramStop.Format(StopKind.RangeRuleBroken, program.Locate(check.Span),
