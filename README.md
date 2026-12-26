@@ -214,6 +214,7 @@ agni explain main.agni:7
 | Find mistakes quickly | `agni check main.agni` |
 | Prove every promise | `agni verify main.agni` |
 | Require everything proved (for CI) | `agni verify main.agni --all-proved` |
+| Refuse to build a program that may stop | `checks = "strict"` in `agni.toml`, then `agni build` |
 | Run the program | `agni run main.agni` |
 | Run the tests | `agni test main.agni` |
 | Try generated inputs against promises and see whether `main` was called | `agni test main.agni --generated` |
