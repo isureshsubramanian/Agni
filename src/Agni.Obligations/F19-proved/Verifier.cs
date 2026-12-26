@@ -306,7 +306,7 @@ public static partial class Verifier
         results = KeeperVerdicts.Settle(program, results, () => Promises(program, set.Functions, set.Tests, results, allLoops, null, cancellationToken), alone => Run([alone], null)[0], cancellationToken);
         List<LoopVerdict> shownLoops = onlyFunctions is null ? allLoops : [.. allLoops.Where(l => IsNamedOrLifted(l.Function, onlyFunctions))];
         List<ProofStepVerdict> shownSteps = onlyFunctions is null ? steps : [.. steps.Where(s => IsNamedOrLifted(s.Function, onlyFunctions))];
-        return new VerificationReport(Promises(program, set.Functions, set.Tests, results, allLoops, onlyFunctions, cancellationToken), Overflows(results, onlyFunctions), results)
+        return new VerificationReport(Promises(program, set.Functions, set.Tests, results, allLoops, onlyFunctions, cancellationToken), Overflows(program, set.Functions, results, onlyFunctions, cancellationToken), results)
         {
             Functions = set.Functions,
             Loops = shownLoops,
@@ -403,7 +403,7 @@ public static partial class Verifier
         program = Obligations.ProofSteps.View(program);
         List<ObligationResult> all = [.. results];
         IReadOnlySet<string>? only = report.OnlyFunctions;
-        return new VerificationReport(Promises(program, report.Functions, report.Tests, all, [.. report.Loops], only, cancellationToken), Overflows(all, only), all)
+        return new VerificationReport(Promises(program, report.Functions, report.Tests, all, [.. report.Loops], only, cancellationToken), Overflows(program, report.Functions, all, only, cancellationToken), all)
         {
             Functions = report.Functions,
             Loops = report.Loops,
@@ -955,7 +955,7 @@ public static partial class Verifier
             : new PromiseVerdict(function, promise, true, ProvedReason);
     }
 
-    private static List<OverflowVerdict> Overflows(List<ObligationResult> results, IReadOnlySet<string>? only = null)
+    private static List<OverflowVerdict> Overflows(CoreProgram program, IEnumerable<FunctionSummary> functions, List<ObligationResult> results, IReadOnlySet<string>? only, CancellationToken cancellationToken)
     {
         var verdicts = new List<OverflowVerdict>();
         var index = new Dictionary<CorePrimitive, int>(ReferenceEqualityComparer.Instance);
@@ -978,6 +978,7 @@ public static partial class Verifier
             }
         }
 
+        AddUnfollowed(program, functions, verdicts, index.ContainsKey, only, cancellationToken);
         return verdicts;
     }
 

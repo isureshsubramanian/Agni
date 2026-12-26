@@ -1,0 +1,8 @@
+// The item may be missing, and then .unwrap() stops the program.
+fn price_of(prices: Map<Text, Int>, item: Text) -> Int {
+    return prices.get(item).unwrap()
+}
+
+fn main() {
+    print("{price_of(["tea": 5], "tea")}")
+}

@@ -32,6 +32,7 @@ internal static class ProjectFileTests
                 ("malformed", Malformed_lines_and_values_are_reported_where_they_are),
                 ("unknown setting", An_unknown_setting_is_reported),
                 ("commands find the project file", Commands_find_the_project_file_by_walking_up),
+                ("strict checks", A_strict_project_refuses_what_may_stop),
                 ("agni new", New_creates_a_project_that_checks),
                 ("agni new --lib", static async cancellationToken =>
                 {
@@ -125,6 +126,7 @@ internal static class ProjectFileTests
             ("version = \"1.0\"\n", "AGNI3606", 1, 11),
             ("version = \"01.0.0\"\n", "AGNI3606", 1, 11),
             ("kind = \"tool\"\n", "AGNI3608", 1, 8),
+            ("checks = \"Strict\"\n", "AGNI3634", 1, 10),
             ("[packages]\nHumanizer = \"2.*\"\n", "AGNI3609", 2, 13),
             ("[packages]\nHumanizer = \"[2.0,3.0)\"\n", "AGNI3609", 2, 13),
             ("[packages]\nHumanizer = \"2.14\"\n", "AGNI3609", 2, 13),
@@ -155,8 +157,34 @@ internal static class ProjectFileTests
         Check.True(!reading.Succeeded, "unknown settings are refused");
         Check.SameItems(["AGNI3601", "AGNI3601"], reading.Diagnostics.Select(static d => d.Code), "one problem for each unknown setting");
         Check.Equal(new LinePosition(2, 3), reading.Diagnostics[0].Location.Start, "position");
-        Check.Equal("'edition' is not a setting of agni.toml. The settings are name, version, target, kind, authors, description, license and repository; packages go under [packages].", reading.Diagnostics[0].Message, "message");
+        Check.Equal("'edition' is not a setting of agni.toml. The settings are name, version, target, kind, checks, authors, description, license and repository; packages go under [packages].", reading.Diagnostics[0].Message, "message");
         return Task.CompletedTask;
+    }
+
+    private static async Task A_strict_project_refuses_what_may_stop(CancellationToken cancellationToken)
+    {
+        const string Risky = "foreign \"System.Int32\" {\n    fn Parse(text: Text) -> Int\n}\n\nfn price_of(prices: Map<Text, Int>, item: Text) -> Int {\n    return prices.get(item).unwrap()\n}\n\nfn total(price: Int, count: Int) -> Int {\n    return price * count\n}\n\nfn main() {\n    let prices = [\"tea\": 5, \"cake\": 7]\n    let count = Parse(\"3\")\n    print(\"Total: {total(price_of(prices, \"cake\"), count)}\")\n}\n";
+        const string Safe = "type Price = Int where value >= 0 and value <= 1_000_000\ntype Count = Int where value >= 1 and value <= 1_000\n\nforeign \"System.Int32\" {\n    fn Parse(text: Text) -> Result<Int, ForeignError>\n}\n\nfn total(price: Price, count: Count) -> Int {\n    return price * count\n}\n\nfn order(prices: Map<Text, Price>, item: Text, typed: Text) -> Text {\n    let number = match Parse(typed) {\n        Ok(n) => n\n        Err(_) => return \"'{typed}' is not a number\"\n    }\n    let count = match Count.from(number) {\n        Ok(c) => c\n        Err(_) => return \"The count must be 1 to 1,000\"\n    }\n    return match prices.get(item) {\n        Some(price) => \"Total: {total(price, count)}\"\n        None => \"We do not sell {item}\"\n    }\n}\n\nfn main() {\n    let prices: Map<Text, Price> = [\"tea\": 5, \"cake\": 7]\n    print(order(prices, \"cake\", \"3\"))\n    print(order(prices, \"pizza\", \"3\"))\n    print(order(prices, \"cake\", \"hello\"))\n    print(order(prices, \"cake\", \"5000\"))\n}\n";
+        const string OnlyTests = "test \"b\" {\n    let m = [\"a\": 1]\n    assert m.get(\"b\").unwrap() == 1\n}\n\nfn main() {\n    print(\"hi\")\n}\n";
+        (string Name, string Source, bool Strict, string Command, int Exit, string Output, int Places)[] rows =
+        [
+            ("strict build", Risky, true, "build", 1, string.Empty, 3),
+            ("strict run", Risky, true, "run", 1, string.Empty, 3),
+            ("build without the setting", Risky, false, "build", 0, "Built main.agni into bin/main.dll.\n", 0),
+            ("repaired", Safe, true, "run", 0, "Total: 21\nWe do not sell pizza\n'hello' is not a number\nThe count must be 1 to 1,000\n", 0),
+            ("a test block does not count", OnlyTests, true, "run", 0, "hi\n", 0),
+        ];
+        foreach (var row in rows)
+        {
+            using CliKit kit = CliKit.Open("f34-strict");
+            await kit.WriteAsync("agni.toml", "name = \"shop\"\n" + (row.Strict ? "checks = \"strict\"\n" : string.Empty), cancellationToken).ConfigureAwait(false);
+            await kit.WriteAsync("main.agni", row.Source, cancellationToken).ConfigureAwait(false);
+            ProcessResult result = await kit.AgniAsync(cancellationToken, row.Command, "main.agni").ConfigureAwait(false);
+            Check.Equal(row.Exit, result.ExitCode, row.Name + " exit code " + result.Error);
+            Check.Equal(row.Output, result.Output, row.Name + " output");
+            Check.Equal(row.Places, result.Error.Split("error AGNI3633: ").Length - 1, row.Name + " places " + result.Error);
+            Check.Equal(row.Command == "build" && row.Exit == 0, Directory.Exists(Path.Combine(kit.Folder, "bin")), row.Name + " bin folder");
+        }
     }
 
     private static async Task Commands_find_the_project_file_by_walking_up(CancellationToken cancellationToken)

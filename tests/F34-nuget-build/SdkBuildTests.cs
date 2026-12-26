@@ -365,7 +365,7 @@ internal static class SdkBuildTests
             }
 
             string workflows = Path.Combine(Repo.Root, ".github", "workflows");
-            Check.SameItems(["release.yml", "extensions.yml"], Directory.GetFiles(workflows).Select(Path.GetFileName), "workflow files");
+            Check.SameItems(["extensions.yml", "release.yml"], Directory.GetFiles(workflows).Select(Path.GetFileName).Order(StringComparer.Ordinal), "workflow files");
             foreach ((string name, string[] expected) in new (string, string[])[]
             {
                 ("release.yml", ["  push:", "    tags: ['v*']", "  workflow_dispatch:"]),
