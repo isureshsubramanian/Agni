@@ -7,6 +7,8 @@ public static class LibraryLabels
 {
     public const string ResourceName = "Agni.Touches.json";
 
+    private const string PrintsField = "prints";
+
     private const int FormatVersion = 1;
 
     public static IEnumerable<(string Name, FunctionLabels? Labels)> Of(LibraryContract contract)
@@ -25,6 +27,17 @@ public static class LibraryLabels
             writer.WriteStartObject();
             writer.WriteNumber("formatVersion", FormatVersion);
             Write(writer, contract);
+            if (contract.Prints is { } prints)
+            {
+                writer.WriteStartArray(PrintsField);
+                foreach (string name in prints)
+                {
+                    writer.WriteStringValue(name);
+                }
+
+                writer.WriteEndArray();
+            }
+
             writer.WriteEndObject();
         }
 
@@ -52,9 +65,10 @@ public static class LibraryLabels
     public static LibraryContract Join(LibraryContract contract, ReadOnlyMemory<byte> stored)
     {
         ArgumentNullException.ThrowIfNull(contract);
-        Dictionary<string, FunctionLabels> labels = Read(stored);
+        Dictionary<string, FunctionLabels> labels = Read(stored, out IReadOnlyList<string>? prints);
         return contract with
         {
+            Prints = prints,
             Functions = [.. contract.Functions.Select(f => With(f, f.Name))],
             Interfaces = [.. contract.Interfaces.Select(i => i with { Members = [.. i.Members.Select(f => With(f, MemberName(i, f)))] })],
             Types = [.. contract.Types.Select(t => t with { Provides = [.. t.Provides.Select(f => With(f, ProvidedName(t, f)))] })],
@@ -64,8 +78,9 @@ public static class LibraryLabels
             function with { Labels = labels.TryGetValue(name, out FunctionLabels found) ? found : null };
     }
 
-    private static Dictionary<string, FunctionLabels> Read(ReadOnlyMemory<byte> stored)
+    private static Dictionary<string, FunctionLabels> Read(ReadOnlyMemory<byte> stored, out IReadOnlyList<string>? prints)
     {
+        prints = null;
         var labels = new Dictionary<string, FunctionLabels>(StringComparer.Ordinal);
         try
         {
@@ -77,6 +92,11 @@ public static class LibraryLabels
                 || !root.TryGetProperty(LabelSheet.Field, out JsonElement functions) || functions.ValueKind != JsonValueKind.Object)
             {
                 return labels;
+            }
+
+            if (root.TryGetProperty(PrintsField, out JsonElement printing) && printing.ValueKind == JsonValueKind.Array)
+            {
+                prints = [.. printing.EnumerateArray().Where(static name => name.ValueKind == JsonValueKind.String).Select(static name => name.GetString()!)];
             }
 
             foreach (JsonProperty function in functions.EnumerateObject().Where(static f => f.Value.ValueKind == JsonValueKind.Array))

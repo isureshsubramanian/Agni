@@ -31,14 +31,14 @@ public static class TableLineSheet
         return names.Length == 0 ? string.Empty : "; " + string.Join(", ", names) + (names.Length == 1 ? " may" : " may each") + what;
     }
 
-    internal static void WriteText(StringBuilder text, IReadOnlyList<SheetTableLine> lines)
+    internal static void WriteText(StringBuilder text, IReadOnlyList<SheetTableLine> lines, string title = "Owned and shared tables")
     {
         if (lines.Count == 0)
         {
             return;
         }
 
-        text.Append("\nOwned and shared tables:\n");
+        text.Append('\n').Append(title).Append(":\n");
         foreach (SheetTableLine line in lines)
         {
             text.Append("   ").Append(line.Written).Append('\n');
@@ -46,14 +46,14 @@ public static class TableLineSheet
         }
     }
 
-    internal static void Write(Utf8JsonWriter writer, IReadOnlyList<SheetTableLine> lines, bool forBaseline)
+    internal static void Write(Utf8JsonWriter writer, IReadOnlyList<SheetTableLine> lines, bool forBaseline, string field = Field)
     {
         if (lines.Count == 0 || forBaseline)
         {
             return;
         }
 
-        writer.WriteStartArray(Field);
+        writer.WriteStartArray(field);
         foreach (SheetTableLine line in lines)
         {
             writer.WriteStartObject();

@@ -16,6 +16,8 @@ internal sealed class LabelStep
 
     public bool ReadsSequence { get; set; }
 
+    public bool Prints { get; set; }
+
     public LabelStep Complete()
     {
         InOrder = [.. Next.Order(StringComparer.Ordinal)];

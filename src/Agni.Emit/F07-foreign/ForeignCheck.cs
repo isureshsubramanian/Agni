@@ -21,7 +21,7 @@ public static class ForeignCheck
     {
         CheckedFile file = await CheckBindingsAsync(tree, profile, dotnetRoot, libraries, database, cancellationToken).ConfigureAwait(false);
         RouteRules.Check(file, profile.IsWeb);
-        WebCallRules.Check(file, profile.IsWeb, profile.WebCalls);
+        WebCallRules.Check(file, profile.IsWeb, profile.WebCalls, profile.IsLibrary);
         FileRouteRules.Check(file, profile.SiteFolder, cancellationToken);
         return file;
     }

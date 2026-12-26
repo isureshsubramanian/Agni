@@ -155,5 +155,7 @@ public sealed record ContractSheet(
 
     public IReadOnlyList<SheetTableLine> TableLines { get; init; } = [];
 
+    public IReadOnlyList<SheetTableLine> StaticLines { get; init; } = [];
+
     public int AssumptionCount => Foreign.Count + ProofHoles + AcceptedLowerCount + LibraryAssumptions.Count;
 }

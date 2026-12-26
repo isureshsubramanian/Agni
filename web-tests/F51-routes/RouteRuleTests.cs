@@ -155,7 +155,16 @@ internal static class RouteRuleTests
 
         await Task.WhenAll(refused.Select(context => Task.Run(() => down.AnswerAsync(context), cancellationToken))).ConfigureAwait(false);
         Check.True(refused.All(static context => context.Response.StatusCode == 503), "every asker hears not ready");
-        Check.Equal(1, quiet.Lines.Count, "forty askers of one failed question write one line");
+        for (int i = 0; i < 5; i++)
+        {
+            DefaultHttpContext next = MemoryRequest.Make("GET", HealthAnswers.Ready);
+            next.Request.Path = HealthAnswers.Ready;
+            await down.AnswerAsync(next).ConfigureAwait(false);
+            Check.Equal(503, next.Response.StatusCode, "the answer is kept for a moment");
+        }
+
+        Check.Equal(1, quiet.Lines.Count, "forty askers at once and five after them write one line");
+        Check.Equal(1, down.Questions, "one asker after the other cannot keep the database busy");
         DefaultHttpContext left = MemoryRequest.Make("GET", HealthAnswers.Ready);
         left.Request.Path = HealthAnswers.Ready;
         left.RequestAborted = gone.Token;
@@ -265,6 +274,52 @@ internal static class RouteRuleTests
         {
             ApprovalKit.Remove(folder);
         }
+    }
+
+    [Test(TimeoutSeconds = 600)]
+    private static async Task Imported_packages_and_modules_follow_the_print_and_personal_rules(CancellationToken cancellationToken)
+    {
+        using var kit = new Groundwork.LabelKit();
+        await kit.OpenFeedAsync(cancellationToken).ConfigureAwait(false);
+        await kit.PackAsync("shop", RouteCode.Part("packages", "shop.agni"), withLabels: true, cancellationToken).ConfigureAwait(false);
+        await kit.PackAsync("other", RouteCode.Part("packages", "other.agni"), withLabels: true, cancellationToken, "\n[packages]\nShop = \"1.0.0\"\n").ConfigureAwait(false);
+        await kit.WriteAsync("agni.toml", ApprovalKit.ShopProject + "\n[packages]\nShop = \"1.0.0\"\nother = \"1.0.0\"\n", cancellationToken).ConfigureAwait(false);
+        string head = RouteCode.Part("packages", "main.agni");
+        const string Route = "INTENT Gives a number.\nget \"/number\" access signed_in\nfn number() -> Int {\n    BODY\n}\n";
+        (string Body, string Code, string Says)[] rows =
+        [
+            ("return shop.quiet(1)", string.Empty, string.Empty),
+            ("return shop.loud(1)", "AGNI3897", "calls loud of the package shop, which reaches a 'print'"),
+            ("return helper(1)", "AGNI3897", "The route get \"/number\" access signed_in"),
+            ("let made = fn(n: Int) -> Int { return shop.loud(n) }\n    return made(1)", "AGNI3897", "loud of the package shop"),
+            ("return other.through(1)", "AGNI3897", "through of the package other"),
+            ("return shop.make().keep(1)", "AGNI3897", "Shelf.keep of the package shop"),
+            ("return shop.Box(size: 1).open()", "AGNI3897", "Box.open of the package shop"),
+            ("return shop.Box(size: 1).look()", string.Empty, string.Empty),
+            ("log(\"Person\", name: shop.find().name)\n    return 1", "AGNI3938", "'name' is marked personal"),
+        ];
+        var wrong = new List<string>();
+        foreach (var row in rows)
+        {
+            await kit.WriteAsync("main.agni", head + Route.Replace("BODY", row.Body, StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+            ProcessResult result = await RouteCode.CliAsync(kit.Folder, ["check", "main.agni"], cancellationToken).ConfigureAwait(false);
+            string shown = result.Output + result.Error;
+            if (row.Code.Length == 0 ? result.ExitCode != 0 : result.ExitCode != 1 || !shown.Contains("error " + row.Code + ":", StringComparison.Ordinal) || !shown.Contains(row.Says, StringComparison.Ordinal))
+            {
+                wrong.Add(row.Body + ": exit " + result.ExitCode + "\n" + shown);
+            }
+        }
+
+        Check.Equal(string.Empty, string.Join("\n", wrong));
+        foreach (string module in new[] { "people", "guests" })
+        {
+            await kit.WriteAsync(module + ".agni", RouteCode.Part("packages", module + ".agni"), cancellationToken).ConfigureAwait(false);
+        }
+
+        await kit.WriteAsync("main.agni", RouteCode.Part("packages", "personal.agni"), cancellationToken).ConfigureAwait(false);
+        ProcessResult ran = await RouteCode.CliAsync(kit.Folder, ["run", "main.agni"], cancellationToken).ConfigureAwait(false);
+        Check.Equal(0, ran.ExitCode, ran.Output + ran.Error);
+        Check.Equal(RouteCode.Part("packages", "shown").TrimEnd().Replace("INTENT ", string.Empty, StringComparison.Ordinal), ran.Output.ReplaceLineEndings("\n").TrimEnd());
     }
 
     private static async Task<bool> Never(CancellationToken stop)

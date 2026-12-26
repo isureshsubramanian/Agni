@@ -85,11 +85,36 @@ public sealed partial class DatabaseDriver
 
             DatabaseDriver driver = For(engine);
             string text = driver.Address(address, readOnly: false);
+            if (engine == "sqlite" && HoldsSomethingElse(address[7..]))
+            {
+                return (null, DatabaseErrors.NoSqliteFile());
+            }
+
             return (await driver.OpenConnection(text, cancellationToken).ConfigureAwait(false), null);
         }
         catch (Exception error) when (DatabaseErrors.Known(error))
         {
             return (null, DatabaseErrors.From(error, cancellationToken, opening: true));
+        }
+    }
+
+    private static bool HoldsSomethingElse(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return false;
+            }
+
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            byte[] start = new byte[16];
+            int read = file.ReadAtLeast(start, start.Length, throwOnEndOfStream: false);
+            return read > 0 && !start.AsSpan().SequenceEqual("SQLite format 3\0"u8);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 
@@ -142,7 +167,7 @@ public sealed partial class DatabaseDriver
 
         return Text(("Data Source", $"{uri.Host},{(uri.Port > 0 ? uri.Port : 1433)}"), ("Initial Catalog", database),
             ("User ID", user), ("Password", password), ("Encrypt", "True"), ("Trust Server Certificate", uri.IsLoopback),
-            ("Connect Retry Count", 0), ("Max Pool Size", 20));
+            ("Connect Retry Count", 0), ("Max Pool Size", 40));
     }
 
     internal static bool SameDatabase(string engine, string address, string? other)

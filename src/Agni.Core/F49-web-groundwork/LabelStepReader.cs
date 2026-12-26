@@ -120,6 +120,7 @@ internal sealed class LabelStepReader(FunctionReach reach)
                 return value.Captures is { } captures ? [captures] : [];
             case CorePrimitive primitive:
                 _step.CallsValue |= primitive.Operation == CoreOperation.CallValue;
+                _step.Prints |= primitive.Operation == CoreOperation.Print;
                 _step.ReadsSequence |= primitive.Operation == CoreOperation.SequenceToList;
                 if (primitive.Operation == CoreOperation.WebCall)
                 {
@@ -194,6 +195,7 @@ internal sealed class LabelStepReader(FunctionReach reach)
             (false, null) => "comes from the package " + library.Package + ", and that package does not say what it touches",
             _ => string.Empty,
         };
+        _step.Prints |= library.Prints;
         _step.Touches.Add((library.Labels ?? FunctionLabels.Everything, cause));
     }
 

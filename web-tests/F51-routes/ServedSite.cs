@@ -32,7 +32,7 @@ internal sealed class ServedSite : IAsyncDisposable
         }
     }
 
-    public static async Task<ServedSite> StartAsync(IReadOnlyList<string> arguments, string folder, CancellationToken cancellationToken)
+    public static async Task<ServedSite> StartAsync(IReadOnlyList<string> arguments, string folder, CancellationToken cancellationToken, string? database = null)
     {
         var start = new ProcessStartInfo(ProcessRun.DotnetPath())
         {
@@ -53,6 +53,11 @@ internal sealed class ServedSite : IAsyncDisposable
 
         start.Environment["WEB_LISTEN"] = FreeAddress();
         start.Environment["TMPDIR"] = folder;
+        if (database is not null)
+        {
+            start.Environment["DATABASE_URL"] = database;
+        }
+
         start.Environment["AGNI_MODEL_A"] = string.Empty;
         start.Environment["AGNI_MODEL_B"] = string.Empty;
         var site = new ServedSite(Process.Start(start) ?? throw new CheckFailedException("The program did not start."));

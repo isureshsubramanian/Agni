@@ -13,10 +13,18 @@ public static class PersonalFields
 
     private static readonly ConditionalWeakTable<Assembly, HashSet<string>> s_fields = [];
 
-    public static bool IsPersonal(Type type, string caseName, string field)
+    public static bool IsPersonal(Type type, string field)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return s_fields.GetValue(type.Assembly, static assembly => Read(assembly)).Contains(caseName + "." + field);
+        return s_fields.GetValue(type.Assembly, static assembly => Read(assembly)).Contains(NameOf(Owners(type), field));
+    }
+
+    public static string NameOf(IEnumerable<string> owners, string field) => string.Join('/', owners) + "." + field;
+
+    private static IEnumerable<string> Owners(Type type)
+    {
+        string name = type.Name.Split('`')[0];
+        return type.DeclaringType is { } owner ? Owners(owner).Append(name) : [name];
     }
 
     private static HashSet<string> Read(Assembly assembly)

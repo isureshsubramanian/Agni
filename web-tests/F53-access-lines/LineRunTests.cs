@@ -118,6 +118,12 @@ internal static class LineRunTests
         }
 
         Check.Equal("ready", await ReachesAsync().ConfigureAwait(false), "the database is free again");
+        RealSqlite.ReleaseFiles();
+        File.Move(kit.Database, kit.Database + ".away");
+        Check.Equal("not ready", await ReachesAsync().ConfigureAwait(false), "the database file is gone");
+        Check.True(!File.Exists(kit.Database), "the question makes no new database file");
+        File.Move(kit.Database + ".away", kit.Database);
+        Check.Equal("ready", await ReachesAsync().ConfigureAwait(false), "the database file is back");
     }
 
     private static async Task<LinesKit> OpenAsync(CancellationToken cancellationToken)

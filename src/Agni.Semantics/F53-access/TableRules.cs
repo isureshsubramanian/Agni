@@ -94,8 +94,11 @@ internal static partial class TableRules
             if (command.Text.FrameworkName is { } name)
             {
                 found[command.File].Add(Error(RouteRuleCodes.FrameworkTableUsed, command.File, command.Sql.Span,
-                    $"The name {name} starts with {FrameworkTables.Prefix}, and such tables belong to the framework, which keeps logins, sessions and the record of changes there. "
-                    + "A command of a program with routes never reads or changes them, also not from main or a test. Give your own table another name."));
+                    FrameworkTables.IsFramework(name)
+                        ? $"The name {name} starts with {FrameworkTables.Prefix}, and such tables belong to the framework, which keeps logins, sessions and the record of changes there. "
+                            + "A command of a program with routes never reads or changes them, also not from main or a test. Give your own table another name."
+                        : $"{name} reads tables that the command does not name, so nobody can check that it leaves the {FrameworkTables.Prefix} tables of the framework alone, which keep logins and sessions. "
+                            + "A command of a program with routes never uses it. Name the table you read in the command itself."));
             }
         }
     }

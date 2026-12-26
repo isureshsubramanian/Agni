@@ -125,6 +125,11 @@ internal static class LibraryVerification
 
         CompareDeclarations(label, LabelSheet.Field, Labels(recorded, recorded), Labels(actual, recorded), problems);
 
+        if (recorded.Prints is { } prints)
+        {
+            CompareDeclarations(label, "print", prints.Select(static name => (name, "prints")), (actual.Prints ?? []).Select(static name => (name, "prints")), problems);
+        }
+
         if (recorded.ExternalInterfaces is not { } recordedInterfaces
             || actual.ExternalInterfaces is not { } actualInterfaces
             || !recordedInterfaces.Order(StringComparer.Ordinal).SequenceEqual(actualInterfaces.Order(StringComparer.Ordinal), StringComparer.Ordinal))

@@ -212,6 +212,10 @@ internal static class FileRouteCheckTests
             Check.Contains("Type yes to let everybody read these files.", shown);
             Check.DoesNotContain("these routes", shown);
             Check.True(!File.Exists(ApprovalKit.Baseline(folder)), "a refused approval writes no approval file");
+            (exit, output, shown) = await ApprovalKit.InProcessAsync(folder, null, cancellationToken, "contracts", "main.agni").ConfigureAwait(false);
+            Check.Contains("Static files:\n   static \"site\" at \"/app\" access public\n     Everybody can read the files of site at /app, also people who are not signed in.\n", output);
+            (exit, output, shown) = await ApprovalKit.InProcessAsync(folder, null, cancellationToken, "contracts", "main.agni", "--json").ConfigureAwait(false);
+            Check.Contains("\"staticLines\"", output);
             await ApprovalKit.ApproveAsync(folder, "main.agni", cancellationToken).ConfigureAwait(false);
 
             (exit, output, shown) = await ApprovalKit.InProcessAsync(folder, null, cancellationToken, "edit", "main.agni", "insert-function", "--after", "static \"site\"", "--text", "fn helper() -> Int {\n    return 1\n}").ConfigureAwait(false);

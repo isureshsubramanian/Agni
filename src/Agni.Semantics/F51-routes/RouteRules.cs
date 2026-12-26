@@ -12,19 +12,20 @@ public static class RouteRules
     public static void Check(CheckedProgram program, bool isWebProgram)
     {
         ArgumentNullException.ThrowIfNull(program);
-        Check([.. program.Files.Where(pair => !program.Contracts.ContainsKey(pair.Key)).Select(static pair => pair.Value)], isWebProgram);
+        Check([.. program.Files.Where(pair => !program.Contracts.ContainsKey(pair.Key)).Select(static pair => pair.Value)], isWebProgram,
+            [.. program.Files.Where(pair => program.Contracts.ContainsKey(pair.Key)).Select(static pair => pair.Value)]);
     }
 
     public static void Check(CheckedFile file, bool isWebProgram)
     {
         ArgumentNullException.ThrowIfNull(file);
-        Check([file], isWebProgram);
+        Check([file], isWebProgram, []);
     }
 
     public static IReadOnlyList<CheckedFile> InOrder(IEnumerable<CheckedFile> files) =>
         [.. files.OrderBy(static file => Path.GetFileName(file.Tree.File.Path), StringComparer.Ordinal)];
 
-    private static void Check(IReadOnlyList<CheckedFile> files, bool isWebProgram)
+    private static void Check(IReadOnlyList<CheckedFile> files, bool isWebProgram, IReadOnlyList<CheckedFile> packages)
     {
         CheckedFile[] fresh = [.. InOrder(files).Where(static file => !Checked.TryGetValue(file, out _))];
         if (fresh.Length == 0)
@@ -62,7 +63,7 @@ public static class RouteRules
             CheckCallers(routes, WebAccessKind.Role, found);
             CheckCallers(routes, WebAccessKind.Key, found);
             ServedParts.Check(routes, fresh, found);
-            PrintRules.Check(fresh, found);
+            PrintRules.Check(fresh, packages, found);
         }
 
         TableRules.Check(fresh, isWebProgram, found);

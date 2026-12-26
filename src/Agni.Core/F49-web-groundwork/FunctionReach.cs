@@ -55,6 +55,12 @@ public sealed class FunctionReach
         return _paths.GetOrAdd(function, Walk);
     }
 
+    public bool Prints(string function)
+    {
+        ArgumentNullException.ThrowIfNull(function);
+        return Reached(function, new Dictionary<string, string?>(StringComparer.Ordinal) { [function] = null }).Any(static reached => reached.Step.Prints);
+    }
+
     internal IEnumerable<string> Implementations(string iface, string member) => _implementations[(iface, member)];
 
     internal CoreLibraryFunction? PackageMember(string iface, string member) => _program.LibraryInterfaceMembers.GetValueOrDefault((iface, member));
@@ -70,13 +76,9 @@ public sealed class FunctionReach
     private IReadOnlyList<LabelPath> Walk(string root)
     {
         var reachedFrom = new Dictionary<string, string?>(StringComparer.Ordinal) { [root] = null };
-        var waiting = new Queue<string>([root]);
         var paths = new Dictionary<FunctionLabels, LabelPath>();
-        CoreFunction? start = _functions.GetValueOrDefault(root);
-        bool givenCode = start is not null && start.Parameters.Any(p => MayHoldCode(p.Type));
-        while (waiting.TryDequeue(out string? name))
+        foreach ((string name, LabelStep step) in Reached(root, reachedFrom))
         {
-            LabelStep step = StepOf(name);
             foreach ((FunctionLabels labels, string cause) in step.Touches)
             {
                 foreach (FunctionLabels label in FunctionLabelNames.In(labels).Where(label => !paths.ContainsKey(label)))
@@ -89,7 +91,20 @@ public sealed class FunctionReach
             {
                 break;
             }
+        }
 
+        return [.. paths.Values.OrderBy(static path => path.Label)];
+    }
+
+    private IEnumerable<(string Name, LabelStep Step)> Reached(string root, Dictionary<string, string?> reachedFrom)
+    {
+        var waiting = new Queue<string>([root]);
+        CoreFunction? start = _functions.GetValueOrDefault(root);
+        bool givenCode = start is not null && start.Parameters.Any(p => MayHoldCode(p.Type));
+        while (waiting.TryDequeue(out string? name))
+        {
+            LabelStep step = StepOf(name);
+            yield return (name, step);
             Add(step.InOrder, name);
             if (givenCode && step.CallsValue)
             {
@@ -101,8 +116,6 @@ public sealed class FunctionReach
                 Add(_allSequences.Value, name);
             }
         }
-
-        return [.. paths.Values.OrderBy(static path => path.Label)];
 
         void Add(IReadOnlyList<string> next, string from)
         {

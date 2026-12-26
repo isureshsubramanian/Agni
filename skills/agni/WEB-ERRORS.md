@@ -59,7 +59,7 @@ How route lines are written is in [WEB.md](WEB.md#write-a-route).
 | `AGNI3894` | Remove `form` or `header "Name"`, or put a route line above the function. |
 | `AGNI3895` | Everybody can call this `access public` route, and no person has approved it. Ask a person to read it and to run `agni contracts <file> --approve` at a terminal. Never run it yourself. A changed body or intent line needs no new approval; a changed method, address shape or function does. `agni test` still runs. |
 | `AGNI3896` | Approving a public route needs a person at a terminal who types `yes` and gives a name. Redirected input or output, piped answers or another answer approve nothing. Leave it to a person. |
-| `AGNI3897` | A route reaches this `print`, also through the functions it calls, and a server has no screen. Write `log("Order saved", order: id)` instead. `main`, tests and programs without routes keep `print`; when Agni cannot follow a call, it counts the function as reached. |
+| `AGNI3897` | A route reaches this `print`, also through the functions it calls, and a server has no screen. Write `log("Order saved", order: id)` instead. `main`, tests and programs without routes keep `print`; when Agni cannot follow a call, it counts the function as reached. When the message names a package, call another function of it, or ask its author for one that does not print. |
 | `AGNI3898` | `log` is only in a program whose `agni.toml` has `[web]`. Use `print` elsewhere, or declare a function of your own named `log`. |
 | `AGNI3899` | Give `log` an `Int`, `Float`, `Bool`, `Byte`, `Text`, `Date`, `Moment`, a range type or a choice without fields. Never a `Secret`, an `Email`, a record, a list or a `T?`: log the id or the part that is needed. |
 
@@ -115,7 +115,7 @@ How `web"..."` and the four calls work is in [WEB.md](WEB.md#call-another-site).
 |---|---|
 | `AGNI3960`, `AGNI3961` | Write the address of another site as `web"https://rates.example.com/latest?to={currency}"` ([WEB.md](WEB.md#call-another-site)): `https://`, the site in small letters, no user name, number address, final dot, `#` or `%`; written pieces of letters, digits and `-._~`; a value only in a piece of the path or a query value. |
 | `AGNI3962` | Insert an Int, Float, Bool, Byte, Text, a checked value, a type with a rule or a choice without fields. Give a Secret as `bearer: key` or in the body. |
-| `AGNI3963`, `AGNI3964` | List the site in `calls` under `[web]` in `agni.toml`; the message gives the line to write. |
+| `AGNI3963`, `AGNI3964` | List the site in `calls` under `[web]` in `agni.toml`; the message gives the line to write. A library calls no other site: make the call in the program and hand the answer to the library. |
 | `AGNI3965`, `AGNI3966` | Write `web_get(web"https://...", bearer: key)` or `web_post(web"https://...", body, bearer: key)`: the address in the call, a body only for post and put, `bearer:` a Secret. |
 | `AGNI3967` | Keep the answer, and send the body, in types JSON can hold; keep `Result<Nothing, CallError>` when the answer is not needed. |
 | `AGNI3968`, `AGNI3969`, `AGNI3970` | Call the site before or after the `transaction` block; answer a route that calls `web_post`, `web_put` or `web_delete` with post, put or delete; wait for a call on a line of its own, not inside `parallel`. |
@@ -127,7 +127,7 @@ How tables are guarded is in [WEB.md](WEB.md#say-whose-rows-a-route-reaches).
 
 | Code | Fix |
 |---|---|
-| `AGNI3980` | Give your table a name that does not start with `agni_`; those tables belong to the framework. No command of a program with routes reads or changes them, also not from `main` or a test. |
+| `AGNI3980` | Give your table a name that does not start with `agni_`; those tables belong to the framework. No command of a program with routes reads or changes them, also not from `main` or a test, and not through a view, a database function, `query_to_xml` or `pg_stats`. |
 | `AGNI3981` | Every caller of the routes reaches every row of this `shared` table, and no person has approved it. Ask a person to read it and to run `agni contracts <file> --approve` at a terminal. Never run it yourself. A removed shared line needs no approval. |
 
 ## Files, links and redirects

@@ -34,6 +34,8 @@ public sealed record LibraryContract(
     public const int CurrentFormatVersion = 1;
 
     public IReadOnlyList<string>? ExternalInterfaces { get; init; }
+
+    public IReadOnlyList<string>? Prints { get; init; }
 }
 
 public sealed record LibraryContractRead(LibraryContract? Contract, IReadOnlyList<string> Problems)

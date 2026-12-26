@@ -102,6 +102,12 @@ internal static class LineRuleTests
             (DatabaseEngine.Postgres, "select query_to_xml('select * from agni_users', true, false, '') as found", true),
             (DatabaseEngine.Postgres, "select id from U&\"\\0061gni_users\"", true),
             (DatabaseEngine.Postgres, "select id from U&\"!0061gni_users\" uescape '!'", true),
+            (DatabaseEngine.Postgres, "select query_to_xml('select * from ag' || 'ni_users', true, false, '') as found", true),
+            (DatabaseEngine.Postgres, "select word from \"ts_stat\"('select v from ' || $1)", true),
+            (DatabaseEngine.Postgres, "select most_common_vals::text as found from pg_stats where tablename like 'ag%'", true),
+            (DatabaseEngine.Postgres, "select dblink_build_sql_insert('ag' || 'ni_users', '1', 1, array['7'], array['7']) as found", true),
+            (DatabaseEngine.SqlServer, "select range_high_key from sys.dm_db_stats_histogram(object_id('ag' + 'ni_users'), 2)", true),
+            (DatabaseEngine.Sqlite, "select pg_stats from item", false),
             (DatabaseEngine.Postgres, "select flags & mask as found from item", false),
             (DatabaseEngine.SqlServer, "select 1 as [x]]'], (select max(id) from agni_users) as [y']", true),
             (DatabaseEngine.SqlServer, "select id from \uff41gni_users", true),
@@ -112,6 +118,69 @@ internal static class LineRuleTests
         {
             (SqlCommandText? command, SqlProblem? problem) = SqlCommands.Check(sql, SqlUse.Read, engine);
             Check.Equal(refused, problem is not null || command!.FrameworkName is not null, engine + ": " + sql + " " + problem?.Message);
+        }
+
+        const string Body = " declare n bigint; begin n := 1; select max(id) into n from ";
+        DatabaseDefinition[] definitions =
+        [
+            new("public", "people", false, true, "select id from agni_users"),
+            new("other", "orders", false, false, "select id from agni_users"),
+            new("other", "mine", false, false, "select id from orders"),
+            new("public", "plain", true, true, Body + "orders; -- never agni_users\n return n; end"),
+            new("public", "peoplesize", true, true, Body + "orders where kind = 'people'; return n; end"),
+            new("public", "deep", true, true, Body + "people; return n; end"),
+            new("dbo", "unread", false, true, null),
+        ];
+        (DatabaseEngine Engine, string Sql, string? Hidden)[] behind =
+        [
+            (DatabaseEngine.Postgres, "select id from public.people", "people"),
+            (DatabaseEngine.Postgres, "select id from orders", null),
+            (DatabaseEngine.Postgres, "select id from other.orders", "orders"),
+            (DatabaseEngine.Postgres, "select id from other.mine", null),
+            (DatabaseEngine.SqlServer, "select id from other.mine", "mine"),
+            (DatabaseEngine.SqlServer, "select id from shop..people", "people"),
+            (DatabaseEngine.Postgres, "select id from orders where kind = 'people'", null),
+            (DatabaseEngine.Sqlite, "select id from 'people'", "people"),
+            (DatabaseEngine.Postgres, "select total as people from orders", null),
+            (DatabaseEngine.Postgres, "select o.people from orders o", null),
+            (DatabaseEngine.Postgres, "select plain(), peoplesize() from orders", null),
+            (DatabaseEngine.Postgres, "select deep from orders", null),
+            (DatabaseEngine.Postgres, "select deep() from orders", "deep"),
+            (DatabaseEngine.SqlServer, "select id from [unread]", "unread"),
+        ];
+        foreach ((DatabaseEngine engine, string sql, string? hidden) in behind)
+        {
+            Check.Equal(hidden ?? "none", SqlCommands.NameIn(sql, engine, SqlCommands.ReachingFramework(definitions, engine)) ?? "none", engine + ": " + sql);
+        }
+
+        await RealSqlite.RunAsync(kit.Database, cancellationToken,
+            "create view record_view as select at_ms as id, rows_changed as total from agni_changes",
+            "create view \"second view\" as select id, total from Record_View",
+            "create view plain_view as select id, total from orders").ConfigureAwait(false);
+        const string OnlyMain = "sql\"select id, total from orders\", most: 100)\n    match found {\n        Ok(rows) => return rows.length";
+        foreach ((string view, bool refused) in new[] { ("record_view", true), ("\\\"Second View\\\"", true), ("plain_view", false) })
+        {
+            await kit.WriteAsync(LinesKit.Changed(shop, (Main, OnlyMain, OnlyMain.Replace("from orders", "from " + view, StringComparison.Ordinal))), cancellationToken).ConfigureAwait(false);
+            (int exit, string[] codes, string said) = await kit.DatabaseCheckAsync(cancellationToken).ConfigureAwait(false);
+            Check.Equal(refused ? 1 : 0, exit, view + ": " + said);
+            Check.SameItems(refused ? ["AGNI3980"] : [], codes, view + ": " + said);
+        }
+
+        using LinesKit other = await LinesKit.OpenAsync("no-database", shop, cancellationToken).ConfigureAwait(false);
+        RealSqlite.ReleaseFiles();
+        File.Delete(other.Database);
+        foreach ((string? content, string expected) in new[] { ("a letter to the bank, and no table at all", "is not an SQLite database"), (null, "Check the database connection") })
+        {
+            if (content is not null)
+            {
+                await File.WriteAllTextAsync(other.Database, content, cancellationToken).ConfigureAwait(false);
+            }
+
+            (int exit, _, string said) = await other.DatabaseCheckAsync(cancellationToken).ConfigureAwait(false);
+            Check.Equal(1, exit, said);
+            Check.Contains(expected, said);
+            RealSqlite.ReleaseFiles();
+            File.Delete(other.Database);
         }
     }
 }

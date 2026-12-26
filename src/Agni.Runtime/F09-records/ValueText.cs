@@ -344,7 +344,7 @@ public static class ValueText
                 IsForeignError = !isRuntime && name == "ForeignError" && names is ["method", "kind"],
                 IsDatabaseError = !isRuntime && name == "DbError" && names is ["kind", "message"],
                 IsSettingsError = typeof(ISettingsError).IsAssignableFrom(type),
-                Personal = [.. names.Select(field => !isRuntime && PersonalFields.IsPersonal(type, name, field))],
+                Personal = [.. names.Select(field => !isRuntime && PersonalFields.IsPersonal(type, field))],
             };
         }
 

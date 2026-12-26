@@ -90,10 +90,23 @@ internal static class LibraryProvided
         {
             Interfaces = interfaces,
             Types = [.. contract.Types.Select(t => recordProofs.TryGetValue(t.Name, out var proofs) ? t with { Provides = proofs } : t)],
+            Prints = Prints(program, reach),
             ExternalInterfaces = [.. program.ProvidedInterfaces.Where(static provider => !IsImported(provider.Key))
                 .SelectMany(static provider => provider.Value).Where(IsImported)
                 .Select(PackageContractModule.WithoutMark).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
         };
+    }
+
+    private static string[] Prints(CoreProgram program, FunctionReach reach)
+    {
+        HashSet<string> providers = [.. program.InterfaceImplementations.Values];
+        IEnumerable<string> functions = program.Functions
+            .Where(function => (function.IsPublic || providers.Contains(function.Name)) && function.Library is null && !function.IsPromise && !function.IsLemma && reach.Prints(function.Name))
+            .Select(program.NameInFile);
+        IEnumerable<string> members = program.InterfaceImplementations
+            .Where(pair => reach.Prints(pair.Value))
+            .Select(pair => (IsImported(pair.Key.Interface) ? PackageContractModule.WithoutMark(pair.Key.Interface) : Simple(pair.Key.Interface)) + "." + pair.Key.Member);
+        return [.. functions.Concat(members).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
 
     private static LibraryFunction WithVerdicts(LibraryFunction member, Func<LibraryPromise, Verdict> verdict)

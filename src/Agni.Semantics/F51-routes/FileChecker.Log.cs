@@ -70,7 +70,7 @@ internal sealed partial class FileChecker
         {
             Report(RouteRuleCodes.PersonalLogged, value.Span,
                 $"The field '{field.Name}' is marked personal, so it is never written to the log. Leave it out, or log a number that stands for the person, such as an id.",
-                field.Declaration is null ? null : [Related(field.NameSpan, "the field is marked here")]);
+                field.Declaration is null ? null : [Related(field, "the field is marked here")]);
             return;
         }
 
