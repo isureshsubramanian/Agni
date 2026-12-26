@@ -560,6 +560,7 @@ internal static class LibraryCallerTests
             ("plain runtime call and public data", Caller.Replace("print(\"{answer()}\")", "print(\"{shop.ticket(answer()).amount}\")\n    print(\"{shop.Ticket(amount: 7).amount}\")\n    print(\"{shop.Large(amount: 9)}\")", StringComparison.Ordinal), false, "run", 0, "4\n7\n"),
             ("range and list signatures run", RangeCaller, true, "run", 0, "4\n1\n1\n1\n"),
             ("range return keeps proved ensures", RangeCaller, true, "verify", 0, "Proved    main.answer  ensures result == 4"),
+            ("an unknown number is not proved to fit a package range type", "use package \"Shop\"\nfn f(n: Int) -> shop.Qty { return n }\nfn main() {}\n", true, "verify --all-proved", 1, "0 of 1 range fit check proved, 1 broken. Broken main.f value fits Qty"),
             ("range argument is checked in caller", RangeCaller.Replace("keep_qty(4)", "keep_qty(0)", StringComparison.Ordinal), true, "check", 1, "does not fit Qty"),
             ("guarded record ensures are ignored", RecordCaller, true, "verify", 0, "not sure  main.answer  ensures result == 4"),
             ("record ensures without source", RecordCaller, true, "verify", 0, "Proved    main.answer  ensures result == 4"),
