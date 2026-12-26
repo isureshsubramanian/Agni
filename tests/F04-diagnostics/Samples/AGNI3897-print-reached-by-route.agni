@@ -1,12 +1,8 @@
 // Says hello.
-get "/hello" access key Stock
+get "/hello" access public
 fn hello() -> Text {
     print("asked")
     return "hello"
 }
 
 fn main() {}
-
-choice Feed {
-    Stock
-}

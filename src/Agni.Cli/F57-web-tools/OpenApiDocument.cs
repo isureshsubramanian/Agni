@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Agni.Runtime;
 using Agni.Semantics;
+using Agni.Web.Access;
 
 namespace Agni.Cli;
 
@@ -18,6 +19,9 @@ internal static class OpenApiDocument
     public const string Static = "x-agni-static";
 
     public const string Requires = "requires ";
+
+    public const string KeyScheme = "programKey";
+    public const string PersonScheme = "signIn";
 
     public const string OwnedRows = "only the rows of '";
 
@@ -84,6 +88,33 @@ internal static class OpenApiDocument
             ["paths"] = pathsNode,
             ["components"] = new JsonObject { ["schemas"] = schemas.Components() },
         };
+        var schemes = new JsonObject();
+        if (facts.Routes.Any(TakesPerson))
+        {
+            schemes[PersonScheme] = new JsonObject
+            {
+                ["type"] = "apiKey",
+                ["in"] = "cookie",
+                ["name"] = AccessCookies.SessionName,
+                ["description"] = "The cookie of a signed-in person, given by POST /account/sign-in and /account/sign-in/code. x-agni-access names who may call.",
+            };
+        }
+
+        if (facts.Routes.Any(TakesKey))
+        {
+            schemes[KeyScheme] = new JsonObject
+            {
+                ["type"] = "http",
+                ["scheme"] = "bearer",
+                ["description"] = "A key that a person who manages the service made for the calling program, sent in the header Authorization: Bearer. x-agni-access names the right the key needs.",
+            };
+        }
+
+        if (schemes.Count > 0)
+        {
+            document["components"]!["securitySchemes"] = schemes;
+        }
+
         if (facts.Statics.Count > 0)
         {
             document[Static] = new JsonArray([.. facts.Statics.Select(static line => (JsonNode)new JsonObject { ["address"] = line.Address, ["access"] = Texts(line.Access) })]);
@@ -163,6 +194,21 @@ internal static class OpenApiDocument
         {
             operation["security"] = new JsonArray();
         }
+        else
+        {
+            var ways = new JsonArray();
+            if (TakesPerson(route))
+            {
+                ways.Add(new JsonObject { [PersonScheme] = new JsonArray() });
+            }
+
+            if (TakesKey(route))
+            {
+                ways.Add(new JsonObject { [KeyScheme] = new JsonArray() });
+            }
+
+            operation["security"] = ways;
+        }
 
         operation["x-agni-access"] = Texts(route.Access);
         if (route.Needs.Count > 0)
@@ -194,6 +240,10 @@ internal static class OpenApiDocument
             .Select(static table => OwnedRows + table.Table + "' that belong to the person asking"));
         return operation;
     }
+
+    private static bool TakesPerson(RouteFacts route) => route.Route.Access.Any(static term => term.Kind is not (WebAccessKind.Key or WebAccessKind.Public));
+
+    private static bool TakesKey(RouteFacts route) => route.Route.Access.Any(static term => term.Kind == WebAccessKind.Key);
 
     private static JsonArray Texts(IEnumerable<string> items) => new([.. items.Select(static item => (JsonNode)JsonValue.Create(item))]);
 

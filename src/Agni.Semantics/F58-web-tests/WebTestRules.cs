@@ -36,6 +36,8 @@ public static class WebTestRules
             files.SelectMany(static file => file.Routes).DistinctBy(static route => route.Function).ToDictionary(static route => route.Function),
             listed,
             calls,
+            files.SelectMany(static file => file.Routes.SelectMany(static route => route.Access).Concat(AccessLine.OfFiles(file).SelectMany(static line => line.Access)))
+                .FirstOrDefault(static term => term.Kind == WebAccessKind.Key && term.Case is not null)?.Case!.Owner,
             files.Any(static file => file.Diagnostics.Any(static diagnostic => diagnostic.Severity == Severity.Error && diagnostic.Code != WebTestCodes.WebTestSettingsWrong.Code)));
         string key = string.Join(",", calls);
         foreach (CheckedFile file in files.Where(static file => file.WebCalls.Tests.Calls.Count > 0))
@@ -63,6 +65,10 @@ public static class WebTestRules
             found.Add(Error(WebTestCodes.VisitorNeedsAccounts, file, use.Email!.Span,
                 "Nobody can sign in to this program, because it has no 'accounts' line, so a test cannot name a signed-in person either. Use shop.stranger(), or add a line such as 'accounts access Manager sign_up invited'."));
         }
+        else if (ReferenceEquals(use.Function, WebTestFunctions.Program))
+        {
+            CheckProgram(file, use, program, found);
+        }
         else if (use.Site is { } site && !program.Listed.Contains(site))
         {
             string line = "calls = \"" + string.Join(", ", program.Calls.Select(static c => c.Trim()).Where(static c => c.Length > 0).Append(site)) + "\"";
@@ -77,6 +83,23 @@ public static class WebTestRules
         else if (use.Route is { } function && program.Routes.TryGetValue(function, out CheckedRoute? route))
         {
             CheckBody(file, use, route, found);
+        }
+    }
+
+    private static void CheckProgram(CheckedFile file, WebTestUse use, Program program, List<Diagnostic> found)
+    {
+        if (!program.HasAccounts)
+        {
+            found.Add(Error(ProgramKeyCodes.TestProgramNeedsAccounts, file, use.Keys[0].Span,
+                "Nobody can make a key for this program, because it has no 'accounts' line: a key belongs to a person who can sign in. Use shop.stranger(), or add a line such as 'accounts access Manager sign_up invited'."));
+            return;
+        }
+
+        foreach (UserRoleCheck key in use.Keys.Where(key => !ReferenceEquals(key.Role.Owner, program.Keys)))
+        {
+            found.Add(Error(ProgramKeyCodes.TestProgramWrong, file, key.Span, program.Keys is { } keys
+                ? $"'{key.Role.Name}' is a case of {key.Role.Owner.Name}, but the keys of the program are the cases of {keys.Name}."
+                : $"No route line names a key, so no program could be given '{key.Role.Name}'. Write 'key {key.Role.Name}' after 'access' in a route line first."));
         }
     }
 
@@ -159,7 +182,7 @@ public static class WebTestRules
     private static Diagnostic Error(DiagnosticCodeInfo code, CheckedFile file, TextSpan span, string message) =>
         new(code.Code, Severity.Error, message, new Agni.Diagnostics.SourceLocation(file.Tree.File, span), null, null);
 
-    private sealed record Program(ServeCall? Serve, bool HasAccounts, IReadOnlyDictionary<FunctionSymbol, CheckedRoute> Routes, IReadOnlySet<string> Listed, IReadOnlyList<string> Calls, bool HasErrors);
+    private sealed record Program(ServeCall? Serve, bool HasAccounts, IReadOnlyDictionary<FunctionSymbol, CheckedRoute> Routes, IReadOnlySet<string> Listed, IReadOnlyList<string> Calls, DataTypeSymbol? Keys, bool HasErrors);
 
     private sealed record CheckedWith(string Key, IReadOnlyList<Diagnostic> Added);
 }

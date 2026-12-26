@@ -12,7 +12,7 @@ internal static class AskerReader
         if (authorization.Count > 0)
         {
             string text = authorization.ToString();
-            bool clear = authorization.Count == 1 && text.StartsWith(Bearer, StringComparison.Ordinal) && text.Length > Bearer.Length;
+            bool clear = authorization.Count == 1 && text.StartsWith(Bearer, StringComparison.OrdinalIgnoreCase) && text.Length > Bearer.Length;
             ProgramKey? key = clear ? await whoIsAsking.FindKeyAsync(text[Bearer.Length..], cancellationToken).ConfigureAwait(false) : null;
             return new Asker(null, key, KeyGiven: true);
         }

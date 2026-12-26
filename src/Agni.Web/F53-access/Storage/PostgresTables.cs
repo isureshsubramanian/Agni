@@ -98,16 +98,25 @@ internal static class PostgresTables
 
         CREATE TABLE agni_program_keys (
             key_hash varchar(64) NOT NULL,
+            key_id varchar(32) NOT NULL,
             person_number bigint NOT NULL,
             key_name varchar(200) NOT NULL,
             created_at bigint NOT NULL,
             expires_at bigint NULL,
             revoked_at bigint NULL,
             CONSTRAINT agni_program_keys_key PRIMARY KEY (key_hash),
+            CONSTRAINT agni_program_keys_id UNIQUE (key_id),
             CONSTRAINT agni_program_keys_person FOREIGN KEY (person_number) REFERENCES agni_people (person_number) ON DELETE CASCADE
         );
         CREATE INDEX agni_program_keys_by_person ON agni_program_keys (person_number);
         CREATE INDEX agni_program_keys_by_expiry ON agni_program_keys (expires_at);
+
+        CREATE TABLE agni_program_key_rights (
+            key_hash varchar(64) NOT NULL,
+            right_name varchar(100) NOT NULL,
+            CONSTRAINT agni_program_key_rights_key PRIMARY KEY (key_hash, right_name),
+            CONSTRAINT agni_program_key_rights_of FOREIGN KEY (key_hash) REFERENCES agni_program_keys (key_hash) ON DELETE CASCADE
+        );
 
         CREATE TABLE agni_person_roles (
             person_number bigint NOT NULL,

@@ -52,7 +52,7 @@ internal static class ServeTests
                 ("the same below zero", "GET", "/broken/-9007199254740992", null, null, 400, "\"message\":\"must be from -9007199254740991 to 9007199254740991\""),
                 ("unexpected failure", "GET", "/broken/13", null, null, 500, "\"title\":\"Something went wrong\""),
                 ("time over", "GET", "/slow", null, null, 503, "about:blank#too-slow"),
-                ("nobody signed in", "DELETE", "/items/3", null, null, 401, "about:blank#no-login"),
+                ("another method", "DELETE", "/items/3", null, null, 200, "3"),
                 ("created", "POST", "/items", Json, "{\"name\":\"jam\",\"count\":4}", 201, "Location: /items/9"),
                 ("nothing", "POST", "/contact", Form, "text=hi+there&stars=5", 204, string.Empty),
                 ("fixed word wins", "DELETE", "/items/new", null, null, 405, "Allow: GET, HEAD, OPTIONS"),
@@ -290,6 +290,7 @@ internal static class ServeTests
             {
                 string source = RouteCode.Part("shop-settings", "shared") + RouteCode.Part("shop-settings", row.Part);
                 await File.WriteAllTextAsync(Path.Combine(folder, "main.agni"), source, cancellationToken).ConfigureAwait(false);
+                await ApprovalKit.ApproveAsync(folder, "main.agni", cancellationToken).ConfigureAwait(false);
                 var machine = new Dictionary<string, string> { ["SHX_NAME"] = row.Name, ["SHX_PORT"] = row.Port, ["WEB_LISTEN"] = row.Listen };
                 (int exit, string shown) = await ApprovalKit.PipedAsync(folder, ["run", "main.agni"], string.Empty, machine, cancellationToken).ConfigureAwait(false);
                 Check.Equal(row.Exit, exit, shown);

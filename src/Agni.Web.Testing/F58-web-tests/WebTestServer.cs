@@ -30,7 +30,7 @@ internal sealed class WebTestServer : IAsyncDisposable
         var used = new WebServerSettings { SiteNames = [SiteName], Log = new WebLogLines(_log) };
         _settings = StaticSite.FilesOf(entry) is { Count: > 0 } files ? used.WithFiles(files) : used;
         _accounts = accounts is null ? null
-            : new WebTestAccounts(accounts, AccountSite.Sender(entry, routes, accounts, answer, database, settings), Sites, _settings, database);
+            : new WebTestAccounts(accounts, AccountSite.Sender(entry, routes, accounts, answer, database, settings), Sites, _settings, database, routes);
         _server = new WebServer(AccountSite.Served(routes, accounts), answer, _settings, _accounts?.Door);
     }
 
@@ -54,7 +54,7 @@ internal sealed class WebTestServer : IAsyncDisposable
             return WebTestAnswer.Make(414, [KeyValuePair.Create("Content-Length", "0"), KeyValuePair.Create("Connection", "close")], string.Empty);
         }
 
-        using var exchange = new WebTestExchange(method, address, visitor.Address, visitor.Cookies, contentType, body);
+        using var exchange = new WebTestExchange(method, address, visitor.Address, visitor.Cookies, visitor.Key, contentType, body);
         await AnswerAsync(exchange).ConfigureAwait(false);
         await WorkIsDoneAsync(cancellationToken).ConfigureAwait(false);
         visitor.Keep(exchange.SetCookies, _settings.Clock.GetUtcNow());
@@ -101,7 +101,7 @@ internal sealed class WebTestServer : IAsyncDisposable
             {
                 try
                 {
-                    await _accounts.SignInAsync(person, cancellationToken).ConfigureAwait(false);
+                    await (person.IsProgram ? _accounts.GiveKeyAsync(person, cancellationToken) : _accounts.SignInAsync(person, cancellationToken)).ConfigureAwait(false);
                 }
                 catch (System.Data.Common.DbException problem)
                 {

@@ -6,6 +6,8 @@ public static class WebTestFunctions
 {
     public const string RolesLabel = "roles";
 
+    public const string KeysLabel = "keys";
+
     public const string FreshLabel = "fresh";
 
     public const string DeviceLabel = "device";
@@ -20,6 +22,8 @@ public static class WebTestFunctions
 
     public static FunctionSymbol Stranger { get; } = Make("stranger", BuiltInTypes.TestVisitor);
 
+    public static FunctionSymbol Program { get; } = Make("program", BuiltInTypes.TestVisitor);
+
     public static FunctionSymbol Pretend { get; } = Make("pretend", AgniType.Nothing);
 
     public static FunctionSymbol Send { get; } = Make("send", BuiltInTypes.TestAnswer, isAsync: true);
@@ -32,7 +36,7 @@ public static class WebTestFunctions
 
     public static FunctionSymbol Header { get; } = Make("header", BuiltInTypes.OptionOf(AgniType.Text));
 
-    private static IReadOnlyList<FunctionSymbol> All { get; } = [Server, Visitor, Stranger, Pretend, Send, SendText, Read, Problem, Header];
+    private static IReadOnlyList<FunctionSymbol> All { get; } = [Server, Visitor, Stranger, Program, Pretend, Send, SendText, Read, Problem, Header];
 
     public static bool IsServer(Symbol? symbol) => ReferenceEquals(symbol, Server);
 

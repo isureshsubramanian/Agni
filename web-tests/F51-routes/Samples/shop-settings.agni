@@ -6,12 +6,8 @@ record ShopSettings {
     shx_port: Port
 }
 
-choice Feed {
-    DoorFeed
-}
-
 // Gives the number of open doors.
-get "/doors" access key DoorFeed
+get "/doors" access public
 fn doors() -> Int {
     return 1
 }

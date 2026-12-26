@@ -11,3 +11,19 @@ fn main() {}
 choice Feed {
     Stock
 }
+
+choice Role {
+    Manager
+}
+
+choice SendError {
+    Down status 503 "Not sent"
+}
+
+accounts access Manager sign_up invited
+
+// Sends an account message.
+on account_message
+async fn send_message(message: AccountMessage) -> Result<Nothing, SendError> {
+    return Ok()
+}

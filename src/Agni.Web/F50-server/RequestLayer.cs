@@ -48,6 +48,8 @@ internal sealed class RequestLayer
 
     public int Holding => _holds.Size;
 
+    private IWhoIsAsking Who => _door?.Who ?? _settings.WhoIsAsking;
+
     public async Task HandleAsync(HttpContext context)
     {
         var state = new RequestState(Convert.ToHexString(RandomNumberGenerator.GetBytes(8)), _clock.GetTimestamp());
@@ -74,7 +76,7 @@ internal sealed class RequestLayer
             RouteMatch match = Route(context, state, address);
             if (state.Answer is null)
             {
-                Access(state);
+                await AccessAsync(state, context.RequestAborted).ConfigureAwait(false);
                 CrossSite(state);
                 if (_door is { } door && state.Route is { } own && door.Owns(own))
                 {
@@ -88,6 +90,11 @@ internal sealed class RequestLayer
                     }
 
                     object?[] inputs = await InputAsync(context, state, match, address).ConfigureAwait(false);
+                    if (state.Asker.Key is not null && context.Request.Method is not ("GET" or "HEAD") && (await AskerReader.FindAsync(context.Request, Who, state.Time!.Token).ConfigureAwait(false)).Key is null)
+                    {
+                        throw AccessCheck.NoLogin();
+                    }
+
                     await HandlerAsync(state, inputs).ConfigureAwait(false);
                 }
             }
@@ -123,16 +130,34 @@ internal sealed class RequestLayer
             throw new WebFailureException(400, "bad-request", "The request is not clear") { CloseConnection = true };
         }
 
-        state.Asker = await AskerReader.FindAsync(context.Request, _door?.Who ?? _settings.WhoIsAsking, context.RequestAborted).ConfigureAwait(false);
         state.Address = VisitorAddress.Of(context, _settings.Proxies);
+        state.Asker = headers.Authorization.Count == 0
+            ? await AskerReader.FindAsync(context.Request, Who, context.RequestAborted).ConfigureAwait(false)
+            : await FindKeyAsync(context, "l:" + VisitorAddress.Network48(state.Address)).ConfigureAwait(false);
         state.SessionUse = CrossSiteCheck.Judge(context.Request, _settings.SiteNames, _settings.OtherSites);
         state.CountedAsker = state.SessionUse is SessionUse.Allowed or SessionUse.Opened ? state.Asker : state.Asker with { Person = null };
         state.Holder = VisitorName(state, VisitorAddress.Network48(state.Address));
         if (!_holds.Take(state.Holder, _settings.PerVisitor))
         {
-            throw new WebFailureException(429, "too-many", "Too many requests at once") { RetryAfter = 1 };
+            throw TooManyAtOnce();
         }
     }
+
+    private async Task<Asker> FindKeyAsync(HttpContext context, string looking)
+    {
+        try
+        {
+            return _holds.Take(looking, _settings.PerVisitor)
+                ? await AskerReader.FindAsync(context.Request, Who, context.RequestAborted).ConfigureAwait(false)
+                : throw TooManyAtOnce();
+        }
+        finally
+        {
+            _holds.Release(looking);
+        }
+    }
+
+    private static WebFailureException TooManyAtOnce() => new(429, "too-many", "Too many requests at once") { RetryAfter = 1 };
 
     private void HostName(HttpContext context)
     {
@@ -228,20 +253,31 @@ internal sealed class RequestLayer
         }
     }
 
-    private void Access(RequestState state)
+    private async Task AccessAsync(RequestState state, CancellationToken cancellationToken)
     {
-        if (state.Route is not null)
+        WebRoute? asked = state.Route ?? (state.File?.Access is { } rule ? new WebRoute(0, "GET", state.File.Address, rule) : null);
+        if (asked is null)
         {
-            state.UsesPerson = AccessCheck.Check(state.Route, state.Asker, _clock.GetUtcNow());
+            return;
         }
-        else if (state.File?.Access is { } rule)
+
+        if (state.Asker is { KeyGiven: true, Key: null } && !asked.Access!.Public
+            && await Who.CountWrongKeyAsync(state.Address, cancellationToken).ConfigureAwait(false) is { Ticks: > 0 } wait)
         {
-            state.UsesPerson = AccessCheck.Check(new WebRoute(0, "GET", state.File.Address, rule), state.Asker, _clock.GetUtcNow());
+            throw new WebFailureException(429, "too-many", "Too many tries") { RetryAfter = AccountRefusals.Seconds(wait) };
         }
+
+        state.UsesPerson = AccessCheck.Check(asked, state.Asker, _clock.GetUtcNow());
     }
 
     private static void CrossSite(RequestState state)
     {
+        AccessRule? rule = state.Route?.Access ?? state.File?.Access;
+        if (state.Asker.Key is not null && rule is { Public: false, Keys: not null })
+        {
+            return;
+        }
+
         if (state.SessionUse == SessionUse.Refused)
         {
             throw CrossSiteCheck.Refused();
@@ -268,7 +304,7 @@ internal sealed class RequestLayer
         WebRoute route = state.Route;
         if (route.Parts is { } parts)
         {
-            return await parts.ReadAsync(route, match, address, context, state.Limits, () => state.UploadedFile = UploadRemover.NewPath(_settings.UploadFolder), state.Asker.Person, state.Time!.Token).ConfigureAwait(false);
+            return await parts.ReadAsync(route, match, address, context, state.Limits, () => state.UploadedFile = UploadRemover.NewPath(_settings.UploadFolder), state.Asker.Person, state.Asker.Key, state.Time!.Token).ConfigureAwait(false);
         }
 
         object?[] inputs = InputReader.Read(route, match, address, context.Request.Headers);

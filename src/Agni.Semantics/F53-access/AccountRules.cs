@@ -41,11 +41,12 @@ internal static class AccountRules
 
         bool keyRoles = roles is not null && access.SelectMany(static line => line.Access).Any(term => term.Kind == WebAccessKind.Key && ReferenceEquals(term.Case?.Owner, roles));
         string role = (keyRoles ? null : roles?.Cases.FirstOrDefault(static made => made.Fields.Count == 0)?.Name) ?? FallbackRole;
-        foreach (AccessLine line in access.Where(static line => line.Access.Any(static term => term.Kind is WebAccessKind.SignedIn or WebAccessKind.Role)))
+        foreach (AccessLine line in access.Where(static line => line.Access.Any(static term => term.Kind != WebAccessKind.Public)))
         {
             string nobody = routes.Any(pair => ReferenceEquals(pair.File, line.File) && pair.Route.Span == line.Span) ? "call this route" : "read these files";
+            bool keysOnly = line.Access.All(static term => term.Kind == WebAccessKind.Key);
             found[line.File].Add(Error(AccountCodes.AccountsLineMissing, line.File, line.Span,
-                $"Nobody can sign in to this program, so nobody could {nobody}. Add the line 'accounts access {role} sign_up invited' at the top level of a file; {role} is the role that invites people and gives roles."));
+                $"Nobody can {(keysOnly ? "make a key for" : "sign in to")} this program, so nobody could {nobody}. Add the line 'accounts access {role} sign_up invited' at the top level of a file; {role} is the role that {(keysOnly ? "makes the keys" : "invites people and gives roles")}."));
         }
     }
 

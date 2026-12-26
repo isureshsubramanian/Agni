@@ -1,3 +1,4 @@
+using System.Net;
 using Agni.Runtime;
 
 namespace Agni.Web.Access;
@@ -21,5 +22,10 @@ internal sealed class AccountsWho(AccessLogin login, WebAccountsText accounts) :
         };
     }
 
-    public ValueTask<ProgramKey?> FindKeyAsync(string key, CancellationToken cancellationToken) => ValueTask.FromResult<ProgramKey?>(null);
+    public async ValueTask<ProgramKey?> FindKeyAsync(string key, CancellationToken cancellationToken) =>
+        await login.FindKeyAsync(key, cancellationToken).ConfigureAwait(false) is { } found
+            ? new ProgramKey(AccountRefusals.Number(found.Person), found.Rights, found.Expires) { Number = found.Number, OwnerNumber = found.Person }
+            : null;
+
+    public ValueTask<TimeSpan> CountWrongKeyAsync(IPAddress visitor, CancellationToken cancellationToken) => login.CountWrongKeyAsync(visitor, cancellationToken);
 }

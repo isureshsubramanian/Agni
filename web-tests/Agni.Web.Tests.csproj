@@ -30,5 +30,6 @@
     <EmbeddedResource Include="F57-web-tools/Samples/*.agni" LogicalName="F57/%(Filename)%(Extension)" />
     <EmbeddedResource Include="F58-web-tests/Samples/*.agni" LogicalName="F58/%(Filename)%(Extension)" />
     <EmbeddedResource Include="F53-access-accounts/Samples/*.agni" LogicalName="F53-accounts/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="F53-access-keys/Samples/*.agni" LogicalName="F53-keys/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

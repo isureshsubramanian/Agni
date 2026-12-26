@@ -8,9 +8,7 @@ choice Program {
     Feed
 }
 
-async fn main() {
-    await serve()
-}
+fn main() {}
 
 fn someone(shop: TestServer) -> Visitor {
     return shop.stranger()
@@ -72,4 +70,20 @@ test "a program key is needed" {
     assert (await asks(4)) == 401
     let shop = await test_server()
     assert not same_twice(shop)
+}
+
+choice Role {
+    Manager
+}
+
+choice SendError {
+    Down status 503 "Not sent"
+}
+
+accounts access Manager sign_up invited
+
+// Sends an account message.
+on account_message
+async fn send_message(message: AccountMessage) -> Result<Nothing, SendError> {
+    return Ok()
 }

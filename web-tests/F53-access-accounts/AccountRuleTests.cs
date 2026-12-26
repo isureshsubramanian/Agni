@@ -17,7 +17,7 @@ internal static class AccountRuleTests
     [Test]
     private static async Task The_guide_program_compiles_and_names_every_address(CancellationToken cancellationToken)
     {
-        string guide = (await File.ReadAllTextAsync(Path.Combine(FeatureMap.FindRepositoryRoot(AppContext.BaseDirectory)!, "skills", "agni", "WEB.md"), cancellationToken).ConfigureAwait(false)).ReplaceLineEndings("\n");
+        string guide = (await File.ReadAllTextAsync(Path.Combine(FeatureMap.FindRepositoryRoot(AppContext.BaseDirectory)!, "skills", "agni", "WEB-ACCOUNTS.md"), cancellationToken).ConfigureAwait(false)).ReplaceLineEndings("\n");
         int start = guide.IndexOf("\n## Sign in: the accounts line\n", StringComparison.Ordinal);
         string section = guide[start..guide.IndexOf("\n## ", start + 1, StringComparison.Ordinal)];
         string[] Blocks(string kind) => [.. section.Split("```" + kind + "\n").Skip(1).Select(static block => block[..block.IndexOf("```", StringComparison.Ordinal)])];
@@ -51,6 +51,7 @@ internal static class AccountRuleTests
             ("two accounts lines", AccountsKit.Changed(club, (Line, Line + Line)), AccountsKit.Toml, "AGNI3992", "keep one"),
             ("a manager that is no role", AccountsKit.Changed(club, (Line, "accounts access Down sign_up open\n")), AccountsKit.Toml, "AGNI3993", "Role"),
             ("routes without an accounts line", AccountsKit.Changed(club, (Line, string.Empty), (Marker, string.Empty)), AccountsKit.Toml, "AGNI3994", "accounts access Member sign_up invited"),
+            ("a route for a key without an accounts line", Agni.Web.Tests.Routes.RouteCode.Intent + "get \"/feed\" access key Feed\nfn feed() -> Text {\n    return \"x\"\n}\n\nchoice Program {\n    Feed\n}\n\nasync fn main() {\n    await serve()\n}\n", AccountsKit.Toml, "AGNI3994", "Nobody can make a key for this program"),
             ("serve without the database", AccountsKit.Changed(club, ("await serve(db)", "await serve()")), AccountsKit.Toml, "AGNI3995", "serve(db)"),
             ("needs device on the accounts line", AccountsKit.Changed(club, (Line, "accounts access Manager sign_up open needs device\n")), AccountsKit.Toml, "AGNI3996", "not available yet"),
             ("needs device on a route", AccountsKit.Changed(club, ("access Manager needs fresh", "access Manager needs device")), AccountsKit.Toml, "AGNI3996", "not available yet"),

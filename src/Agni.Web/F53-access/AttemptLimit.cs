@@ -10,6 +10,8 @@ internal sealed record AttemptLimit(int Threshold, int LongestSeconds)
 
     internal static AttemptLimit PerFactor { get; } = new(5, 900);
 
+    internal static AttemptLimit PerWrongKey { get; } = new(20, 900);
+
     internal async ValueTask<TimeSpan> WaitAsync(IAccessTransaction transaction, string key, DateTimeOffset now,
         CancellationToken cancellationToken)
     {

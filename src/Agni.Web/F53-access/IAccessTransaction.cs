@@ -71,4 +71,18 @@ internal interface IAccessTransaction
     ValueTask<IReadOnlyList<long>> RoleHoldersAsync(string role, CancellationToken cancellationToken);
 
     ValueTask<IReadOnlyList<AccessAccount>> ListPeopleAsync(long after, int count, CancellationToken cancellationToken);
+
+    ValueTask AddProgramKeyAsync(string digest, ProgramKeyEntry key, CancellationToken cancellationToken);
+
+    ValueTask<ProgramKeyEntry?> FindProgramKeyAsync(string digest, CancellationToken cancellationToken);
+
+    ValueTask<ProgramKeyEntry?> FindProgramKeyAsync(Guid id, CancellationToken cancellationToken);
+
+    ValueTask<int> CountProgramKeysAsync(long person, CancellationToken cancellationToken);
+
+    ValueTask<IReadOnlyList<ProgramKeyEntry>> ListProgramKeysAsync(string after, int count, CancellationToken cancellationToken);
+
+    ValueTask<bool> CancelProgramKeyAsync(Guid id, CancellationToken cancellationToken);
+
+    ValueTask CancelProgramKeysAsync(long person, CancellationToken cancellationToken);
 }

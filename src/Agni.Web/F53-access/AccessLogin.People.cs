@@ -148,6 +148,7 @@ public sealed partial class AccessLogin
 
             await transaction.AddRoleAsync(number, AccessMarks.Closed, now, token).ConfigureAwait(false);
             await transaction.RemoveSessionsAsync(number, null, token).ConfigureAwait(false);
+            await transaction.CancelProgramKeysAsync(number, token).ConfigureAwait(false);
             await transaction.UpdatePersonAsync(person with { CredentialVersion = Guid.NewGuid(), ChallengeVersion = Guid.NewGuid() }, token)
                 .ConfigureAwait(false);
             return PeopleChange.Done;

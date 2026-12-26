@@ -29,10 +29,6 @@ choice PersonError {
     Unknown(person: Person) status 404 "No such person"
 }
 
-choice Feed {
-    ShopFeed
-}
-
 choice Sort {
     Newest
     Cheapest
@@ -74,7 +70,7 @@ fn new_item() -> Text {
 }
 
 // Takes an item out of the shop.
-delete "/items/{id}" access key ShopFeed
+delete "/items/{id}" access public
 fn remove_item(id: ItemId) -> Int {
     return id
 }
