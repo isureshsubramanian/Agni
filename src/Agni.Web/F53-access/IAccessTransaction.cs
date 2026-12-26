@@ -48,6 +48,8 @@ internal interface IAccessTransaction
 
     ValueTask<CookieSigningKey?> FindNewestCookieKeyAsync(CancellationToken cancellationToken);
 
+    ValueTask<IReadOnlyList<CookieSigningKey>> ListCookieKeysAsync(CancellationToken cancellationToken);
+
     ValueTask AddCookieKeyAsync(CookieSigningKey key, DateTimeOffset expires, CancellationToken cancellationToken);
 
     ValueTask AddResetCodeAsync(string digest, PasswordReset reset, DateTimeOffset expires, CancellationToken cancellationToken);
@@ -57,4 +59,16 @@ internal interface IAccessTransaction
     ValueTask UseResetCodeAsync(string digest, CancellationToken cancellationToken);
 
     ValueTask<int> CountResetCodesAsync(long person, DateTimeOffset after, DateTimeOffset before, CancellationToken cancellationToken);
+
+    ValueTask<bool> HasLiveResetCodeAsync(long person, CancellationToken cancellationToken);
+
+    ValueTask<IReadOnlyList<string>> ReadRolesAsync(long person, CancellationToken cancellationToken);
+
+    ValueTask<bool> AddRoleAsync(long person, string role, DateTimeOffset at, CancellationToken cancellationToken);
+
+    ValueTask<bool> RemoveRoleAsync(long person, string role, CancellationToken cancellationToken);
+
+    ValueTask<IReadOnlyList<long>> RoleHoldersAsync(string role, CancellationToken cancellationToken);
+
+    ValueTask<IReadOnlyList<AccessAccount>> ListPeopleAsync(long after, int count, CancellationToken cancellationToken);
 }

@@ -17,6 +17,8 @@ internal static class RouteRuleTests
     {
         const string Person = "record Person {\n    id: Int\n    email: Email personal\n    name: Text personal\n}\n\n";
         string route = RouteCode.Intent + "get \"/items/{id}\" access public\nfn item(id: ItemId) -> Int {\n";
+        string asked = RouteCode.Accounts + RouteCode.Intent + "get \"/who\" access signed_in\nfn who(user: User) -> Int {\n";
+        static string Sending(string line) => RouteCode.Accounts.Replace("    return Ok()", "    " + line + "\n    return Ok()", StringComparison.Ordinal) + "fn main() {\n}\n";
         const string Serve = "async fn main() {\n    print(\"starting\")\n    await serve()\n    print(\"stopped\")\n}\n";
         (string Code, string Source, bool Web, string Says)[] rows =
         [
@@ -53,13 +55,19 @@ internal static class RouteRuleTests
             ("AGNI3938", "record Guest {\n    names: List<Text> personal\n}\n\n" + route + "    let guest = Guest(names: [\"Ann\"])\n    for name in guest.names {\n        log(\"Guest\", name: name)\n    }\n    return id\n}\n", true, "personal"),
             ("AGNI3938", "record Guest {\n    name: Text personal\n\n    fn greet() {\n        log(\"Guest\", name: name)\n    }\n}\n\n" + route + "    Guest(name: \"Ann\").greet()\n    return id\n}\n", true, "personal"),
             (string.Empty, Person + route + "    let person = Person(id: id, email: \"a@b.co\", name: \"Ann\")\n    match find(person.name) {\n        Some(found) => log(\"Person found\", person: found.id)\n        None => log(\"Nobody found\")\n    }\n    return id\n}\n\nfn find(name: Text) -> Person? {\n    return None\n}\n", true, string.Empty),
+            ("AGNI3938", asked + "    log(\"Seen\", who: \"{user.email}\")\n    return user.id\n}\n", true, "personal"),
+            ("AGNI3938", asked + "    log(\"Seen\", who: user.email)\n    return user.id\n}\n", true, "personal"),
+            (string.Empty, asked + "    log(\"Seen\", who: user.id)\n    return user.id\n}\n", true, string.Empty),
+            ("AGNI3938", Sending("log(\"Sending\", to: \"{message.to}\")"), true, "personal"),
+            ("AGNI3899", Sending("log(\"Sending\", text: message.text)"), true, "Secret"),
+            ("AGNI3897", Sending("print(message.kind)"), true, "'on account_message'"),
             ("AGNI3939", "record Person {\n    email: Email personal personal\n}\n\n" + route + "    return id\n}\n", true, "once"),
             (string.Empty, "record Person {\n    personal: Bool\n    email: Email json \"mail\" personal\n}\n\n" + route + "    let personal = 1\n    return id + personal\n}\n", true, string.Empty),
         ];
         var wrong = new List<string>();
         foreach (var row in rows)
         {
-            CheckedFile file = await RouteCode.CheckAsync(RouteCode.Kinds + row.Source, cancellationToken, row.Web).ConfigureAwait(false);
+            CheckedFile file = await RouteCode.CheckAsync(RouteCode.PlainKinds + row.Source, cancellationToken, row.Web).ConfigureAwait(false);
             string[] all = RouteCode.Errors(file.AllDiagnostics);
             string[] errors = [.. all.Where(static code => s_codes.Contains(code, StringComparer.Ordinal)).Distinct()];
             bool fine = row.Code.Length == 0
@@ -196,7 +204,7 @@ internal static class RouteRuleTests
     [Test(TimeoutSeconds = 600)]
     private static async Task Shared_lines_are_approved_like_public_routes(CancellationToken cancellationToken)
     {
-        string hello = "\n" + RouteCode.Intent + "get \"/hello\" access signed_in\nfn hello() -> Text {\n    return \"hello\"\n}\n\nasync fn main() {\n    await serve()\n}\n";
+        string hello = "\n" + RouteCode.Intent + "get \"/hello\" access key StockFeed\nfn hello() -> Text {\n    return \"hello\"\n}\n\nasync fn main() {\n    await serve()\n}\n\nchoice Feed {\n    StockFeed\n}\n";
         string folder = RouteCode.Folder("shared");
         string file = Path.Combine(folder, "main.agni");
         try
@@ -301,7 +309,7 @@ internal static class RouteRuleTests
         var wrong = new List<string>();
         foreach (var row in rows)
         {
-            await kit.WriteAsync("main.agni", head + Route.Replace("BODY", row.Body, StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+            await kit.WriteAsync("main.agni", head + RouteCode.Kinds + Route.Replace("BODY", row.Body, StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
             ProcessResult result = await RouteCode.CliAsync(kit.Folder, ["check", "main.agni"], cancellationToken).ConfigureAwait(false);
             string shown = result.Output + result.Error;
             if (row.Code.Length == 0 ? result.ExitCode != 0 : result.ExitCode != 1 || !shown.Contains("error " + row.Code + ":", StringComparison.Ordinal) || !shown.Contains(row.Says, StringComparison.Ordinal))

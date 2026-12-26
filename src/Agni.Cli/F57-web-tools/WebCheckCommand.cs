@@ -11,6 +11,7 @@ using Agni.Runtime;
 using Agni.Semantics;
 using CheckedProgram = Agni.Semantics.CheckedProgram;
 using Agni.Web;
+using Agni.Web.Access;
 
 namespace Agni.Cli;
 
@@ -51,6 +52,11 @@ internal static class WebCheckCommand
             await DatabasePartAsync(program, stop).ConfigureAwait(false),
             await DotnetPartAsync(stop).ConfigureAwait(false),
         ];
+        if (ProgramCommands.InFileOrder(program).Any(static file => file.AccountsLines.Count > 0))
+        {
+            parts.Add(await LoginPartAsync([.. parts.SelectMany(static part => part.Problems)], stop).ConfigureAwait(false));
+        }
+
         string[] problems = [.. parts.SelectMany(static part => part.Problems)];
         int code = problems.Length == 0 ? ExitCodes.Success : ExitCodes.Failures;
         if (json)
@@ -343,6 +349,40 @@ internal static class WebCheckCommand
         }
 
         return new CheckPart(subject, problems);
+    }
+
+    private static async Task<CheckPart> LoginPartAsync(IReadOnlyList<string> found, CancellationToken stop)
+    {
+        var problems = new List<string>();
+        string key = Setting(WebSettingNames.AccountsKey);
+        if (!AccountKey.IsRight(key))
+        {
+            problems.Add(WebSettingNames.AccountsKey + ": wanted the secret key of the login, 64 hex letters, for example from `openssl rand -hex 32`; "
+                + (key.Length == 0 ? "it is missing" : "it has another form"));
+        }
+
+        if (ProjectTarget.Project?.Project.Database is { } kind && !found.Any(static problem => problem.StartsWith(DatabaseUrl, StringComparison.Ordinal)))
+        {
+            try
+            {
+                await SqlAccessStore.CheckTablesAsync(WebAccountsCommand.KindOf(kind.Engine), Setting(DatabaseUrl), stop).ConfigureAwait(false);
+                if (AccountKey.IsRight(key) && !await SqlAccessStore.FitsKeyAsync(WebAccountsCommand.KindOf(kind.Engine), Setting(DatabaseUrl), key, stop).ConfigureAwait(false))
+                {
+                    problems.Add(WebSettingNames.AccountsKey + ": the people in this database were kept with another secret key; set the key the program had before");
+                }
+            }
+            catch (AccessStorageException missing)
+            {
+                problems.Add("database: " + missing.Message);
+            }
+            catch (Exception exception) when (exception is DbException or IOException or InvalidOperationException or TimeoutException)
+            {
+                stop.ThrowIfCancellationRequested();
+                problems.Add(DatabaseUrl + ": the connection to the database was lost while checking the login tables");
+            }
+        }
+
+        return new CheckPart("login", problems);
     }
 
     private static IEnumerable<string> Differences(OwnerDatabaseStructure? saved, OwnerDatabaseStructure live, IEnumerable<string> lined)

@@ -2,7 +2,7 @@ using System.Collections.Immutable;
 
 namespace Agni.Web.Access;
 
-internal sealed class MemoryAccessTransaction(MemoryAccessState state, DateTimeOffset now, SessionWatches watches) : IAccessTransaction
+internal sealed partial class MemoryAccessTransaction(MemoryAccessState state, DateTimeOffset now, SessionWatches watches) : IAccessTransaction
 {
     private readonly List<string> _endedSessions = [];
 
@@ -155,6 +155,9 @@ internal sealed class MemoryAccessTransaction(MemoryAccessState state, DateTimeO
         Done(State.CookieKeys.Values.Where(row => row.Expires > now).Select(row => row.Value)
             .OrderByDescending(key => key.Created).ThenBy(key => key.Id, StringComparer.Ordinal).FirstOrDefault(), cancellationToken);
 
+    public ValueTask<IReadOnlyList<CookieSigningKey>> ListCookieKeysAsync(CancellationToken cancellationToken) =>
+        Done<IReadOnlyList<CookieSigningKey>>([.. State.CookieKeys.Values.Where(row => row.Expires > now).Select(row => row.Value)], cancellationToken);
+
     public ValueTask AddCookieKeyAsync(CookieSigningKey key, DateTimeOffset expires, CancellationToken cancellationToken)
     {
         State = State with { CookieKeys = State.CookieKeys.Add(key.Id, new(key, expires)) };
@@ -182,6 +185,9 @@ internal sealed class MemoryAccessTransaction(MemoryAccessState state, DateTimeO
     public ValueTask<int> CountResetCodesAsync(long person, DateTimeOffset after, DateTimeOffset before, CancellationToken cancellationToken) =>
         Done(State.ResetCodes.Values.Count(row => row.Value.Reset.Person == person &&
             row.Value.Reset.Issued > after && row.Value.Reset.Issued < before), cancellationToken);
+
+    public ValueTask<bool> HasLiveResetCodeAsync(long person, CancellationToken cancellationToken) =>
+        Done(State.ResetCodes.Values.Any(row => row.Value.Reset.Person == person && !row.Value.Used && row.Expires > now), cancellationToken);
 
     private void RequirePerson(long person)
     {

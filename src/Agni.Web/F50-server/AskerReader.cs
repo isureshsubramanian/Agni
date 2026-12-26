@@ -18,7 +18,7 @@ internal static class AskerReader
         }
 
         string? number = CookieReader.One(request, CookieReader.SessionCookie);
-        if (number is not { Length: 64 } || !number.All(char.IsAsciiHexDigit))
+        if (number is not { Length: 64 or 160 } || !number.All(char.IsAsciiHexDigit))
         {
             return new Asker(null, null, KeyGiven: false);
         }

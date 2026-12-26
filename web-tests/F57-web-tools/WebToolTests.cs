@@ -8,6 +8,8 @@ using System.Text.Json.Nodes;
 using Agni.Emit;
 using Agni.Runtime;
 using Agni.TestRunner;
+using Agni.Web.Access;
+using Agni.Web.Tests.Accounts;
 using Agni.Web.Tests.FilesCalls;
 using Agni.Web.Tests.FilesRoutes;
 using Agni.Web.Tests.Lines;
@@ -88,7 +90,7 @@ internal static class WebToolTests
 
         (string[] Arguments, int Code, string Says)[] wrong =
         [
-            (["web"], 2, "Write agni web routes, agni web check or agni web describe"),
+            (["web"], 2, "Write agni web routes, check, describe, tables, first-account or restart-phone"),
             (["web", "routes"], 2, "Write agni web routes"),
             (["web", "list", "main.agni"], 2, "Write agni web routes"),
             (["web", "routes", "main.agni", "--out", "x.json"], 2, "--out and --compare belong to agni web describe"),
@@ -141,7 +143,7 @@ internal static class WebToolTests
     [Test]
     private static async Task Check_tests_the_installation_and_names_every_problem_at_once(CancellationToken cancellationToken)
     {
-        using LinesKit kit = await ToolsKit.ShopAsync("tools", "shop", cancellationToken).ConfigureAwait(false);
+        using LinesKit kit = await ToolsKit.ShopAsync("tools", "shop", cancellationToken, AccessTables.Script(AccessDatabase.Sqlite)).ConfigureAwait(false);
         int port = FreePort();
         using RSA key = RSA.Create(2048);
         string fresh = await CertificateAsync(kit.Folder, "fresh", key, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30), cancellationToken).ConfigureAwait(false);
@@ -159,6 +161,7 @@ internal static class WebToolTests
             ["WEB_CERTIFICATE_KEY"] = null,
             ["WEB_TRUSTED_PROXIES"] = null,
             ["WEB_FILES"] = null,
+            ["WEB_ACCOUNTS_KEY"] = AccountsKit.Key,
         };
         Dictionary<string, string?> With(params (string Name, string? Value)[] changes)
         {
@@ -177,10 +180,12 @@ internal static class WebToolTests
         string busy = "127.0.0.1:" + ((IPEndPoint)held.LocalEndpoint).Port.ToString(CultureInfo.InvariantCulture);
         (string What, Dictionary<string, string?> Settings, int Code, string[] Says)[] rows =
         [
-            ("all good", Good(), 0, ["ok      WEB_ settings", "ok      certificate", "ok      listen addresses", "ok      program settings", "ok      database", "ok      .NET 11", "The installation is ready; nothing was started or changed."]),
+            ("all good", Good(), 0, ["ok      WEB_ settings", "ok      certificate", "ok      listen addresses", "ok      program settings", "ok      database", "ok      .NET 11", "ok      login", "The installation is ready; nothing was started or changed."]),
             ("a good certificate", With(("WEB_CERTIFICATE", fresh), ("WEB_CERTIFICATE_KEY", keyFile)), 0, ["ok      certificate"]),
-            ("everything wrong at once", With(("MAIL_KEY", null), ("SHOP_NAME", "two\nlines"), ("WEB_LISTEN", "everywhere"), ("WEB_FILES", "not/full"), ("DATABASE_URL", null)), 1,
-                ["problem WEB_ settings", "  WEB_LISTEN: wanted the addresses to listen on", "  WEB_FILES: wanted the full path of an existing folder", "problem program settings", "  MAIL_KEY: wanted a Secret; it is missing", "  SHOP_NAME: wanted", "problem database", "  DATABASE_URL: missing", "5 problems; nothing was started or changed."]),
+            ("everything wrong at once", With(("MAIL_KEY", null), ("SHOP_NAME", "two\nlines"), ("WEB_LISTEN", "everywhere"), ("WEB_FILES", "not/full"), ("DATABASE_URL", null), ("WEB_ACCOUNTS_KEY", null)), 1,
+                ["problem WEB_ settings", "  WEB_LISTEN: wanted the addresses to listen on", "  WEB_FILES: wanted the full path of an existing folder", "problem program settings", "  MAIL_KEY: wanted a Secret; it is missing", "  SHOP_NAME: wanted", "problem database", "  DATABASE_URL: missing", "problem login", "  WEB_ACCOUNTS_KEY: wanted the secret key of the login, 64 hex letters, for example from `openssl rand -hex 32`; it is missing", "6 problems; nothing was started or changed."]),
+            ("a wrong key of the login is not shown", With(("WEB_ACCOUNTS_KEY", Secret)), 1, ["problem login", "it has another form", "1 problem;"]),
+            ("another key than the people were kept with", With(("WEB_ACCOUNTS_KEY", new string('a', 64))), 1, ["problem login", "  WEB_ACCOUNTS_KEY: the people in this database were kept with another secret key", "1 problem;"]),
             ("a wrong secret is not shown", With(("MAIL_KEY", Secret + "\nmore")), 1, ["  MAIL_KEY: wanted a Secret"]),
             ("an old certificate", With(("WEB_CERTIFICATE", old), ("WEB_CERTIFICATE_KEY", keyFile)), 1, ["problem certificate", "  WEB_CERTIFICATE: the certificate ran out on " + DateTimeOffset.UtcNow.AddDays(-2).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)]),
             ("a certificate for another site", With(("WEB_CERTIFICATE", fresh), ("WEB_CERTIFICATE_KEY", keyFile), ("WEB_SITE_NAMES", "shop.example.com")), 1, ["  WEB_CERTIFICATE: the certificate is not made for the name in WEB_SITE_NAMES"]),
@@ -189,6 +194,11 @@ internal static class WebToolTests
             ("an address in use", With(("WEB_LISTEN", listen + "," + busy)), 1, ["problem listen addresses", "  WEB_LISTEN: address 2 cannot be listened on: another program uses it"]),
             ("a database that cannot be opened", With(("DATABASE_URL", "sqlite:" + kit.Folder)), 1, ["  DATABASE_URL: the database cannot be opened ("]),
         ];
+        await using (SqlAccessStore store = await SqlAccessStore.OpenAsync(AccessDatabase.Sqlite, RealSqlite.Factory, "Data Source=" + kit.Database, TimeProvider.System, background: false, cancellationToken).ConfigureAwait(false))
+        {
+            Check.True(await new AccessLogin(store, TimeProvider.System, Convert.FromHexString(AccountsKit.Key)).HoldsItsKeyAsync(cancellationToken).ConfigureAwait(false), "the database is used with its key");
+        }
+
         foreach (var row in rows)
         {
             (int code, string output, string error) = await ToolsKit.CliAsync(kit.Folder, ["web", "check", "main.agni"], cancellationToken, row.Settings).ConfigureAwait(false);
@@ -208,7 +218,7 @@ internal static class WebToolTests
         Check.Equal(1, unready, wants);
         Check.Contains("  WEB_FILES: wanted the full path of an existing folder for the files of the server; it is missing, and it is needed because a route of this program asks for files: Files\n", wants);
         Check.Contains("problem static files\n  static files: the program is not built in bin; run agni build\n", wants);
-        CompileResult built = await AgniCompiler.CompileAsync(FileRouteKit.Sample("shop"), Path.Combine(files, "main.agni"), Path.Combine(files, "bin"), FileRouteKit.Profile(files),
+        CompileResult built = await AgniCompiler.CompileAsync(s_filesShop, Path.Combine(files, "main.agni"), Path.Combine(files, "bin"), FileRouteKit.Profile(files),
             new CompileOptions { RuntimeLibraryPath = typeof(CheckedInt).Assembly.Location }, FileRouteKit.Root, cancellationToken).ConfigureAwait(false);
         Check.True(built.Succeeded, string.Join('\n', built.Problems));
         string copy = Path.Combine(files, "bin", "main.files", Convert.ToHexStringLower(SHA256.HashData("0123456789"u8)));
@@ -238,6 +248,11 @@ internal static class WebToolTests
             string.Join('\n', problems), missing);
         Check.Equal("false", json.RootElement.GetProperty("checks").EnumerateArray().Single(static c => c.GetProperty("subject").GetString() == "database").GetProperty("ok").GetRawText(), missing);
         Check.Equal("web check", json.RootElement.GetProperty("command").GetString(), missing);
+        await RealSqlite.RunAsync(kit.Database, cancellationToken, "drop table agni_sessions").ConfigureAwait(false);
+        (int loginCode, string noLogin, _) = await ToolsKit.CliAsync(kit.Folder, ["web", "check", "main.agni"], cancellationToken, Good()).ConfigureAwait(false);
+        Check.Equal(1, loginCode, noLogin);
+        Check.Contains("problem login\n  database: The login tables in the SQLite database are not ready: missing table agni_sessions.", noLogin);
+        Check.Contains("agni web tables", noLogin);
     }
 
     [Test]
@@ -319,6 +334,7 @@ internal static class WebToolTests
             "  DELETE /items/{id}: who may call: Manager, needs fresh",
             "  GET /orders: who may call: signed_in",
             "  GET /orders: only the rows of 'orders' that belong to the person asking",
+            "  sign-in: people sign in at the addresses below /account, which the framework answers and this file leaves out; while an account is being guessed at, a new browser first solves a puzzle there, with GET /account/puzzle.js",
         ];
         foreach (string rule in rules)
         {
@@ -463,9 +479,8 @@ internal static class WebToolTests
         ];
         foreach (var row in moved)
         {
-            string sample = FileRouteKit.Sample("shop");
-            Check.Contains(row.Old, sample);
-            await File.WriteAllTextAsync(Path.Combine(files, "main.agni"), sample.Replace(row.Old, row.New, StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+            Check.Contains(row.Old, s_filesShop);
+            await File.WriteAllTextAsync(Path.Combine(files, "main.agni"), s_filesShop.Replace(row.Old, row.New, StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
             (int movedCode, string movedOutput, string movedError) = await ToolsKit.CliAsync(files, ["web", "describe", "main.agni", "--compare", "old.json"], cancellationToken).ConfigureAwait(false);
             Check.Equal(row.Code, movedCode, row.What + "\n" + movedOutput + movedError);
             Check.Contains(row.Says + "\n", movedOutput);
@@ -520,12 +535,16 @@ internal static class WebToolTests
         Check.Contains("  breaking: POST /tree/{}/{}: body.size changed from integer (int64) to string\n1 breaking change.\n", treeOutput + treeError);
     }
 
+    private static readonly string s_filesShop = FileRouteKit.Sample("shop")
+        .Replace("static \"site\" at \"/app\" access public\n", "static \"site\" at \"/app\" access public\n\nstatic \"private\" at \"/staff\" access signed_in\n", StringComparison.Ordinal)
+        .Replace("async fn main() {\n    await serve()\n}\n", "fn main() {\n    print(\"ready\")\n}\n\n" + FileRouteKit.Login, StringComparison.Ordinal);
+
     private static async Task<string> FilesShopAsync(CancellationToken cancellationToken)
     {
         string folder = RouteCode.Folder("files");
         FileRouteKit.Site(folder);
         await File.WriteAllTextAsync(Path.Combine(folder, "agni.toml"), "name = \"shop\"\n\n[web]\ncalls = \"" + FileRouteKit.Calls + "\"\n", cancellationToken).ConfigureAwait(false);
-        await File.WriteAllTextAsync(Path.Combine(folder, "main.agni"), FileRouteKit.Sample("shop"), cancellationToken).ConfigureAwait(false);
+        await File.WriteAllTextAsync(Path.Combine(folder, "main.agni"), s_filesShop, cancellationToken).ConfigureAwait(false);
         return folder;
     }
 

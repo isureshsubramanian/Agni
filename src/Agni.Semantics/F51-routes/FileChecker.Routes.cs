@@ -336,7 +336,7 @@ internal sealed partial class FileChecker
             {
                 inputs.Add(page);
             }
-            else if (source is { IsForm: true } || IsBodyRecord(parameter.Type))
+            else if (source is { IsForm: true } || (IsBodyRecord(parameter.Type) && !AccountTypes.IsUser(parameter.Type)))
             {
                 inputs.Add(BodyInput(parameter, source is { IsForm: true } ? WebInputSource.Form : WebInputSource.Json));
             }
@@ -356,6 +356,7 @@ internal sealed partial class FileChecker
             Report(DiagnosticCodes.RouteNameNotFound, line.Address.Span, $"{{{name}}} fills no parameter: {function.Name} has no parameter named '{name}'.");
         }
 
+        CheckAccountInputs(inputs);
         RouteInput[] bodies = [.. inputs.Where(static i => i.Source is WebInputSource.Json or WebInputSource.Form)];
         if (bodies.Length > 1)
         {

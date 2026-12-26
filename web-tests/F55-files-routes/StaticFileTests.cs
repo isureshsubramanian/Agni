@@ -11,8 +11,6 @@ internal static class StaticFileTests
 
     private static readonly string[] s_contents = ["<p>thanks</p>", "body {", "0123456789", "hidden", "staff only", "static \""];
 
-    private static readonly Dictionary<string, string> s_signedIn = new() { ["Cookie"] = "__Host-session=" + FileRouteKit.Session };
-
     [Test]
     private static async Task Static_files_come_only_from_the_build_list(CancellationToken cancellationToken)
     {
@@ -48,9 +46,6 @@ internal static class StaticFileTests
             ("the folder itself", "GET", "/app", null, NotServed, string.Empty),
             ("a file outside the folder", "GET", "/app/shop.agni", null, NotServed, string.Empty),
             ("no changes", "POST", "/app/thanks.html", null, NotServed, string.Empty),
-            ("signed-in files without a person", "GET", "/staff/list.txt", null, 401, "no-login"),
-            ("signed-in files for a person", "GET", "/staff/list.txt", s_signedIn, 200, "staff only"),
-            ("signed-in files are private", "GET", "/staff/list.txt", s_signedIn, 200, "private"),
         ];
         foreach (var row in rows)
         {

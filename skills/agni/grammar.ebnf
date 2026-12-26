@@ -209,7 +209,7 @@ GOES_ON_BEFORE = "else" | "{" | "." | "requires" | "ensures" | "invariant" | "de
 file          = [ refines_line NL ] { use_line NL } { item NL } ;
 refines_line  = "refines" NAME ;
 use_line      = "use" ( NAME | "package" TEXT ) ;  (* A package name is plain text without interpolation. *)
-item          = function | lemma | test | foreign | record | choice | range_type | keeper | interface_decl | table_line | static_line ;
+item          = function | lemma | test | foreign | record | choice | range_type | keeper | interface_decl | table_line | static_line | accounts_line ;
 
 (* static "site" at "/app" access public serves the files of the folder site beside agni.toml at
    /app, from the list made when the program is built. It stands at the start of a line at the top
@@ -229,11 +229,19 @@ static_line   = "static" TEXT "at" TEXT "access" callers ;
 table_line    = "owned" TEXT ( "through" TEXT | [ "also" "read" roles ] [ "also" "change" roles ] ) | "shared" TEXT ;
 roles         = TYPENAME { "," TYPENAME } ;
 
+(* accounts access Manager sign_up invited switches on signing in for a program whose agni.toml has
+   [web]: at most one, at the start of a line at the top level of a file. Manager is the role of the
+   route lines that invites people and gives roles; sign_up open lets everybody make an account.
+   needs device is not available yet. on account_message stands directly above the one async
+   function that sends the account messages. accounts, sign_up, invited, open, on and
+   account_message are ordinary NAMEs everywhere else. *)
+accounts_line = "accounts" "access" TYPENAME "sign_up" ( "invited" | "open" ) [ "needs" need { "," need } ] ;
+
 (* type Quantity = Int where value >= 1 and value <= 1000 gives a kind of value its rule once.
    Quantity.from(n) gives Ok(n) when n keeps the rule and Err(message) when it does not. *)
 range_type    = [ "pub" ] "type" TYPENAME "=" ( "Int" | "Float" | "Text" | "Byte" | qualified_type ) "where" expr ;
 
-function      = [ route_line NL ] [ "pub" ] [ "async" ] "fn" NAME [ type_params ] "(" [ parameters ] ")" [ "->" type ] { promise } [ decreases ] block ;
+function      = [ route_line NL | "on" "account_message" NL ] [ "pub" ] [ "async" ] "fn" NAME [ type_params ] "(" [ parameters ] ")" [ "->" type ] { promise } [ decreases ] block ;
 
 (* get "/items/{id}" access public stands on the line directly above a function of a program whose
    agni.toml has [web], below its intent comment; the function then answers the route and counts as

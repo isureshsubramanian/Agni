@@ -59,11 +59,13 @@ public static class RouteRules
         if (isWebProgram)
         {
             (CheckedFile File, CheckedRoute Route)[] routes = [.. fresh.SelectMany(static file => file.Routes.Select(route => (file, route)))];
+            AccessLine[] lines = [.. routes.Select(static pair => new AccessLine(pair.File, pair.Route.Span, pair.Route.Access)), .. fresh.SelectMany(AccessLine.OfFiles)];
             CheckShapes(routes, found);
-            CheckCallers(routes, WebAccessKind.Role, found);
-            CheckCallers(routes, WebAccessKind.Key, found);
+            CheckCallers(lines, WebAccessKind.Role, found);
+            CheckCallers(lines, WebAccessKind.Key, found);
             ServedParts.Check(routes, fresh, found);
             PrintRules.Check(fresh, packages, found);
+            AccountRules.Check(fresh, routes, lines, found);
         }
 
         TableRules.Check(fresh, isWebProgram, found);
@@ -103,41 +105,39 @@ public static class RouteRules
         }
     }
 
-    private static void CheckCallers((CheckedFile File, CheckedRoute Route)[] routes, WebAccessKind kind, Dictionary<CheckedFile, List<Diagnostic>> found)
+    private static void CheckCallers(AccessLine[] lines, WebAccessKind kind, Dictionary<CheckedFile, List<Diagnostic>> found)
     {
         DataTypeSymbol? chosen = null;
-        CheckedRoute? chosenBy = null;
-        CheckedFile? chosenIn = null;
-        foreach ((CheckedFile file, CheckedRoute route) in routes)
+        AccessLine? chosenBy = null;
+        foreach (AccessLine line in lines)
         {
-            foreach (RouteAccessTerm term in route.Access.Where(t => t.Kind == kind && t.Case is not null))
+            foreach (RouteAccessTerm term in line.Access.Where(t => t.Kind == kind && t.Case is not null))
             {
                 DataTypeSymbol owner = term.Case!.Owner;
                 if (chosen is null)
                 {
                     chosen = owner;
-                    chosenBy = route;
-                    chosenIn = file;
+                    chosenBy = line;
                     continue;
                 }
 
                 if (!ReferenceEquals(owner, chosen))
                 {
                     string what = kind == WebAccessKind.Role ? "roles" : "keys";
-                    found[file].Add(Error(DiagnosticCodes.RouteAccessWrong, file, term.Span,
+                    found[line.File].Add(Error(DiagnosticCodes.RouteAccessWrong, line.File, term.Span,
                         $"All {what} of the program are cases of one choice; '{term.Case.Name}' is a case of {owner.Name}, but the {what} before are cases of {chosen.Name}.",
-                        [new RelatedLocation(new SourceLocation(chosenIn!.Tree.File, chosenBy!.Span), "the first of them")]));
+                        [new RelatedLocation(new SourceLocation(chosenBy!.File.Tree.File, chosenBy.Span), "the first of them")]));
                 }
             }
         }
 
         if (kind == WebAccessKind.Key && chosen is not null)
         {
-            foreach ((CheckedFile file, CheckedRoute route) in routes)
+            foreach (AccessLine line in lines)
             {
-                foreach (RouteAccessTerm term in route.Access.Where(t => t.Kind == WebAccessKind.Role && ReferenceEquals(t.Case?.Owner, chosen)))
+                foreach (RouteAccessTerm term in line.Access.Where(t => t.Kind == WebAccessKind.Role && ReferenceEquals(t.Case?.Owner, chosen)))
                 {
-                    found[file].Add(Error(DiagnosticCodes.RouteAccessWrong, file, term.Span,
+                    found[line.File].Add(Error(DiagnosticCodes.RouteAccessWrong, line.File, term.Span,
                         $"{chosen.Name} holds the keys, so its cases cannot also be roles. Declare the roles in a choice of their own."));
                 }
             }

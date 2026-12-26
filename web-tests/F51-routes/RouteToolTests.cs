@@ -61,11 +61,11 @@ internal static class RouteToolTests
                 (["edit", "main.agni", "replace-body", "--fn", "start", "--text", "{\n    return \"hello\"\n}"],
                     " Shows the start page.\nget \"/\" access public\nfn start() -> Text {\n    return \"hello\"\n}"),
                 (["edit", "main.agni", "replace-line", "--fn", "remove_item", "--line", "1", "--text", "requires id != 14"],
-                    "delete \"/items/{id}\" access Manager needs fresh, device\nfn remove_item(id: ItemId) -> Int\n    requires id != 14\n{"),
+                    "delete \"/items/{id}\" access Manager needs fresh\nfn remove_item(id: ItemId) -> Int\n    requires id != 14\n{"),
                 (["edit", "main.agni", "insert-function", "--after", "start", "--text", RouteCode.Intent + "get \"/hello\" access signed_in\nfn hello() -> Text {\n    return \"hi\"\n}"],
                     "    return \"hello\"\n}\n\n" + RouteCode.Intent + "get \"/hello\" access signed_in\nfn hello() -> Text {\n    return \"hi\"\n}\n"),
                 (["edit", "main.agni", "remove-line", "--fn", "remove_item", "--line", "1"],
-                    "delete \"/items/{id}\" access Manager needs fresh, device\nfn remove_item(id: ItemId) -> Int {"),
+                    "delete \"/items/{id}\" access Manager needs fresh\nfn remove_item(id: ItemId) -> Int {"),
             ];
             foreach (var row in rows)
             {

@@ -9,7 +9,7 @@ public static partial class CoreLowering
         [.. routes.Select(static (route, number) => route with { Shape = route.Shape with { Number = number } })];
 
     private static List<CoreRoute> LowerRoutes(CheckedFile file, CoreNames names, LiftedFunctions lifted) =>
-        [.. file.Routes.Select(route =>
+        [.. file.Routes.Concat(file.AccountMessage is null ? [] : [file.AccountMessage]).Select(route =>
         {
             var helpers = new RouteHelpers(lifted, names, names.Function(route.Function));
             return new CoreRoute(

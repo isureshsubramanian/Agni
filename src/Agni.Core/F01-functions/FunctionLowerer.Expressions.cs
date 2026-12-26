@@ -284,6 +284,11 @@ internal sealed partial class FunctionLowerer
             return LowerInterfaceCall(call, function, iface, into);
         }
 
+        if (function == AccountTypes.Has)
+        {
+            return LowerUserHas(call, syntax, into);
+        }
+
         if (function == BuiltIns.OrErr)
         {
             return LowerOrErr(call, syntax, into);

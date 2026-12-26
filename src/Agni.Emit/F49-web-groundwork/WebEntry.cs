@@ -55,6 +55,7 @@ internal static partial class WebEntry
         ClrType task = AsyncCode.TaskOf(catalog, ClrType.Void);
         ClassWriter type = writer.DefineStaticClass(writer.RootNamespace, ClassName, main.Document!);
         RouteTableWriter.Write(context, type);
+        AccountsWriter.Write(context, type);
         var routes = new List<MethodWriter>();
         foreach (string name in program.Handlers)
         {

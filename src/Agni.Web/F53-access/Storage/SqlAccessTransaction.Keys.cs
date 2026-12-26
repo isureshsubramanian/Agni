@@ -91,6 +91,13 @@ internal sealed partial class SqlAccessTransaction
         return keys.Count > 0 ? keys[0] : null;
     }
 
+    public async ValueTask<IReadOnlyList<CookieSigningKey>> ListCookieKeysAsync(CancellationToken cancellationToken)
+    {
+        var command = Command();
+        string text = $"SELECT {CookieColumns} FROM agni_cookie_keys k WHERE k.expires_at > {command.Time(now)}";
+        return await QueryAsync(command, text, ReadCookieKey, cancellationToken).ConfigureAwait(false);
+    }
+
     public async ValueTask AddCookieKeyAsync(CookieSigningKey key, DateTimeOffset expires, CancellationToken cancellationToken)
     {
         var command = Command();
@@ -133,6 +140,15 @@ internal sealed partial class SqlAccessTransaction
             $"AND r.issued_at > {command.Time(after)} AND r.issued_at < {command.Time(before)}";
         List<long> counts = await QueryAsync(command, text, reader => AccessColumns.Number(reader, 0), cancellationToken).ConfigureAwait(false);
         return counts.Count > 0 ? (int)counts[0] : 0;
+    }
+
+    public async ValueTask<bool> HasLiveResetCodeAsync(long person, CancellationToken cancellationToken)
+    {
+        var command = Command();
+        string text = $"SELECT COUNT(*) FROM agni_reset_codes r WHERE r.person_number = {command.Number(person)} " +
+            $"AND r.expires_at > {command.Time(now)} AND r.used_at IS NULL";
+        List<long> counts = await QueryAsync(command, text, reader => AccessColumns.Number(reader, 0), cancellationToken).ConfigureAwait(false);
+        return counts.Count > 0 && counts[0] > 0;
     }
 
     private static CookieSigningKey ReadCookieKey(DbDataReader reader) =>

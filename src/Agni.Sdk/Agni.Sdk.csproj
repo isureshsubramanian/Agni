@@ -12,6 +12,7 @@
   </PropertyGroup>
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="/" />
+    <None Include="../../THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="/" />
     <None Include="Sdk/Sdk.props;Sdk/Sdk.targets" Pack="true" PackagePath="Sdk/" />
     <ProjectReference Include="../Agni.Cli/Agni.Cli.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
   </ItemGroup>

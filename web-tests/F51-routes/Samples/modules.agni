@@ -82,6 +82,18 @@ fn b() {
 // === both-good main.agni
 use roles
 
+accounts access Manager sign_up invited
+
+choice MailError {
+    Down status 503 "Not sent"
+}
+
+// Sends the account messages.
+on account_message
+async fn send_account_message(message: AccountMessage) -> Result<Nothing, MailError> {
+    return Ok()
+}
+
 // One.
 get "/items/{id}" access Manager
 fn a(id: Int) {

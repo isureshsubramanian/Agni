@@ -8,6 +8,8 @@ internal sealed record RouteAddress(IReadOnlyList<WebPiece> Pieces, IReadOnlyLis
 
     public bool IsReserved => Pieces.Count > 0 && !Pieces[0].IsValue && FrameworkWords.Contains(Pieces[0].Text, StringComparer.Ordinal);
 
+    public static bool IsFrameworkAddress(string address) => FrameworkWords.Contains(address.Split('/')[1], StringComparer.Ordinal);
+
     public IEnumerable<string> Names => Pieces.Where(static piece => piece.IsValue).Select(static piece => piece.Text).Concat(Query.Select(static query => query.Parameter));
 
     public static RouteAddress Read(string text)

@@ -74,7 +74,7 @@ public sealed partial class AccessLogin
         if (attempt is not { Status: AccessStatus.Accepted, Account: { } original, Keys: { } keys })
             return new AccessResult(attempt.Status, retryAfter: attempt.RetryAfter);
 
-        var (entered, correct) = await PasswordWork.RunAsync(
+        var (entered, correct) = await PasswordWork.RunAsync(PasswordOwner.Person(original.Name),
             () => AccessPasswords.Verify(original.PasswordHash, password, out _), cancellationToken).ConfigureAwait(false);
         if (!entered)
             return Busy();
@@ -108,12 +108,12 @@ public sealed partial class AccessLogin
             if (secondProof && (now - entry.Started).Duration() > s_freshProof)
                 return new PasswordAttempt(AccessStatus.ProofRequired);
 
-            var keys = PasswordAttemptKeys.For(person.Name, person.CredentialVersion, network);
+            var keys = PasswordAttemptKeys.For(person.Name, person.CredentialVersion, network).OfSession(session.Digest);
             TimeSpan wait = secondProof
                 ? await AttemptLimit.PerFactor.WaitAsync(transaction, FactorKey(person.Name), now, token).ConfigureAwait(false)
                 : TimeSpan.Zero;
             if (wait == TimeSpan.Zero)
-                wait = await keys.ReserveAsync(transaction, now, token).ConfigureAwait(false);
+                wait = (await keys.ReserveAsync(transaction, now, solved: null, token).ConfigureAwait(false)).Wait;
 
             return wait > TimeSpan.Zero
                 ? new PasswordAttempt(AccessStatus.SlowDown, RetryAfter: wait)

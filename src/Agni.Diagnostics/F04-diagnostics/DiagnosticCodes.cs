@@ -2577,6 +2577,7 @@ public static class DiagnosticCodes
         SettingsCodes.SettingsErrorHidden,
         .. WebSiteCodes.All,
         .. RouteRuleCodes.Second,
+        .. AccountCodes.First,
         WebCallCodes.WebAddressWrong,
         WebCallCodes.WebAddressValuePlace,
         WebCallCodes.WebAddressValueType,
@@ -2591,6 +2592,7 @@ public static class DiagnosticCodes
         WebCallCodes.WebAddressMisplaced,
         WebCallCodes.CallErrorHidden,
         .. RouteRuleCodes.Third,
+        .. AccountCodes.Second,
         .. FileRouteCodes.All,
         .. PageCodes.All,
     ];

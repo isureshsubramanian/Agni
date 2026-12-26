@@ -48,7 +48,8 @@ internal static class ValueReader
             return Bad(problems, place, "must be a whole number");
         }
 
-        return InRange(shape, number, place, problems);
+        object? fits = InRange(shape, number, place, problems);
+        return fits is null || number is >= -PageQuery.LargestMarker and <= PageQuery.LargestMarker ? fits : Bad(problems, place, "must be from -9007199254740991 to 9007199254740991");
     }
 
     private static object? ReadFloat(string text, string place, List<InputProblem> problems)

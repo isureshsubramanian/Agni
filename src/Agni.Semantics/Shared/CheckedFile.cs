@@ -69,6 +69,12 @@ public sealed class CheckedFile
 
     public IReadOnlyList<CheckedTableLine> TableLines { get; init; } = [];
 
+    public IReadOnlyList<CheckedAccountsLine> AccountsLines { get; init; } = [];
+
+    public CheckedRoute? AccountMessage { get; init; }
+
+    public IReadOnlyList<UserRoleCheck> UserRoles { get; init; } = [];
+
     public IReadOnlyDictionary<SyntaxNode, string> RouteCommands { get; internal set; } = new Dictionary<SyntaxNode, string>(ReferenceEqualityComparer.Instance);
 
     public string? ModuleName { get; internal set; }
@@ -219,7 +225,7 @@ public sealed class CheckedFile
             Add(made);
         }
 
-        foreach (AgniType used in Routes.SelectMany(static route => route.UsedTypes))
+        foreach (AgniType used in Routes.Concat(AccountMessage is null ? [] : [AccountMessage]).SelectMany(static route => route.UsedTypes))
         {
             Add(used);
         }

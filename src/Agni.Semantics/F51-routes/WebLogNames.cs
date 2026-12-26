@@ -15,7 +15,7 @@ public static class WebLogNames
     public static bool IsPersonal(FieldSymbol field)
     {
         ArgumentNullException.ThrowIfNull(field);
-        return field.Declaration is { } declaration && Agni.Syntax.PersonalWords.IsPersonal(declaration);
+        return field.Declaration is { } declaration ? Agni.Syntax.PersonalWords.IsPersonal(declaration) : AccountTypes.IsAddress(field);
     }
 
     public static bool CanBeLogged(AgniType type)

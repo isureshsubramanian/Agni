@@ -33,7 +33,7 @@ internal static class AccessCheck
             throw new WebFailureException(403, "not-allowed", "You may not do this");
         }
 
-        if (route.Fresh && now - person.Proof > FreshProof)
+        if (route.Fresh && (now - person.Proof).Duration() > FreshProof)
         {
             throw new WebFailureException(403, "needs-fresh-proof", "Please prove again who you are");
         }

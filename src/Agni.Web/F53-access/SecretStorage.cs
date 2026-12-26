@@ -18,6 +18,9 @@ internal sealed class SecretStorage
         _master = master.ToArray();
     }
 
+    internal byte[] Derive(string purpose) =>
+        HKDF.DeriveKey(HashAlgorithmName.SHA256, _master, 32, info: Encoding.UTF8.GetBytes(purpose));
+
     internal string Encrypt(ReadOnlySpan<byte> secret, string purpose)
     {
         var envelope = new byte[HeaderSize + secret.Length];

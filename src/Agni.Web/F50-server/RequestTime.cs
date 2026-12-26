@@ -6,7 +6,9 @@ internal sealed class RequestTime : IDisposable
     private readonly TimeProvider _clock;
     private readonly CancellationTokenSource _source;
     private ITimer? _timer;
+    private CancellationTokenRegistration _ended;
     private volatile bool _isOver;
+    private volatile bool _revoked;
 
     public RequestTime(TimeProvider clock, CancellationToken visitorLeft)
     {
@@ -22,6 +24,11 @@ internal sealed class RequestTime : IDisposable
 
     public CancellationToken VisitorLeft => _visitorLeft;
 
+    public bool Revoked => _revoked;
+
+    public void EndWith(CancellationToken session) =>
+        _ended = session.Register(static self => ((RequestTime)self!).Revoke(), this);
+
     public void EndAfter(TimeSpan time)
     {
         if (_timer is null)
@@ -36,7 +43,20 @@ internal sealed class RequestTime : IDisposable
     public void Dispose()
     {
         _timer?.Dispose();
+        _ended.Dispose();
         _source.Dispose();
+    }
+
+    private void Revoke()
+    {
+        _revoked = true;
+        try
+        {
+            _source.Cancel();
+        }
+        catch (Exception problem) when (problem is ObjectDisposedException or AggregateException)
+        {
+        }
     }
 
     private void End()

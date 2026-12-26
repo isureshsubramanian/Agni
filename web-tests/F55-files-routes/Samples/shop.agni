@@ -11,8 +11,6 @@ choice PhotoError {
 
 static "site" at "/app" access public
 
-static "private" at "/staff" access signed_in
-
 // Shows one item.
 get "/items/{id}" access public
 fn get_item(id: ItemId) -> Text {

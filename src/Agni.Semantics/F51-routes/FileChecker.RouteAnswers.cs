@@ -94,7 +94,7 @@ internal sealed partial class FileChecker
     {
         var used = new List<AgniType> { BuiltInTypes.ResultOf(AgniType.Text, BuiltInTypes.JsonError) };
         var reads = new List<JsonCall>();
-        foreach (RouteInput input in inputs.Where(static input => input.Source != Agni.Runtime.WebInputSource.Service))
+        foreach (RouteInput input in inputs.Where(static input => input.Source != Agni.Runtime.WebInputSource.Service || AccountTypes.IsUser(input.ValueType)))
         {
             AgniType read = input.Parameter.Type;
             used.Add(BuiltInTypes.ResultOf(read, BuiltInTypes.JsonError));

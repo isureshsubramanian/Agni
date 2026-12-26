@@ -15,3 +15,15 @@ fn stock() -> Int {
 }
 
 fn main() {}
+
+accounts access Staff sign_up invited
+
+choice MailError {
+    Down status 503 "Not sent"
+}
+
+// Sends the account messages.
+on account_message
+async fn send_mail(message: AccountMessage) -> Result<Nothing, MailError> {
+    return Ok()
+}

@@ -134,6 +134,12 @@ public static class FileRouteRules
 
         foreach ((CheckedFile file, CheckedStaticLine line, StaticFolderScan scan) in served)
         {
+            if (scan.Files.FirstOrDefault(static entry => RouteAddress.IsFrameworkAddress(entry.Address)) is { } reserved)
+            {
+                found[file].Add(Error(FileRouteCodes.StaticAddressClash, file, line.Span,
+                    $"The file {reserved.Address} has an address below /{reserved.Address.Split('/')[1]}, and those belong to the framework. Rename the folder, or serve the files at another address."));
+            }
+
             foreach ((CheckedFile routeFile, CheckedRoute route) in files.SelectMany(static f => f.Routes.Select(r => (f, r))))
             {
                 if (scan.Files.FirstOrDefault(entry => Matches(route.Pieces, entry.Address)) is { } entry)

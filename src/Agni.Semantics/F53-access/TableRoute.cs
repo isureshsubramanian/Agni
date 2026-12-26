@@ -7,6 +7,8 @@ internal sealed record TableRoute(CheckedFile File, CheckedRoute Route)
 {
     internal string Shape => CurrentAsker.RouteShape(Route.Method, Route.Pieces);
 
+    internal bool IsMessage => ReferenceEquals(File.AccountMessage, Route);
+
     internal bool IsOpen => Route.Access.Any(static term => term.Kind is WebAccessKind.Public or WebAccessKind.Key);
 
     internal OwnerAccess Access => new(
@@ -23,7 +25,7 @@ internal sealed record TableRoute(CheckedFile File, CheckedRoute Route)
         {
             if (RouteLineSyntax.Of(Route.Declaration) is not { } line)
             {
-                return Route.Method.ToLowerInvariant();
+                return IsMessage ? "'on account_message'" : Route.Method.ToLowerInvariant();
             }
 
             string text = File.Tree.File.Text;

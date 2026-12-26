@@ -22,5 +22,6 @@ public sealed partial class WebServerSettings
         WhoIsAsking = WhoIsAsking,
         UploadFolder = UploadFolder,
         FilesFolder = FilesFolder,
+        Puzzles = Puzzles,
     };
 }

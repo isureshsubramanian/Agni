@@ -320,6 +320,7 @@ public static partial class CoreLowering
             Lemmas = lemmas,
             Routes = Numbered(routes),
             StaticFiles = statics,
+            Accounts = AccountsOf(program.Files.Values.Where(file => !ProofCode.IsProofFile(file.Tree.File.Path)), names),
             Serves = program.Files.Values.Any(static file => file.Serve is not null),
             Handlers = [.. routes.Select(static route => route.Function)],
             Modules = new CoreProgramSet(sources, owners, main, positions, refinements),

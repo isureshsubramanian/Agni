@@ -1,0 +1,8 @@
+choice Role {
+    Member
+    Manager
+}
+
+accounts access Manager sign_up maybe
+
+fn main() {}

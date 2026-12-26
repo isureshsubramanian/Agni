@@ -18,13 +18,13 @@ internal static class RouteTableTests
     private static async Task Core_form_carries_every_route_with_its_inputs(CancellationToken cancellationToken)
     {
         CoreProgram program = await RouteCode.LowerAsync(s_shop, cancellationToken).ConfigureAwait(false);
-        Check.SameItems(s_functions, program.Handlers, "handlers");
-        Check.Equal(s_functions.Length, program.Routes.Count, "routes");
+        Check.SameItems([.. s_functions, "send_account_message"], program.Handlers, "handlers and the account message function");
+        Check.Equal(s_functions.Length + 1, program.Routes.Count, "routes and the account message function after them");
         (string Method, string Address, string Inputs, string Access, bool Fresh, bool Device, WebLimits Limits, int Line)[] rows =
         [
             ("GET", "/items/{id}", "id Path id WholeNumber Int 0 -", "Public", false, false, WebLimits.Default, 32),
             ("GET", "/items", "word Query word Text Text 1 - | order Query sort Choice Sort 1 Newest+Cheapest | page Page page Record PageRequest 0 -", "SignedIn", false, false, WebLimits.Default with { Rows = 200 }, 38),
-            ("DELETE", "/items/{id}", "id Path id WholeNumber Int 0 -", "Role Role.Manager", true, true, WebLimits.Default, 47),
+            ("DELETE", "/items/{id}", "id Path id WholeNumber Int 0 -", "Role Role.Manager", true, false, WebLimits.Default, 47),
             ("PUT", "/items/{id}/stock", "id Path id WholeNumber Int 0 - | item Json item Record Item 0 -", "Role Role.Staff | Key Feed.StockFeed", false, false, WebLimits.Default with { Seconds = 60 }, 55),
             ("POST", "/contact", "body Form body Record ContactForm 0 - | language Header Accept-Language Text Text 1 -", "Public", false, false, WebLimits.Default with { PerMinute = 10, BodyBytes = 10_000 }, 62),
             ("GET", "/", string.Empty, "Public", false, false, WebLimits.Default, 68),

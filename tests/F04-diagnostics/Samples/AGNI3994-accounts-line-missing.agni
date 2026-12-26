@@ -1,0 +1,12 @@
+choice Role {
+    Member
+    Manager
+}
+
+// Lists the members.
+get "/members" access Member
+fn members() -> Int {
+    return 0
+}
+
+fn main() {}

@@ -1,8 +1,12 @@
 // Says hello.
-get "/hello" access signed_in
+get "/hello" access key Stock
 fn hello() -> Text {
     print("asked")
     return "hello"
 }
 
 fn main() {}
+
+choice Feed {
+    Stock
+}

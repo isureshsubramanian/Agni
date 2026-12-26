@@ -22,6 +22,15 @@ internal sealed partial class RouteHelpers(LiftedFunctions lifted, CoreNames nam
                 return new CoreRouteAnswer(answer.Kind, type);
             case RouteAnswerKind.Created:
                 return new CoreRouteAnswer(answer.Kind, type) { Writer = Body(answer, type), At = Field("at", type, 1, CoreType.Text) };
+            case RouteAnswerKind.Result when answer.Failure is null:
+                return new CoreRouteAnswer(answer.Kind, type)
+                {
+                    Ok = Answer(answer.Ok!),
+                    Status = Add("status", type, CoreType.IntType, value => new CoreConstant(CoreType.IntType, 500L, default), failedOnly: true),
+                    Title = Add("title", type, CoreType.Text, value => new CoreConstant(CoreType.Text, string.Empty, default), failedOnly: true),
+                    Case = Add("case", type, CoreType.Text, value => new CoreConstant(CoreType.Text, "NotSent", default), failedOnly: true),
+                    Detail = Add("detail", type, CoreType.Text, value => new CoreConstant(CoreType.Text, string.Empty, default), failedOnly: true),
+                };
             case RouteAnswerKind.Result:
                 CoreRouteAnswer ok = Answer(answer.Ok!);
                 return new CoreRouteAnswer(answer.Kind, type)
@@ -43,6 +52,7 @@ internal sealed partial class RouteHelpers(LiftedFunctions lifted, CoreNames nam
     private string? Reader(RouteInput input) => input.Source switch
     {
         WebInputSource.Service when BuiltInTypes.IsFrameworkValue(input.Parameter.Type) => lifted.Json.From(input.Parameter.Type),
+        WebInputSource.Service when AccountTypes.IsUser(input.ValueType) => lifted.Json.From(input.Parameter.Type),
         WebInputSource.Service => null,
         WebInputSource.Upload => lifted.Json.From(input.Parameter.Type),
         WebInputSource.Json or WebInputSource.Page => lifted.Json.From(input.Parameter.Type),
@@ -94,12 +104,16 @@ internal sealed partial class RouteHelpers(LiftedFunctions lifted, CoreNames nam
             : new CoreCall(CoreDataNames.TextFunction(problem.Name), [new CoreGetField(value, BuiltInTypes.Err, 0, problem, default)], CoreType.Text, default));
     }
 
-    private string Add(string what, CoreType type, CoreType result, Func<CoreExpression, CoreExpression> answer)
+    private string Add(string what, CoreType type, CoreType result, Func<CoreExpression, CoreExpression> answer, bool failedOnly = false)
     {
         string name = Prefix + what + "$" + function;
         var value = new CoreLocal(0, "answer", type, CoreLocalKind.Parameter, default);
         CoreStatement only = Return(answer(new CoreRead(value, default)));
-        if (what == "detail")
+        if (failedOnly)
+        {
+            only = new CoreIf(new CoreIsCase(new CoreRead(value, default), BuiltInTypes.Ok, default), [Return(Empty(result))], [only], default);
+        }
+        else if (what == "detail")
         {
             only = new CoreIf(new CoreIsCase(new CoreRead(value, default), BuiltInTypes.Ok, default), [Return(new CoreConstant(CoreType.Text, string.Empty, default))], [only], default);
         }

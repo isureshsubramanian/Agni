@@ -60,6 +60,8 @@ internal static class RouteCheckTests
             ("AGNI3884", "get \"/a\" access Staff or Packers", "fn a() {\n}"),
             ("AGNI3884", "get \"/a\" access key StockFeed or StockFeed", "fn a() {\n}"),
             ("AGNI3885", "get \"/a\" access public needs fresh", "fn a() {\n}"),
+            ("AGNI3996", "put \"/items/{id}\" access Manager needs fresh, device", "fn a(id: Int, note: Note form) {\n}"),
+            ("AGNI3996", "put \"/notes/{id}\" access signed_in needs device", "fn a(id: Int, note: Note) {\n}"),
             ("AGNI3885", "get \"/a\" access Staff or key StockFeed needs device", "fn a() {\n}"),
             ("AGNI3885", "get \"/a\" access signed_in needs fresh, fresh", "fn a() {\n}"),
             ("AGNI3885", "get \"/a\" access signed_in needs strong", "fn a() {\n}"),
@@ -139,8 +141,7 @@ internal static class RouteCheckTests
             ("get \"/items/{id}/details\" access public", "fn a(id: Int, language: Text? header \"Accept-Language\", tag: Sort header \"X-Sort\") {\n}"),
             ("get \"/items/keys\" access public", "fn a(first: Secret header \"X-First\", other: Secret? header \"X-Other\") {\n}"),
             ("post \"/items\" access Staff or Manager or key StockFeed with body: 104_857_600, seconds: 300, per_minute: 6000", "fn a(item: Item) {\n}"),
-            ("put \"/items/{id}\" access Manager needs fresh, device", "fn a(id: Int, note: Note form) {\n}"),
-            ("put \"/notes/{id}\" access signed_in needs device", "fn a(id: Int, note: Note) {\n}"),
+            ("put \"/items/{id}\" access Manager needs fresh", "fn a(id: Int, note: Note form) {\n}"),
             ("delete \"/items/{id}\" access key StockFeed", "async fn a(id: Int, db: Database) {\n}"),
             ("post \"/baskets\" access public", "fn a(basket: Basket) {\n}"),
             ("post \"/flags/{on}/{share}\" access public", "pub fn a(on: Bool, share: Float, owned note: Note) {\n}"),
@@ -164,7 +165,7 @@ internal static class RouteCheckTests
     private static async Task Routes_belong_to_web_programs_only(CancellationToken cancellationToken)
     {
         string source = RouteCode.Kinds + RouteCode.Intent + "get \"/a\" access public\nfn a() {\n}\n\n" + RouteCode.Intent + "post \"/b\" access Staff\nfn b(item: Item) {\n}\n";
-        CheckedFile plain = await RouteCode.CheckAsync(source, cancellationToken, web: false).ConfigureAwait(false);
+        CheckedFile plain = await RouteCode.CheckAsync(RouteCode.PlainKinds + source[RouteCode.Kinds.Length..], cancellationToken, web: false).ConfigureAwait(false);
         Check.SameItems(["AGNI3893", "AGNI3893"], RouteCode.Errors(plain.AllDiagnostics), RouteCode.Shown(plain.AllDiagnostics));
         CheckedFile web = await RouteCode.CheckAsync(source, cancellationToken).ConfigureAwait(false);
         Check.Equal(0, RouteCode.Errors(web.AllDiagnostics).Length, RouteCode.Shown(web.AllDiagnostics));
@@ -190,13 +191,13 @@ internal static class RouteCheckTests
     {
         (string Name, string[] Files, string[] Errors, string[] Handlers)[] rows =
         [
-            ("two-role-choices", ["main.agni", "roles.agni"], ["AGNI3884"], []),
+            ("two-role-choices", ["main.agni", "roles.agni"], ["AGNI3884", "AGNI3994", "AGNI3994"], []),
             ("same-shape", ["main.agni", "roles.agni"], ["AGNI3892"], []),
-            ("key-as-role", ["main.agni", "roles.agni"], ["AGNI3884"], []),
-            ("both-good", ["main.agni", "roles.agni"], [], ["main.a", "roles.b"]),
+            ("key-as-role", ["main.agni", "roles.agni"], ["AGNI3884", "AGNI3994"], []),
+            ("both-good", ["main.agni", "roles.agni"], [], ["main.a", "main.send_account_message", "roles.b"]),
             ("same-role-name", ["main.agni", "roles.agni", "levels.agni"], ["AGNI3884"], []),
             ("own-role-name", ["main.agni", "roles.agni"], ["AGNI3884"], []),
-            ("same-shape-with-dotnet", ["main.agni", "shop.agni"], ["AGNI3892"], []),
+            ("same-shape-with-dotnet", ["main.agni", "shop.agni"], ["AGNI3892", "AGNI3994"], []),
             ("refining-helper", ["main.agni", "simple.agni", "fast.agni"], [], ["fast.f"]),
             ("proof-file", ["main.proof.agni", "main.agni"], ["AGNI3893"], []),
         ];

@@ -38,4 +38,6 @@ public sealed class WebFailureException : Exception
     public int RetryAfter { get; init; }
 
     public bool CloseConnection { get; init; }
+
+    internal Access.SignInPuzzle? Puzzle { get; init; }
 }

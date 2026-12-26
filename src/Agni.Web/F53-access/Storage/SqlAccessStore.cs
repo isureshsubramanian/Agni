@@ -17,6 +17,7 @@ public sealed class SqlAccessStore : IAccessStore, IAsyncDisposable
     private readonly Func<CancellationToken, Task<DbConnection>> _open;
     private readonly TimeProvider _clock;
     private readonly SessionWatches _watches = new();
+    private readonly SemaphoreSlim? _oneAtATime;
     private readonly CancellationTokenSource _stopping = new();
     private readonly Task _watching;
     private readonly bool _background;
@@ -28,11 +29,12 @@ public sealed class SqlAccessStore : IAccessStore, IAsyncDisposable
     private long _retries;
     private int _disposed;
 
-    private SqlAccessStore(AccessDialect dialect, Func<CancellationToken, Task<DbConnection>> open, TimeProvider clock, bool background)
+    private SqlAccessStore(AccessDialect dialect, Func<CancellationToken, Task<DbConnection>> open, TimeProvider clock, bool background, bool oneAtATime)
     {
         _dialect = dialect;
         _open = open;
         _clock = clock;
+        _oneAtATime = oneAtATime ? new SemaphoreSlim(1) : null;
         _background = background;
         _confirmed = clock.GetTimestamp();
         _watching = background ? Task.Run(WatchAsync) : Task.CompletedTask;
@@ -48,7 +50,28 @@ public sealed class SqlAccessStore : IAccessStore, IAsyncDisposable
         CancellationToken cancellationToken)
     {
         AccessDialect dialect = AccessDialect.For(database);
-        return StartAsync(dialect, token => ConnectAsync(dialect, address, token), clock, background: true, cancellationToken);
+        return StartAsync(dialect, token => ConnectAsync(dialect, address, token), clock, background: true, cancellationToken,
+            oneAtATime: database == AccessDatabase.Sqlite);
+    }
+
+    public static async Task CheckTablesAsync(AccessDatabase database, string address, CancellationToken cancellationToken)
+    {
+        AccessDialect dialect = AccessDialect.For(database);
+        DbConnection connection = await ConnectAsync(dialect, address, cancellationToken).ConfigureAwait(false);
+        await using (connection.ConfigureAwait(false))
+        {
+            await AccessTableCheck.RunAsync(dialect, connection, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public static async Task<bool> FitsKeyAsync(AccessDatabase database, string address, string key, CancellationToken cancellationToken)
+    {
+        AccessDialect dialect = AccessDialect.For(database);
+        var store = new SqlAccessStore(dialect, token => ConnectAsync(dialect, address, token), TimeProvider.System, background: false, oneAtATime: false);
+        await using (store.ConfigureAwait(false))
+        {
+            return await new AccessLogin(store, TimeProvider.System, Convert.FromHexString(key)).FitsItsKeyAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     public static Task<SqlAccessStore> OpenAsync(AccessDatabase database, DbProviderFactory factory, string connectionText,
@@ -71,7 +94,15 @@ public sealed class SqlAccessStore : IAccessStore, IAsyncDisposable
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                return await AttemptAsync(clock, operation, cancellationToken).ConfigureAwait(false);
+                await WaitForTurnAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    return await AttemptAsync(clock, operation, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    _oneAtATime?.Release();
+                }
             }
             catch (DbException error) when (attempt < Attempts && _dialect.IsRetryable(error) && !cancellationToken.IsCancellationRequested)
             {
@@ -89,14 +120,22 @@ public sealed class SqlAccessStore : IAccessStore, IAsyncDisposable
 
     public async Task<CleanupResult> CleanUpAsync(CancellationToken cancellationToken)
     {
-        DbConnection connection = await _open(cancellationToken).ConfigureAwait(false);
+        await WaitForTurnAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return await AccessCleanup.RunAsync(_dialect, connection, AccessTime.Now(_clock), cancellationToken).ConfigureAwait(false);
+            DbConnection connection = await _open(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                return await AccessCleanup.RunAsync(_dialect, connection, AccessTime.Now(_clock), cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                await connection.DisposeAsync().ConfigureAwait(false);
+            }
         }
         finally
         {
-            await connection.DisposeAsync().ConfigureAwait(false);
+            _oneAtATime?.Release();
         }
     }
 
@@ -170,6 +209,8 @@ public sealed class SqlAccessStore : IAccessStore, IAsyncDisposable
         await Volatile.Read(ref _cleaning).ConfigureAwait(false);
         _stopping.Dispose();
     }
+
+    private Task WaitForTurnAsync(CancellationToken cancellationToken) => _oneAtATime?.WaitAsync(cancellationToken) ?? Task.CompletedTask;
 
     private async ValueTask<TResult> AttemptAsync<TResult>(TimeProvider clock,
         Func<IAccessTransaction, DateTimeOffset, CancellationToken, ValueTask<TResult>> operation, CancellationToken cancellationToken)
@@ -246,7 +287,7 @@ public sealed class SqlAccessStore : IAccessStore, IAsyncDisposable
     }
 
     private static async Task<SqlAccessStore> StartAsync(AccessDialect dialect, Func<CancellationToken, Task<DbConnection>> open,
-        TimeProvider clock, bool background, CancellationToken cancellationToken)
+        TimeProvider clock, bool background, CancellationToken cancellationToken, bool oneAtATime = false)
     {
         ArgumentNullException.ThrowIfNull(clock);
         DbConnection connection = await open(cancellationToken).ConfigureAwait(false);
@@ -259,14 +300,42 @@ public sealed class SqlAccessStore : IAccessStore, IAsyncDisposable
             await connection.DisposeAsync().ConfigureAwait(false);
         }
 
-        return new SqlAccessStore(dialect, open, clock, background);
+        return new SqlAccessStore(dialect, open, clock, background, oneAtATime);
     }
 
     private static async Task<DbConnection> ConnectAsync(AccessDialect dialect, string address, CancellationToken cancellationToken)
     {
         var (connection, failure) = await DatabaseDriver.Connect(dialect.Engine, address, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        return connection ?? throw new AccessStorageException(failure?.Message ?? "The database could not be opened.");
+        if (connection is null)
+        {
+            throw new AccessStorageException(failure?.Message ?? "The database could not be opened.");
+        }
+
+        if (dialect.Database == AccessDatabase.Sqlite)
+        {
+            await WaitInSmallStepsAsync(connection, cancellationToken).ConfigureAwait(false);
+        }
+
+        return connection;
+    }
+
+    private static async Task WaitInSmallStepsAsync(DbConnection connection, CancellationToken cancellationToken)
+    {
+        try
+        {
+            DbCommand command = connection.CreateCommand();
+            await using (command.ConfigureAwait(false))
+            {
+                command.CommandText = "PRAGMA busy_timeout = 1000";
+                await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     private static void SetText(DbConnection connection, string connectionText)

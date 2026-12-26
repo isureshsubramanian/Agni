@@ -205,6 +205,9 @@ agni explain main.agni:7
 | List the routes of a web program, one line each | `agni web routes main.agni` |
 | Check the settings of a web installation without starting it | `agni web check main.agni` |
 | Write an OpenAPI 3.1 file and name breaking changes | `agni web describe main.agni --compare old.openapi.json` |
+| Print the script of the login tables | `agni web tables main.agni` |
+| Make a one-time code for the first manager | `agni web first-account main.agni --email boss@example.com` |
+| Give the last manager a code for a new phone | `agni web restart-phone main.agni --email boss@example.com` |
 
 Run `agni <command> --help` for every option. Commands exit with `0` on success, `1` when
 something is wrong with the code (a mistake, a failed test, a broken promise) and `2` when the

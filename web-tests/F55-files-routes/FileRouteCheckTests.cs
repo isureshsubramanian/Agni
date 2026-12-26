@@ -39,6 +39,9 @@ internal static class FileRouteCheckTests
         ("a missing static folder", "static \"nothing\" at \"/app\" access signed_in\n", "AGNI4005"),
         ("a static line on a route", "static \"site\" at \"/app\" access signed_in\n\nINTENT Shows a page.\nget \"/app/thanks.html\" access signed_in\nfn page() -> Text {\n    return \"page\"\n}\n", "AGNI4007"),
         ("two static lines at one address", "static \"site\" at \"/app\" access signed_in\n\nstatic \"private\" at \"/app\" access signed_in\n", "AGNI4007"),
+        ("a file below an address of the framework", "static \"account-site\" at \"/\" access signed_in\n", "AGNI4007"),
+        ("files for people without an accounts line", "static \"site\" at \"/app\" access signed_in\n", "AGNI3994"),
+        ("a role of another choice", "choice Other {\n    Guest\n}\n\nstatic \"site\" at \"/app\" access Guest\n\nINTENT Shows a page.\nget \"/page\" access Manager\nfn page() -> Text {\n    return \"page\"\n}\n", "AGNI3884"),
         ("an upload in a get", "INTENT Takes.\nget \"/photo\" access signed_in\nfn take(photo: Upload) -> Text {\n    return photo.shown_name\n}\n", "AGNI4009"),
         ("an upload without a stated body", "INTENT Takes.\npost \"/photo\" access signed_in\nfn take(photo: Upload) -> Text {\n    return photo.shown_name\n}\n", "AGNI4009"),
         ("two uploads", "INTENT Takes.\npost \"/photo\" access signed_in with body: 1_000_000\nfn take(photo: Upload, other: Upload) -> Text {\n    return photo.shown_name\n}\n", "AGNI4009"),
@@ -167,7 +170,7 @@ internal static class FileRouteCheckTests
     private static async Task Public_files_need_a_person_and_kept_files_need_WEB_FILES(CancellationToken cancellationToken)
     {
         await using FileRouteKit kit = await FileRouteKit.CompileAsync("approve", FileRouteKit.Sample("shop"), cancellationToken).ConfigureAwait(false);
-        CheckedFile file = await FileRouteKit.CheckAsync(kit.Folder, FileRouteKit.Sample("shop"), cancellationToken).ConfigureAwait(false);
+        CheckedFile file = await FileRouteKit.CheckAsync(kit.Folder, FileRouteKit.Sample("shop") + "\nstatic \"private\" at \"/staff\" access signed_in\n\n" + FileRouteKit.Login, cancellationToken).ConfigureAwait(false);
         OpenItem[] open = [.. PublicRoutes.Of(file, "shop").Where(static item => item.Kind == OpenKind.PublicFiles)];
         Check.Equal(1, open.Length, "only the public static line needs a person");
         Check.Equal("/app", open[0].Subject);

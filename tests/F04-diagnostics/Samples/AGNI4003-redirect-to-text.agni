@@ -1,9 +1,13 @@
 // Ends the order.
-post "/done" access signed_in
+post "/done" access key Stock
 fn done() -> Redirect {
     return Redirect(to: "/thanks")
 }
 
 fn main() {
     print("hi")
+}
+
+choice Feed {
+    Stock
 }

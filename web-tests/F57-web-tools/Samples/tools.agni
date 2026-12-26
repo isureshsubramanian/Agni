@@ -2,6 +2,8 @@
 owned "orders.customer_id" also read Staff
 shared "item"
 
+accounts access Manager sign_up invited
+
 choice Role {
     Manager
     Staff
@@ -43,6 +45,16 @@ pub record Greeting {
 record ShopSettings {
     mail_key: Secret
     shop_name: Text
+}
+
+choice MailError {
+    Down status 503 "Not sent"
+}
+
+// Sends the account messages.
+on account_message
+async fn send_mail(message: AccountMessage) -> Result<Nothing, MailError> {
+    return Ok()
 }
 
 // Lists the items, one page at a time.
@@ -113,6 +125,10 @@ pub record Item {
     name: Text
 }
 
+choice Feed {
+    StockFeed
+}
+
 choice Bad {
     Gone status 410 "Gone away"
 }
@@ -124,7 +140,7 @@ fn first(id: Int, name: Text) -> Item {
 }
 
 // Removes an item.
-delete "/a/{thing}/b/{number}" access signed_in
+delete "/a/{thing}/b/{number}" access key StockFeed
 fn second(thing: Text, number: Int) {
 }
 

@@ -3,11 +3,15 @@ choice PhotoError {
 }
 
 // Keeps a picture.
-post "/photo" access signed_in with body: 1_000_000
+post "/photo" access key Stock with body: 1_000_000
 async fn take(photo: Upload, files: Files) -> Result<FilePath, PhotoError> {
     return Ok(await files.keep(photo)?)
 }
 
 fn main() {
     print("hi")
+}
+
+choice Feed {
+    Stock
 }

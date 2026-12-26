@@ -11,7 +11,8 @@ internal sealed record MemoryAccessState(
     ImmutableDictionary<string, MemoryRow<LoginChallenge>> Challenges,
     ImmutableDictionary<string, MemoryRow<AttemptWindow>> Counters,
     ImmutableDictionary<string, MemoryRow<CookieSigningKey>> CookieKeys,
-    ImmutableDictionary<string, MemoryRow<MemoryResetCode>> ResetCodes)
+    ImmutableDictionary<string, MemoryRow<MemoryResetCode>> ResetCodes,
+    ImmutableHashSet<(long Person, string Role)> Roles)
 {
     internal static MemoryAccessState Empty { get; } = new(0,
         ImmutableDictionary<long, AccessAccount>.Empty,
@@ -21,7 +22,8 @@ internal sealed record MemoryAccessState(
         ImmutableDictionary.Create<string, MemoryRow<LoginChallenge>>(StringComparer.Ordinal),
         ImmutableDictionary.Create<string, MemoryRow<AttemptWindow>>(StringComparer.Ordinal),
         ImmutableDictionary.Create<string, MemoryRow<CookieSigningKey>>(StringComparer.Ordinal),
-        ImmutableDictionary.Create<string, MemoryRow<MemoryResetCode>>(StringComparer.Ordinal));
+        ImmutableDictionary.Create<string, MemoryRow<MemoryResetCode>>(StringComparer.Ordinal),
+        []);
 
     internal MemoryAccessState WithoutExpired(DateTimeOffset now, out IReadOnlyList<string> endedSessions)
     {
