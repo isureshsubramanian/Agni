@@ -347,7 +347,7 @@ problem: the code, then `agni.toml:line:column`, then the message.
 | Code | Fix |
 |---|---|
 | `AGNI3600` | Write each line as `key = "text"`, a `[packages]` or `[database]` header, a blank line or a `#` comment line. |
-| `AGNI3601` | Use only the settings `name`, `version`, `target`, `kind`, `authors`, `description`, `license` and `repository`; put packages under `[packages]`. |
+| `AGNI3601` | Use only the settings `name`, `version`, `target`, `kind`, `checks`, `authors`, `description`, `license` and `repository`; put packages under `[packages]`. |
 | `AGNI3602` | Keep one line for each setting and package, and one `[packages]` section. |
 | `AGNI3603` | Put the value in double quotes with nothing after it; move a comment to its own line. |
 | `AGNI3604` | Use `[packages]` or `[database]`, the only sections. |
@@ -356,6 +356,8 @@ problem: the code, then `agni.toml:line:column`, then the message.
 | `AGNI3607` | Use a supported target; the message lists them (today `net11.0`). Under `dotnet build`, fix an evaluated `TargetFramework` that differs from the SDK target (`net11.0`) or an evaluated nonempty `TargetFrameworks`: the target comes from `agni.toml`. |
 | `AGNI3608` | Write `kind = "program"` or `kind = "library"`, or leave the line out for a program. |
 | `AGNI3609` | Give each package one exact version, as in `Humanizer = "2.14.1"`; no ranges or `*`. |
+| `AGNI3633` | `agni.toml` says `checks = "strict"`, and this place may stop the running program. Handle the missing value or failure with `match`, give a .NET function a `Result`, or write a rule such as a range type or a `requires`. The message gives the reason and, when Agni found one, an input that stops it. Nothing is built or run. See [Strict builds](PROOF-MESSAGES.md#strict-builds). |
+| `AGNI3634` | Write `checks = "strict"`, or leave the line out. |
 
 ## Opaque .NET objects
 

@@ -253,6 +253,7 @@ internal static class SamplesKit
         ["AGNI3670"] = (1, 13, "\"Humanizer\""),
         ["AGNI3671"] = (1, 13, "\"Humanizer\""),
         ["AGNI3630"] = (4, 5, "ensures result == n + 2"),
+        ["AGNI3633"] = (3, 29, "unwrap"),
         ["AGNI3700"] = (2, 17, "open_database()"),
         ["AGNI3701"] = (4, 26, "\"select id, name from item where name = $1\""),
         ["AGNI3702"] = (2, 19, "sql\"select 1\""),
@@ -321,17 +322,18 @@ internal static class SamplesKit
         ["AGNI3622"] = ["--pack"],
         ["AGNI3630"] = ["--pack"],
         ["AGNI3631"] = ["--pack"],
+        ["AGNI3633"] = [],
         ["AGNI3755"] = [],
     };
 
-    public static readonly string[] BuildDiagnosticCodes = ["AGNI3630", "AGNI3755"];
+    public static readonly string[] BuildDiagnosticCodes = ["AGNI3630", "AGNI3633", "AGNI3755"];
 
     public static readonly string[] ProducedOnlyWithAModel = ["AGNI3651", "AGNI3652", "AGNI3653", "AGNI3654", "AGNI3655", "AGNI3656", "AGNI3657", "AGNI3658"];
 
     public static readonly string[] NoteCodes = ["AGNI2903", "AGNI3048", "AGNI3049", "AGNI3184", "AGNI3717", "AGNI3718"];
 
     public static readonly string[] ProjectFileCodes =
-        ["AGNI3600", "AGNI3601", "AGNI3602", "AGNI3603", "AGNI3604", "AGNI3605", "AGNI3606", "AGNI3607", "AGNI3608", "AGNI3609", "AGNI3676",
+        ["AGNI3600", "AGNI3601", "AGNI3602", "AGNI3603", "AGNI3604", "AGNI3605", "AGNI3606", "AGNI3607", "AGNI3608", "AGNI3609", "AGNI3634", "AGNI3676",
         "AGNI3764", "AGNI3765", "AGNI3766", "AGNI3767", "AGNI3768", "AGNI3769"];
 
     public static bool IsUsageCode(string code) => code == "AGNI3640" || ExplainSubjects.ContainsKey(code) || AssistTasks.ContainsKey(code) || (BuildArguments.ContainsKey(code) && !BuildDiagnosticCodes.Contains(code, StringComparer.Ordinal))

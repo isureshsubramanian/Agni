@@ -19,7 +19,12 @@ internal static class LibraryProvided
 
     public static CoreProgram ForPackageVerification(CoreProgram program)
     {
-        program = ForVerification(program);
+        return WithoutTests(ForVerification(program));
+    }
+
+    public static CoreProgram WithoutTests(CoreProgram program)
+    {
+        ArgumentNullException.ThrowIfNull(program);
         return program.Tests.Count == 0 ? program : program with
         {
             Functions = [.. program.Functions.Where(function => function.Span.IsEmpty || !program.Tests.Any(test =>

@@ -760,7 +760,7 @@ internal static class VerifyCommand
         : check.IsUnwrap ? check.Description + (check.Kind == CoreCheckKind.Present ? " finds a value" : " never meets a failure")
         : "assert " + check.Description;
 
-    private static string OperationShown(CoreOperation operation) => operation switch
+    internal static string OperationShown(CoreOperation operation) => operation switch
     {
         CoreOperation.TextPart or CoreOperation.ListSlice => "[..]",
         CoreOperation.TextAt or CoreOperation.ListGet or CoreOperation.ListSet => "[]",

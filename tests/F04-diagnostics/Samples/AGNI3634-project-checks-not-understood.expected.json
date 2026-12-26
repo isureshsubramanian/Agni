@@ -1,0 +1,1 @@
+{"command":"check","ok":false,"status":"usage-error","exitCode":2,"formatVersion":1,"diagnostics":[],"problems":["AGNI3634: agni.toml:2:10: \u0027careful\u0027 is not a value of checks. Write \u0022strict\u0022, or leave the line out."]}

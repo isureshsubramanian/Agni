@@ -1627,6 +1627,17 @@ public static class DiagnosticCodes
         "The library was built by an Agni from before 1.0 and has records or choices whose runtime marker Agni 1.0 no longer lets other "
         + "libraries use, so a program using it would crash when it loads them. Rebuild the library with Agni 1.0 (agni build --pack) and use the new package.");
 
+    public static readonly DiagnosticCodeInfo StrictBuildRefused = new(
+        "AGNI3633",
+        "Strict build refused",
+        "agni.toml says checks = \"strict\", and this place may stop the running program: agni found an input that stops it, or could not prove that none does. "
+        + "Handle the missing value, the failure or the number that is too big, or write a rule such as a range type or a requires, then build again.");
+
+    public static readonly DiagnosticCodeInfo ProjectChecksInvalid = new(
+        "AGNI3634",
+        "Project checks not understood",
+        "The checks setting is \"strict\", which makes agni build and agni run refuse a program that may stop. Leave the line out to build without it.");
+
     public static readonly DiagnosticCodeInfo AssistNeedsModel = new(
         "AGNI3650",
         "Assist needs a model connection",
@@ -2302,6 +2313,8 @@ public static class DiagnosticCodes
         LibraryPromiseBroken,
         LibraryPackNeedsAuthors,
         LibraryBuiltByOlderAgni,
+        StrictBuildRefused,
+        ProjectChecksInvalid,
         NoCacheNotApplicable,
         AssistNeedsModel,
         AssistReplyMalformed,

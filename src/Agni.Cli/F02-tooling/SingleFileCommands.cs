@@ -28,7 +28,7 @@ internal static class SingleFileCommands
     {
         "database" => "Checks the commands in an Agni program using DATABASE_URL and writes agni.database.json when they fit.",
         "check" => "Checks one file for errors and writes nothing. When the file has promises, it also says how many were proved; agni verify gives the reasons.",
-        "build" => "Writes name.dll, name.pdb, name.runtimeconfig.json and Agni.Runtime.dll into a bin folder next to the file. Nothing is written when the file has errors." + LibraryBuild.Detail,
+        "build" => "Writes name.dll, name.pdb, name.runtimeconfig.json and Agni.Runtime.dll into a bin folder next to the file. Nothing is written when the file has errors." + StrictBuild.Detail + LibraryBuild.Detail,
         "run" => "Builds into a temporary folder and runs the program. Nothing may follow the file name, because Agni programs cannot read extra words yet. The exit code is the program's own: 0, the number main gives back, or 70 when Agni stopped the program. Ctrl+C gives 130. "
             + "When a broken promise stops the program and name.baseline.json exists, that promise is flagged for re-review in it until a person clears it with --clear <function>.",
         "fmt" => "Rewrites the file in the one standard layout. A file with syntax errors is left as it is. With --check nothing is changed: it gives 0 when the file is already in the standard layout and 1 when it is not.",
@@ -363,8 +363,8 @@ internal static class SingleFileCommands
         return command.Name switch
         {
             "check" => await CheckAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
-            "build" => await BuildAsync(source, wholeProgram ? program : null, input, output, error, cancellationToken).ConfigureAwait(false),
-            "run" => await RunAsync(source, wholeProgram ? program : null, input.Json, output, error, cancellationToken).ConfigureAwait(false),
+            "build" => await BuildAsync(source, program!, wholeProgram ? program : null, input, output, error, cancellationToken).ConfigureAwait(false),
+            "run" => await RunAsync(source, program!, wholeProgram ? program : null, input.Json, output, error, cancellationToken).ConfigureAwait(false),
             "spec" => await SpecCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
             "audit" => await AuditCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
             "test" => await TestCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
@@ -486,7 +486,7 @@ internal static class SingleFileCommands
         return (counts, VerifyCommand.AnyBroken(report));
     }
 
-    private static async Task<int> BuildAsync(SourceInput source, CheckedProgram? modules, CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    private static async Task<int> BuildAsync(SourceInput source, CheckedProgram checkedProgram, CheckedProgram? modules, CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         bool json = input.Json;
         string folder = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(source.Path)) ?? ".", "bin");
@@ -500,6 +500,11 @@ internal static class SingleFileCommands
         CompileResult result;
         try
         {
+            if (await StrictBuild.RefuseAsync("build", source, checkedProgram, json, msbuild, store, output, error, cancellationToken).ConfigureAwait(false) is int strict)
+            {
+                return strict;
+            }
+
             string shownFolder = FileProblem.Shown(folder);
             result = await CompileAsync(source, modules, folder, allowLibrary: true, store, input.Options.GetValueOrDefault("--assembly-name"), cancellationToken,
                 waiting: () => error.WriteLine($"Waiting for another agni build that is writing {shownFolder} to finish.")).ConfigureAwait(false);
@@ -550,6 +555,7 @@ internal static class SingleFileCommands
 
     private static async Task<int> RunAsync(
         SourceInput source,
+        CheckedProgram checkedProgram,
         CheckedProgram? modules,
         bool json,
         TextWriter output,
@@ -559,6 +565,11 @@ internal static class SingleFileCommands
         if (await RefuseLockedAsync("run", source, modules, json, output, error, false, cancellationToken).ConfigureAwait(false) is int locked)
         {
             return locked;
+        }
+
+        if (await StrictBuild.RefuseAsync("run", source, checkedProgram, json, false, null, output, error, cancellationToken).ConfigureAwait(false) is int strict)
+        {
+            return strict;
         }
 
         string folder = Path.Combine(Path.GetTempPath(), "agni-run", Guid.NewGuid().ToString("N"));

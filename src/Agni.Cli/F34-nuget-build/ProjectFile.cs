@@ -18,6 +18,8 @@ public sealed record ProjectFile(
 {
     public ProjectDatabase? Database { get; init; }
 
+    public string? Checks { get; init; }
+
     public string? Authors { get; init; }
 
     public string? Description { get; init; }
@@ -42,11 +44,13 @@ public static partial class ProjectFileReader
 
     public const string LibraryKind = "library";
 
+    public const string StrictChecks = "strict";
+
     private const int LongestName = 64;
 
     private static readonly UTF8Encoding Utf8NoMark = new(false, true);
 
-    private static readonly string[] Keys = ["name", "version", "target", "kind", "authors", "description", "license", "repository"];
+    private static readonly string[] Keys = ["name", "version", "target", "kind", "checks", "authors", "description", "license", "repository"];
 
     public static string? Find(string sourcePath)
     {
@@ -144,6 +148,7 @@ public static partial class ProjectFileReader
             state.Packages)
         {
             Database = state.DatabaseEngine is { } engine ? new ProjectDatabase(engine, state.DatabaseChanges) : null,
+            Checks = state.Values.GetValueOrDefault("checks"),
             Authors = state.Values.GetValueOrDefault("authors"),
             Description = state.Values.GetValueOrDefault("description"),
             License = state.Values.GetValueOrDefault("license"),
@@ -492,7 +497,7 @@ public static partial class ProjectFileReader
         if (!Keys.Contains(key, StringComparer.Ordinal))
         {
             state.Add(DiagnosticCodes.ProjectFileUnknownKey, keyStart, keyEnd,
-                $"'{key}' is not a setting of agni.toml. The settings are name, version, target, kind, authors, description, license and repository; packages go under [packages].");
+                $"'{key}' is not a setting of agni.toml. The settings are name, version, target, kind, checks, authors, description, license and repository; packages go under [packages].");
             return;
         }
 
@@ -541,6 +546,10 @@ public static partial class ProjectFileReader
             case "kind" when value is not (ProgramKind or LibraryKind):
                 state.Add(DiagnosticCodes.ProjectKindInvalid, valueStart, valueEnd,
                     $"'{value}' is not a project kind. Write \"program\" or \"library\".");
+                return;
+            case "checks" when value is not StrictChecks:
+                state.Add(DiagnosticCodes.ProjectChecksInvalid, valueStart, valueEnd,
+                    $"'{value}' is not a value of checks. Write \"strict\", or leave the line out.");
                 return;
             case "target":
                 Outcome<TargetProfile> choice = TargetChoice.Choose(value);
