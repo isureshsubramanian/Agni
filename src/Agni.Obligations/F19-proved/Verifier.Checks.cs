@@ -4,12 +4,65 @@ namespace Agni.Obligations;
 
 public static partial class Verifier
 {
+    private enum CheckGroup
+    {
+        Asserts,
+        RangeFits,
+        Unwraps,
+    }
+
     public static IEnumerable<CoreCheck> AssertsOf(CoreFunction function)
     {
         ArgumentNullException.ThrowIfNull(function);
         return function.Kind != CoreFunctionKind.Function || function.IsLemma
             ? []
             : RuntimeChecks(function.Body).Where(static check => check.Kind == CoreCheckKind.Assert);
+    }
+
+    public static IEnumerable<CoreCheck> UnwrapsOf(CoreFunction function)
+    {
+        ArgumentNullException.ThrowIfNull(function);
+        return function.Kind != CoreFunctionKind.Function || function.IsLemma
+            ? []
+            : RuntimeChecks(function.Body).Where(static check => check.IsUnwrap);
+    }
+
+    private static List<DotNetCallVerdict> DotNetCalls(CoreProgram program, IEnumerable<FunctionSummary> functions, IReadOnlyList<ObligationResult> results, IReadOnlySet<string>? only, CancellationToken cancellationToken)
+    {
+        var verdicts = new List<DotNetCallVerdict>();
+        var summaries = functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
+        ParallelTasks tasks = ParallelTasks.Of(program, cancellationToken);
+        var numbers = results.Where(static r => r.Obligation.DotNetCall is not null)
+            .ToLookup<ObligationResult, CoreForeignCall>(static r => r.Obligation.DotNetCall!, ReferenceEqualityComparer.Instance);
+        foreach (CoreFunction function in program.Functions)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (function.Kind != CoreFunctionKind.Function || function.IsLemma || IsPackageCode(program, function) || InTest(program, function))
+            {
+                continue;
+            }
+
+            string owner = summaries.ContainsKey(function.Name) ? function.Name : tasks.OwnerOf(function.Name) ?? function.Name;
+            if (!summaries.ContainsKey(owner) || !IsNamedOrLifted(owner, only))
+            {
+                continue;
+            }
+
+            foreach (CoreForeignCall call in CoreWalk.Expressions(function.Body).OfType<CoreForeignCall>().Distinct<CoreForeignCall>(ReferenceEqualityComparer.Instance))
+            {
+                if (!call.Target.CatchesFailure)
+                {
+                    verdicts.Add(new DotNetCallVerdict(owner, call, Limits.DotNetMayFail));
+                }
+                else if (Enumerable.Range(0, call.Arguments.Count).Any(i => call.Target.LimitsOf(i) is not null)
+                    && (!numbers[call].Any() || numbers[call].Any(static r => !r.Proved)))
+                {
+                    verdicts.Add(new DotNetCallVerdict(owner, call, Limits.DotNetNumber));
+                }
+            }
+        }
+
+        return verdicts;
     }
 
     private static IEnumerable<CoreCheck> RuntimeChecks(IEnumerable<CoreStatement> statements)
@@ -34,21 +87,23 @@ public static partial class Verifier
     private static IEnumerable<FunctionSummary> TestCheckSummaries(IEnumerable<FunctionSummary> tests) =>
         tests.Select(static test => test with { Name = LoopVerdicts.TestCaller(test.Name) });
 
-    private static List<AssertVerdict> Checks(CoreProgram program, IEnumerable<FunctionSummary> functions, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops, IReadOnlySet<string>? only, bool rangeFits, CancellationToken cancellationToken)
+    private static List<AssertVerdict> Checks(CoreProgram program, IEnumerable<FunctionSummary> functions, IReadOnlyList<ObligationResult> results, IReadOnlyList<LoopVerdict> loops, IReadOnlySet<string>? only, CheckGroup group, CancellationToken cancellationToken)
     {
+        bool rangeFits = group == CheckGroup.RangeFits;
+        bool shared = group != CheckGroup.Asserts;
         var verdicts = new List<AssertVerdict>();
         var summaries = functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
         ParallelTasks tasks = ParallelTasks.Of(program, cancellationToken);
         foreach (CoreFunction function in rangeFits ? program.Functions.Concat(program.Tests) : program.Functions)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (rangeFits && IsPackageCode(program, function))
+            if (shared && (IsPackageCode(program, function) || (group == CheckGroup.Unwraps && InTest(program, function))))
             {
                 continue;
             }
 
             string owner = function.Kind == CoreFunctionKind.Test ? LoopVerdicts.TestCaller(function.Name) : function.Name;
-            if (rangeFits && !summaries.ContainsKey(owner))
+            if (shared && !summaries.ContainsKey(owner))
             {
                 owner = tasks.OwnerOf(owner) ?? owner;
             }
@@ -58,9 +113,12 @@ public static partial class Verifier
                 continue;
             }
 
-            IEnumerable<CoreCheck> checks = rangeFits
-                ? RangeFitsOf(function)
-                : AssertsOf(function);
+            IEnumerable<CoreCheck> checks = group switch
+            {
+                CheckGroup.RangeFits => RangeFitsOf(function),
+                CheckGroup.Unwraps => UnwrapsOf(function),
+                _ => AssertsOf(function),
+            };
             foreach (CoreCheck check in checks)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -97,13 +155,19 @@ public static partial class Verifier
             }
         }
 
-        return verdicts;
+        return group != CheckGroup.Unwraps ? verdicts
+            : [.. verdicts.GroupBy(static v => (v.Function, v.Check.Span, v.Check.Description, v.Check.Kind))
+                .Select(static g => g.FirstOrDefault(static v => v.IsBroken) ?? g.FirstOrDefault(static v => !v.Proved) ?? g.First())];
 
         CoreFunction? HostOf(CoreFunction helper) =>
             program.Functions.Where(f => !f.IsPromise && !CoreWalk.IsPromiseHelper(f.Name) && f.Span.Start <= helper.Span.Start && f.Span.End >= helper.Span.End
                 && !string.Equals(f.Name, helper.Name, StringComparison.Ordinal))
                 .MinBy(static f => f.Span.Length);
     }
+
+    private static bool InTest(CoreProgram program, CoreFunction function) =>
+        function.Name.StartsWith(LiftedFunctions.Prefix, StringComparison.Ordinal)
+        && program.Tests.Any(test => test.Span.Start <= function.Span.Start && function.Span.End <= test.Span.End);
 
     private static bool IsPackageCode(CoreProgram program, CoreFunction function) =>
         function.Library is not null || program.ModuleAt(function.Span)?.IsPackage == true;
@@ -126,7 +190,7 @@ public static partial class Verifier
             && string.Equals(r.Obligation.Function, owner, StringComparison.Ordinal)).ToList();
         if (mine.Count == 0)
         {
-            return new AssertVerdict(owner, check, false, check.IsRangeFit ? Limits.NoPathToRangeFit : Limits.NoPathToAssert);
+            return new AssertVerdict(owner, check, false, check.IsRangeFit ? Limits.NoPathToRangeFit : check.IsUnwrap ? Limits.NoPathToUnwrap : Limits.NoPathToAssert);
         }
 
         if (mine.FirstOrDefault(static r => r.Counterexample is not null) is { } broken)

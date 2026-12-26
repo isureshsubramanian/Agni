@@ -69,7 +69,7 @@ no caller yet  f  requires ...
 
 - The summary reads `N of M promises proved; N of M arithmetic checks proved.`, with `, N bounded`
   and `, N broken` added when there are any, then `; N of M loop promises proved`,
-  `N of M asserts proved`, range fit checks and `N of M keeper invariant checks proved` when the
+  `N of M asserts proved`, range fit checks, `N of M unwraps proved`, `N .NET calls may stop the program` and `N of M keeper invariant checks proved` when the
   file has them. With `--bounded n` a line `Bound: loops followed up to n times, recursive calls
   up to n deep.` follows it.
 - `Not everything is Proved, so --all-proved fails.`: with `--all-proved`, something is not

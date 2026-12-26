@@ -76,21 +76,21 @@ public static class Counterexamples
         ArgumentNullException.ThrowIfNull(report);
         ArgumentNullException.ThrowIfNull(runs);
         var replay = new Replay(program, runMain, runs);
-        var results = new List<ObligationResult>(report.Results.Count);
+        List<ObligationResult> results = [.. report.Results];
         bool changed = false;
         IReadOnlySet<string>? only = report.OnlyFunctions;
-        foreach (ObligationResult result in report.Results)
+        foreach (int position in Enumerable.Range(0, results.Count).OrderBy(i => report.Results[i].Obligation.ComesLast))
         {
             cancellationToken.ThrowIfCancellationRequested();
+            ObligationResult result = report.Results[position];
             if (!Verifier.IsNamedOrLifted(result.Obligation.Function, only))
             {
-                results.Add(result);
                 continue;
             }
 
-            ObligationResult judged = await replay.JudgeAsync(result, results.Count, cancellationToken).ConfigureAwait(false);
+            ObligationResult judged = await replay.JudgeAsync(result, position, cancellationToken).ConfigureAwait(false);
             changed |= !ReferenceEquals(judged, result);
-            results.Add(judged);
+            results[position] = judged;
         }
 
         changed |= await replay.RefillAsync(results, cancellationToken).ConfigureAwait(false);
@@ -153,7 +153,7 @@ internal sealed partial class Replay
 
     public async Task<ObligationResult> JudgeAsync(ObligationResult result, int position, CancellationToken cancellationToken)
     {
-        if (result.Counterexample is not null || result.Obligation.Kind is ObligationKind.TwinLemma or ObligationKind.TwinSafety || (result.Obligation.Kind == ObligationKind.InnerCheck && result.Obligation.Check is not ({ Kind: CoreCheckKind.Assert } or { IsRangeFit: true })))
+        if (result.Counterexample is not null || result.Obligation.Kind is ObligationKind.TwinLemma or ObligationKind.TwinSafety or ObligationKind.DotNetNumber || (result.Obligation.Kind == ObligationKind.InnerCheck && result.Obligation.Check is not ({ Kind: CoreCheckKind.Assert } or { IsRangeFit: true } or { IsUnwrap: true })))
         {
             return result;
         }
@@ -874,6 +874,16 @@ internal sealed partial class Replay
             {
                 return string.Equals(ProgramStop.Format(StopKind.RangeRuleBroken, program.Locate(check.Span),
                     RangeChecks.RuleDetails(check.Promiser, check.Description)).Trim(), stop, StringComparison.Ordinal);
+            }
+
+            if (check.Kind == CoreCheckKind.Present)
+            {
+                return string.Equals(ProgramStop.Format(StopKind.AbsentValue, program.Locate(check.Span), string.Empty).Trim(), stop, StringComparison.Ordinal);
+            }
+
+            if (check.Kind == CoreCheckKind.Failed)
+            {
+                return stop.EndsWith(at, StringComparison.Ordinal) && stop.StartsWith(ProgramStop.Prefix + "unwrapped a failure", StringComparison.Ordinal);
             }
 
             return check.Kind == CoreCheckKind.Assert

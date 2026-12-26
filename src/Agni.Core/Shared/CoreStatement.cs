@@ -105,6 +105,8 @@ public sealed record CoreCheck(CoreCheckKind Kind, CoreExpression Condition, str
 
     public bool IsRangeFit { get; init; }
 
+    public bool IsUnwrap => Kind is CoreCheckKind.Present or CoreCheckKind.Failed;
+
     public string GivenBy { get; init; } = string.Empty;
 
     public bool Proved { get; init; }

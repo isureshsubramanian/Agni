@@ -97,9 +97,13 @@ internal sealed partial class Walker
             }
 
             case CoreForeignCall foreign:
-                foreach (CoreExpression argument in foreign.Arguments)
+                for (int i = 0; i < foreign.Arguments.Count; i++)
                 {
-                    Eval(argument, scope, path, promise);
+                    Sym given = Eval(foreign.Arguments[i], scope, path, promise);
+                    if (!promise && given is IntSym number && foreign.Target.LimitsOf(i) is { } limits)
+                    {
+                        DotNetNumber(foreign, number.Term, limits, path);
+                    }
                 }
 
                 ForgetAllKeepers(path);

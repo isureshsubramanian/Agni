@@ -223,6 +223,7 @@ internal sealed partial class Walker
             Run(path, new Continuation(new SequenceFrame(function.Body, 0), new Continuation(new BodyDoneFrame(), null)));
             SettleMarkers();
             PruneLetChains();
+            Found.AddRange(givenUp.Values);
             return true;
         }
         catch (Exception stopped) when (stopped is TooManyPaths or UnsupportedCoreForm)
@@ -233,10 +234,30 @@ internal sealed partial class Walker
         }
     }
 
+    private readonly Dictionary<object, Obligation> givenUp = new(ReferenceEqualityComparer.Instance);
+
+    private int lastCount;
+
+    internal int Counted => Found.Count(static o => !o.ComesLast);
+
+    private bool HasTooMany() => Found.Count > ObligationGenerator.MaxObligations && Counted > ObligationGenerator.MaxObligations;
+
+    private void AddLast(Obligation obligation, object site)
+    {
+        if (++lastCount <= ObligationGenerator.MaxObligations)
+        {
+            Found.Add(obligation);
+        }
+        else
+        {
+            givenUp.TryAdd(site, obligation with { Goal = Formula.False, Assumptions = [], Limitation = Limits.TooManyPaths, Gap = null });
+        }
+    }
+
     private void Run(PathState path, Continuation? next)
     {
         paths++;
-        if (paths > ObligationGenerator.MaxPaths || Found.Count > ObligationGenerator.MaxObligations)
+        if (paths > ObligationGenerator.MaxPaths || HasTooMany())
         {
             throw new TooManyPaths();
         }
@@ -531,7 +552,7 @@ internal sealed partial class Walker
             CheckTwinSafety(goal, path, check.Span);
         }
 
-        if (check.IsRangeFit || (check.Kind is CoreCheckKind.Assert && function.Kind == CoreFunctionKind.Function && !function.IsLemma)
+        if (check.IsRangeFit || ((check.Kind is CoreCheckKind.Assert || check.IsUnwrap) && function.Kind == CoreFunctionKind.Function && !function.IsLemma)
             || (check.Kind is CoreCheckKind.Assert or CoreCheckKind.Present or CoreCheckKind.RangeRule or CoreCheckKind.Failed
                 && ProofCalls.Of(program).Contains(function.Name)))
         {
@@ -554,11 +575,34 @@ internal sealed partial class Walker
     private void AddInnerCheck(CoreCheck check, Formula goal, PathState path, int known)
     {
         string? limit = Limits.Sharpen(PathLimit(path, known, Logic.NamesOf(goal)), goal);
-        Found.Add(new Obligation(function.Name, ObligationKind.InnerCheck, null, null, check.Span, goal, path.Facts.AddRange(binders), limit)
+        var obligation = new Obligation(function.Name, ObligationKind.InnerCheck, null, null, check.Span, goal, path.Facts.AddRange(binders), limit)
         {
             Check = check,
             Gap = limit is null ? Unbounded(goal, path) : null,
-        });
+        };
+        if (check.IsUnwrap)
+        {
+            AddLast(obligation, check);
+        }
+        else
+        {
+            Found.Add(obligation);
+        }
+    }
+
+    private void DotNetNumber(CoreForeignCall call, Term number, (long Min, long Max) limits, PathState path)
+    {
+        if (Proving(path))
+        {
+            return;
+        }
+
+        Formula fits = Ranges.Within(number, limits.Min, limits.Max);
+        AddLast(new Obligation(function.Name, ObligationKind.DotNetNumber, null, null, call.Span, fits, path.Facts, LimitOf([number], path, division: false))
+        {
+            DotNetCall = call,
+        }, call);
+        path.Assume(fits);
     }
 
     private void PromiseArithmetic(CorePrimitive primitive, List<Sym> values, Term? value, PathState path)

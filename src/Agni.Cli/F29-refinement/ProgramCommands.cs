@@ -110,6 +110,8 @@ internal static class ProgramCommands
             Loops = [.. report.Loops.Where(l => Here(l.Promise.Span))],
             Asserts = [.. report.Asserts.Where(a => Here(a.Check.Span))],
             RangeFits = [.. report.RangeFits.Where(a => Here(a.Check.Span))],
+            Unwraps = [.. report.Unwraps.Where(a => Here(a.Check.Span))],
+            DotNetCalls = [.. report.DotNetCalls.Where(c => Here(c.Call.Span))],
             Keepers = [.. report.Keepers.Where(k => Here(k.Check.Span))],
             ProofSteps = [.. report.ProofSteps.Where(p => Here(p.Span))],
         };

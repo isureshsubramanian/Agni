@@ -29,6 +29,8 @@ public static class WrittenVerdicts
                 static o => o.Function, static o => Rank(o.IsBroken, o.Proved, o.Bound)),
             Asserts = Checks(report.Asserts),
             RangeFits = Checks(report.RangeFits),
+            Unwraps = Checks(report.Unwraps),
+            DotNetCalls = [.. report.DotNetCalls.Select(c => c with { Function = Written(c.Function) }).DistinctBy(static c => (c.Function, c.Call.Span))],
             Keepers = Merge(report.Keepers, k => (Written(k.Function), k.Check.Span, k.Check.Promiser, k.Check.Description, k.Check.Kind),
                 static k => k.Function, static k => Rank(k.IsBroken, k.Proved, k.Bound)),
             ProofSteps = Merge(report.ProofSteps, s => (Written(s.Function), s.Span, s.Position, s.Kind, s.Text),

@@ -18,7 +18,7 @@ internal static class VerifyCommand
     public const string Detail =
         "Tries to prove every promise of the program, and that no whole-number arithmetic can overflow or divide by zero (the arithmetic checks), with no proof lines written. "
         + "Each promise is listed as Proved, Broken or not sure with the reason; a requires that nothing in the program calls, test blocks included, is listed as no caller yet. A proof counts only when the proof kernel accepted its certificate. "
-        + "Each 'assert' in a function (not in a test) is listed too, as Proved, Broken or not sure; it is still checked every time the program runs, Proved or not. "
+        + "Each '.unwrap()' in a function is listed the same way, and so is each .NET call that may stop the program: one bound without a Result, or one given a number that may be too big for it. Each 'assert' in a function (not in a test) is listed too, as Proved, Broken or not sure; it is still checked every time the program runs, Proved or not. "
         + "Broken means the prover's case was turned into concrete inputs and the function really failed when run with them on the reference interpreter; the inputs and the stop are shown. "
         + "A call in a test block that breaks a requires is Broken too, named by the test, once the test block was run and stopped there; --save adds nothing for it, as the test is already in the file. "
         + "An unproved promise is still checked every time the program runs (Guarded), so it never blocks a build. "
@@ -506,14 +506,14 @@ internal static class VerifyCommand
         int overflowBounded = report.Overflows.Count(static o => o.IsBounded);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{proved} of {report.Promises.Count} {(report.Promises.Count == 1 ? "promise" : "promises")} proved{BoundedCount(bounded)}{BrokenCount(broken)}; {overflowProved} of {report.Overflows.Count} arithmetic {(report.Overflows.Count == 1 ? "check" : "checks")} proved{BoundedCount(overflowBounded)}{BrokenCount(overflowBroken)}{LoopCount(report)}{CheckCount(report.Asserts, "assert")}{CheckCount(report.RangeFits, "range fit check")}{KeeperCount(report)}{ProofOutput.Count(report)}.");
+            $"{proved} of {report.Promises.Count} {(report.Promises.Count == 1 ? "promise" : "promises")} proved{BoundedCount(bounded)}{BrokenCount(broken)}; {overflowProved} of {report.Overflows.Count} arithmetic {(report.Overflows.Count == 1 ? "check" : "checks")} proved{BoundedCount(overflowBounded)}{BrokenCount(overflowBroken)}{LoopCount(report)}{CheckCount(report.Asserts, "assert")}{CheckCount(report.RangeFits, "range fit check")}{CheckCount(report.Unwraps, "unwrap")}{DotNetCount(report)}{KeeperCount(report)}{ProofOutput.Count(report)}.");
     }
 
     public static bool AnyBroken(VerificationReport report)
     {
         ArgumentNullException.ThrowIfNull(report);
         return report.Promises.Any(static p => p.IsBroken) || report.Overflows.Any(static o => o.IsBroken) || report.Loops.Any(static l => l.IsBroken)
-            || report.Asserts.Concat(report.RangeFits).Any(static a => a.IsBroken) || report.Keepers.Any(static k => k.IsBroken);
+            || report.InnerChecks.Any(static a => a.IsBroken) || report.Keepers.Any(static k => k.IsBroken);
     }
 
     private static string KeeperCount(VerificationReport report)
@@ -545,6 +545,14 @@ internal static class VerifyCommand
             CultureInfo.InvariantCulture,
             $"; {proved} of {checks.Count} {name}{(checks.Count == 1 ? string.Empty : "s")} proved{BoundedCount(bounded)}{BrokenCount(broken)}");
     }
+
+    private static string DotNetCount(VerificationReport report) =>
+        report.DotNetCalls.Count == 0
+            ? string.Empty
+            : string.Create(CultureInfo.InvariantCulture, $"; {report.DotNetCalls.Count} .NET {(report.DotNetCalls.Count == 1 ? "call" : "calls")} may stop the program");
+
+    internal static string DotNetText(CoreProgram program, DotNetCallVerdict call) =>
+        ".NET call " + call.Call.Target.FullMemberName + " at " + Verifier.Where(program, call.Call.Span) + " may stop the program";
 
     private static string LoopCount(VerificationReport report)
     {
@@ -603,9 +611,14 @@ internal static class VerifyCommand
             Line(text, loop.Proved, loop.Counterexample, program.ShownName(loop.Function) + "  " + loop.Promise.Text, loop.Reason, null);
         }
 
-        foreach (AssertVerdict assert in report.Asserts.Concat(report.RangeFits))
+        foreach (AssertVerdict assert in report.InnerChecks)
         {
             Line(text, assert.Proved, assert.Counterexample, program.ShownName(assert.Function) + "  " + AssertText(program, assert), assert.Reason, assert.IsBounded ? assert.Bound : null);
+        }
+
+        foreach (DotNetCallVerdict call in report.DotNetCalls)
+        {
+            Line(text, false, null, program.ShownName(call.Function) + "  " + DotNetText(program, call), call.Reason, null);
         }
 
         foreach (KeeperVerdict keeper in report.Keepers)
@@ -743,7 +756,9 @@ internal static class VerifyCommand
         CheckText(assert.Check) + " at " + Verifier.Where(program, assert.Check.Span);
 
     internal static string CheckText(CoreCheck check) =>
-        check.IsRangeFit ? "value fits " + check.Promiser + " where " + check.Description : "assert " + check.Description;
+        check.IsRangeFit ? "value fits " + check.Promiser + " where " + check.Description
+        : check.IsUnwrap ? check.Description + (check.Kind == CoreCheckKind.Present ? " finds a value" : " never meets a failure")
+        : "assert " + check.Description;
 
     private static string OperationShown(CoreOperation operation) => operation switch
     {
@@ -841,6 +856,21 @@ internal static class VerifyCommand
         writer.WriteEndArray();
         WriteCheckVerdicts(writer, program, "asserts", report.Asserts);
         WriteCheckVerdicts(writer, program, "rangeFits", report.RangeFits);
+        WriteCheckVerdicts(writer, program, "unwraps", report.Unwraps);
+        writer.WriteStartArray("dotNetCalls");
+        foreach (DotNetCallVerdict call in report.DotNetCalls)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("function", program.ShownName(call.Function));
+            writer.WriteString("id", StableId(program, call.Function));
+            writer.WriteString("method", call.Call.Target.FullMemberName);
+            WritePlace(writer, program, call.Call.Span);
+            writer.WriteString("verdict", NotSureWord);
+            writer.WriteString("reason", call.Reason);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
     }
 
     private static void WriteCheckVerdicts(Utf8JsonWriter writer, CoreProgram program, string name, IReadOnlyList<AssertVerdict> checks)
@@ -983,7 +1013,7 @@ internal static class VerifyCommand
             entries.Add(new SarifEntry(code, severity, message, filePath, pos.Line, pos.Column, title));
         }
 
-        foreach (AssertVerdict assert in report.Asserts.Concat(report.RangeFits))
+        foreach (AssertVerdict assert in report.InnerChecks)
         {
             if (assert.Proved && !assert.IsBroken)
             {
@@ -994,11 +1024,19 @@ internal static class VerifyCommand
             string filePath = program.SourceAt(assert.Check.Span).Path;
             string code = assert.Check.IsRangeFit
                 ? (assert.IsBroken ? "AGNI3128" : "AGNI3129")
+                : assert.Check.IsUnwrap ? (assert.IsBroken ? "AGNI3130" : "AGNI3131")
                 : (assert.IsBroken ? "AGNI3126" : "AGNI3127");
-            string title = (assert.Check.IsRangeFit ? "Range fit check" : "Assert") + (assert.IsBroken ? " broken" : " not proved");
+            string title = (assert.Check.IsRangeFit ? "Range fit check" : assert.Check.IsUnwrap ? "Unwrap" : "Assert") + (assert.IsBroken ? " broken" : " not proved");
             Severity severity = assert.IsBroken ? Severity.Error : Severity.Warning;
             string message = $"{program.ShownName(assert.Function)}: {CheckText(assert.Check)} ({assert.Reason})";
             entries.Add(new SarifEntry(code, severity, message, filePath, pos.Line, pos.Column, title));
+        }
+
+        foreach (DotNetCallVerdict call in report.DotNetCalls)
+        {
+            LinePosition pos = program.PositionAt(call.Call.Span.Start, call.Call.Span);
+            entries.Add(new SarifEntry("AGNI3132", Severity.Warning, $"{program.ShownName(call.Function)}: {call.Call.Target.FullMemberName} ({call.Reason})",
+                program.SourceAt(call.Call.Span).Path, pos.Line, pos.Column, ".NET call may stop the program"));
         }
 
         foreach (OverflowVerdict overflow in report.Overflows)

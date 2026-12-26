@@ -92,6 +92,7 @@ internal static class VerifyOptionsTests
                 ("exit status", All_proved_fails_unless_everything_is_proved),
                 ("functions that may never end", All_proved_names_functions_that_may_never_end),
                 ("help text", The_help_of_verify_lists_all_proved),
+                ("missing values, failures and .NET calls", Unwraps_and_dot_net_calls_are_reported),
             ],
             cancellationToken);
 
@@ -154,6 +155,37 @@ internal static class VerifyOptionsTests
                 Check.Contains(line, strict.Output);
                 Check.Contains(VerifyCommandText.NotAllProved, strict.Output);
             }
+        }
+    }
+
+    private static async Task Unwraps_and_dot_net_calls_are_reported(CancellationToken cancellationToken)
+    {
+        const string Main = "\nfn main() {\n    print(\"x\")\n}\n";
+        const string Parse = "foreign \"System.Int32\" {\n    fn Parse(s: Text) -> Int\n}\n\nfn f(s: Text) -> Int {\n    return Parse(s)\n}\n";
+        const string Big = "foreign \"System.Math\" {\n    fn BigMul(a: Int, b: Int) -> Result<Int, ForeignError>\n}\n\nfn f(a: Int) -> Result<Int, ForeignError> {\n    if a > 2147483647 or a < -2147483648 {\n        return Ok(0)\n    }\n    return BigMul(a, 2)\n}\n";
+        using CliKit kit = CliKit.Open("unwraps-and-net");
+        foreach ((string label, string program, string? line, int plainCode, int strictCode) in ((string, string, string?, int, int)[])
+            [
+                ("a missing value", "fn f(x: Int?) -> Int {\n    return x.unwrap()\n}\n", "Broken    f  x.unwrap() finds a value at line 2, column 14", 1, 1),
+                ("a value checked first", "fn f(x: Int?) -> Int {\n    if x == None {\n        return 0\n    }\n    return x.unwrap()\n}\n", "Proved    f  x.unwrap() finds a value at line 5, column 14", 0, 0),
+                ("a value taken away", "fn f(y: Int?) -> Int {\n    var x: Int? = Some(1)\n    x = y\n    return x.unwrap()\n}\n", "Broken    f  x.unwrap() finds a value at line 4, column 14", 1, 1),
+                ("a failure", "fn f(x: Result<Int, Text>) -> Int {\n    return x.unwrap()\n}\n", "Broken    f  x.unwrap() never meets a failure at line 2, column 14", 1, 1),
+                ("a branched function keeps its proofs", "fn f(" + string.Join(", ", Enumerable.Range(0, 9).Select(static i => "b" + i + ": Bool")) + ", x: Int?) -> Int\n    requires x != None\n    ensures result >= 0\n{\n    var t = 0\n" + string.Concat(Enumerable.Range(0, 9).Select(static i => "    if b" + i + " {\n        t += " + i + "\n    }\n")) + string.Concat(Enumerable.Range(0, 6).Select(static i => "    let y" + i + " = x.unwrap()\n")) + "    return t\n}\n", "Proved    f  ensures result >= 0", 0, 1),
+                ("a risky .NET call among many paths", "foreign \"System.Math\" {\n    fn BigMul(a: Int, b: Int) -> Result<Int, ForeignError>\n}\n\nasync fn f(bad: Bool, b0: Bool, b1: Bool, b2: Bool, b3: Bool, b4: Bool, b5: Bool, b6: Bool, xs: List<Int>) -> Int\n    requires xs.length > 0\n{\n    var t = 0\n    var y = 1\n    if bad {\n        y = 5000000000\n    }\n    let z = y\n    if b0 {\n        t += 0\n    }\n    if b1 {\n        t += 1\n    }\n    if b2 {\n        t += 2\n    }\n    if b3 {\n        t += 3\n    }\n    if b4 {\n        t += 4\n    }\n    if b5 {\n        t += 5\n    }\n    if b6 {\n        t += 6\n    }\n    let r = await parallel for q in xs { [BigMul(z, 1), BigMul(z, 1), BigMul(z, 1)] }\n    let v0 = r[0].length\n    let v1 = r[0].length\n    let v2 = r[0].length\n    let v3 = r[0].length\n    let v4 = r[0].length\n    return t\n}\n", "not sure  f  .NET call System.Math.BigMul at line 35, column 43 may stop the program", 0, 1),
+                ("a sure success", "fn f(n: Int) -> Int {\n    let x: Result<Int, Text> = Ok(n)\n    return x.unwrap()\n}\n", "Proved    f  x.unwrap() never meets a failure at line 3, column 14", 0, 0),
+                ("a parallel item", "async fn f(x: Int?) -> Int {\n    let (a, b) = await parallel { x.unwrap(), 2 }\n    return a\n}\n", "Broken    f  x.unwrap() finds a value at line 2, column 37", 1, 1),
+                ("a .NET call that may fail", Parse, "not sure  f  .NET call System.Int32.Parse at line 6, column 12 may stop the program", 0, 1),
+                ("a .NET call that gives a Result", Parse.Replace("-> Int", "-> Result<Int, ForeignError>", StringComparison.Ordinal), null, 0, 0),
+                ("a number that fits the .NET call", Big, null, 0, 0),
+                ("a number one too big for the .NET call", Big.Replace("2147483647", "2147483648", StringComparison.Ordinal), "not sure  f  .NET call System.Math.BigMul at line 9, column 12 may stop the program", 0, 1),
+            ])
+        {
+            await kit.WriteAsync("take.agni", program + Main, cancellationToken).ConfigureAwait(false);
+            ProcessResult plain = await kit.AgniAsync(cancellationToken, "verify", "take.agni").ConfigureAwait(false);
+            Check.Equal(plainCode, plain.ExitCode, label + ": " + plain.Output + plain.Error);
+            ProcessResult strict = await kit.AgniAsync(cancellationToken, "verify", "take.agni", "--all-proved").ConfigureAwait(false);
+            Check.Equal(strictCode, strict.ExitCode, label + " with --all-proved: " + strict.Output + strict.Error);
+            Check.True(line is null ? !strict.Output.Contains(".NET", StringComparison.Ordinal) : strict.Output.Contains(line, StringComparison.Ordinal), label + ": " + strict.Output);
         }
     }
 
