@@ -179,6 +179,7 @@ internal static class VerifyOptionsTests
                 ("an exit code with a promise", "fn code(n: Int) -> Int\n    requires n >= 0\n    ensures result < 256 and result >= 0\n{\n    return n % 256\n}\n\nfn main() -> Int {\n    return code(300)\n}\n", "Proved    main  the exit code is 0 to 255 at line 8, column 4", 0, 0),
                 ("a fixed exit code", "fn main() -> Int {\n    return 255\n}\n", null, 0, 0),
                 ("an exit code after too many paths", "fn code(n: Int) -> Int {\n    return n\n}\n\nfn main() -> Int {\n    let n = code(0)\n    var x = 0\n    if n > 3 {\n        x = 1\n    }\n    if n > 6 {\n        x = 2\n    }\n    if n > 9 {\n        x = 3\n    }\n    if n > 12 {\n        x = 4\n    }\n    if n > 15 {\n        x = 5\n    }\n    if n > 18 {\n        x = 6\n    }\n    if n > 21 {\n        x = 7\n    }\n    if n > 24 {\n        x = 8\n    }\n    if n > 27 {\n        x = 9\n    }\n    if n > 30 {\n        x = 10\n    }\n    if n > 33 {\n        x = 11\n    }\n    if n > 36 {\n        x = 12\n    }\n    return x\n}\n", "not sure  main  the exit code is 0 to 255 at line 5, column 4", 0, 1),
+                ("unwraps beside an exit code on many paths", "fn b(t: Text) -> Text {\n    return t\n}\n\nfn main() -> Int {\n    let t = b(\"abc\")\n    let o: Int? = Some(3)\n    var x = 0\n    if t.contains(\"a\") {\n        x = 1\n    }\n    if t.contains(\"b\") {\n        x = 2\n    }\n    if t.contains(\"c\") {\n        x = 3\n    }\n    if t.contains(\"d\") {\n        x = 4\n    }\n    if t.contains(\"e\") {\n        x = 5\n    }\n    if t.contains(\"f\") {\n        x = 6\n    }\n    if t.contains(\"g\") {\n        x = 7\n    }\n    if t.contains(\"h\") {\n        x = 8\n    }\n    if t.contains(\"i\") {\n        x = 9\n    }\n    if t.contains(\"j\") {\n        x = 10\n    }\n    let u0 = o.unwrap()\n    let u1 = o.unwrap()\n    return x\n}\n", "Proved    main  o.unwrap() finds a value at line 39, column 16", 0, 0),
                 ("a sure success", "fn f(n: Int) -> Int {\n    let x: Result<Int, Text> = Ok(n)\n    return x.unwrap()\n}\n", "Proved    f  x.unwrap() never meets a failure at line 3, column 14", 0, 0),
                 ("a parallel item", "async fn f(x: Int?) -> Int {\n    let (a, b) = await parallel { x.unwrap(), 2 }\n    return a\n}\n", "Broken    f  x.unwrap() finds a value at line 2, column 37", 1, 1),
                 ("a .NET call that may fail", Parse, "not sure  f  .NET call System.Int32.Parse at line 6, column 12 may stop the program", 0, 1),
@@ -193,6 +194,11 @@ internal static class VerifyOptionsTests
             ProcessResult strict = await kit.AgniAsync(cancellationToken, "verify", "take.agni", "--all-proved").ConfigureAwait(false);
             Check.Equal(strictCode, strict.ExitCode, label + " with --all-proved: " + strict.Output + strict.Error);
             Check.True(line is null ? !strict.Output.Contains(".NET", StringComparison.Ordinal) : strict.Output.Contains(line, StringComparison.Ordinal), label + ": " + strict.Output);
+            if (program.Contains("fn main()", StringComparison.Ordinal))
+            {
+                ProcessResult saved = await kit.AgniAsync(cancellationToken, "verify", "take.agni", "--save").ConfigureAwait(false);
+                Check.Equal(plainCode, saved.ExitCode, label + " with --save: " + saved.Output + saved.Error);
+            }
         }
     }
 

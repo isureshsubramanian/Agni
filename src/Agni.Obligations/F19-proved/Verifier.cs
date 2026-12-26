@@ -332,7 +332,7 @@ public static partial class Verifier
         List<ObligationResult> Run(IReadOnlyList<Obligation> obligations, Action<ProofProgress>? report)
         {
             var found = new ObligationResult?[obligations.Count];
-            List<int> order = [.. ProofOrder.Indices(obligations.Count, effort.OrderSeed).OrderBy(i => obligations[i].ComesLast)];
+            List<int> order = [.. ProofOrder.Indices(obligations.Count, effort.OrderSeed).OrderBy(i => obligations[i].ComesLast).ThenBy(i => obligations[i].Check is { IsExitCode: true })];
             int completed = 0;
             try
             {

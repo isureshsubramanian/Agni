@@ -301,6 +301,8 @@ public static class AssistLoop
             .. report.Promises.Where(static p => p.IsBroken).Select(static p => $"promise of {p.Function}: {p.Promise.Text}"),
             .. report.Overflows.Where(static o => o.IsBroken).Select(static o => $"arithmetic check in {o.Function}"),
             .. report.Asserts.Where(static a => a.IsBroken).Select(static a => $"assert in {a.Function}"),
+            .. report.Unwraps.Where(static a => a.IsBroken).Select(static a => $"{a.Check.Description} in {a.Function}"),
+            .. report.ExitCodes.Where(static a => a.IsBroken).Select(static a => $"exit code of {a.Function}"),
             .. report.Loops.Where(static l => l.IsBroken).Select(static l => $"loop line in {l.Function}"),
             .. report.RangeFits.Where(static a => a.IsBroken).Select(static a => $"range fit for {a.Check.Promiser} where {a.Check.Description} in {a.Function}"),
             .. report.Keepers.Where(static k => k.IsBroken).Select(static k => $"keeper rule in {k.Function}"),

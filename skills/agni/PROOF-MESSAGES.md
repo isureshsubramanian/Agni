@@ -123,6 +123,9 @@ These come with `--compiled` or `--save` (which confirm Broken inputs in compile
 - `this could not be confirmed in compiled code or saved as a test, because when the program runs
   it stops first at an earlier line this one leans on; the run on the reference interpreter,
   passing over that earlier line, stopped as shown`: still Broken; fix the earlier line.
+- `this could not be confirmed in compiled code or saved as a test, because a test that calls main only
+  gets the number back; ...`: only the exit code of a whole program is limited to 0 to 255. Run the
+  program to see it stop.
 - `this could not be confirmed in compiled code or saved as a test, because a test cannot call ...
   by name; the run on the reference interpreter stopped as shown`: the Broken is inside a function
   value; still Broken.

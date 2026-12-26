@@ -18,7 +18,7 @@ internal static class VerifyCommand
     public const string Detail =
         "Tries to prove every promise of the program, and that no whole-number arithmetic can overflow or divide by zero (the arithmetic checks), with no proof lines written. "
         + "Each promise is listed as Proved, Broken or not sure with the reason; a requires that nothing in the program calls, test blocks included, is listed as no caller yet. A proof counts only when the proof kernel accepted its certificate. "
-        + "Each '.unwrap()' in a function is listed the same way, and so is each .NET call that may stop the program: one bound without a Result, or one given a number that may be too big for it. Each 'assert' in a function (not in a test) is listed too, as Proved, Broken or not sure; it is still checked every time the program runs, Proved or not. "
+        + "Each '.unwrap()' in a function is listed the same way, and so is each .NET call that may stop the program: one bound without a Result, or one given a number that may be too big for it. The exit code of main is listed when it may be outside 0 to 255 or is not a fixed number. Each 'assert' in a function (not in a test) is listed too, as Proved, Broken or not sure; it is still checked every time the program runs, Proved or not. "
         + "Broken means the prover's case was turned into concrete inputs and the function really failed when run with them on the reference interpreter; the inputs and the stop are shown. "
         + "A call in a test block that breaks a requires is Broken too, named by the test, once the test block was run and stopped there; --save adds nothing for it, as the test is already in the file. "
         + "An unproved promise is still checked every time the program runs (Guarded), so it never blocks a build. "
@@ -231,6 +231,9 @@ internal static class VerifyCommand
     public const string OnItsOwnNote =
         "this could not be confirmed in compiled code or saved as a test, because when the program runs it stops first at an earlier line this one leans on; the run on the reference interpreter, passing over that earlier line, stopped as shown";
 
+    public const string ExitCodeNotConfirmedNote =
+        "this could not be confirmed in compiled code or saved as a test, because a test that calls main only gets the number back; the run on the reference interpreter stopped as shown";
+
     public static string NotConfirmedNote(string shown) =>
         "this could not be confirmed in compiled code or saved as a test, because a test cannot call " + shown + " by name; the run on the reference interpreter stopped as shown";
 
@@ -279,6 +282,12 @@ internal static class VerifyCommand
             if (result.Counterexample is { OnItsOwn: true } leaning)
             {
                 results.Add(result with { Counterexample = leaning with { Note = (leaning.Note is { } own ? own + "; " : string.Empty) + OnItsOwnNote } });
+                continue;
+            }
+
+            if (result is { Counterexample: { } exit, Obligation.Check.IsExitCode: true })
+            {
+                results.Add(result with { Counterexample = exit with { Note = ExitCodeNotConfirmedNote } });
                 continue;
             }
 

@@ -239,13 +239,16 @@ internal sealed partial class Walker
 
     private int lastCount;
 
+    private int exitCount;
+
     internal int Counted => Found.Count(static o => !o.ComesLast);
 
     private bool HasTooMany() => Found.Count > ObligationGenerator.MaxObligations && Counted > ObligationGenerator.MaxObligations;
 
     private void AddLast(Obligation obligation, object site)
     {
-        if (++lastCount <= ObligationGenerator.MaxObligations)
+        int count = obligation.Check is { IsExitCode: true } ? ++exitCount : ++lastCount;
+        if (count <= ObligationGenerator.MaxObligations)
         {
             Found.Add(obligation);
         }
