@@ -14,7 +14,7 @@ public static class BuiltInRules
     public static bool IsBuiltIn(string range)
     {
         ArgumentNullException.ThrowIfNull(range);
-        return range.StartsWith(Mark);
+        return range.StartsWith(Mark) && !range.StartsWith(PackageContractModule.ModuleMark, StringComparison.Ordinal);
     }
 
     public static string Shown(string range)
