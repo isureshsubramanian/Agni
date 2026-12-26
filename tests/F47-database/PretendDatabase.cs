@@ -155,7 +155,7 @@ internal sealed class PretendDatabase : DbProviderFactory
         }
     }
 
-    private sealed class Parameter : DbParameter
+    internal sealed class Parameter : DbParameter
     {
         public override DbType DbType { get; set; }
         public override ParameterDirection Direction { get; set; } = ParameterDirection.Input;
@@ -170,7 +170,7 @@ internal sealed class PretendDatabase : DbProviderFactory
         public override void ResetDbType() => DbType = DbType.Object;
     }
 
-    private sealed class Parameters : DbParameterCollection
+    internal sealed class Parameters : DbParameterCollection
     {
         private readonly List<DbParameter> items = [];
 
