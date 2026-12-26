@@ -171,7 +171,7 @@ The `POST` addresses take JSON or a form (`application/x-www-form-urlencoded`), 
 
 - All servers of one program need the right time, at most about 30 seconds apart; a server with a wrong clock refuses correct phone numbers.
 - Every sign-in needs the second proof. An invitation works within 72 hours and ends with the first sign-in, a reset code or phone code works once within 10 minutes. `invited` in the list of people is true until the first sign-in. A person who forgot the password before it needs a new invitation; one who already has a role gets it only from a manager. Managers together can send one address 3 invitations in 10 minutes, sign-ups up to 3 more; further ones are dropped without a message. Too many tries give 429 with `Retry-After`.
-- A wrong `role` or `person` is 400 naming the field. A password has at least 8 letters and is not one of the 10,000 most common ones, in capitals or small letters; it is checked before the code, so a refused password uses up neither the code nor a try.
+- A wrong `role` or `person` is 400 naming the field. A password has at least 8 letters and is not one of the 100,000 most common ones, in capitals or small letters; it is checked before the code, so a refused password uses up neither the code nor a try.
 
 ### Someone lost their phone
 

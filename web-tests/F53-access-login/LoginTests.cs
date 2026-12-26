@@ -22,7 +22,7 @@ internal static class LoginTests
             ("       #", true), (new string('x', 129), false), ("very common", false)
         ];
 
-        Check.Equal(10_000, CommonPasswords.Count, "the list");
+        Check.Equal(38_451, CommonPasswords.Count, "the list");
         Check.True(await fixture.NewLogin().EnrollAsync("listed", "PassWord1", cancellationToken).ConfigureAwait(false) is null, "the list is used without being asked for");
         for (int index = 0; index < cases.Length; index++)
         {
