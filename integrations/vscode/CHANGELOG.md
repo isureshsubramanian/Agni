@@ -1,5 +1,10 @@
 # What changed
 
+## 0.1.5
+
+- Now includes Agni 1.4.1.
+- With SQLite, programs you run from the editor can use a value in `limit` and `offset`, such as `limit $1`. Before, such a program could not open its database.
+
 ## 0.1.4
 
 - Now includes Agni 1.4.0, which reads and writes JSON with `from_json` and `to_json`. They are suggested as you type and no longer marked as mistakes.

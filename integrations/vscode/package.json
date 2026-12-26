@@ -2,7 +2,7 @@
   "name": "agni",
   "displayName": "Agni",
   "description": "Agni language support: colours, errors as you type, proofs beside promises, and run, test and verify buttons.",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "publisher": "SureshSubramanian",
   "license": "Apache-2.0",
   "icon": "images/icon.png",
