@@ -26,6 +26,7 @@
     <ProjectReference Include="../Agni.Emit/Agni.Emit.csproj" />
     <ProjectReference Include="../Agni.Fallbacks/Agni.Fallbacks.csproj" />
     <ProjectReference Include="../Agni.Web/Agni.Web.csproj" />
+    <ProjectReference Include="../Agni.Web.Testing/Agni.Web.Testing.csproj" />
     <ProjectReference Include="../Agni.Runtime/Agni.Runtime.csproj" />
     <ProjectReference Include="../Agni.SpecQuality/Agni.SpecQuality.csproj" />
     <ProjectReference Include="../Agni.Lock/Agni.Lock.csproj" />

@@ -398,6 +398,19 @@ internal static class SamplesKit
         ["AGNI4031"] = (8, 12, "PageRequest"),
         ["AGNI4032"] = (2, 5, "\"/items?after={after}\""),
         ["AGNI4033"] = (4, 17, "size"),
+        ["AGNI4050"] = (2, 22, "test_server"),
+        ["AGNI4051"] = (8, 22, "test_server"),
+        ["AGNI4052"] = (8, 34, "3"),
+        ["AGNI4053"] = (9, 30, "(\"ann@example.com\")"),
+        ["AGNI4054"] = (25, 47, "device"),
+        ["AGNI4055"] = (25, 54, "Staff"),
+        ["AGNI4056"] = (9, 28, "\"ann@example.com\""),
+        ["AGNI4057"] = (9, 45, "\"/numbers/1\""),
+        ["AGNI4058"] = (9, 71, "3"),
+        ["AGNI4059"] = (9, 18, "\"https://rates.example.com\""),
+        ["AGNI4060"] = (10, 50, "send"),
+        ["AGNI4061"] = (10, 24, "read"),
+        ["AGNI4062"] = (8, 15, "Visitor"),
     };
 
     public static readonly IReadOnlyDictionary<string, string[]> EditArguments = new Dictionary<string, string[]>(StringComparer.Ordinal)

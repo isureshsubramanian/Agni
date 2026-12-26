@@ -59,4 +59,6 @@ public enum StopKind
     AskerMissing = 33,
 
     WebCallRefused = 34,
+
+    WebTestStopped = 35,
 }

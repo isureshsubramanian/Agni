@@ -11,6 +11,7 @@
     <ProjectReference Include="../src/Agni.Fallbacks/Agni.Fallbacks.csproj" />
     <ProjectReference Include="../src/Agni.Runtime/Agni.Runtime.csproj" />
     <ProjectReference Include="../src/Agni.Web/Agni.Web.csproj" />
+    <ProjectReference Include="../src/Agni.Web.Testing/Agni.Web.Testing.csproj" />
     <ProjectReference Include="../src/Agni.TestRunner/Agni.TestRunner.csproj" />
     <Compile Include="../tests/F47-database/PretendDatabase.cs" Link="Shared/PretendDatabase.cs" />
     <Compile Include="../tests/F34-nuget-build/PackageApprovals.cs" Link="Shared/PackageApprovals.cs" />
@@ -27,6 +28,7 @@
     <EmbeddedResource Include="F55-files-calls/Samples/*.agni" LogicalName="F55/%(Filename)%(Extension)" />
     <EmbeddedResource Include="F55-files-routes/Samples/*.agni" LogicalName="F55-routes/%(Filename)%(Extension)" />
     <EmbeddedResource Include="F57-web-tools/Samples/*.agni" LogicalName="F57/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="F58-web-tests/Samples/*.agni" LogicalName="F58/%(Filename)%(Extension)" />
     <EmbeddedResource Include="F53-access-accounts/Samples/*.agni" LogicalName="F53-accounts/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

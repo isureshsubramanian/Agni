@@ -140,6 +140,7 @@ public static class AgniCompiler
         RouteRules.Check(program, profile.IsWeb);
         WebCallRules.Check(program, profile.IsWeb, profile.WebCalls, profile.IsLibrary);
         FileRouteRules.Check(program, profile.SiteFolder, cancellationToken);
+        WebTestRules.Check(program, profile.IsWeb, profile.WebCalls);
         return program;
     }
 

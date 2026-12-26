@@ -88,8 +88,9 @@ public static class AgniTestCompiler
             return Refuse(diagnostics, ["The Agni run-time library '" + runtimeLibraryPath + "' was not found; compiled programs need it next to them."]);
         }
 
+        bool usesTestServer = WebTestCode.IsUsed(program);
         Outcome<ReferenceCatalog> catalog = await ReferenceCatalog
-            .OpenAsync(profile, dotnetRoot, PackageLibraries.CatalogLibraries(runtimeLibraryPath), cancellationToken)
+            .OpenAsync(profile, dotnetRoot, [.. PackageLibraries.CatalogLibraries(runtimeLibraryPath), .. WebLibraries.TestLibraries(usesTestServer)], cancellationToken)
             .ConfigureAwait(false);
         if (!catalog.Succeeded)
         {
@@ -122,6 +123,16 @@ public static class AgniTestCompiler
             string runtimeCopy = Path.Combine(staging, AgniCompiler.RuntimeLibraryName);
             await OutputFiles.CopyRuntimeAsync(runtimeLibraryPath, runtimeCopy, cancellationToken).ConfigureAwait(false);
             await WebLibraries.CopyAsync(profile, staging, cancellationToken).ConfigureAwait(false);
+            if (usesTestServer)
+            {
+                await WebLibraries.CopyTestLibraryAsync(staging, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (usesTestServer && await StaticFileCopies.WriteAsync(program, staging, written.ProgramPath, cancellationToken).ConfigureAwait(false) is { } changed)
+            {
+                return Refuse(diagnostics, [changed]);
+            }
+
             await PackageLibraries.CopyRuntimeAsync(publicationFolder, staging, written.ProgramPath, profile, libraries, cancellationToken).ConfigureAwait(false);
             OutputFiles.Commit(staging, publicationFolder, libraries.PortableRuntime.Count == 0 ? PackageRuntime.ManifestName(written.ProgramPath) : null);
             written = new ProgramFiles(

@@ -6,6 +6,8 @@ public static class WebLibraries
 {
     public const string LibraryName = "Agni.Web.dll";
 
+    public const string TestLibraryName = "Agni.Web.Testing.dll";
+
     private const string PackName = TargetProfile.WebFrameworkName + ".Ref";
 
     internal static string LibraryPath => Path.Combine(AppContext.BaseDirectory, LibraryName);
@@ -35,6 +37,12 @@ public static class WebLibraries
 
         return Outcome.Ok<IReadOnlyList<string>>([.. Directory.EnumerateFiles(folder, "*.dll").Order(StringComparer.Ordinal), LibraryPath]);
     }
+
+    internal static IReadOnlyList<string> TestLibraries(bool isUsed) =>
+        isUsed ? [Path.Combine(AppContext.BaseDirectory, TestLibraryName)] : [];
+
+    internal static Task CopyTestLibraryAsync(string staging, CancellationToken cancellationToken) =>
+        OutputFiles.CopyRuntimeAsync(Path.Combine(AppContext.BaseDirectory, TestLibraryName), Path.Combine(staging, TestLibraryName), cancellationToken);
 
     internal static Task CopyAsync(TargetProfile profile, string staging, CancellationToken cancellationToken) =>
         profile.IsWeb

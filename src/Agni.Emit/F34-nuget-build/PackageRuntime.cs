@@ -34,6 +34,11 @@ internal static class PackageRuntime
             own.Add(WebLibraries.LibraryName, new { });
         }
 
+        if (File.Exists(Path.Combine(folder, WebLibraries.TestLibraryName)))
+        {
+            own.Add(WebLibraries.TestLibraryName, new { });
+        }
+
         var entries = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
         {
             [app] = new { runtime = own },

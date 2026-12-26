@@ -81,6 +81,7 @@ internal sealed partial class FileChecker
 
         DeclareWebValueFunctions();
         DeclareWebSiteNames();
+        DeclareWebTestNames();
         DeclareLog();
         ReportFunctionsNamedLikeMembers();
         CheckConformance();
@@ -509,6 +510,11 @@ internal sealed partial class FileChecker
         if (FileRouteTypeNamed(name) is { } fileType && typeReference.ChildNode(SyntaxKind.TypeArgumentList) is null)
         {
             return fileType;
+        }
+
+        if (typeReference.ChildNode(SyntaxKind.TypeArgumentList) is null && WebTestTypeNamed(name, typeReference) is { } testType)
+        {
+            return testType;
         }
 
         if (WebValueTypes.Find(name) is { } webValue && typeReference.ChildNode(SyntaxKind.TypeArgumentList) is null)

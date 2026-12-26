@@ -54,6 +54,7 @@ internal sealed partial class FunctionLowerer
             node.Span,
             function.NameSpan)
         {
+            MakesTestSecret = _makesTestSecret,
             IsRecordFunction = !member.Owner.IsKeeper && !member.Owner.IsChoice,
             IsAsync = function.IsAsync,
             IsSequence = returnType.Kind == CoreTypeKind.Seq,

@@ -60,7 +60,7 @@ public static class WebSite
         ThreadPool.SetMinThreads(Math.Max(workers, Environment.ProcessorCount + (VisitorsReady * perVisitor)), waiting);
     }
 
-    private static IReadOnlyList<WebRoute> Routes(Type entry, object? database, object? settings)
+    internal static IReadOnlyList<WebRoute> Routes(Type entry, object? database, object? settings)
     {
         string table = (string)Method(entry, "RouteTable").Invoke(null, null)!;
         var read = Method(entry, "Read").CreateDelegate<Action<long, WebCall>>();
@@ -70,7 +70,7 @@ public static class WebSite
 
     private static Task NothingToAnswer(long route, WebCall call) => throw new InvalidOperationException("This program has no routes.");
 
-    private static Type? Program(Assembly calling)
+    internal static Type? Program(Assembly calling)
     {
         Type? found = Entry(calling) ?? (Assembly.GetEntryAssembly() is { } main ? Entry(main) : null);
         if (found is not null)
@@ -90,7 +90,7 @@ public static class WebSite
     private static Type? Entry(Assembly assembly) =>
         assembly.IsDynamic ? null : assembly.GetTypes().FirstOrDefault(static type => string.Equals(type.Name, EntryName, StringComparison.Ordinal) && type.GetMethod("RouteTable") is not null);
 
-    private static MethodInfo Method(Type entry, string name) =>
+    internal static MethodInfo Method(Type entry, string name) =>
         entry.GetMethod(name, BindingFlags.Public | BindingFlags.Static) ?? throw new InvalidOperationException("The program has no " + name + " for its routes.");
 
     private static string Shown(Uri address, IReadOnlyList<string> names) =>

@@ -550,8 +550,9 @@ calls = "https://rates.example.com, https://mail.example.com"
   may only reach `web_get` (`AGNI3969`), and a function that calls a site has the `network` label.
 - **Waiting:** a call ends when its request ends, also when the other site is silent. `web_get` is
   tried once more after a failed connection or a 5xx answer; the other calls are never repeated.
-- **Tests:** a `test` block never uses the network; a call in a test stops it with a message. Put the
-  work that follows the answer into a function that takes the answer, and test that function.
+- **Tests:** a `test` block never uses the network; a call in a test stops it with a message. Say
+  what the site answers with [`shop.pretend(...)`](#test-the-web-program), or put the work that
+  follows the answer into a function that takes the answer, and test that function.
 - **Own names:** a program's own `web_get` or `CallError` wins; with an own `CallError`, the
   built-in calls are `AGNI3972`.
 
@@ -651,3 +652,110 @@ fn send_photo(name: FilePath) -> Download {
 - **Tests and the interpreter:** `agni test` never touches the files folder: `keep` and `remove`
   stop a test with a message. The reference interpreter computes links and checks values, and ends
   with a clear limit where a file would be touched.
+
+## Test the web program
+
+A `test` block runs the whole web program in memory with `test_server`: no open port, no network, no
+passwords. This program has two routes and two tests of them:
+
+```agni
+record ShopSettings {
+    rates_key: Secret
+}
+
+type Pieces = Int where value >= 1 and value <= 1000
+
+record NewOrder {
+    item_id: Int
+    quantity: Pieces
+}
+
+record Order {
+    id: Int
+    quantity: Pieces
+}
+
+record Rate {
+    rate: Float
+}
+
+choice ShopError {
+    NoRate(problem: CallError) from CallError status 503 "No rate now"
+}
+
+// Places an order.
+post "/orders" access public
+fn place_order(order: NewOrder) -> Order {
+    return Order(id: 1, quantity: order.quantity)
+}
+
+// Tells today's rate of a currency.
+get "/rate?currency={currency}" access public
+async fn rate_of(currency: Text, settings: ShopSettings) -> Result<Float, ShopError> {
+    let found: Rate = (await web_get(web"https://rates.example.com/latest?to={currency}", bearer: settings.rates_key))?
+    return Ok(found.rate)
+}
+
+async fn main() {
+    let known: Result<ShopSettings, SettingsError> = read_settings()
+    match known {
+        Ok(settings) => await serve(settings)
+        Err(problem) => print("{problem}")
+    }
+}
+
+fn settings_for_tests() -> ShopSettings {
+    return ShopSettings(rates_key: test_secret("a"))
+}
+
+test "an order keeps its quantity, and 1001 pieces are refused" {
+    let shop = await test_server(settings_for_tests())
+    let guest = shop.stranger()
+    let placed = await guest.send(link place_order(), body: NewOrder(item_id: 1, quantity: 2))
+    assert placed.status == 200
+    let order: Order = placed.read().unwrap()
+    assert order.quantity == 2
+    let refused = await guest.send_text(link place_order(), "\{\"item_id\": 1, \"quantity\": 1001}")
+    assert refused.status == 400
+    assert refused.problem().unwrap().problems[0].place == "quantity"
+}
+
+test "the rate comes from the other site" {
+    let shop = await test_server(settings_for_tests())
+    shop.pretend("https://rates.example.com", "\{\"rate\": 2.0}")
+    let answer = await shop.stranger().send(link rate_of(currency: "USD"))
+    let rate: Float = answer.read().unwrap()
+    assert rate == 2.0
+}
+```
+
+- **`test_server(settings)`** takes the settings record that `serve` takes in `main`, and nothing when
+  `serve` takes none (`AGNI4052`). Never give it the database. It needs `[web]` (`AGNI4050`) and stands
+  only in tests and functions that only tests reach (`AGNI4051`); the finished program holds none of it.
+- **Who asks:** `shop.visitor("ann@example.com", roles: [Staff], fresh: true)` is a signed-in person of
+  a program with an `accounts` line (`AGNI4056`); `user`, `$owner`, the roles and the record of changes
+  work as for a real one. Leave out `roles:` for none and `fresh:` for a sign-in ten minutes ago. The
+  same address is the same person, with the roles named last. `shop.stranger()` is not signed in. There
+  is no `device:` yet (`AGNI4054`).
+- **Send:** `await ann.send(link place_order(), body: order)` sends the method of the route line and the
+  body as JSON or form; `send_text` sends a text as it is, for bodies that do not fit. The link stands in
+  the call (`AGNI4057`). A request takes the same steps as on the real server: address, limits, access,
+  inputs, rules, failures and log. A failed test shows the log lines of its requests.
+- **The accounts addresses** are written as text: `send("/account/me")` gets, and
+  `send_text("/account/sign-up", "...")` posts. The `on account_message` function runs before the answer
+  comes back, and a site it calls needs `pretend` too.
+- **The answer** has `status`, `text`, `header("Location")` (a `Text?`), `read()`, which reads JSON into
+  the type written beside it like `from_json`, and `problem()`, which gives a refused request's `status`,
+  `title` and `problems`, each with `place` and `text`.
+- **Other sites are never called.** `shop.pretend(site, text)` answers status 200 with this text for
+  every address of a site in `calls` (`AGNI4059`); a call to any other site fails the test and names it.
+- **The database** is the one in `DATABASE_TEST_URL`, opened when a route asks for a `Database`. Each test
+  starts clean and its changes are undone; two servers in one test share it, but not their visitors,
+  sessions or pretended sites. The login tables may be missing; when
+  `agni_people` is there, a visitor who has a row in it keeps that row's number.
+- Web tests run only in the compiled program, which `agni test` always uses. `agni verify` proves nothing
+  from them, and `agni test --generated` leaves out functions that use them. Uploads are not sent.
+  The files folder of a test server is empty: `files.remove` finds nothing, and a `Download` of a kept
+  file answers 500, as on a real server without that file.
+- **Settings of the machine** never reach a route in a test: a route that calls `read_settings()` itself
+  answers 500, and the log says why. Take the settings record as a parameter instead.

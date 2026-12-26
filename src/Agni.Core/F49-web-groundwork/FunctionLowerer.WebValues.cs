@@ -20,7 +20,9 @@ internal sealed partial class FunctionLowerer
             call.Span);
     }
 
-    private static CoreExpression LowerWebValueCall(SyntaxNode call, FunctionSymbol function, List<CoreExpression> arguments)
+    private bool _makesTestSecret;
+
+    private CoreExpression LowerWebValueCall(SyntaxNode call, FunctionSymbol function, List<CoreExpression> arguments)
     {
         if (ReferenceEquals(function, WebValueFunctions.Now))
         {
@@ -32,6 +34,7 @@ internal sealed partial class FunctionLowerer
             return new CorePrimitive(CoreOperation.SecretSame, arguments, CoreType.Bool, call.Span);
         }
 
+        _makesTestSecret |= ReferenceEquals(function, WebValueFunctions.TestSecret);
         return arguments.Single();
     }
 

@@ -2595,6 +2595,7 @@ public static class DiagnosticCodes
         .. AccountCodes.Second,
         .. FileRouteCodes.All,
         .. PageCodes.All,
+        .. WebTestCodes.All,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

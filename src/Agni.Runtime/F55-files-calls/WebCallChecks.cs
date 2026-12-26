@@ -6,10 +6,10 @@ public static class WebCallChecks
 
     public const string InTransaction = "a call to another site was made while a database transaction is open; the transaction would wait for the other site. Call the site before or after the 'transaction' block";
 
-    public static string? Refusal(string method)
+    public static string? Refusal(string method, bool pretended = false)
     {
         ArgumentNullException.ThrowIfNull(method);
-        if (AgniDatabase.ForTests)
+        if (AgniDatabase.ForTests && !pretended)
         {
             return InTest;
         }

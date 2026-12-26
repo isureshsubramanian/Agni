@@ -53,7 +53,7 @@ internal sealed class CoreNames(CheckedProgram? program, IReadOnlySet<AgniType>?
 
     public string Interface(InterfaceSymbol iface) => Qualify(iface, iface.Name);
 
-    public string Data(DataTypeSymbol data) => Qualify(data.Definition, data.Name);
+    public string Data(DataTypeSymbol data) => CoreBuiltInData.WebTestName(data.Type) ?? Qualify(data.Definition, data.Name);
 
     public MemberFunction? MemberOf(FunctionSymbol function) =>
         FileOf(function)?.DataTypes.SelectMany(data => data.Members).FirstOrDefault(member => ReferenceEquals(member.Function, function));

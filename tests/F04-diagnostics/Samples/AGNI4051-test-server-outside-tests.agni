@@ -1,0 +1,9 @@
+// Gives a number.
+get "/numbers/{id}" access public
+fn number(id: Int) -> Int {
+    return id
+}
+
+async fn main() {
+    let shop = await test_server()
+}

@@ -267,6 +267,11 @@ internal sealed partial class FunctionLowerer
             return fileCall;
         }
 
+        if (_file.WebCalls.Tests.Calls.TryGetValue(call, out WebTestUse? test))
+        {
+            return LowerWebTest(call, test, into);
+        }
+
         var syntax = new CallSyntax(call);
         if (_file.SymbolOf(call) is CaseSymbol made)
         {

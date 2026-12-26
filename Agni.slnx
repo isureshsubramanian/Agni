@@ -20,6 +20,7 @@
     <Project Path="src/Agni.Syntax/Agni.Syntax.csproj" />
     <Project Path="src/Agni.TestRunner/Agni.TestRunner.csproj" />
     <Project Path="src/Agni.Web/Agni.Web.csproj" />
+    <Project Path="src/Agni.Web.Testing/Agni.Web.Testing.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Agni.Tests.csproj" />

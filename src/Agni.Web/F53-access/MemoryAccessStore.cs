@@ -2,6 +2,8 @@ namespace Agni.Web.Access;
 
 public sealed class MemoryAccessStore : IAccessStore, IDisposable
 {
+    internal Func<AccessAccount, CancellationToken, ValueTask<AccessAccount?>>? KeepPerson { get; init; }
+
     private readonly SemaphoreSlim _gate = new(1);
     private readonly SessionWatches _watches = new();
     private MemoryAccessState _state = MemoryAccessState.Empty;
@@ -24,7 +26,7 @@ public sealed class MemoryAccessStore : IAccessStore, IDisposable
                 _nextCleanup = now.AddMinutes(1);
             }
 
-            var transaction = new MemoryAccessTransaction(_state, now, _watches);
+            var transaction = new MemoryAccessTransaction(_state, now, _watches) { KeepPerson = KeepPerson };
             TResult result = await operation(transaction, now, cancellationToken).ConfigureAwait(false);
             _state = transaction.State;
             _watches.EndAll(transaction.EndedSessions);

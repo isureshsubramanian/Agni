@@ -179,3 +179,23 @@ How a route gives a list one page at a time is in [WEB.md](WEB.md#give-a-list-on
 | `AGNI4031` | Never make a `PageRequest` or a `Page` yourself: the route gets the `PageRequest`, and `page.cut` makes the `Page`. Only a `test` block, or a function that only tests reach, makes them by hand. Their fields are only read, and `from_json`, `read_settings`, a table row or a `form` never makes one. |
 | `AGNI4032` | Ask for one `PageRequest`, and give a query value named `after` or `rows` another name: the visitor writes `?after=...&rows=...` for the page. |
 | `AGNI4033` | Write `page.cut(rows, fn(item: Item) -> Int { return item.id })`: a list of rows read with `most: page.fetch` and a function that gives the rising marker of one row, in a function without type parameters. |
+
+## Tests of a web program
+
+How a test sends requests in memory is in [WEB.md](WEB.md#test-the-web-program).
+
+| Code | Fix |
+|---|---|
+| `AGNI4050` | `test_server` needs a web program: add `[web]` to `agni.toml`, or call the functions directly in the test. |
+| `AGNI4051` | Use `test_server`, its visitors and their answers only in a `test` block or a function that only tests reach. |
+| `AGNI4052` | Give `test_server` the settings record that `serve` takes in `main`, or nothing when it takes none. Never give it the database. |
+| `AGNI4053` | Write `shop.visitor("ann@example.com", roles: [Staff], fresh: true)`, or `shop.stranger()` for someone who is not signed in. |
+| `AGNI4054` | Remove `device:`; security devices are not available yet. |
+| `AGNI4055` | Write the roles directly as a list of cases: `roles: [Staff]`. |
+| `AGNI4056` | Without an `accounts` line nobody signs in: use `shop.stranger()`, or add the line. |
+| `AGNI4057` | Name the route with a link in the call: `await ann.send(link get_order(id: 1))`. Only addresses below `"/account/"` are text. |
+| `AGNI4058` | Give `body:` exactly when the route asks for one, with its type; send a body that does not fit with `send_text`. |
+| `AGNI4059` | Give `pretend` a site from `calls` in `agni.toml`, as written text without a path, and the JSON text it answers. |
+| `AGNI4060` | Wait for each request as its own step: `let answer = await ann.send(...)`. For several at once, call async functions in the `parallel` block. |
+| `AGNI4061` | Use `status`, `text`, `read()`, `problem()` and `header("Name")`; write the type beside `read()`: `let order: Order = answer.read().unwrap()`. |
+| `AGNI4062` | Never make a `TestServer`, `Visitor` or `TestAnswer` yourself: they come from `test_server`, the server and a request. |

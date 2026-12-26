@@ -15,6 +15,8 @@ internal sealed class ForeignReach
 
     public const string FilesReason = "it keeps or removes a file in the files folder with files.keep or files.remove, directly or through another function, so each run may find the folder different";
 
+    public const string WebTestReason = "it runs the web program with test_server(), directly or through another function, and that belongs to 'agni test'";
+
     public const string SettingsReason = "it reads the machine's settings with read_settings(), directly or through another function, so each machine may answer differently";
 
     private readonly Dictionary<string, string> _causes = new(StringComparer.Ordinal);
@@ -132,7 +134,9 @@ internal sealed class ForeignReach
     {
         if (!_direct.TryGetValue(function.Name, out Uses? found))
         {
-            found = Walk(function.EntryChecks.Concat(function.Body));
+            found = function.Parameters.Any(static parameter => CoreWebTests.IsTestType(parameter.Type))
+                ? new Uses { Foreign = true, Cause = WebTestReason }
+                : Walk(function.EntryChecks.Concat(function.Body));
             _direct[function.Name] = found;
         }
 
@@ -322,6 +326,9 @@ internal sealed class ForeignReach
                 return true;
             case CorePrimitive { Operation: CoreOperation.FilesKeep or CoreOperation.FilesRemove }:
                 uses.Cause = FilesReason;
+                return true;
+            case CorePrimitive primitive when CoreWebTests.HasEffect(primitive.Operation):
+                uses.Cause = WebTestReason;
                 return true;
             case CorePrimitive primitive:
                 PushAll(waiting, primitive.Arguments);

@@ -1,0 +1,4 @@
+test "numbers" {
+    let shop = await test_server()
+    assert true
+}

@@ -95,6 +95,12 @@ internal static class CheckedReach
             StringComparer.Ordinal);
     }
 
+    public static (IReadOnlyList<string> Next, bool TestParts, bool StartsServer) WebTests(CoreFunction function)
+    {
+        Uses uses = Collect(function);
+        return ([.. uses.Calls, .. uses.Values], uses.TestParts, uses.StartsServer);
+    }
+
     private static HashSet<string> Reach(IEnumerable<string> roots, Dictionary<string, Uses> uses, HashSet<string> allValues)
     {
         var reached = new HashSet<string>(StringComparer.Ordinal);
@@ -159,7 +165,12 @@ internal static class CheckedReach
             || data.Cases.SelectMany(static c => c.Fields).Any(f => MayChangeAfterEntry(f.Type, program, seen));
     }
 
-    private sealed record Uses(HashSet<string> Calls, HashSet<string> Values, bool CallsValue, bool CallsInterface, List<CoreExpression> Sequences, List<CoreCall> NamedCalls);
+    private sealed record Uses(HashSet<string> Calls, HashSet<string> Values, bool CallsValue, bool CallsInterface, List<CoreExpression> Sequences, List<CoreCall> NamedCalls)
+    {
+        public bool TestParts { get; init; }
+
+        public bool StartsServer { get; init; }
+    }
 
     private static Uses Collect(CoreFunction function)
     {
@@ -184,10 +195,13 @@ internal static class CheckedReach
         Statements(function.SequenceEntryChecks, expressions, calls, sequences);
         Statements(function.Body, expressions, calls, sequences);
         var pending = new Stack<CoreExpression>(expressions);
+        bool testParts = false;
+        bool startsServer = false;
         while (pending.Count > 0)
         {
             CoreExpression expression = pending.Pop();
             IEnumerable<CoreExpression> parts = [];
+            testParts |= CoreWebTests.IsTestType(expression.Type);
             switch (expression)
             {
                 case CoreCall call:
@@ -205,6 +219,8 @@ internal static class CheckedReach
                     break;
                 case CorePrimitive primitive:
                     callsValue |= primitive.Operation == CoreOperation.CallValue;
+                    testParts |= CoreWebTests.Has(primitive.Operation);
+                    startsServer |= primitive.Operation == CoreOperation.WebTestServer;
                     parts = primitive.Arguments;
                     if (primitive.Operation == CoreOperation.SequenceToList)
                     {
@@ -246,7 +262,7 @@ internal static class CheckedReach
             }
         }
 
-        return new Uses(calls, values, callsValue, callsInterface, sequences, namedCalls);
+        return new Uses(calls, values, callsValue, callsInterface, sequences, namedCalls) { TestParts = testParts, StartsServer = startsServer };
     }
 
     private static void Statements(IEnumerable<CoreStatement> statements, List<CoreExpression> expressions, HashSet<string> calls, List<CoreExpression> sequences)
