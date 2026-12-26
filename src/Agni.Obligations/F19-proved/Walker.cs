@@ -223,6 +223,7 @@ internal sealed partial class Walker
             Run(path, new Continuation(new SequenceFrame(function.Body, 0), new Continuation(new BodyDoneFrame(), null)));
             SettleMarkers();
             PruneLetChains();
+            Found.AddRange(givenUp.Values);
             return true;
         }
         catch (Exception stopped) when (stopped is TooManyPaths or UnsupportedCoreForm)
@@ -233,7 +234,7 @@ internal sealed partial class Walker
         }
     }
 
-    private readonly HashSet<object> givenUp = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, Obligation> givenUp = new(ReferenceEqualityComparer.Instance);
 
     private int lastCount;
 
@@ -247,9 +248,9 @@ internal sealed partial class Walker
         {
             Found.Add(obligation);
         }
-        else if (givenUp.Add(site))
+        else
         {
-            Found.Add(obligation with { Goal = Formula.False, Assumptions = [], Limitation = Limits.TooManyPaths, Gap = null });
+            givenUp.TryAdd(site, obligation with { Goal = Formula.False, Assumptions = [], Limitation = Limits.TooManyPaths, Gap = null });
         }
     }
 
