@@ -23,14 +23,14 @@ The workflow uses nuget.org **Trusted Publishing**: instead of a stored password
 
 ## Choosing the version
 
-The version lives in one place, `Version` in `Directory.Build.props` (now `1.4.0`). A release uses the version in the tag instead, so `v1.0.0` publishes 1.0.0 and `v1.1.0-preview.1` publishes 1.1.0-preview.1. Keep `Directory.Build.props` in step with the last release so local builds report the same version. Libraries packed with `agni build --pack` depend on `Agni.Runtime` at this same version.
+The version lives in one place, `Version` in `Directory.Build.props` (now `1.4.1`). A release uses the version in the tag instead, so `v1.0.0` publishes 1.0.0 and `v1.1.0-preview.1` publishes 1.1.0-preview.1. Keep `Directory.Build.props` in step with the last release so local builds report the same version. Libraries packed with `agni build --pack` depend on `Agni.Runtime` at this same version.
 
 ## Starting a release
 
 Either:
 
-- push a tag: `git tag v1.4.0` then `git push origin v1.4.0`; or
-- start it by hand: on GitHub open **Actions → release → Run workflow** and pick the tag (for example `v1.4.0`) under "Use workflow from". Starting it from a branch stops with a message; a release always comes from a tag.
+- push a tag: `git tag v1.4.1` then `git push origin v1.4.1`; or
+- start it by hand: on GitHub open **Actions → release → Run workflow** and pick the tag (for example `v1.4.1`) under "Use workflow from". Starting it from a branch stops with a message; a release always comes from a tag.
 
 The workflow then:
 
