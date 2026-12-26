@@ -21,6 +21,7 @@ internal static class DatabaseRuntimeTests
             ("postgresql", "postgresql://u:p@localhost/db", "SSL Mode", "Prefer"),
             ("sqlserver", "sqlserver://u:p@somewhere.test/db", "Trust Server Certificate", "False"),
             ("sqlserver", "sqlserver://u:p@localhost/db", "Trust Server Certificate", "True"),
+            ("sqlserver", "sqlserver://u:p@localhost/db", "Max Pool Size", "40"),
         ];
         foreach ((string engine, string address, string package) in new[]
         {

@@ -520,6 +520,7 @@ internal static class LibraryImports
             ExternalInterfaces = contract.ExternalInterfaces,
             InterfaceEnsures = interfaceEnsures,
             InterfaceLabels = interfaceLabels,
+            Prints = (contract.Prints ?? []).ToHashSet(StringComparer.Ordinal),
         };
     }
 

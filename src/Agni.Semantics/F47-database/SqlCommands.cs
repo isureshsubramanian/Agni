@@ -71,7 +71,7 @@ public static partial class SqlCommands
             return (null, problem);
         }
 
-        string? framework = FrameworkNameIn(tokens);
+        string? framework = FrameworkNameIn(tokens, engine);
         int? owner = OwnerMarker.Number(tokens, ref values);
 
         var insert = SimpleInsert(tokens);

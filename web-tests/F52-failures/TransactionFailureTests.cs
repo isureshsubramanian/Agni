@@ -92,35 +92,24 @@ internal static class TransactionFailureTests
         {
             Change = static command => command.Text.Contains("v = 3", StringComparison.Ordinal) ? 2 : 1,
         };
-        string? before = Environment.GetEnvironmentVariable("DATABASE_URL");
-        try
-        {
-            DatabaseDriver.Use("postgresql", provider);
-            Environment.SetEnvironmentVariable("DATABASE_URL", "postgresql://u:p@localhost/db");
-            DatabaseOpening opened = await AgniDatabase.Open("postgresql", "{\"kind\":\"postgresql\",\"changeRecord\":true,\"commands\":[]}").ConfigureAwait(false);
-            Check.True(!opened.Failed, opened.FailureMessage);
+        AgniDatabase database = await Groundwork.SharedDatabase.OpenAsync("postgresql", provider, "postgresql://u:p@localhost/db").ConfigureAwait(false);
 
-            (long Mode, string Result, string Ending)[] rows =
-            [
-                (0, "Ok", "commit"), (1, "RuleFailed", "rollback"), (2, "Missing", "rollback"),
-                (3, "DbFailed", "rollback"), (4, "None", "rollback"),
-                (5, "invalid", "rollback"), (6, "Err(Too many rows would change.", "rollback"),
-            ];
-            foreach (var row in rows)
-            {
-                provider.Events.Clear();
-                provider.Commands.Clear();
-                var pending = (Task<string>)compiled.Call("run", opened.Database, row.Mode)!;
-                string answer = await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
-                Check.Contains(row.Result, answer);
-                Check.Equal("open begin " + row.Ending + " close", string.Join(' ', provider.Events), "mode " + row.Mode);
-                Check.True(provider.Commands.Any(command => command.Transaction is not null
-                    && command.Text.Contains("v = 1", StringComparison.Ordinal)), "a change was made before leaving");
-            }
-        }
-        finally
+        (long Mode, string Result, string Ending)[] rows =
+        [
+            (0, "Ok", "commit"), (1, "RuleFailed", "rollback"), (2, "Missing", "rollback"),
+            (3, "DbFailed", "rollback"), (4, "None", "rollback"),
+            (5, "invalid", "rollback"), (6, "Err(Too many rows would change.", "rollback"),
+        ];
+        foreach (var row in rows)
         {
-            Environment.SetEnvironmentVariable("DATABASE_URL", before);
+            provider.Events.Clear();
+            provider.Commands.Clear();
+            var pending = (Task<string>)compiled.Call("run", database, row.Mode)!;
+            string answer = await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
+            Check.Contains(row.Result, answer);
+            Check.Equal("open begin " + row.Ending + " close", string.Join(' ', provider.Events), "mode " + row.Mode);
+            Check.True(provider.Commands.Any(command => command.Transaction is not null
+                && command.Text.Contains("v = 1", StringComparison.Ordinal)), "a change was made before leaving");
         }
     }
 }

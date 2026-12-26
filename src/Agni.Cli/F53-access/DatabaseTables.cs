@@ -19,6 +19,30 @@ internal static class DatabaseTables
         });
     }
 
+    public static async Task<IReadOnlySet<string>> ReachingFrameworkAsync(DbConnection connection, DatabaseEngine engine, CancellationToken stop)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        List<object?[]> rows = await RowsAsync(connection, engine switch
+        {
+            DatabaseEngine.Postgres => "select n.nspname::text, c.relname::text, 0, case when pg_table_is_visible(c.oid) then 1 else 0 end, pg_get_viewdef(c.oid) "
+                + "from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind in ('v', 'm') and n.nspname not in ('pg_catalog', 'information_schema') "
+                + $"union all select n.nspname::text, p.proname::text, 1, case when pg_function_is_visible(p.oid) then 1 else 0 end, {PostgresBody(connection)} "
+                + "from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname not in ('pg_catalog', 'information_schema')",
+            DatabaseEngine.SqlServer => "select schema_name(o.schema_id), o.name, case when o.type = 'V' then 0 else 1 end, case when schema_name(o.schema_id) in ('dbo', schema_name()) then 1 else 0 end, m.definition "
+                + "from sys.objects o join sys.sql_modules m on m.object_id = o.object_id where o.type in ('V', 'IF', 'TF', 'FN') "
+                + "union all select schema_name(s.schema_id), s.name, k.called, case when schema_name(s.schema_id) in ('dbo', schema_name()) then 1 else 0 end, s.base_object_name + case when k.called = 1 then '(' else '' end "
+                + "from sys.synonyms s cross join (values (0), (1)) k(called)",
+            _ => "select 'main', name, 0, 1, sql from sqlite_schema where type = 'view' or sql like 'create virtual %'",
+        }, null, stop).ConfigureAwait(false);
+        return SqlCommands.ReachingFramework(
+            [.. rows.Select(static row => new DatabaseDefinition(Text(row[0]), Text(row[1]), Number(row[2]) == 1, Number(row[3]) == 1, row[4] is null ? null : Text(row[4])))], engine);
+    }
+
+    private static string PostgresBody(DbConnection connection) =>
+        int.TryParse(connection.ServerVersion.Split('.')[0], NumberStyles.None, CultureInfo.InvariantCulture, out int version) && version < 14
+            ? "p.prosrc"
+            : "coalesce(pg_get_function_sqlbody(p.oid), p.prosrc)";
+
     private static OwnerDatabaseStructure Clear(OwnerDatabaseStructure read)
     {
         HashSet<string> twice = [.. read.Tables.GroupBy(static table => table.Name, StringComparer.OrdinalIgnoreCase)

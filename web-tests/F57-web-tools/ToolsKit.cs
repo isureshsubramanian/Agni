@@ -69,16 +69,13 @@ internal static class ToolsKit
 
     public static async Task<ServedPages> ServeAsync(LinesKit kit, string programPath, CancellationToken cancellationToken)
     {
-        DatabaseDriver.Use("sqlite", RealSqlite.Factory);
-        Environment.SetEnvironmentVariable("DATABASE_URL", "sqlite:" + kit.Database);
-        DatabaseOpening opening = await AgniDatabase.Open("sqlite", "{\"kind\":\"sqlite\",\"changeRecord\":true,\"commands\":[]}").ConfigureAwait(false);
-        Check.True(!opening.Failed, opening.FailureMessage);
+        AgniDatabase database = await Groundwork.SharedDatabase.OpenAsync("sqlite", RealSqlite.Factory, "sqlite:" + kit.Database).ConfigureAwait(false);
         Assembly program = Assembly.LoadFrom(programPath);
         Type entry = program.GetTypes().Single(static type => type.Name == "$web");
         var said = new StringWriter(CultureInfo.InvariantCulture);
         var log = new MemoryStream();
         var stop = new TaskCompletionSource();
-        Task serving = WebSite.ServeAsync(entry, opening.Database, null, Here, TextWriter.Synchronized(said), log, stop.Task, cancellationToken);
+        Task serving = WebSite.ServeAsync(entry, database, null, Here, TextWriter.Synchronized(said), log, stop.Task, cancellationToken);
         while (!said.ToString().Contains("Listening on ", StringComparison.Ordinal) && !serving.IsCompleted)
         {
             await Task.Delay(20, cancellationToken).ConfigureAwait(false);

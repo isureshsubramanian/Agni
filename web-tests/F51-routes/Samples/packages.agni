@@ -1,0 +1,148 @@
+// === shop.agni
+// A person.
+pub record Person {
+    id: Int
+    name: Text personal
+}
+
+// A choice with a personal field.
+pub choice Found {
+    Guest(name: Text personal, id: Int)
+    Nobody
+}
+
+// Keeps numbers.
+pub interface Shelf {
+    // Keeps a number.
+    fn keep(n: Int) -> Int
+}
+
+record Hidden: Shelf {
+    size: Int
+
+    fn keep(n: Int) -> Int {
+        return say(n)
+    }
+}
+
+// A box.
+pub record Box {
+    size: Int
+
+    // Opens the box.
+    pub fn open() -> Int {
+        return say(size)
+    }
+
+    // Looks at the box.
+    pub fn look() -> Int {
+        return size
+    }
+}
+
+// Makes a store.
+pub fn make() -> Shelf {
+    return Hidden(size: 1)
+}
+
+// Prints nothing.
+pub fn quiet(n: Int) -> Int {
+    return n
+}
+
+// Prints, but not itself.
+pub fn loud(n: Int) -> Int {
+    return say(n)
+}
+
+fn say(n: Int) -> Int {
+    print("{n}")
+    return n
+}
+
+// Finds a person.
+pub fn find() -> Person {
+    return Person(id: 1, name: "Ann")
+}
+
+// Finds a guest.
+pub fn guest() -> Found {
+    return Guest(name: "Bob", id: 2)
+}
+
+// Writes a person as text.
+pub fn written() -> Text {
+    return "{find()}"
+}
+// === other.agni
+use package "Shop"
+
+// Prints through another package.
+pub fn through(n: Int) -> Int {
+    return shop.loud(n)
+}
+// === main.agni
+use package "Shop"
+use package "other"
+
+fn helper(n: Int) -> Int {
+    return shop.loud(n)
+}
+
+// === people.agni
+// A person.
+pub record Person {
+    id: Int
+    name: Text personal
+    town: Text
+}
+
+// Makes a person.
+pub fn make() -> Person {
+    return Person(id: 1, name: "Ann", town: "Rome")
+}
+// === guests.agni
+// A person.
+pub record Person {
+    id: Int
+    name: Text
+    town: Text personal
+}
+
+// Makes a person.
+pub fn make() -> Person {
+    return Person(id: 2, name: "public", town: "Oslo")
+}
+// === personal.agni
+use package "Shop"
+use people
+use guests
+
+record Person {
+    id: Int
+    name: Text
+    town: Text
+}
+
+record Holder<T> {
+    item: T
+    note: Text personal
+}
+
+fn main() {
+    let own = Person(id: 3, name: "own", town: "Bonn")
+    print("{own} {[own]}")
+    print("{people.make()} {[people.make()]}")
+    print("{guests.make()} {[guests.make()]}")
+    print("{shop.find()} {[shop.find()]} {shop.written()}")
+    print("{shop.guest()} {[shop.guest()]}")
+    let held = Holder(item: own, note: "secret")
+    print("{held} {[held]}")
+}
+// === shown
+Person(id: 3, name: "own", town: "Bonn") [Person(id: 3, name: "own", town: "Bonn")]
+Person(id: 1, name: (personal), town: "Rome") [Person(id: 1, name: (personal), town: "Rome")]
+Person(id: 2, name: "public", town: (personal)) [Person(id: 2, name: "public", town: (personal))]
+Person(id: 1, name: (personal)) [Person(id: 1, name: (personal))] Person(id: 1, name: (personal))
+Guest(name: (personal), id: 2) [Guest(name: (personal), id: 2)]
+Holder(item: Person(id: 3, name: "own", town: "Bonn"), note: (personal)) [Holder(item: Person(id: 3, name: "own", town: "Bonn"), note: (personal))]

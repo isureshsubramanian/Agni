@@ -18,11 +18,14 @@ internal sealed class HealthAnswers
 
     public static readonly TimeSpan Patience = TimeSpan.FromSeconds(1);
 
+    public static readonly TimeSpan Kept = TimeSpan.FromSeconds(1);
+
     private readonly Lock _gate = new();
     private readonly Func<CancellationToken, Task<bool>>? _reach;
     private readonly IRequestLog _log;
     private readonly TimeProvider _clock;
     private Task<bool>? _asking;
+    private long _asked;
 
     public HealthAnswers(Func<CancellationToken, Task<bool>>? reach, IRequestLog log, TimeProvider clock)
     {
@@ -100,9 +103,10 @@ internal sealed class HealthAnswers
         Task<bool> asking;
         lock (_gate)
         {
-            if (_asking is null || _asking.IsCompleted)
+            if (_asking is null || _asking.IsCompleted && _clock.GetElapsedTime(_asked) >= Kept)
             {
                 Questions++;
+                _asked = _clock.GetTimestamp();
                 first = true;
                 _asking = AskOnceAsync(_reach);
             }

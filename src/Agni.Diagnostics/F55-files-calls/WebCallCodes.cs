@@ -20,7 +20,7 @@ public static class WebCallCodes
 
     public static readonly DiagnosticCodeInfo WebCallsNeedWeb = new(
         "AGNI3964", "Call to another site without [web]",
-        "Add a [web] part to agni.toml with the sites that are called, as in calls = \"https://rates.example.com\".");
+        "Add a [web] part to agni.toml with the sites that are called, as in calls = \"https://rates.example.com\". A library calls no other site: make the call in the program that uses the library.");
 
     public static readonly DiagnosticCodeInfo WebCallAddressNotWritten = new(
         "AGNI3965", "Address of a call not written in the call",

@@ -116,7 +116,7 @@ async fn main() {
 - Every answer carries `X-Content-Type-Options: nosniff`, so a browser never takes a plain text for a page.
 - A broken promise or check, a stop, or a .NET error is status 500 that shows only the request number; the reason is in the log under it. Time over (`with seconds:`) is 503. No answer shows inner text, file names or .NET names.
 - Nobody can sign in yet, so every route that is not `access public` answers 401.
-- `GET /health/live` answers 200 `ok` while the server runs. `GET /health/ready` answers 200 `ok` when the database answers a question within 1 second, and 503 `not ready` when it does not; a program without a database is ready while it runs. Both are plain text and need no login. Many askers at once share one question to the database. A good answer writes no log line; a question that fails writes one, however many asked it. A health request that carries a body is not answered here.
+- `GET /health/live` answers 200 `ok` while the server runs. `GET /health/ready` answers 200 `ok` when the database answers a question within 1 second, and 503 `not ready` when it does not; a program without a database is ready while it runs. Both are plain text and need no login. All askers share one question to the database, and its answer is kept for 1 second. A good answer writes no log line; a question that fails writes one, however many asked it. A health request that carries a body is not answered here.
 - A fixed word wins whatever the method: with `get "/items/new"` and `delete "/items/{id}"`, `DELETE /items/new` is 405 and lists the methods of `/items/new`. `OPTIONS` lists the methods of an address and gives no other site permission.
 - Each request writes one JSON line to the log (standard error). `agni run main.agni` starts the server and Ctrl+C stops it with exit code 0, and so does the stop signal SIGTERM on Mac and Linux; running requests get up to 30 seconds to end; `agni test` never starts it; `agni check` and `agni verify` treat `serve` as an effect.
 
@@ -131,7 +131,7 @@ fn save_order(order: Order) -> Int {
 }
 ```
 
-- A web server has no screen, so `print` in a function that a route reaches, also through the functions it calls, is refused and the message names `log` (`AGNI3897`). When Agni cannot follow a call, such as a call through a function value, it counts every function that may be called there as reached. `main`, tests and programs without routes keep `print`.
+- A web server has no screen, so `print` in a function that a route reaches, also through the functions it calls, is refused and the message names `log` (`AGNI3897`). When Agni cannot follow a call, such as a call through a function value, it counts every function that may be called there as reached. A function of an Agni package that prints is refused at the call to it. `main`, tests and programs without routes keep `print`.
 - `log` writes one JSON line to the log (standard error): `{"time": "...", "kind": "log", "message": "Order saved", "requestNumber": "...", "route": "POST /orders", "values": {"order": "9", "total": "12.5"}}`. Outside a request, such as in `main` before `serve`, the line has no request number and no route. It is an effect like `print`.
 - The first argument is a fixed text of 1 to 200 characters without inserted values or line breaks; each value after it has its own name, each name once (`AGNI3937`). A value is an `Int`, `Float`, `Bool`, `Byte`, `Text`, `Date`, `Moment`, a range type or a choice without fields; a `Secret`, `Email`, record, list or `T?` is refused (`AGNI3899`). Each value is written as text, cut after 256 characters, with line breaks and other control characters made spaces.
 - Only a program with `[web]` has `log`; elsewhere the message names `print` (`AGNI3898`). A function, parameter or value of your own named `log` keeps the name.
@@ -174,8 +174,8 @@ async fn my_orders(db: Database) -> Result<List<Order>, DbError> {
 - Each table has exactly one line in the whole program (`AGNI3865`). A table that a route reaches without a line is refused, and the message shows both lines to choose from (`AGNI3867`). Lines stand only in a program with `[web]` (`AGNI3864`). `shared`, `also`, `through`, `read` and `change` stay free as names.
 - The person asking is handed in by the framework with each request, never taken from what the visitor sends. If nobody signed in asks, a command that needs `$owner` stops the request before it is sent. A list value for `in ($1)` is not checked for routes yet (`AGNI3872`).
 - A `shared` line lets every caller reach every row, so a person approves each new one, like a public route (`AGNI3981`). An `owned` line made `shared` is a new shared line. Other changes of an `owned` line need no approval, and a removed `shared` line needs none either.
-- Tables whose name starts with `agni_`, such as `agni_sessions`, belong to the framework. In a program with routes no command reads or changes them, also not from `main` or a test (`AGNI3980`). A fixed text in a command that names one is refused too; pass such a text as a value, `$1`.
-- `agni contracts` lists the lines and what they mean.
+- Tables whose name starts with `agni_`, such as `agni_sessions`, belong to the framework. In a program with routes no command reads or changes them, also not from `main` or a test (`AGNI3980`). A fixed text in a command that names one is refused too; pass such a text as a value, `$1`. `agni database check` also refuses a view or a function of the database that reads such a table, and in PostgreSQL functions that run SQL from a text, such as `query_to_xml`, and `pg_stats` are refused. On SQL Server the check also refuses a view or function whose text its account may not read; a person allows that once with `grant view definition to agni_app`.
+- `agni contracts` lists the lines and what they mean, and the `static` lines too.
 
 ## Give a list one page at a time
 
@@ -335,7 +335,7 @@ calls = "https://rates.example.com, https://mail.example.com"
 - **The address** is written right in the call as `web"https://..."`. The site is written out, in small
   letters, with no user name, number address, final dot, `#` or `%`; it must be in `calls`, or the
   build says which line to write (`AGNI3963`). A port other than 443 is part of the site. Without
-  `[web]` the build says what to add (`AGNI3964`). An address kept in a variable or a checked
+  `[web]` the build says what to add (`AGNI3964`); a library makes no web calls. An address kept in a variable or a checked
   `WebAddress` is refused (`AGNI3965`), so a visitor never chooses where the server calls.
 - **Values** `{...}` stand only in a piece of the path or a query value, and are encoded: `/`, `?`,
   `#`, `&`, `%`, spaces, line breaks and other alphabets reach the other site as data. A Secret is
@@ -426,7 +426,9 @@ fn send_photo(name: FilePath) -> Download {
   given by name, with the parameter's type, and `?name={name}` values may be left out when the
   parameter is `T?` (`AGNI4001`). A link to a function without a route line does not compile
   (`AGNI4000`). Values are encoded, so `/ ? # &` and spaces stay data; a value that makes a piece
-  empty, `.` or `..` stops the program. A changed address changes every link. `link "/app/thanks.html"`
+  empty, `.` or `..` stops the program. This server answers 400 to an address with an encoded `/`, `\`,
+  `%` or control character in its path, so give free text as a `?name={name}` value and use an `Int` or a
+  checked value in the path. A changed address changes every link. `link "/app/thanks.html"`
   is the address of a file that a static line serves; a missing file does not compile (`AGNI4002`).
   `link` is a word only there and stays free as a name.
 - **Redirects:** `Redirect(to: link ...)` answers 303 with `Location` inside the site, and takes

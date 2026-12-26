@@ -233,12 +233,22 @@ internal static class WebCallTests
             ("get route reads", "async fn look() -> Result<Rate, CallError> {\n    return await web_get(web\"https://rates.example.com/a\")\n}\n\n" + Intent + "get \"/hello\" access public\npub async fn hello() -> Text {\n    let n = await look()\n    return \"hi\"\n}\n", true, "", ""),
             ("in parallel", "async fn f() -> Int {\n    let (a, b) = await parallel { web_get(web\"https://rates.example.com/a\"), web_get(web\"https://rates.example.com/b\") }\n    return 1\n}\n", true, "AGNI3970", "step of its own"),
             ("in a pattern", "fn f(t: Text) -> Int {\n    match t {\n        web\"https://rates.example.com/a\" => return 1\n        _ => return 2\n    }\n}\n", true, "AGNI3971", "is a value"),
+            ("not closed", "fn f() -> Text {\n    let at = web\"https://rates.example.com/a\n    return \"x\"\n}\n", true, "AGNI1003", "no closing double quote"),
+            ("not closed after a value", "fn f(n: Int) -> Text {\n    let at = web\"https://rates.example.com/{n}/a\n    return \"x\"\n}\n", true, "AGNI1003", "no closing double quote"),
+            ("value not closed", "fn f(n: Int) -> Text {\n    let at = web\"https://rates.example.com/{n\n    return \"x\"\n}\n", true, "AGNI1006", "inside a value"),
             ("own CallError", "choice CallError {\n    Mine\n}\n\nasync fn f() -> Int {\n    let r = await web_get(web\"https://rates.example.com/a\")\n    return 1\n}\n", true, "AGNI3972", "Rename your type"),
         })
         {
             string[] errors = await WebCallKit.ErrorsAsync(Head + body, WebCallKit.Calls, web, cancellationToken).ConfigureAwait(false);
             Expect(name, code, said, errors);
+            Check.True(errors.Length <= 1 || !name.Contains("closed", StringComparison.Ordinal), name + ": only the real fault\n" + string.Join("\n", errors));
         }
+
+        Agni.Semantics.CheckedFile library = await Agni.Emit.ForeignCheck.CheckAsync(Agni.Syntax.Parser.Parse(new Agni.Diagnostics.SourceFile("lib.agni", Head + "async fn f() -> Result<Nothing, CallError> {\n    return await web_delete(web\"https://rates.example.com/a\")\n}\n")),
+            Agni.Cli.ProjectFileReader.Read("agni.toml", "kind = \"library\"").Project!.Target, WebCallKit.Root, cancellationToken).ConfigureAwait(false);
+        string advice = library.AllDiagnostics.Single(static d => d.Code == "AGNI3964").Message;
+        Check.Contains("A library calls no other site", advice);
+        Check.DoesNotContain("[web]\n", advice);
     }
 
     [Test]

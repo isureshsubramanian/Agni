@@ -202,6 +202,9 @@ internal sealed partial class FileChecker
         return BuiltInTypes.ResultOf(answer, BuiltInTypes.CallError);
     }
 
+    private bool IsUnclosed(SyntaxToken address) => _tree.Diagnostics.Any(problem => problem.Severity == Severity.Error
+        && problem.Location.Span.Start <= address.Span.Start && address.Span.Start < problem.Location.Span.End);
+
     private void CheckWebCallRules()
     {
         foreach (SyntaxNode node in _tree.Root.DescendantNodesAndSelf())
@@ -211,7 +214,7 @@ internal sealed partial class FileChecker
                 continue;
             }
 
-            foreach (SyntaxToken token in node.ChildTokens().Where(static t => t.Token.IsWebAddress))
+            foreach (SyntaxToken token in node.ChildTokens().Where(token => token.Token.IsWebAddress && !IsUnclosed(token)))
             {
                 Report(
                     WebCallCodes.WebAddressMisplaced,

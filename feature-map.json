@@ -81,6 +81,7 @@
     "src/Agni.Web/F55-files-routes": ["F55-files-routes"],
     "src/Agni.Lock/F55-files-routes": ["F55-files-routes"],
     "src/Agni.Cli/F55-files-routes": ["F55-files-routes"],
+    "src/Agni.SpecQuality/F55-files-routes": ["F55-files-routes"],
     "src/Agni.Diagnostics/F57-web-tools": ["F57-web-tools"],
     "src/Agni.Semantics/F57-web-tools": ["F57-web-tools"],
     "src/Agni.Core/F57-web-tools": ["F57-web-tools"],

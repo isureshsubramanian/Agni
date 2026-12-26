@@ -96,6 +96,7 @@ public static class SheetBuilder
             JsonNames = JsonNameSheet.Collect(checkedFile, program),
             DatabaseCommands = checkedFile is null ? [] : DatabaseSheet.Commands(checkedFile),
             TableLines = TableLineSheet.Lines(checkedFile),
+            StaticLines = StaticLineSheet.Lines(checkedFile),
         };
     }
 

@@ -54,6 +54,9 @@ internal static class DatabaseCheckCommand
                         }
                         else
                         {
+                            IReadOnlySet<string> hidden = program.Files.Values.Any(static file => file.Routes.Count > 0)
+                                ? await DatabaseTables.ReachingFrameworkAsync(connection, database.Engine, stop).ConfigureAwait(false)
+                                : new HashSet<string>();
                             foreach (CheckedFile file in ProgramCommands.InFileOrder(program))
                             {
                                 foreach (DatabaseCommandUse use in file.DatabaseCommands)
@@ -64,6 +67,15 @@ internal static class DatabaseCheckCommand
                                         var diagnostic = new Diagnostic(DiagnosticCodes.DatabaseCommandMismatch.Code, Severity.Error, problem,
                                             new SourceLocation(file.Tree.File, use.Span));
                                         problems.Add(new CommandProblem(diagnostic, use.Written));
+                                    }
+                                    else if (hidden.Count > 0 && SqlCommands.NameIn(use.Written, database.Engine, hidden) is { } behind)
+                                    {
+                                        problems.Add(new CommandProblem(new Diagnostic(RouteRuleCodes.FrameworkTableUsed.Code, Severity.Error,
+                                            $"{behind} reaches a table whose name starts with agni_. Such tables belong to the framework, which keeps logins, sessions and the record of changes there. "
+                                            + $"A command of a program with routes never reaches them, also not through {behind}. Read your own tables instead."
+                                            + (database.Engine == DatabaseEngine.SqlServer
+                                                ? " Agni says this too when the account of the check may not read how it is made: then a person gives that once with grant view definition to the account." : string.Empty),
+                                            new SourceLocation(file.Tree.File, use.Span)), use.Written));
                                     }
                                 }
                             }

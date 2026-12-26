@@ -62,6 +62,9 @@ internal static partial class RealSqlite
             ? Directory.GetDirectories(folder).OrderByDescending(static path => Version.TryParse(Path.GetFileName(path).Split('-')[0], out Version? version) ? version : new Version(0, 0))
             : [];
 
+    public static void ReleaseFiles() =>
+        Factory.GetType().Assembly.GetType("Microsoft.Data.Sqlite.SqliteConnection", throwOnError: true)!.GetMethod("ClearAllPools", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null);
+
     public static async Task RunAsync(string file, CancellationToken cancellationToken, params string[] statements)
     {
         await using DbConnection connection = Factory.CreateConnection()!;
