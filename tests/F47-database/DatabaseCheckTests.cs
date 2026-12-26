@@ -9,6 +9,7 @@ using Agni.Cli;
 using Agni.Runtime;
 using Agni.Semantics;
 using Agni.TestRunner;
+using Agni.Tests.DatabaseGroup;
 using Agni.Tests.Tooling;
 
 namespace Agni.Tests.Database;
@@ -81,6 +82,22 @@ internal static class DatabaseCheckTests
 
             Check.True(!factory.Statements.Contains(row.Sql), "Never execute the original change.");
         }
+
+        (string Sql, int Code, bool Accepted, int Looks)[] reads =
+        [
+            ("select id from item where id = @p1", 0, true, 1),
+            ("select id from item limit @p1", 20, true, 2),
+            ("select id from item where nothing = @p1", 1, false, 1),
+        ];
+        foreach (var read in reads)
+        {
+            var factory = new MetadataFactory { RefusesEmptyValues = read.Code };
+            await using DbConnection connection = factory.CreateConnection();
+            (DatabaseShape? shape, DatabaseFailure? failure) = await DatabaseStructure.Describe(connection, "sqlite", read.Sql, false, 1, alreadyChecked: false, stop).ConfigureAwait(false);
+            Check.Equal(read.Accepted, failure is null);
+            Check.Equal(read.Accepted ? 1 : 0, shape?.Columns.Count ?? 0);
+            Check.Equal(read.Looks, factory.Statements.Count(text => text == read.Sql));
+        }
     }
 
     [Test]
@@ -119,6 +136,8 @@ internal static class DatabaseCheckTests
     {
         public List<string> Statements { get; } = [];
 
+        public int RefusesEmptyValues { get; init; }
+
         public override DbConnection CreateConnection() => new MetadataConnection(this);
     }
 
@@ -147,8 +166,8 @@ internal static class DatabaseCheckTests
         public override UpdateRowSource UpdatedRowSource { get; set; }
         protected override DbConnection? DbConnection { get; set; } = connection;
         protected override DbTransaction? DbTransaction { get; set; }
-        protected override DbParameterCollection DbParameterCollection => throw new NotSupportedException();
-        protected override DbParameter CreateDbParameter() => throw new NotSupportedException();
+        protected override DbParameterCollection DbParameterCollection { get; } = new PretendDatabase.Parameters();
+        protected override DbParameter CreateDbParameter() => new PretendDatabase.Parameter();
         public override void Cancel() { }
         public override void Prepare() => throw new NotSupportedException();
         public override int ExecuteNonQuery() => throw new NotSupportedException();
@@ -170,6 +189,11 @@ internal static class DatabaseCheckTests
             factory.Statements.Add(CommandText);
             Check.True(CommandText.StartsWith("select ", StringComparison.Ordinal), "Only a select may be described by SQLite.");
             Check.Equal(CommandBehavior.SchemaOnly, behavior);
+            if (factory.RefusesEmptyValues > 0 && Parameters.Cast<DbParameter>().Any(static value => value.Value is DBNull))
+            {
+                throw new PretendDatabase.Failure("refused", factory.RefusesEmptyValues);
+            }
+
             return new MetadataReader();
         }
     }
