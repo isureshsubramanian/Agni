@@ -87,6 +87,8 @@ internal static class DatabaseCheckTests
         [
             ("select id from item where id = @p1", 0, true, 1),
             ("select id from item limit @p1", 20, true, 2),
+            ("select id from item where id in (select id from item LIMIT (@p1) + 1)", 20, true, 2),
+            ("select id from item where 'limit' = @p1", 20, false, 2),
             ("select id from item where nothing = @p1", 1, false, 1),
         ];
         foreach (var read in reads)
@@ -189,7 +191,7 @@ internal static class DatabaseCheckTests
             factory.Statements.Add(CommandText);
             Check.True(CommandText.StartsWith("select ", StringComparison.Ordinal), "Only a select may be described by SQLite.");
             Check.Equal(CommandBehavior.SchemaOnly, behavior);
-            if (factory.RefusesEmptyValues > 0 && Parameters.Cast<DbParameter>().Any(static value => value.Value is DBNull))
+            if (factory.RefusesEmptyValues > 0 && Parameters.Cast<DbParameter>().Any(static value => value.Value is not 1L))
             {
                 throw new PretendDatabase.Failure("refused", factory.RefusesEmptyValues);
             }

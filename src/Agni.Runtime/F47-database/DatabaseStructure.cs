@@ -197,9 +197,10 @@ public static partial class DatabaseStructure
             }
             catch (DbException exception) when (values > 0 && DatabaseErrors.Code(exception, "SqliteErrorCode") == LiteNeedsNumber)
             {
+                HashSet<string> numbers = LiteLimitValues(look.CommandText);
                 foreach (DbParameter value in look.Parameters)
                 {
-                    value.Value = 0L;
+                    value.Value = numbers.Contains(value.ParameterName) ? 1L : DBNull.Value;
                 }
 
                 found = await LiteColumns(look, stop).ConfigureAwait(false);
@@ -220,6 +221,35 @@ public static partial class DatabaseStructure
     {
         await using DbDataReader reader = await look.ExecuteReaderAsync(CommandBehavior.SchemaOnly, stop).ConfigureAwait(false);
         return await reader.GetColumnSchemaAsync(stop).ConfigureAwait(false);
+    }
+
+    private static HashSet<string> LiteLimitValues(string sql)
+    {
+        HashSet<string> names = new(StringComparer.Ordinal);
+        int depth = 0;
+        int? limit = null;
+        foreach (Match token in Tokens(sql, "sqlite"))
+        {
+            if (token.Value == "(")
+            {
+                depth++;
+            }
+            else if (token.Value == ")")
+            {
+                depth--;
+                limit = depth < limit ? null : limit;
+            }
+            else if (token.Value.Equals("limit", StringComparison.OrdinalIgnoreCase))
+            {
+                limit ??= depth;
+            }
+            else if (limit is not null && token.Index > 0 && sql[token.Index - 1] == '@')
+            {
+                names.Add($"@{token.Value}");
+            }
+        }
+
+        return names;
     }
 
     private static bool IsSqliteCommand(string sent, bool isChange)
