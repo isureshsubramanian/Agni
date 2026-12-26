@@ -575,7 +575,7 @@ internal sealed partial class MetadataEmitter
         _metadata.AddCustomAttribute(EntityHandle.AssemblyDefinition, constructor, _metadata.GetOrAddBlob(value));
     }
 
-    private EntityHandle AgniDataMarker(string marker)
+    private EntityHandle AgniDataMarker()
     {
         if (!_runtimeAccess)
         {
@@ -583,7 +583,7 @@ internal sealed partial class MetadataEmitter
             AddRuntimeAccess();
         }
 
-        return RuntimeOwnType("Agni.Runtime", marker);
+        return RuntimeOwnType("Agni.Runtime", "IAgniData");
     }
 
     private LibraryIdentity RuntimeLibrary() =>

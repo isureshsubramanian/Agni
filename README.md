@@ -259,13 +259,6 @@ To use a NuGet package, add it to the project and declare it in your file:
 agni add Humanizer
 ```
 
-`agni add` shows the package and everything it brings along, and a person types yes to approve
-them. The approvals are kept in `agni.packages.json`; commit it with your project. If you already
-have a project with packages, run `agni add <package> --version <its version>` once for one of them.
-Agni refuses packages that are not approved, that changed, or that have a serious known security
-hole, and it never runs code a package brings for the build. The driver versions named in the
-[database guide](skills/agni/DATABASE.md) need no approval.
-
 ```agni
 use package "Humanizer"
 
@@ -530,8 +523,7 @@ Small challenges that show what Agni can do. Each takes a few minutes.
 ## When something goes wrong
 
 Every message has a code such as `AGNI2005`, the place in the file, and a suggested fix.
-[`skills/agni/ERRORS.md`](skills/agni/ERRORS.md) lists the codes with what to do about them, and
-[`skills/agni/WEB-ERRORS.md`](skills/agni/WEB-ERRORS.md) those of web programs,
+[`skills/agni/ERRORS.md`](skills/agni/ERRORS.md) lists every code with what to do about it,
 and `agni explain` shows what Agni knew when it judged a line. Add `--json` to most commands
 for output a tool can read.
 

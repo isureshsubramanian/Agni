@@ -53,23 +53,17 @@ public static partial class CoreLowering
 
         functions.AddRange(InterfacePromiseHelpers(file, lifted));
         functions.AddRange(InterfaceRangeValidators(file, lifted));
-        List<CoreRoute> routes = LowerRoutes(file, names, lifted);
-        CoreProgram lowered = BuiltInRules.AddTo(WithData(file, functions, tests, lifted, names, allTypes, cancellationToken) with
+        return WithData(file, functions, tests, lifted, names, allTypes, cancellationToken) with
         {
             RangeTypes = [.. file.RangeTypes.Select(range => FunctionLowerer.DescribeRange(range, names))],
             Lemmas = lemmas,
             Database = file.DatabaseSettings,
-            Routes = Numbered(routes),
-            StaticFiles = StaticLinesOf(file, names),
-            Accounts = AccountsOf([file], names),
-            Serves = file.Serve is not null,
             Interfaces = DescribeInterfaces(file, names),
             ProvidedInterfaces = ProvidedInterfaces(file, names),
             InterfaceContracts = InterfaceContracts([file], names),
             InterfaceProviders = InterfaceProviders([file], names),
             InterfaceImplementations = InterfaceImplementations(file, names),
-        });
-        return lowered with { Handlers = [.. lowered.Routes.Select(static route => route.Function)] };
+        };
     }
 
 }

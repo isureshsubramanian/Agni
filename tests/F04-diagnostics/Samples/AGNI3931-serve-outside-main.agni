@@ -1,8 +1,0 @@
-// Starts the shop.
-pub async fn start() {
-    await serve()
-}
-
-async fn main() {
-    await start()
-}

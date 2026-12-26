@@ -37,7 +37,6 @@ internal static class LibraryProvided
             .ToLookup(static i => Simple(i.Name), StringComparer.Ordinal);
         var publicRecords = program.DataTypes.Where(static t => t.IsPublic && !t.IsChoice && !IsImported(t.Name))
             .ToLookup(static t => Simple(t.Name), StringComparer.Ordinal);
-        FunctionReach reach = FunctionReach.Of(program);
         var recordProofs = new Dictionary<string, List<LibraryFunction>>(StringComparer.Ordinal);
 
         LibraryInterface[] interfaces = [.. contract.Interfaces.Select(iface => iface with
@@ -74,15 +73,12 @@ internal static class LibraryProvided
                         }
 
                         LibraryFunction proof = WithVerdicts(member, p => ForProvider(provider.Value, p));
-                        proofs.Add(proof with { Name = iface.Name + "." + name, Promises = [.. proof.Promises.Where(static p => p.Kind == "ensures")], Labels = reach.LabelsOf(provider.Value) });
+                        proofs.Add(proof with { Name = iface.Name + "." + name, Promises = [.. proof.Promises.Where(static p => p.Kind == "ensures")] });
                     }
                 }
 
                 return WithVerdicts(member, promise => providers.Length == 0
-                    ? Verdict.Guarded : providers.Min(p => ForProvider(p.Value, promise))) with
-                {
-                    Labels = providers.Aggregate(FunctionLabels.None, (labels, provider) => labels | reach.LabelsOf(provider.Value)),
-                };
+                    ? Verdict.Guarded : providers.Min(p => ForProvider(p.Value, promise)));
             })],
         })];
 
@@ -90,23 +86,10 @@ internal static class LibraryProvided
         {
             Interfaces = interfaces,
             Types = [.. contract.Types.Select(t => recordProofs.TryGetValue(t.Name, out var proofs) ? t with { Provides = proofs } : t)],
-            Prints = Prints(program, reach),
             ExternalInterfaces = [.. program.ProvidedInterfaces.Where(static provider => !IsImported(provider.Key))
                 .SelectMany(static provider => provider.Value).Where(IsImported)
                 .Select(PackageContractModule.WithoutMark).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
         };
-    }
-
-    private static string[] Prints(CoreProgram program, FunctionReach reach)
-    {
-        HashSet<string> providers = [.. program.InterfaceImplementations.Values];
-        IEnumerable<string> functions = program.Functions
-            .Where(function => (function.IsPublic || providers.Contains(function.Name)) && function.Library is null && !function.IsPromise && !function.IsLemma && reach.Prints(function.Name))
-            .Select(program.NameInFile);
-        IEnumerable<string> members = program.InterfaceImplementations
-            .Where(pair => reach.Prints(pair.Value))
-            .Select(pair => (IsImported(pair.Key.Interface) ? PackageContractModule.WithoutMark(pair.Key.Interface) : Simple(pair.Key.Interface)) + "." + pair.Key.Member);
-        return [.. functions.Concat(members).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
 
     private static LibraryFunction WithVerdicts(LibraryFunction member, Func<LibraryPromise, Verdict> verdict)

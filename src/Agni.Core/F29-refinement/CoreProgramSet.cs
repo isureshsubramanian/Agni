@@ -53,14 +53,14 @@ internal sealed class CoreNames(CheckedProgram? program, IReadOnlySet<AgniType>?
 
     public string Interface(InterfaceSymbol iface) => Qualify(iface, iface.Name);
 
-    public string Data(DataTypeSymbol data) => CoreBuiltInData.WebTestName(data.Type) ?? Qualify(data.Definition, data.Name);
+    public string Data(DataTypeSymbol data) => Qualify(data.Definition, data.Name);
 
     public MemberFunction? MemberOf(FunctionSymbol function) =>
         FileOf(function)?.DataTypes.SelectMany(data => data.Members).FirstOrDefault(member => ReferenceEquals(member.Function, function));
 
     public string Member(MemberFunction member) => Qualify(member.Owner.Definition, member.QualifiedName);
 
-    public string? Range(AgniType type) => type.Range is { } range ? Qualify(range, range.Name) : BuiltInRules.NameOf(type);
+    public string? Range(AgniType type) => type.Range is { } range ? Qualify(range, range.Name) : null;
 
     public string Rule(RangeTypeSymbol range) => Qualify(range, range.Helper);
 
@@ -94,7 +94,7 @@ internal sealed class CoreNames(CheckedProgram? program, IReadOnlySet<AgniType>?
         TypeKind.IntType => CoreType.IntType,
         TypeKind.FloatType => CoreType.FloatType,
         TypeKind.Bool => CoreType.Bool,
-        TypeKind.Text or TypeKind.Secret or TypeKind.CheckedText => CoreType.Text,
+        TypeKind.Text => CoreType.Text,
         TypeKind.Byte => CoreType.Byte,
         TypeKind.Interface => CoreType.Interface(type.Interface is { } iface ? Interface(iface) : type.Name),
         TypeKind.Record => DeclaredDataType(type, CoreTypeKind.Record),
@@ -175,8 +175,6 @@ public static partial class CoreLowering
         var libraryInterfaces = new Dictionary<(string Interface, string Member), CoreLibraryFunction>();
         var implementations = new Dictionary<(string Record, string Interface, string Member), string>();
         var ranges = new List<CoreRangeType>();
-        var routes = new List<CoreRoute>();
-        var statics = new List<CoreStaticLine>();
         var sources = new Dictionary<string, SourceFile>(StringComparer.Ordinal);
         var owners = new Dictionary<string, string>(StringComparer.Ordinal);
         var refinements = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -226,8 +224,6 @@ public static partial class CoreLowering
                             {
                                 ClrMember = imported.ClrMember,
                                 ThroughInterface = imported.ThroughInterface,
-                                Labels = imported.Labels,
-                                Prints = contract.Prints.Contains(function.Name[(module.Length + 1)..]),
                                 UnprovedInterfaceEnsures = [.. function.InheritedPromises
                                     .Where(p => p.Kind == CorePromiseKind.Ensures && !imported.ProvedEnsures.Contains(p.Text, StringComparer.Ordinal))
                                     .Select(static p => p.Text)],
@@ -276,8 +272,6 @@ public static partial class CoreLowering
                     libraryInterfaces[member] = new CoreLibraryFunction(package.Package, package.Version, string.Empty, owner, key,
                         [.. kept.Where(static p => p.Kind == CorePromiseKind.Ensures).Select(static p => p.Text)])
                     {
-                        Labels = InterfaceLabels(program, package, key),
-                        Prints = program.Contracts.Values.Any(other => other.PrintsIn(package.Alias, key)),
                         UnprovedInterfaceEnsures = [.. contract.Where(p => p.Kind == CorePromiseKind.Ensures && !assumable.Contains(p.Text)).Select(static p => p.Text)],
                     };
                 }
@@ -291,12 +285,6 @@ public static partial class CoreLowering
             }
 
             ranges.AddRange(lowered.RangeTypes.Select(range => range with { Span = relocate.At(range.Span) }));
-            if (!position.IsPackage && !ProofCode.IsProofFile(file.Tree.File.Path))
-            {
-                routes.AddRange(lowered.Routes.Select(route => route with { Span = relocate.At(route.Span) }));
-                statics.AddRange(lowered.StaticFiles.Select(line => line with { Span = relocate.At(line.Span) }));
-            }
-
             if (file.Main is { } entry && !ProofCode.IsProofFile(file.Tree.File.Path))
             {
                 main = names.Function(entry);
@@ -308,7 +296,7 @@ public static partial class CoreLowering
             DataTypes = [.. types.Values],
             LibraryTypes = program.Contracts.SelectMany(module => module.Value.Types.Select(type => (Name: module.Key + "." + type.Key, type.Value)))
                 .ToDictionary(static type => type.Name, static type => type.Value, StringComparer.Ordinal),
-            RangeTypes = [.. ranges.DistinctBy(static range => range.Name, StringComparer.Ordinal)],
+            RangeTypes = ranges,
             Database = program.Files.Values.Select(static file => file.DatabaseSettings).FirstOrDefault(static settings => settings is not null),
             InterfaceImplementations = implementations,
             InterfaceContracts = contracts,
@@ -318,11 +306,6 @@ public static partial class CoreLowering
             ProvidedInterfaces = program.Files.Values.SelectMany(file => ProvidedInterfaces(file, names))
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
             Lemmas = lemmas,
-            Routes = Numbered(routes),
-            StaticFiles = statics,
-            Accounts = AccountsOf(program.Files.Values.Where(file => !ProofCode.IsProofFile(file.Tree.File.Path)), names),
-            Serves = program.Files.Values.Any(static file => file.Serve is not null),
-            Handlers = [.. routes.Select(static route => route.Function)],
             Modules = new CoreProgramSet(sources, owners, main, positions, refinements),
         };
     }

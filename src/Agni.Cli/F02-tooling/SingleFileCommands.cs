@@ -22,7 +22,7 @@ internal static class SingleFileCommands
 
     public static StringComparison ExtensionComparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
-    public static bool IsBuilt(string name) => name is "database" or "check" or "build" or "run" or "fmt" or "test" or "contracts" or "spec" or "audit" or "verify" or "edit" or "explain" or "doc" or "assist" or WebCommand.Name;
+    public static bool IsBuilt(string name) => name is "database" or "check" or "build" or "run" or "fmt" or "test" or "contracts" or "spec" or "audit" or "verify" or "edit" or "explain" or "doc" or "assist";
 
     public static string? Detail(string name) => name switch
     {
@@ -38,11 +38,10 @@ internal static class SingleFileCommands
         "audit" => AuditCommand.Detail,
         "verify" => VerifyCommand.Detail,
         "edit" => EditCommand.Detail,
-        "explain" => ExplainCommand.HelpDetail,
+        "explain" => ExplainCommand.Detail,
         "doc" => DocCommand.Detail,
         "assist" => AssistCommand.Detail,
         NewCommand.Name => NewCommand.Detail,
-        WebCommand.Name => WebCommand.Detail,
         _ => null,
     };
 
@@ -117,17 +116,6 @@ internal static class SingleFileCommands
             }
 
             fileOperands = [fileOperands[1]];
-        }
-
-        if (command.Name == WebCommand.Name)
-        {
-            if (WebCommand.FileOperand(input) is not { } webFile)
-            {
-                return await AgniCommandLine.ReportUsageAsync([WebCommand.UsageProblem(input) ?? WebCommand.Usage],
-                    input.Json, output, error, cancellationToken).ConfigureAwait(false);
-            }
-
-            fileOperands = [webFile];
         }
 
         if (!IsBuilt(command.Name) || fileOperands.Count == 0)
@@ -238,7 +226,7 @@ internal static class SingleFileCommands
 
         if (project is not null)
         {
-            ProjectTarget.UseProject(project.File, project.FullPath, project.ShownPath, project.Text, project.DatabaseSettings, checkUnusedPackages: command.Name == "build");
+            ProjectTarget.UseProject(project.File, project.FullPath, project.ShownPath, project.Text, project.DatabaseSettings);
         }
 
         if (command.Name == "build" && LibraryBuild.UsageProblem(input, project is null ? null : ProjectTarget.Project) is { } libraryProblem)
@@ -281,14 +269,6 @@ internal static class SingleFileCommands
         }
         catch (PackageProblemsException refused)
         {
-            if (ProjectTarget.Project is { } usedProject)
-            {
-                foreach (string notice in usedProject.SafetyNotices)
-                {
-                    await error.WriteLineAsync(notice.AsMemory(), cancellationToken).ConfigureAwait(false);
-                }
-            }
-
             return await ReportInputProblemsAsync(project?.FullPath ?? path, refused.Problems, msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
     }
@@ -316,35 +296,9 @@ internal static class SingleFileCommands
         {
             return await ReportInputProblemsAsync(path, ["The input file is not valid UTF-8."], msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
-        if (command.Name == WebCommand.Name && WebAccountsCommand.IsAction(input.Operands[0]))
-        {
-            return await WebAccountsCommand.RunAsync(input.Operands[0], source, input.Options.GetValueOrDefault(WebAccountsCommand.EmailOption), output, error, cancellationToken).ConfigureAwait(false);
-        }
-
         if (command.Name == "database")
         {
             return await DatabaseCheckCommand.RunAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false);
-        }
-
-        if (command.Name == WebCommand.Name)
-        {
-            return await WebCommand.RunAsync(source, input, output, error, cancellationToken).ConfigureAwait(false);
-        }
-
-        TargetProfile profile = ProjectTarget.Current;
-        if (profile.IsWeb && command.Name is "build" or "run" or "test" or "check")
-        {
-            string dotnetRoot = CompileRoot();
-            Outcome<IReadOnlyList<string>> web = await WebLibraries.ReferencesAsync(profile, dotnetRoot, cancellationToken).ConfigureAwait(false);
-            if (!web.Succeeded)
-            {
-                return await ReportInputProblemsAsync(path, web.Problems, msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
-            }
-
-            if (command.Name is "run" or "test" && await WebRuntime.MissingAsync(profile, dotnetRoot, cancellationToken).ConfigureAwait(false) is { } missing)
-            {
-                return await ReportInputProblemsAsync(path, [missing], msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
-            }
         }
 
         CheckedProgram? program = null;
@@ -357,14 +311,6 @@ internal static class SingleFileCommands
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 return await ReportInputProblemsAsync(path, [exception.Message], msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
-            }
-        }
-
-        if (ProjectTarget.Project is { } usedProject)
-        {
-            foreach (string notice in usedProject.SafetyNotices)
-            {
-                await error.WriteLineAsync(notice.AsMemory(), cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -466,11 +412,6 @@ internal static class SingleFileCommands
             diagnostics = [.. diagnostics, .. await ProgramCommands.LockAsync(checkedProgram, program, null, cancellationToken, includeWarnings: true).ConfigureAwait(false)];
         }
 
-        bool othersPassed = !HasErrors(diagnostics, problems);
-        Diagnostic[] found = diagnostics;
-        IReadOnlyList<Diagnostic> routes = await PublicRouteCheck.UnapprovedAsync(checkedProgram, cancellationToken).ConfigureAwait(false);
-        diagnostics = [.. found, .. routes.Where(d => !found.Any(r => r.Code == d.Code && r.Message == d.Message))];
-
         if (reportPath is not null)
         {
             List<SarifEntry> entries = [.. diagnostics.Select(SarifEntry.FromDiagnostic)];
@@ -485,7 +426,7 @@ internal static class SingleFileCommands
         bool failed = HasErrors(diagnostics, problems);
         int code = failed ? ExitCodes.Failures : ExitCodes.Success;
         (string Counts, bool Broken)? proofs = null;
-        if (othersPassed)
+        if (!failed)
         {
             Agni.Cache.FolderCertificateStore? store = ProofCache.Open(input, source.Path);
             try
@@ -561,8 +502,7 @@ internal static class SingleFileCommands
         {
             string shownFolder = FileProblem.Shown(folder);
             result = await CompileAsync(source, modules, folder, allowLibrary: true, store, input.Options.GetValueOrDefault("--assembly-name"), cancellationToken,
-                waiting: () => error.WriteLine($"Waiting for another agni build that is writing {shownFolder} to finish."),
-                writeSidecar: PackageBillOfMaterials.WriteForBuildAsync).ConfigureAwait(false);
+                waiting: () => error.WriteLine($"Waiting for another agni build that is writing {shownFolder} to finish.")).ConfigureAwait(false);
         }
         finally
         {
@@ -594,7 +534,6 @@ internal static class SingleFileCommands
                 w.WriteString("outputFolder", folder);
                 w.WriteStartObject("files");
                 w.WriteString("program", files.ProgramPath);
-                w.WriteString("bom", PackageBillOfMaterials.PathFor(files.ProgramPath));
                 w.WriteString("debug", files.PdbPath);
                 w.WriteString("runtimeConfig", files.RuntimeConfigPath);
                 w.WriteString("runtimeLibrary", result.RuntimeLibraryPath);
@@ -637,10 +576,8 @@ internal static class SingleFileCommands
             {
                 await WriteDiagnosticsAsync(error, result.Diagnostics, result.Problems, cancellationToken).ConfigureAwait(false);
                 using var tail = new FailureFeedback.TailWriter(error);
-                int ran = ProjectTarget.Current.IsWeb
-                    ? await ProgramRunner.RunLettingEndAsync(dotnet, result.Files!.ProgramPath, output, tail, Agni.Web.WebSite.Grace + TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false)
-                    : await ProgramRunner.RunAsync(dotnet, result.Files!.ProgramPath, [], output, tail, cancellationToken).ConfigureAwait(false);
-                await FailureFeedback.AfterRunAsync(source.Path, modules, ran, tail.Tail, json: false, error, ProjectTarget.Current.IsWeb ? CancellationToken.None : cancellationToken).ConfigureAwait(false);
+                int ran = await ProgramRunner.RunAsync(dotnet, result.Files!.ProgramPath, [], output, tail, cancellationToken).ConfigureAwait(false);
+                await FailureFeedback.AfterRunAsync(source.Path, modules, ran, tail.Tail, json: false, error, cancellationToken).ConfigureAwait(false);
                 return ran;
             }
 
@@ -672,8 +609,6 @@ internal static class SingleFileCommands
         IReadOnlyList<Diagnostic> refused = await ProgramCommands.LockAsync(program, null, null, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<Diagnostic> database = await ProgramCommands.DatabaseApprovalsAsync(program, cancellationToken).ConfigureAwait(false);
         refused = [.. refused, .. database.Where(d => !refused.Any(r => r.Code == d.Code && r.Message == d.Message))];
-        IReadOnlyList<Diagnostic> routes = await PublicRouteCheck.UnapprovedAsync(program, cancellationToken).ConfigureAwait(false);
-        refused = [.. refused, .. routes.Where(d => !refused.Any(r => r.Code == d.Code && r.Message == d.Message))];
         if (refused.Count == 0)
         {
             return null;
@@ -841,7 +776,7 @@ internal static class SingleFileCommands
 
     private static Task<CompileResult> CompileAsync(SourceInput source, CheckedProgram? modules, string folder,
         bool allowLibrary, Agni.Cache.ICertificateStore? store, string? assemblyName, CancellationToken cancellationToken,
-        string? lockPath = null, Action? waiting = null, Func<ProgramFiles, CancellationToken, Task>? writeSidecar = null)
+        string? lockPath = null, Action? waiting = null)
     {
         var options = new CompileOptions
         {
@@ -851,7 +786,6 @@ internal static class SingleFileCommands
             AssemblyName = assemblyName,
             LockPath = lockPath,
             Waiting = waiting,
-            WriteSidecarAsync = writeSidecar,
         };
         return modules is null
             ? AgniCompiler.CompileAsync(source.Text, source.Path, folder, ProjectTarget.Current, options, CompileRoot(), cancellationToken)

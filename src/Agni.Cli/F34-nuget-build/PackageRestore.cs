@@ -37,15 +37,13 @@ internal static class PackageRestore
 
     private static readonly string[] TargetCodes = ["NU1202", "NU1212", "NU1213"];
 
-    public static string ProjectText(ProjectFile project, string? floatingPackage = null, string? below = null)
+    public static string ProjectText(ProjectFile project, string? floatingPackage = null)
     {
         ArgumentNullException.ThrowIfNull(project);
         var references = new XElement("ItemGroup");
         foreach (ProjectPackage package in project.Packages)
         {
-            string version = string.Equals(package.Name, floatingPackage, StringComparison.OrdinalIgnoreCase)
-                ? below is null ? "*" : "[*," + below + ")"
-                : "[" + package.Version + "]";
+            string version = string.Equals(package.Name, floatingPackage, StringComparison.OrdinalIgnoreCase) ? "*" : "[" + package.Version + "]";
             references.Add(new XElement("PackageReference", new XAttribute("Include", package.Name), new XAttribute("Version", version)));
         }
 
@@ -60,33 +58,10 @@ internal static class PackageRestore
     }
 
     public static Task<RestoreOutcome> RestoreAsync(ProjectFile project, string projectFolder, string shownProject, string projectText, CancellationToken cancellationToken) =>
-        RestoreInAsync(project, Path.Combine(projectFolder, RestoreFolder), shownProject, projectText, null, null, null, cancellationToken);
+        RestoreInAsync(project, Path.Combine(projectFolder, RestoreFolder), shownProject, projectText, null, null, cancellationToken);
 
     public static async Task<RestoreOutcome> RestoreInAsync(ProjectFile project, string folder, string shownProject, string projectText,
-        string? floatingPackage, string? below, string? fileText, CancellationToken cancellationToken)
-    {
-        string scratch = Path.Combine(folder, Guid.NewGuid().ToString("N"));
-        try
-        {
-            return await RestoreFreshAsync(project, scratch, shownProject, projectText, floatingPackage, below, fileText, cancellationToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            try
-            {
-                if (Directory.Exists(scratch))
-                {
-                    Directory.Delete(scratch, recursive: true);
-                }
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-            }
-        }
-    }
-
-    private static async Task<RestoreOutcome> RestoreFreshAsync(ProjectFile project, string folder, string shownProject, string projectText,
-        string? floatingPackage, string? below, string? fileText, CancellationToken cancellationToken)
+        string? floatingPackage, string? fileText, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(project);
         string restoreProject = Path.Combine(folder, RestoreProjectName);
@@ -95,7 +70,17 @@ internal static class PackageRestore
         try
         {
             Directory.CreateDirectory(folder);
-            await File.WriteAllTextAsync(restoreProject, ProjectText(project, floatingPackage, below), Utf8NoMark, cancellationToken).ConfigureAwait(false);
+            string wanted = ProjectText(project, floatingPackage);
+            string? existing = File.Exists(restoreProject) ? await File.ReadAllTextAsync(restoreProject, cancellationToken).ConfigureAwait(false) : null;
+            if (!string.Equals(existing, wanted, StringComparison.Ordinal))
+            {
+                await File.WriteAllTextAsync(restoreProject, wanted, Utf8NoMark, cancellationToken).ConfigureAwait(false);
+            }
+
+            if (File.Exists(assetsPath))
+            {
+                File.Delete(assetsPath);
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -103,7 +88,7 @@ internal static class PackageRestore
                 $"Agni could not write the restore project in '{folder}': {exception.Message}"));
         }
 
-        (int exitCode, string output) = await RunRestoreAsync(restoreProject, folder, floatingPackage is not null && below is null, cancellationToken).ConfigureAwait(false);
+        (int exitCode, string output) = await RunRestoreAsync(restoreProject, folder, floatingPackage is not null, cancellationToken).ConfigureAwait(false);
         if (!File.Exists(assetsPath))
         {
             bool sdkUnavailable = exitCode == -1
@@ -240,19 +225,15 @@ internal static class PackageRestore
             }
 
             string nupkg = Path.Combine(packageFolder, (name + "." + version).ToLowerInvariant() + ".nupkg");
-            if (!File.Exists(nupkg))
+            if (File.Exists(nupkg))
             {
-                problems.Add(lines.Package(DiagnosticCodes.PackageRestoreFailed, name,
-                    $"The archived package '{name}' {version} is missing, so its content cannot be checked."));
-                continue;
-            }
-
-            string actual = await PackageContentHash.ComputeAsync(nupkg, cancellationToken).ConfigureAwait(false);
-            if (!string.Equals(actual, hash, StringComparison.Ordinal))
-            {
-                problems.Add(lines.Package(DiagnosticCodes.PackageHashChanged, name,
-                    $"The package '{name}' {version} in '{packageFolder}' does not have the content hash the .NET SDK recorded for it, so the downloaded file changed."));
-                continue;
+                string actual = await PackageContentHash.ComputeAsync(nupkg, cancellationToken).ConfigureAwait(false);
+                if (!string.Equals(actual, hash, StringComparison.Ordinal))
+                {
+                    problems.Add(lines.Package(DiagnosticCodes.PackageHashChanged, name,
+                        $"The package '{name}' {version} in '{packageFolder}' does not have the content hash the .NET SDK recorded for it, so the downloaded file changed."));
+                    continue;
+                }
             }
 
             string[] dependencies = entry.Value.TryGetProperty("dependencies", out JsonElement needed)
@@ -336,8 +317,7 @@ internal static class PackageRestore
         };
         foreach (string argument in new[]
         {
-            "restore", restoreProject, "-nologo", "-noAutoResponse", "-nodeReuse:false", "-p:WarningsAsErrors=NU1605%3BNU1608",
-            "-p:ExcludeRestorePackageImports=true", "-p:NuGetAudit=false",
+            "restore", restoreProject, "-nologo", "-nodeReuse:false", "-p:WarningsAsErrors=NU1605%3BNU1608",
             "-p:ImportDirectoryBuildProps=false", "-p:ImportDirectoryBuildTargets=false", "-p:ImportDirectoryPackagesProps=false",
         })
         {

@@ -22,15 +22,8 @@ internal sealed class EntryChecks
     public static IReadOnlyList<RangeTypeSymbol> RangesIn(AgniType type)
     {
         var found = new List<RangeTypeSymbol>();
-        Collect(type, new HashSet<AgniType>(ReferenceEqualityComparer.Instance), found, []);
+        Collect(type, new HashSet<AgniType>(ReferenceEqualityComparer.Instance), found);
         return found;
-    }
-
-    public static IReadOnlyList<AgniType> CheckedTextsIn(AgniType type)
-    {
-        var found = new List<AgniType>();
-        Collect(type, new HashSet<AgniType>(ReferenceEqualityComparer.Instance), [], found);
-        return [.. found.Distinct()];
     }
 
     public string HelperFor(AgniType type)
@@ -168,7 +161,7 @@ internal sealed class EntryChecks
 
     private static bool Holds(AgniType type, HashSet<AgniType> seen) => type.Kind switch
     {
-        TypeKind.Range or TypeKind.CheckedText => true,
+        TypeKind.Range => true,
         TypeKind.Option or TypeKind.List or TypeKind.Set => Holds(type.Element!, seen),
         TypeKind.Result => Holds(type.Element!, seen) || Holds(type.Failure!, seen),
         TypeKind.Map => Holds(type.Key!, seen) || Holds(type.Element!, seen),
@@ -177,7 +170,7 @@ internal sealed class EntryChecks
         _ => false,
     };
 
-    private static void Collect(AgniType type, HashSet<AgniType> seen, List<RangeTypeSymbol> found, List<AgniType> texts)
+    private static void Collect(AgniType type, HashSet<AgniType> seen, List<RangeTypeSymbol> found)
     {
         switch (type.Kind)
         {
@@ -188,24 +181,21 @@ internal sealed class EntryChecks
                 }
 
                 break;
-            case TypeKind.CheckedText:
-                texts.Add(type);
-                break;
             case TypeKind.Option or TypeKind.List or TypeKind.Set:
-                Collect(type.Element!, seen, found, texts);
+                Collect(type.Element!, seen, found);
                 break;
             case TypeKind.Result:
-                Collect(type.Element!, seen, found, texts);
-                Collect(type.Failure!, seen, found, texts);
+                Collect(type.Element!, seen, found);
+                Collect(type.Failure!, seen, found);
                 break;
             case TypeKind.Map:
-                Collect(type.Key!, seen, found, texts);
-                Collect(type.Element!, seen, found, texts);
+                Collect(type.Key!, seen, found);
+                Collect(type.Element!, seen, found);
                 break;
             case TypeKind.Record or TypeKind.Choice when type.Data is { } data && !data.Definition.IsKeeper && seen.Add(type):
                 foreach (FieldSymbol field in data.Cases.SelectMany(static c => c.Fields))
                 {
-                    Collect(field.Type, seen, found, texts);
+                    Collect(field.Type, seen, found);
                 }
 
                 break;
@@ -391,13 +381,6 @@ internal sealed class EntryChecks
                             at));
                     }
 
-                    break;
-                case TypeKind.CheckedText:
-                    into.Add(new CoreIf(
-                        WebValueLowering.Fits(new CoreRead(item, at), type, at),
-                        [],
-                        [new CoreJump(CoreJumpKind.Return, null, new CoreConstant(CoreType.Text, _names.Range(type)!, at), at)],
-                        at));
                     break;
                 case TypeKind.Record or TypeKind.Choice when type.Data is { } data:
                     foreach (CaseSymbol made in data.Cases)

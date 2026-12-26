@@ -99,12 +99,6 @@ public static class CodeGenTests
         var context = new CodeGenContext(program, type.Document!, library.Value, methods, RuntimePath) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog, Runtime = runtime, Entries = entries };
         InterfaceWriter.Define(writer, context);
         CodeGenBody.WriteFunctions(context, entries, imports.Value);
-        if (WebTestCode.IsUsed(program))
-        {
-            WebEntry.Write(context, writer, type);
-        }
-
-        PersonalTableWriter.Write(context, writer, type);
 
         for (int i = 0; i < program.Tests.Count; i++)
         {

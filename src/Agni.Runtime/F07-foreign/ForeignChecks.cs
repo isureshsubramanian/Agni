@@ -133,7 +133,6 @@ public static class ForeignChecks
     public static string ErrorKind(Exception error)
     {
         ArgumentNullException.ThrowIfNull(error);
-        ContainedWork.Continue();
         Type kind = error.GetType();
         return kind.FullName ?? kind.Name;
     }

@@ -9,7 +9,7 @@ public static class SyntaxFacts
         or SyntaxKind.FieldAccessExpression or SyntaxKind.IndexExpression or SyntaxKind.TryExpression
         or SyntaxKind.IfExpression or SyntaxKind.OldExpression or SyntaxKind.MatchExpression
         or SyntaxKind.QuantifierExpression or SyntaxKind.ParallelExpression or SyntaxKind.ParallelForExpression or SyntaxKind.FunctionExpression or SyntaxKind.WithExpression
-        or SyntaxKind.TransactionExpression or SyntaxKind.LinkExpression
+        or SyntaxKind.TransactionExpression
         or SyntaxKind.NotYetSupported or SyntaxKind.SkippedTokens;
 
     public static bool IsStatement(SyntaxKind kind) => kind is
@@ -197,7 +197,7 @@ public readonly record struct ParameterSyntax
 
     public SyntaxToken Name => Node.ChildTokens().First(t => t.Kind is TokenKind.Name or TokenKind.TypeName);
 
-    public SyntaxNode Type => SyntaxFacts.NodeAt(Node, Node.Children[^1] is SyntaxNode { Kind: SyntaxKind.ParameterSource } ? -2 : -1);
+    public SyntaxNode Type => SyntaxFacts.NodeAt(Node, -1);
 }
 
 public readonly record struct TypeSyntax

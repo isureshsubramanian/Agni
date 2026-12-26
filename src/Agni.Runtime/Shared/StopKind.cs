@@ -51,14 +51,4 @@ public enum StopKind
     PromiseBitsLost = 23,
 
     RangeRuleBroken = 30,
-
-    SettingsWrong = 31,
-
-    ServerNotStarted = 32,
-
-    AskerMissing = 33,
-
-    WebCallRefused = 34,
-
-    WebTestStopped = 35,
 }

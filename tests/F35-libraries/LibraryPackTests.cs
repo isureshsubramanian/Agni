@@ -8,7 +8,6 @@ using System.Text;
 using System.Text.Json;
 using Agni.Kernel;
 using Agni.SpecQuality;
-using Agni.Tests.NugetBuild;
 using Agni.Tests.Tooling;
 using Agni.TestRunner;
 
@@ -485,28 +484,9 @@ internal static class LibraryPackTests
         return bytes.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + Convert.ToHexStringLower(SHA256.HashData(bytes));
     }
 
-    private static async Task PrepareLocalPackageAsync(CliKit kit, CancellationToken cancellationToken)
-    {
-        string source = Directory.CreateDirectory(Path.Combine(kit.Folder, "source")).FullName;
-        using (ZipArchive zip = ZipFile.Open(Path.Combine(source, "Humanizer.2.14.1.nupkg"), ZipArchiveMode.Create))
-        {
-            await using var writer = new StreamWriter(zip.CreateEntry("Humanizer.nuspec").Open());
-            await writer.WriteAsync("<package><metadata><id>Humanizer</id><version>2.14.1</version><authors>Agni</authors><description>Local test package</description></metadata></package>".AsMemory(), cancellationToken).ConfigureAwait(false);
-        }
-
-        await kit.WriteAsync("nuget.config", """
-            <configuration>
-              <config><add key="globalPackagesFolder" value="cache" /></config>
-              <packageSources><clear /><add key="local" value="source" /></packageSources>
-            </configuration>
-            """, cancellationToken).ConfigureAwait(false);
-        await PackageApprovals.WriteAsync(kit.Folder, cancellationToken).ConfigureAwait(false);
-    }
-
     private static async Task<CliKit> LibraryAsync(string name, CancellationToken cancellationToken)
     {
         CliKit kit = CliKit.Open(name);
-        await PrepareLocalPackageAsync(kit, cancellationToken).ConfigureAwait(false);
         await kit.WriteAsync("agni.toml", Project, cancellationToken).ConfigureAwait(false);
         await kit.WriteAsync("shop.agni", Source, cancellationToken).ConfigureAwait(false);
         return kit;
@@ -628,8 +608,8 @@ internal static class LibraryPackTests
         string runtime = Path.Combine(kit.Folder, "bin", "Agni.Runtime.dll");
         Check.True(LibraryAssemblies.ReadContract(runtime).Problems.Single().StartsWith("AGNI3623: ", StringComparison.Ordinal), "a library without a contract is refused");
         using var pe = new PEReader(new MemoryStream(image));
-        Check.SameItems([LibraryAssemblies.ContractResourceName, LibraryLabels.ResourceName],
-            pe.GetMetadataReader().ManifestResources.Select(h => pe.GetMetadataReader().GetString(pe.GetMetadataReader().GetManifestResource(h).Name)), "the contract and what each function touches");
+        Check.SameItems([LibraryAssemblies.ContractResourceName],
+            pe.GetMetadataReader().ManifestResources.Select(h => pe.GetMetadataReader().GetString(pe.GetMetadataReader().GetManifestResource(h).Name)), "one embedded resource");
     }
 
     private static async Task Broken_promise_refuses_the_library_build(CancellationToken cancellationToken)

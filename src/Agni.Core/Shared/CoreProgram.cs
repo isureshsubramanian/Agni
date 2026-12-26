@@ -18,10 +18,6 @@ public sealed record CoreLibraryFunction(string Package, string Version, string 
     public bool ThroughInterface { get; init; }
 
     public IReadOnlyList<string> UnprovedInterfaceEnsures { get; init; } = [];
-
-    public FunctionLabels? Labels { get; init; }
-
-    public bool Prints { get; init; }
 }
 
 public sealed record CoreFunction(
@@ -58,10 +54,6 @@ public sealed record CoreFunction(
     public IReadOnlyList<CoreType> TypeParameters { get; init; } = [];
 
     public string? ReturnRange { get; init; }
-
-    public bool GivesSecret { get; init; }
-
-    public bool MakesTestSecret { get; init; }
 
     public CoreLoopPromise? Decreases { get; init; }
 
@@ -103,16 +95,6 @@ public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> 
         new Dictionary<string, Agni.Semantics.PackageContractType>(StringComparer.Ordinal);
 
     public DatabaseSettings? Database { get; init; }
-
-    public IReadOnlyList<string> Handlers { get; init; } = [];
-
-    public IReadOnlyList<CoreRoute> Routes { get; init; } = [];
-
-    public IReadOnlyList<CoreStaticLine> StaticFiles { get; init; } = [];
-
-    public CoreAccounts? Accounts { get; init; }
-
-    public bool Serves { get; init; }
 
     public IReadOnlyList<CoreDataType> DataTypes { get; init; } = [];
 

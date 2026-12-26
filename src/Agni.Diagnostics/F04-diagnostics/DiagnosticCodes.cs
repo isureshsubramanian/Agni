@@ -581,7 +581,7 @@ public static class DiagnosticCodes
         "'?' cannot pass this on here",
         "'?' ends the function early and hands an absent value or a failure to the caller. That only works when the "
         + "function's own result can carry it: a 'T?' function can pass on an absent value, and a function giving back "
-        + "'Result<U, E>' can pass on a failure of the same type E or convert it with a matching 'from' case. Otherwise handle the value here with 'match'.");
+        + "'Result<U, E>' can pass on a failure of the same type E. Otherwise handle the value here with 'match'.");
 
     public static readonly DiagnosticCodeInfo NothingToPassOn = new(
         "AGNI2404",
@@ -896,7 +896,6 @@ public static class DiagnosticCodes
         "A person approved the promises of this file, and the approved sheet is kept in the baseline file next to it "
         + "(name.baseline.json). This promise no longer reads as approved. A changed 'requires' can ask more of every "
         + "caller, and a changed 'ensures' can guarantee less, so no tool or AI agent may change a promise on its own. "
-        + "The same code is used when a public function can now touch more than was approved, for example when it starts to change the database. "
         + "Put the approved promise back, or ask a person to review the new one and approve it by saving the new sheet "
         + "('agni contracts name.agni --json', written to name.baseline.json) in a reviewed commit.");
 
@@ -1520,7 +1519,7 @@ public static class DiagnosticCodes
     public static readonly DiagnosticCodeInfo ProjectFileUnknownSection = new(
         "AGNI3604",
         "Unknown project file section",
-        "The sections of agni.toml are [packages], [database] and [web]. Correct the section name or remove it.");
+        "The only section of agni.toml is [packages]. Correct the section name or remove it.");
 
     public static readonly DiagnosticCodeInfo ProjectNameInvalid = new(
         "AGNI3605",
@@ -1924,7 +1923,7 @@ public static class DiagnosticCodes
     public static readonly DiagnosticCodeInfo TransactionFailureType = new(
         "AGNI3736",
         "Wrong failure type inside a transaction",
-        "'?' inside a transaction block passes on a DbError or a failure or absence the surrounding function can return. Handle other cases with 'match'.");
+        "'?' inside a transaction block passes on only a DbError. Handle other failures and absent values with 'match'.");
 
     public static readonly DiagnosticCodeInfo TransactionDatabaseView = new(
         "AGNI3737",
@@ -2008,21 +2007,6 @@ public static class DiagnosticCodes
         "Database library in a foreign signature",
         "Use open_database() and db to access the database.");
 
-    public static readonly DiagnosticCodeInfo ProjectWebInLibrary = new(
-        "AGNI3780",
-        "Web settings in a library",
-        "Put [web] in the program's agni.toml.");
-
-    public static readonly DiagnosticCodeInfo ProjectWebUnknownKey = new(
-        "AGNI3781",
-        "Unknown web setting",
-        "Use calls, redirects or other_sites under [web].");
-
-    public static readonly DiagnosticCodeInfo ProjectWebInvalidSite = new(
-        "AGNI3782",
-        "Web setting needs HTTPS sites",
-        "Write a comma-separated list of HTTPS sites without credentials, paths, queries or fragments.");
-
     public static readonly DiagnosticCodeInfo JsonTypeUnknown = new(
         "AGNI3800",
         "JSON type not known",
@@ -2052,136 +2036,6 @@ public static class DiagnosticCodes
         "AGNI3805",
         "JsonError made by hand",
         "Declare a record or a choice for your own failures.");
-
-    public static readonly DiagnosticCodeInfo OwnerSqlCommand = new(
-        "AGNI3860",
-        "Command does not establish row ownership",
-        "Write a supported database command and guard every owned table.");
-
-    public static readonly DiagnosticCodeInfo OwnerSqlStructure = new(
-        "AGNI3861",
-        "Database structure does not support the owner rule",
-        "Use saved tables and columns, and add a matching foreign key for each through rule.");
-
-    public static readonly DiagnosticCodeInfo OwnerSqlType = new(
-        "AGNI3862",
-        "Database values have incompatible types",
-        "Compare or store values with matching types.");
-
-    public static readonly DiagnosticCodeInfo SecretShown = new(
-        "AGNI3820",
-        "Secret shown",
-        "A Secret is never printed, put in a text, written as JSON, used as Text or given to .NET. Keep it in its Secret field and pass it on as a Secret.");
-
-    public static readonly DiagnosticCodeInfo SecretCompared = new(
-        "AGNI3821",
-        "Secret compared with ==",
-        "Compare two Secrets with same_secret(a, b), which takes the same time for every pair.");
-
-    public static readonly DiagnosticCodeInfo SecretAsKey = new(
-        "AGNI3822",
-        "Secret as a key or set item",
-        "Keep the Secret in a record field; use another value, such as an id, as the key.");
-
-    public static readonly DiagnosticCodeInfo SecretInUnwrap = new(
-        "AGNI3823",
-        "Secret in an unwrap message",
-        "Handle the Err case with match or ?, so the Secret is never put in a stop message.");
-
-    public static readonly DiagnosticCodeInfo TestSecretOutsideTests = new(
-        "AGNI3824",
-        "test_secret outside tests",
-        "Use test_secret only in a test block or in a function that only tests reach.");
-
-    public static readonly DiagnosticCodeInfo SecretInGeneric = new(
-        "AGNI3825",
-        "Secret given to a type parameter or an interface",
-        "Write a function or record that takes the Secret, or the record that holds it, by its own type.");
-
-    public static readonly DiagnosticCodeInfo CheckedValueWritten = new(
-        "AGNI3826",
-        "Written value does not fit its type",
-        "Write a value of the right form, as in \"2026-12-25\" for a Date.");
-
-    public static readonly DiagnosticCodeInfo CheckedValueUnchecked = new(
-        "AGNI3827",
-        "Text used as a checked value",
-        "Check the text with Type.from(text), which gives a Result, and handle the Err case.");
-
-    public static readonly DiagnosticCodeInfo RouteNotAboveFunction = new(
-        "AGNI3880",
-        "Route line not directly above a function",
-        "A route line such as 'get \"/items/{id}\" access public' stands on the line directly above the function that answers it, below the intent comment. Move it there, or remove it.");
-
-    public static readonly DiagnosticCodeInfo RouteLineWrong = new(
-        "AGNI3881",
-        "Route line cannot be read",
-        "A route line is written method, address, 'access' and who may call, then optionally 'needs' and 'with', always in this order, as in 'put \"/items/{id}\" access Staff needs fresh with seconds: 60'.");
-
-    public static readonly DiagnosticCodeInfo RouteAddressWrong = new(
-        "AGNI3882",
-        "Route address not usable",
-        "An address starts with '/', has pieces split by '/', each a fixed word of lower-case letters, digits and -_.~ or exactly one {name}, and may end with ?name={parameter}&... . It has no empty piece, no '.' or '..' piece and no '/' at the end.");
-
-    public static readonly DiagnosticCodeInfo RouteAddressReserved = new(
-        "AGNI3883",
-        "Route address belongs to the framework",
-        "Addresses below /account and /health are answered by the framework itself. Choose another first piece.");
-
-    public static readonly DiagnosticCodeInfo RouteAccessWrong = new(
-        "AGNI3884",
-        "Route access not usable",
-        "After 'access' stands 'public' alone, or 'signed_in', roles and 'key Name' joined by 'or'. 'signed_in' and a role do not stand together, because every signed-in person already gets in. Roles are cases without fields of one choice used by every route; keys are cases without fields of one other choice.");
-
-    public static readonly DiagnosticCodeInfo RouteNeedsWrong = new(
-        "AGNI3885",
-        "Route needs not usable",
-        "'needs' lists 'fresh' and 'device', each once, and only on a route that every caller reaches as a signed-in person: not with 'public' or 'key'.");
-
-    public static readonly DiagnosticCodeInfo RouteLimitWrong = new(
-        "AGNI3886",
-        "Route limit not usable",
-        "'with' sets body: (bytes, at most 104_857_600), seconds: (at most 300), rows: (at most 1000) and per_minute: (at most 6000), each once and at least 1.");
-
-    public static readonly DiagnosticCodeInfo RouteNameNotFound = new(
-        "AGNI3887",
-        "Address name without a parameter",
-        "Every {name} in the address fills the parameter of that name, and each name is used once. Rename the piece or add the parameter.");
-
-    public static readonly DiagnosticCodeInfo RouteParameterNotFilled = new(
-        "AGNI3888",
-        "Parameter that nothing fills",
-        "A parameter of a route function is filled by a {name} of the address, by 'header \"Name\"', by the body (a record) or by a type the framework hands over, such as Database.");
-
-    public static readonly DiagnosticCodeInfo RouteValueTypeWrong = new(
-        "AGNI3889",
-        "Value type not usable in an address or header",
-        "Values from the path, the query or a header are Int, Float, Bool, Text, range types or choices without fields. Only query and header values may be optional with T?.");
-
-    public static readonly DiagnosticCodeInfo RouteBodyWrong = new(
-        "AGNI3890",
-        "Body not usable",
-        "A route has at most one body: a record read from JSON, or a record marked 'form'. get and delete have no body.");
-
-    public static readonly DiagnosticCodeInfo RouteFunctionWrong = new(
-        "AGNI3891",
-        "Function cannot answer a route",
-        "A route function is a plain function or async function: not generic, not a sequence, not a lemma, without mut parameters and without function values as parameters.");
-
-    public static readonly DiagnosticCodeInfo RouteClash = new(
-        "AGNI3892",
-        "Two routes with the same address shape",
-        "Two routes with the same method have the same address shape, such as /items/{id} and /items/{name}. Change one address or its method.");
-
-    public static readonly DiagnosticCodeInfo RouteOutsideWebProgram = new(
-        "AGNI3893",
-        "Route outside a web program",
-        "Routes stand only in programs whose agni.toml has a [web] part. A library and a proof file cannot have routes.");
-
-    public static readonly DiagnosticCodeInfo RouteMarkWithoutRoute = new(
-        "AGNI3894",
-        "'form' or 'header' outside a route",
-        "'form' and 'header \"Name\"' after a parameter type belong to functions with a route line. Remove the mark or add the route line.");
 
     public static IReadOnlyList<DiagnosticCodeInfo> All { get; } =
     [
@@ -2512,91 +2366,12 @@ public static class DiagnosticCodes
         DatabaseForeignBlock,
         DatabasePackageUse,
         DatabaseForeignSignature,
-        ProjectWebInLibrary,
-        ProjectWebUnknownKey,
-        ProjectWebInvalidSite,
         JsonTypeUnknown,
         JsonTypeWrong,
         JsonNameWrong,
         JsonAsTextWrong,
         JsonOptionWrong,
         JsonErrorMade,
-        SecretShown,
-        SecretCompared,
-        SecretAsKey,
-        SecretInUnwrap,
-        TestSecretOutsideTests,
-        SecretInGeneric,
-        CheckedValueWritten,
-        CheckedValueUnchecked,
-        OwnerSqlCommand,
-        OwnerSqlStructure,
-        OwnerSqlType,
-        TableLineCodes.TableLineWrong,
-        TableLineCodes.TableLineOutsideWebProgram,
-        TableLineCodes.TableDeclaredTwice,
-        TableLineCodes.TableLineRoleWrong,
-        TableLineCodes.TableNotDeclared,
-        TableLineCodes.OwnerOutsideRoutes,
-        TableLineCodes.OwnerOnOpenRoute,
-        TableLineCodes.DatabaseTablesMissing,
-        TableLineCodes.TableLineNotInStructure,
-        TableLineCodes.RouteCommandListValue,
-        RouteNotAboveFunction,
-        RouteLineWrong,
-        RouteAddressWrong,
-        RouteAddressReserved,
-        RouteAccessWrong,
-        RouteNeedsWrong,
-        RouteLimitWrong,
-        RouteNameNotFound,
-        RouteParameterNotFilled,
-        RouteValueTypeWrong,
-        RouteBodyWrong,
-        RouteFunctionWrong,
-        RouteClash,
-        RouteOutsideWebProgram,
-        RouteMarkWithoutRoute,
-        PublicRouteCodes.PublicRouteNotApproved,
-        PublicRouteCodes.PublicRouteApprovalRefused,
-        .. RouteRuleCodes.First,
-        FailureChoiceCodes.ChoiceFromField,
-        FailureChoiceCodes.ChoiceFromTwice,
-        FailureChoiceCodes.ChoiceFromSelf,
-        FailureChoiceCodes.ChoiceStatusNeedsWeb,
-        FailureChoiceCodes.ChoiceStatusNumber,
-        FailureChoiceCodes.ChoiceStatusText,
-        FailureChoiceCodes.ChoiceStatusMissing,
-        SettingsCodes.SettingsRecordUnknown,
-        SettingsCodes.SettingsFieldType,
-        SettingsCodes.SettingsNameTaken,
-        SettingsCodes.SettingsNameTwice,
-        SettingsCodes.SettingsInTest,
-        SettingsCodes.SettingsErrorMade,
-        SettingsCodes.SettingsCallWrong,
-        SettingsCodes.SettingsErrorHidden,
-        .. WebSiteCodes.All,
-        .. RouteRuleCodes.Second,
-        .. AccountCodes.First,
-        WebCallCodes.WebAddressWrong,
-        WebCallCodes.WebAddressValuePlace,
-        WebCallCodes.WebAddressValueType,
-        WebCallCodes.WebSiteNotListed,
-        WebCallCodes.WebCallsNeedWeb,
-        WebCallCodes.WebCallAddressNotWritten,
-        WebCallCodes.WebCallArgumentsWrong,
-        WebCallCodes.WebCallTypeWrong,
-        WebCallCodes.WebCallInTransaction,
-        WebCallCodes.WebCallInGetRoute,
-        WebCallCodes.WebCallNotAwaited,
-        WebCallCodes.WebAddressMisplaced,
-        WebCallCodes.CallErrorHidden,
-        .. RouteRuleCodes.Third,
-        .. AccountCodes.Second,
-        .. FileRouteCodes.All,
-        .. PageCodes.All,
-        .. WebTestCodes.All,
-        .. ProgramKeyCodes.All,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

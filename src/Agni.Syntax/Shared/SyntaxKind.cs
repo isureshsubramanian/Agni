@@ -22,8 +22,6 @@ public enum SyntaxKind
     Field,
     ChoiceDeclaration,
     ChoiceCase,
-    ChoiceFrom,
-    ChoiceStatus,
     InterfaceDeclaration,
     TypeDeclaration,
     KeeperDeclaration,
@@ -102,23 +100,4 @@ public enum SyntaxKind
     SqlExpression,
     TransactionExpression,
     JsonMark,
-
-    RouteLine,
-    RouteAccess,
-    RouteNeeds,
-    RouteLimits,
-    RouteLimit,
-    ParameterSource,
-
-    TableLine,
-    TableAlso,
-    TableThrough,
-
-    PersonalMark,
-
-    StaticLine,
-    LinkExpression,
-
-    AccountsLine,
-    AccountMessageLine,
 }

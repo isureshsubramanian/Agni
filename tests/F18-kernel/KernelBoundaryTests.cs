@@ -115,13 +115,11 @@ internal static class KernelBoundaryTests
     }
 
     [Test]
-    private static async Task Solution_includes_the_checkers_and_web_projects(CancellationToken cancellationToken)
+    private static async Task Both_checkers_are_in_the_solution(CancellationToken cancellationToken)
     {
         string solution = await File.ReadAllTextAsync(Path.Combine(Repo.Root, "Agni.slnx"), cancellationToken).ConfigureAwait(false);
         Check.Contains("src/Agni.Kernel/Agni.Kernel.csproj", solution);
         Check.Contains("src/Agni.Kernel.Second/Agni.Kernel.Second.csproj", solution);
-        Check.Contains("src/Agni.Web/Agni.Web.csproj", solution);
-        Check.Contains("web-tests/Agni.Web.Tests.csproj", solution);
     }
 
     [Test]

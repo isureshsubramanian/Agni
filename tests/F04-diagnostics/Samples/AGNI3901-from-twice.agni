@@ -1,1 +1,0 @@
-choice Problem { Bad(problem: Text) from Text, Worse(problem: Text) from Text }

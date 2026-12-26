@@ -70,7 +70,7 @@ internal static class PackageContractsCommand
 
         if (input.Json)
         {
-            await output.WriteLineAsync(Json(shown, package ?? contract.Library, version, stored, contract).AsMemory(), cancellationToken).ConfigureAwait(false);
+            await output.WriteLineAsync(Json(shown, package ?? contract.Library, version, stored).AsMemory(), cancellationToken).ConfigureAwait(false);
         }
         else
         {
@@ -145,11 +145,6 @@ internal static class PackageContractsCommand
             text.Append(indent).Append("    ").Append(line).Append('\n');
         }
 
-        if (function.Labels is { } labels)
-        {
-            text.Append(indent).Append("    Touches: ").Append(LabelSheet.Shown(labels)).Append('\n');
-        }
-
         foreach (LibraryPromise promise in function.Promises)
         {
             text.Append(indent).Append("    ").Append(promise.Text).Append("    ").Append(Shown(promise.Verdict, promise.Bound, promise.Broken)).Append('\n');
@@ -164,7 +159,7 @@ internal static class PackageContractsCommand
     private static string Count(int count, string noun) =>
         string.Create(CultureInfo.InvariantCulture, $"{count} {noun}{(count == 1 ? string.Empty : "s")}");
 
-    private static string Json(string path, string package, string? version, ReadOnlyMemory<byte> stored, LibraryContract contract)
+    private static string Json(string path, string package, string? version, ReadOnlyMemory<byte> stored)
     {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
@@ -184,7 +179,6 @@ internal static class PackageContractsCommand
             writer.WritePropertyName("contract");
             using JsonDocument document = JsonDocument.Parse(stored);
             document.RootElement.WriteTo(writer);
-            LibraryLabels.Write(writer, contract);
             writer.WriteEndObject();
         }
 

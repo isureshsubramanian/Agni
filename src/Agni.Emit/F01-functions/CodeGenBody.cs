@@ -54,7 +54,6 @@ internal sealed partial class CodeGenBody
         if (_context.CallsItself(_function.Name))
         {
             WriteDepthCheck();
-            WriteCallCheck();
         }
 
         WriteStatements(_function.Body);
@@ -166,7 +165,6 @@ internal sealed partial class CodeGenBody
         CodeLabel next = _method.DefineLabel();
         CodeLabel end = _method.DefineLabel();
         _loops[loop.Id] = (end, next);
-        OpenLoop();
         Place(top);
         WriteStatements(loop.Before);
         if (_reachable)
@@ -174,7 +172,6 @@ internal sealed partial class CodeGenBody
             MarkLine(loop.Condition.Span);
             WriteExpression(loop.Condition);
             _method.Branch(ILOpCode.Brfalse, end);
-            WriteTurnCheck();
             WriteStatements(loop.Body);
         }
 
@@ -185,7 +182,6 @@ internal sealed partial class CodeGenBody
             _method.Branch(ILOpCode.Br, top);
         }
 
-        CloseLoop();
         Place(end);
     }
 
@@ -230,7 +226,7 @@ internal sealed partial class CodeGenBody
         _promiseRead = promiseRead;
         if (check.Kind == CoreCheckKind.Failed)
         {
-            CallChecked(check.ShowsSettings ? SettingsStop() : _context.Library.Failed, check.Span);
+            CallChecked(_context.Library.Failed, check.Span);
             return;
         }
 
@@ -446,7 +442,7 @@ internal sealed partial class CodeGenBody
 
     private void WritePrimitive(CorePrimitive primitive)
     {
-        if (WriteLimitedComparison(primitive) || WriteLimitedListOperation(primitive) || WriteSequencePrimitive(primitive) || WriteCollection(primitive, quietFirst: false) || WriteParallel(primitive) || WriteKeeper(primitive) || WriteJson(primitive) || WriteWebValue(primitive) || WriteSettings(primitive) || WriteServe(primitive) || WriteWebCall(primitive) || WriteFileRoute(primitive) || WriteWebTest(primitive))
+        if (WriteLimitedComparison(primitive) || WriteLimitedListOperation(primitive) || WriteSequencePrimitive(primitive) || WriteCollection(primitive, quietFirst: false) || WriteParallel(primitive) || WriteKeeper(primitive) || WriteJson(primitive))
         {
             return;
         }

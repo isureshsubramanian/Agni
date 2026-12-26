@@ -38,7 +38,7 @@ internal sealed partial class FunctionLowerer
         List<CoreStatement> prologue = StartEnsures(function, _owner);
         AddRefinementEnsures(function, parameters, prologue);
         List<CoreStatement> statements = FinishEnsures(prologue, LowerBody(body, returnType), parameters, returnType);
-        List<CoreStatement> entry = IsExposed(function) && !_proofOnly
+        List<CoreStatement> entry = function.IsPublic && !_proofOnly
             ? EntryFor([.. function.Parameters.Select((p, i) => (p.Type, parameters[i], p.NameSpan))])
             : [];
         List<CoreStatement> sequenceEntry = returnType.Kind == CoreTypeKind.Seq
@@ -53,7 +53,7 @@ internal sealed partial class FunctionLowerer
         return new CoreFunction(
             _owner,
             CoreFunctionKind.Function,
-            IsExposed(function) && specialization is null,
+            function.IsPublic && specialization is null,
             parameters,
             returnType,
             [.. _locals],
@@ -66,11 +66,9 @@ internal sealed partial class FunctionLowerer
             SequenceEntryChecks = sequenceEntry,
             Promises = Describe(_file, function, _owner, Names),
             TypeParameters = _typeParameters,
-            GivesSecret = WebValueTypes.HoldsSecret(function.ReturnType),
-            ReturnRange = function.ReturnType.Range is null ? null : Names.Range(function.ReturnType),
+            ReturnRange = Names.Range(function.ReturnType),
             Decreases = LowerFunctionDecreases(node, function),
             EntryChecks = entry,
-            MakesTestSecret = _makesTestSecret,
         };
     }
 

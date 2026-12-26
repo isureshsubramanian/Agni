@@ -1,5 +1,3 @@
-using Agni.Semantics;
-
 namespace Agni.SpecQuality;
 
 public sealed record LibraryPromise(string Kind, string Text, Verdict Verdict)
@@ -9,10 +7,7 @@ public sealed record LibraryPromise(string Kind, string Text, Verdict Verdict)
     public string? Broken { get; init; }
 }
 
-public sealed record LibraryFunction(string Name, string Header, IReadOnlyList<string> Intent, IReadOnlyList<LibraryPromise> Promises, Verdict Verdict)
-{
-    public FunctionLabels? Labels { get; init; }
-}
+public sealed record LibraryFunction(string Name, string Header, IReadOnlyList<string> Intent, IReadOnlyList<LibraryPromise> Promises, Verdict Verdict);
 
 public sealed record LibraryType(string Kind, string Name, string Header, IReadOnlyList<string> Members)
 {
@@ -34,8 +29,6 @@ public sealed record LibraryContract(
     public const int CurrentFormatVersion = 1;
 
     public IReadOnlyList<string>? ExternalInterfaces { get; init; }
-
-    public IReadOnlyList<string>? Prints { get; init; }
 }
 
 public sealed record LibraryContractRead(LibraryContract? Contract, IReadOnlyList<string> Problems)

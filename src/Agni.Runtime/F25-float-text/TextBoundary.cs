@@ -7,8 +7,6 @@ namespace Agni.Runtime;
 
 internal interface IAgniData;
 
-internal interface ISettingsError : IAgniData;
-
 public interface ITextBoundaryFields
 {
     IReadOnlyList<object?> Fields { get; }

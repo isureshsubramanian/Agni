@@ -1,7 +1,0 @@
-name = "shop"
-
-[web]
-
-[database]
-kind = "sqlite"
-changes = true

@@ -3,7 +3,7 @@ using Agni.Diagnostics;
 
 namespace Agni.Semantics;
 
-public static partial class BuiltIns
+public static class BuiltIns
 {
     public const string SeqName = "Seq";
 

@@ -317,10 +317,7 @@ internal sealed partial class Replay
 
         if (reach.Reaches(function.Name))
         {
-            string why = reach.Why(function.Name);
-            return (null, "the candidate inputs were not run, because " + (why is ForeignReach.ClockReason or ForeignReach.SettingsReason or ForeignReach.WebCallReason or ForeignReach.WebTestReason
-                ? why
-                : "the function calls .NET, directly or through another function, and such a call may change things outside the program"));
+            return (null, "the candidate inputs were not run, because the function calls .NET, directly or through another function, and such a call may change things outside the program");
         }
 
         if (function.Parameters.Any(static p => p.Type.Kind == CoreTypeKind.Captures))
@@ -408,7 +405,7 @@ internal sealed partial class Replay
     {
         if (shape?.Range is { } range)
         {
-            return BuiltInRules.Shown(range);
+            return range;
         }
 
         if (shape is null || shape.Arguments.Count == 0)
@@ -612,7 +609,7 @@ internal sealed partial class Replay
             TwinRun pair = await TwinReplay.CompareAsync(program, function, simple, values, limits, cancellationToken).ConfigureAwait(false);
             shared.Made += 2;
             work += pair.Steps;
-            CounterexampleInput[] twinInputs = [.. function.Parameters.Select((p, i) => new CounterexampleInput(Shown(function, p), made[i].Text) { Source = SavedTest.Source(program, function, made[i], RangeShapeOf(p)) })];
+            CounterexampleInput[] twinInputs = [.. function.Parameters.Select((p, i) => new CounterexampleInput(Shown(function, p), made[i].Text) { Source = SavedTest.Source(program, function, made[i]) })];
             return pair.Difference is { } difference
                 ? (new Counterexample(function.Name, twinInputs, difference)
                 {
@@ -974,12 +971,12 @@ internal sealed partial class Replay
             CoreRunResult check = await CoreInterpreter.CallAsync(program, range.Helper, [value!], TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
             if (check.Outcome == CoreRunOutcome.PackageCall)
             {
-                return Unchecked + BuiltInRules.Shown(range.Name) + " (" + range.Rule + ")";
+                return Unchecked + range.Name + " (" + range.Rule + ")";
             }
 
             if (check.Outcome != CoreRunOutcome.Finished || check.Value is not true)
             {
-                return BuiltInRules.Shown(range.Name) + " (" + range.Rule + ")";
+                return range.Name + " (" + range.Rule + ")";
             }
         }
 
@@ -991,10 +988,10 @@ internal sealed partial class Replay
         string name = Shown(function, input.Parameter);
         if (made.Value is CoreKeeperValue && input.Shape is DataInput { Data: { IsKeeper: true, Cases: [CoreCase fields, ..] } } && fields.Fields.Count == made.Parts.Count)
         {
-            return fields.Fields.Select((field, i) => new CounterexampleInput(name + "." + field.Name, made.Parts[i].Text) { Source = SavedTest.Source(program, function, made.Parts[i], ValueMaker.ShapeOf(field)) });
+            return fields.Fields.Select((field, i) => new CounterexampleInput(name + "." + field.Name, made.Parts[i].Text) { Source = SavedTest.Source(program, function, made.Parts[i]) });
         }
 
-        return [new CounterexampleInput(name, made.Text) { Source = SavedTest.Source(program, function, made, RangeShapeOf(input.Parameter)) }];
+        return [new CounterexampleInput(name, made.Text) { Source = SavedTest.Source(program, function, made) }];
     }
 
     private static string Shown(CoreFunction function, CoreLocal parameter) =>

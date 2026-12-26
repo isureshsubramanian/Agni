@@ -6,7 +6,7 @@ public sealed partial class AgniDatabase
 {
     private async Task<DatabaseAnswer> ReadRows(DbCommand command, IReadOnlyList<string> columns, long most, bool changes, CancellationToken stop)
     {
-        await using DbDataReader reader = await BusyDatabase.Wait(() => command.ExecuteReaderAsync(stop), stop).ConfigureAwait(false);
+        await using DbDataReader reader = await command.ExecuteReaderAsync(stop).ConfigureAwait(false);
         var fields = new (string Name, string Type, bool Optional, int Place)[columns.Count];
         var places = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (int i = 0; i < reader.FieldCount; i++)
@@ -30,7 +30,7 @@ public sealed partial class AgniDatabase
             string type = columns[i][(colon + 1)..];
             bool optional = type.EndsWith('?');
             type = optional ? type[..^1] : type;
-            if (type is not ("Int" or "Float" or "Bool" or "Text") && !DatabaseDays.Holds(type))
+            if (type is not ("Int" or "Float" or "Bool" or "Text"))
             {
                 Cancel(command);
                 return Failure(StructureChanged());
@@ -101,7 +101,6 @@ public sealed partial class AgniDatabase
             "Bool" when Engine == "sqlite" && value is long number && number is 0 or 1 => number == 1,
             "Bool" when Engine != "sqlite" && value is bool flag => flag,
             "Text" when value is string text && WholeCharacters(text) => text,
-            _ when DatabaseDays.Holds(type) => DatabaseDays.Read(value, type),
             _ => throw new InvalidCastException(),
         };
     }

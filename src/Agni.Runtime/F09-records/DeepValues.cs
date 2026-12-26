@@ -58,12 +58,7 @@ public static class DeepValues
         };
         thread.Start();
         thread.Join();
-        if (failure is not null)
-        {
-            ContainedWork.Continue();
-            failure.Throw();
-        }
-
+        failure?.Throw();
         return result;
     }
 }

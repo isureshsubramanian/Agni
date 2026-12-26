@@ -73,11 +73,6 @@ internal sealed partial class FileChecker
             return true;
         }
 
-        if (ReportSecretKey(item, at, "an item of a set"))
-        {
-            return false;
-        }
-
         ReportNotYetSupported(at, $"A set of {item} (the items of a set may be Int, Text, Byte, Bool or range types based on those types; which other types may be in a set is not decided yet) is");
         return false;
     }

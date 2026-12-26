@@ -1,5 +1,0 @@
-// Gives one item.
-get "/items/{id}" access public
-fn item<T>(id: T) -> Int {
-    return 3
-}

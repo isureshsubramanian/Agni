@@ -23,8 +23,6 @@ public sealed class DatabaseCommand(string written, string sent, string verb, st
     public IReadOnlyList<string> InsertColumns { get; } = insertColumns;
 
     public IReadOnlyList<string> Columns { get; } = columns;
-
-    public RouteCommandSet? Routes { get; init; }
 }
 
 public sealed class DatabaseValues
@@ -104,8 +102,6 @@ public sealed class DatabaseOpening(AgniDatabase? database, DatabaseFailure? fai
 
 public sealed partial class AgniDatabase
 {
-    private const int ThreadsForSilentCalls = 80;
-    private static readonly TimeSpan Grace = TimeSpan.FromSeconds(2);
     private static readonly SemaphoreSlim Opening = new(1);
     private static AgniDatabase? opened;
     private readonly Session session;
@@ -125,33 +121,7 @@ public sealed partial class AgniDatabase
 
     public static async Task<DatabaseOpening> Open(string engine, string description)
     {
-        ContainedWork.Continue();
-        CancellationToken stop = ContainedWork.Token;
-        try
-        {
-            DatabaseOpening opening = await (Volatile.Read(ref opened) is null
-                ? OpenFirst(engine, description, stop)
-                : OpenOnce(engine, description, stop)).ConfigureAwait(false);
-            ContainedWork.Continue();
-            return opening;
-        }
-        catch (OperationCanceledException) when (stop.IsCancellationRequested)
-        {
-            ContainedWork.Continue();
-            throw;
-        }
-    }
-
-    private static async Task<DatabaseOpening> OpenFirst(string engine, string description, CancellationToken stop)
-    {
-        var driver = new CancellationTokenSource();
-        using CancellationTokenRegistration forward = Forward(driver, stop);
-        return await ContainedWork.Until(Task.Run(() => OpenOnce(engine, description, driver.Token), CancellationToken.None)).ConfigureAwait(false);
-    }
-
-    private static async Task<DatabaseOpening> OpenOnce(string engine, string description, CancellationToken stop)
-    {
-        await Opening.WaitAsync(stop).ConfigureAwait(false);
+        await Opening.WaitAsync().ConfigureAwait(false);
         try
         {
             if (opened is not null)
@@ -179,8 +149,7 @@ public sealed partial class AgniDatabase
                 return new(null, StructureChanged());
             }
 
-            using var clock = CancellationTokenSource.CreateLinkedTokenSource(stop);
-            clock.CancelAfter(TimeSpan.FromSeconds(30));
+            using var clock = new CancellationTokenSource(TimeSpan.FromSeconds(30));
             (DbConnection? connection, DatabaseFailure? failure) = await ConnectForOpen(engine, address, clock.Token).ConfigureAwait(false);
             if (connection is null)
             {
@@ -204,11 +173,6 @@ public sealed partial class AgniDatabase
                     if (testing)
                     {
                         outer = await BeginOuter(driver, connection, clock.Token).ConfigureAwait(false);
-                    }
-
-                    if (engine != "sqlite" && !testing)
-                    {
-                        ReadyThreads();
                     }
 
                     opened = new(new Session(driver, writes, reads, testing ? connection : null, outer));
@@ -246,7 +210,7 @@ public sealed partial class AgniDatabase
 
         async Task<bool> Work()
         {
-            using var interrupt = driver.Interrupt(connection, stop);
+            using var interrupt = driver.Interrupt(connection, 30, stop);
             foreach (SavedCommand command in saved.Commands)
             {
                 (DatabaseShape? shape, DatabaseFailure? problem) = await DatabaseStructure.Describe(
@@ -263,18 +227,12 @@ public sealed partial class AgniDatabase
         return driver.Engine == "sqlite" ? Task.Run(Work) : Work();
     }
 
-    private static void ReadyThreads()
-    {
-        ThreadPool.GetMinThreads(out int workers, out int ports);
-        ThreadPool.SetMinThreads(Math.Max(workers, Environment.ProcessorCount + ThreadsForSilentCalls), ports);
-    }
-
     private static Task<DbTransaction> BeginOuter(DatabaseDriver driver, DbConnection connection, CancellationToken stop)
     {
         async Task<DbTransaction> Work()
         {
-            using var interrupt = driver.Interrupt(connection, stop);
-            return await BusyDatabase.Wait(() => connection.BeginTransactionAsync(stop).AsTask(), stop).ConfigureAwait(false);
+            using var interrupt = driver.Interrupt(connection, 30, stop);
+            return await connection.BeginTransactionAsync(stop).ConfigureAwait(false);
         }
 
         return driver.Engine == "sqlite" ? Task.Run(Work) : Work();
@@ -328,7 +286,7 @@ public sealed partial class AgniDatabase
 
     private static DatabaseAnswer Failure(DatabaseFailure failure) => new() { Failure = failure };
 
-    private async Task<T> Timed<T>(Func<CancellationToken, Task<T>> work, Func<DatabaseFailure, T> failure, bool saving = false)
+    private async Task<T> Timed<T>(Func<CancellationToken, Task<T>> work, Func<DatabaseFailure, T> failure)
     {
         TimeSpan limit = TimeSpan.FromSeconds(seconds);
         if (binding is { } bound)
@@ -337,69 +295,23 @@ public sealed partial class AgniDatabase
             limit = left < limit ? left : limit;
         }
 
-        using var watch = CancellationTokenSource.CreateLinkedTokenSource(ContainedWork.Token);
-        var driver = new CancellationTokenSource();
-        T answer;
+        using var clock = new CancellationTokenSource();
+        if (limit <= TimeSpan.Zero)
+        {
+            clock.Cancel();
+        }
+        else
+        {
+            clock.CancelAfter(limit);
+        }
+
         try
         {
-            using CancellationTokenRegistration forward = Forward(driver, watch.Token);
-            if (limit <= TimeSpan.Zero)
-            {
-                watch.Cancel();
-            }
-            else
-            {
-                watch.CancelAfter(limit);
-            }
-
-            answer = await WithinGrace(Task.Run(() => work(driver.Token)), saving, watch.Token).ConfigureAwait(false);
+            return Engine == "sqlite" ? await Task.Run(() => work(clock.Token)).ConfigureAwait(false) : await work(clock.Token).ConfigureAwait(false);
         }
         catch (Exception error) when (DatabaseErrors.Known(error))
         {
-            answer = failure(DatabaseErrors.From(error, watch.Token));
+            return failure(DatabaseErrors.From(error, clock.Token));
         }
-
-        ContainedWork.Continue();
-        return answer;
     }
-
-    private async Task<T> WithinGrace<T>(Task<T> running, bool saving, CancellationToken stop)
-    {
-        try
-        {
-            return await running.WaitAsync(stop).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (stop.IsCancellationRequested)
-        {
-        }
-
-        if (await EndsWithinGrace(running).ConfigureAwait(false))
-        {
-            return await running.ConfigureAwait(false);
-        }
-
-        DatabaseFailure late = saving ? new("SaveFailed", "Saving could not be confirmed. Check the database before retrying.")
-            : new("TimeLimit", "The time limit was reached. Try again or allow more time.");
-        binding?.Lease.MarkFailed(late);
-        throw new DatabaseProblem(late);
-    }
-
-    private static async Task<bool> EndsWithinGrace(Task running)
-    {
-        await Task.WhenAny(running, Task.Delay(Grace, CancellationToken.None)).ConfigureAwait(false);
-        if (running.IsCompleted)
-        {
-            return true;
-        }
-
-        Observe(running);
-        return false;
-    }
-
-    private static CancellationTokenRegistration Forward(CancellationTokenSource driver, CancellationToken stop) =>
-        stop.UnsafeRegister(static source => Observe(((CancellationTokenSource)source!).CancelAsync()), driver);
-
-    private static void Observe(Task work) =>
-        _ = work.ContinueWith(static late => _ = late.Exception, CancellationToken.None,
-            TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 }

@@ -1,1 +1,0 @@
-choice Problem { Bad(problem: Problem) from Problem }

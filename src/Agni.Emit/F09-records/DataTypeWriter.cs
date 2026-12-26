@@ -29,8 +29,6 @@ internal sealed class DataTypeWriter
 
     public bool IsChoice { get; }
 
-    public bool IsSettingsError { get; set; }
-
     public IReadOnlyList<string> Parameters { get; } = [];
 
     public IReadOnlyList<ClrType?> ParameterLimits { get; init; } = [];
@@ -166,7 +164,6 @@ internal static class DataTypes
             }
 
             DataTypeWriter data = writer.DefineDataType(OwnerOf(name, enclosing, modules), name, type.IsChoice, [.. type.TypeArguments.Select(t => t.Name)], CodeGenBody.InterfaceLimits(type.TypeArguments));
-            data.IsSettingsError = type.Origin == CoreDataOrigin.Settings;
             foreach (CoreCase made in type.Cases)
             {
                 data.Add(made.Name, [.. made.Fields.Select(f => new NamedParameter(f.Name, FieldType(CodeGenerator.ClrTypeOf(f.Type))))]);

@@ -13,14 +13,9 @@ changes = true
 
 | `kind` | Install the driver |
 |---|---|
-| `sqlite` | `agni add Microsoft.Data.Sqlite --version 11.0.1` |
-| `postgresql` | `agni add Npgsql --version 11.0.0` |
-| `sqlserver` | `agni add Microsoft.Data.SqlClient --version 7.1.2` |
-
-`agni add` picks the same version when you leave `--version` out. These exact versions, and the packages they bring, are on the starting list
-delivered with Agni, so they need no approval. Any other version needs a person
-to approve it ([Packages](LANGUAGE.md#packages)). A listed version with a serious
-known hole is refused like any other package.
+| `sqlite` | `agni add Microsoft.Data.Sqlite` |
+| `postgresql` | `agni add Npgsql` |
+| `sqlserver` | `agni add Microsoft.Data.SqlClient` |
 
 Have a person set up the database and put its address in `DATABASE_URL`. Keep
 the address and credentials out of the project and the source. For SQLite, use
@@ -146,10 +141,8 @@ A row count that is not needed is thrown away with `let _ = ` in front of the
 call; without it the compiler reports `AGNI2012`.
 
 Use one transaction for changes that must be saved together. Propagate a failed
-call with `?` so the transaction undoes the changes. A `DbError` becomes the
-block's error unless `?` converts it to the function's error choice. Other
-failures (including converted failures) and absent values are returned directly
-when the function can carry them. Let the block reach its end to save. Inside the block only calls on its own `db` can wait, so read web
+call with `?` so the transaction undoes the changes. Let the block reach its
+end to save. Inside the block only calls on its own `db` can wait, so read web
 pages and files, and call your own `async` functions, before it. `return`, a second
 transaction, and leaving the block with `break` or `continue` are refused.
 

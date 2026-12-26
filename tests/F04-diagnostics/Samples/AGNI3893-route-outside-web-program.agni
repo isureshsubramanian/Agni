@@ -1,5 +1,0 @@
-// Says hello.
-get "/hello" access public
-fn hello() -> Text {
-    return "hello"
-}

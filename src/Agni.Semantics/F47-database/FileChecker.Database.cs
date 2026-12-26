@@ -220,10 +220,9 @@ internal sealed partial class FileChecker
 
         _databaseCalls[call] = new DatabaseCall(kind, text, receiver, values, most, row) { Fields = fields };
         int given = many ? fields.Count : values.Count;
-        int wanted = text.Values - (text.OwnerValue is null ? 0 : 1);
-        if (given != wanted && (!many || given > 0))
+        if (given != text.Values && (!many || given > 0))
         {
-            ReportValueCount(call, many ? row : null, wanted, given);
+            ReportValueCount(call, many ? row : null, text.Values, given);
             return answer;
         }
 
@@ -232,7 +231,6 @@ internal sealed partial class FileChecker
             return answer;
         }
 
-        sent = text.OwnerValue is null ? sent : [.. sent, AgniType.IntType.Name];
         IReadOnlyList<DatabaseField>? columns = many || kind == DatabaseCallKind.Change ? null : fields;
         _databaseCommands[call] = new DatabaseCommandUse(written, use, command.Span, sent, columns);
         CheckAgainstDescription(command, written, use, sent, columns);
@@ -474,7 +472,7 @@ internal sealed partial class FileChecker
             plain = plain.Base;
         }
 
-        return plain.Kind is TypeKind.IntType or TypeKind.FloatType or TypeKind.Bool or TypeKind.Text ? plain.Name : WebValueDatabaseName(plain);
+        return plain.Kind is TypeKind.IntType or TypeKind.FloatType or TypeKind.Bool or TypeKind.Text ? plain.Name : null;
     }
 
     private string[]? CheckSentValues(List<SyntaxNode> values, List<AgniType> types)

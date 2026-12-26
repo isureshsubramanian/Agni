@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Agni.Semantics;
 using Agni.SpecQuality;
 
 namespace Agni.Lock;
@@ -44,8 +43,6 @@ public sealed record BaselineFunction(string Name, IReadOnlyList<BaselinePromise
     public string? ApprovedIntent { get; init; }
 
     public string Header { get; init; } = string.Empty;
-
-    public FunctionLabels? Labels { get; init; }
 }
 
 public sealed record Baseline(
@@ -87,13 +84,9 @@ public sealed record Baseline(
 
     public IReadOnlyList<BaselineDatabaseCommand> DatabaseCommands { get; init; } = [];
 
-    public IReadOnlyList<OpenApproval> OpenToEverybody { get; init; } = [];
-
     public bool ProviderPromises { get; init; }
 
     public bool ChecksPromiseText { get; init; }
-
-    public bool ChecksLabels { get; init; }
 
     public const string Extension = ".baseline.json";
 
@@ -228,7 +221,7 @@ public sealed record Baseline(
                         or "refines" or "providerPromises" or "checksPromiseText" or "typeFacts" or "declaredTypeRules"
                         or "keeperRules" or "proofHoles" or "libraryAssumptions" or "important" or "reReview"
                         or "assistReview" or "approvals" or "quality" or "rejectedExamples" or "approvedExamples" or "examplesOnly"
-                        or JsonNameSheet.Field or DatabaseSheet.Field or OpenApprovals.Field),
+                        or JsonNameSheet.Field or DatabaseSheet.Field),
                 JsonValueKind.Array => root.GetArrayLength() > 0,
                 JsonValueKind.String => root.GetString()!.Length > 0,
                 JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False => true,
@@ -291,8 +284,6 @@ public sealed record Baseline(
                 problems.Add("its \"providerPromises\" must be true");
             }
         }
-
-        bool checksLabels = LabelApprovals.ReadMark(root, problems);
         List<BaselineFunction> functions = ReadFunctions(root, problems, checksPromiseText);
         List<BaselineFunction> interfaceMembers = ReadInterfaceMembers(root, problems, checksPromiseText);
         List<string> foreign = ReadForeign(root, problems);
@@ -309,7 +300,6 @@ public sealed record Baseline(
         IReadOnlyList<LibraryAssumption> libraries = ReadLibraries(root, problems);
         IReadOnlyList<BaselineJsonType> jsonNames = JsonApprovals.Read(root, problems);
         IReadOnlyList<BaselineDatabaseCommand> databaseCommands = DatabaseApprovals.Read(root, problems);
-        IReadOnlyList<OpenApproval> openToEverybody = OpenApprovals.Read(root, problems);
         int lower = functions.Sum(static f => f.Promises.Count(static p => p.AcceptedLower));
         int count = -1;
         if (!root.TryGetProperty("assumptionCount", out JsonElement assumptions) || assumptions.ValueKind != JsonValueKind.Number
@@ -380,7 +370,7 @@ public sealed record Baseline(
 
         return problems.Count > 0
             ? (null, problems)
-            : (new Baseline(functions, foreign, count) { ExamplesOnly = examplesOnly, ApprovedExamples = approvedExamples, ProviderPromises = providerPromises, ChecksPromiseText = checksPromiseText, ChecksLabels = checksLabels, Refines = refines, LibraryAssumptions = libraries, JsonNames = jsonNames, DatabaseCommands = databaseCommands, OpenToEverybody = openToEverybody, InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, KeeperRules = keeperRules, Important = important, Flags = flags, AssistReview = assistReview, Approvals = approvals, Quality = quality, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
+            : (new Baseline(functions, foreign, count) { ExamplesOnly = examplesOnly, ApprovedExamples = approvedExamples, ProviderPromises = providerPromises, ChecksPromiseText = checksPromiseText, Refines = refines, LibraryAssumptions = libraries, JsonNames = jsonNames, DatabaseCommands = databaseCommands, InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, KeeperRules = keeperRules, Important = important, Flags = flags, AssistReview = assistReview, Approvals = approvals, Quality = quality, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
     }
 
     private static List<AssistReviewItem> ReadAssistReview(JsonElement root, List<string> problems)
@@ -586,7 +576,7 @@ public sealed record Baseline(
                 problems.Add($"the approved description of {name} must be text");
             }
 
-            entries.Add(new BaselineFunction(name, promises) { Header = header, ApprovedIntent = intent, Labels = LabelApprovals.Read(item, name, problems) });
+            entries.Add(new BaselineFunction(name, promises) { Header = header, ApprovedIntent = intent });
         }
 
         return entries;

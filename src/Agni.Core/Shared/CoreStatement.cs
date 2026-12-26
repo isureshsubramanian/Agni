@@ -108,6 +108,4 @@ public sealed record CoreCheck(CoreCheckKind Kind, CoreExpression Condition, str
     public string GivenBy { get; init; } = string.Empty;
 
     public bool Proved { get; init; }
-
-    public bool ShowsSettings { get; init; }
 }

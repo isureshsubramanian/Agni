@@ -26,10 +26,6 @@ internal sealed partial class FunctionLowerer
         {
             case SyntaxKind.ParenthesizedExpression:
                 return Compute(Expression(expression), into);
-            case SyntaxKind.LinkExpression:
-                return LowerLink(expression, into);
-            case SyntaxKind.LiteralExpression or SyntaxKind.TextExpression when WebAddressReader.IsWebAddress(expression):
-                return LowerWebAddress(expression, into);
             case SyntaxKind.LiteralExpression when _file.TypeOf(expression) == AgniType.Byte:
                 return new CoreConstant(CoreType.Byte, checked((byte)expression.ChildTokens().First().Token.IntegerValue), expression.Span);
             case SyntaxKind.LiteralExpression:
@@ -198,7 +194,7 @@ internal sealed partial class FunctionLowerer
 
         if (comparison is { } compare)
         {
-            return OrderedWebValues(binary, compare, operands, op.Span) ?? new CorePrimitive(compare, operands, CoreType.Bool, op.Span);
+            return new CorePrimitive(compare, operands, CoreType.Bool, op.Span);
         }
 
         CoreOperation operation = Arithmetic(op, operandType, expression);
@@ -257,21 +253,6 @@ internal sealed partial class FunctionLowerer
             return LowerJson(call, json, into);
         }
 
-        if (_file.SettingsCalls.TryGetValue(call, out SettingsCall? settings))
-        {
-            return LowerSettings(call, settings);
-        }
-
-        if (LowerFileCall(call, into) is { } fileCall)
-        {
-            return fileCall;
-        }
-
-        if (_file.WebCalls.Tests.Calls.TryGetValue(call, out WebTestUse? test))
-        {
-            return LowerWebTest(call, test, into);
-        }
-
         var syntax = new CallSyntax(call);
         if (_file.SymbolOf(call) is CaseSymbol made)
         {
@@ -287,16 +268,6 @@ internal sealed partial class FunctionLowerer
         if (function.InterfaceOwner is { } iface)
         {
             return LowerInterfaceCall(call, function, iface, into);
-        }
-
-        if (function == AccountTypes.Has)
-        {
-            return LowerUserHas(call, syntax, into);
-        }
-
-        if (function == BuiltIns.OrErr)
-        {
-            return LowerOrErr(call, syntax, into);
         }
 
         if (function == BuiltIns.Unwrap && _file.TypeOf(new FieldAccessSyntax(syntax.Callee).Target).Kind == TypeKind.Result)
@@ -328,16 +299,6 @@ internal sealed partial class FunctionLowerer
         if (function == BuiltIns.Unwrap)
         {
             return LowerUnwrap(call, new FieldAccessSyntax(syntax.Callee), into);
-        }
-
-        if (WebValueFunctions.ConvertedType(function) is { } checkedType)
-        {
-            return LowerWebValueConversion(call, checkedType, into);
-        }
-
-        if (ReferenceEquals(function, PageNames.Cut))
-        {
-            return LowerPageCut(call, into);
         }
 
         CoreType type = function.IsGeneric ? TypeOf(call) : Names.TypeOf(function.ReturnType);
@@ -393,21 +354,6 @@ internal sealed partial class FunctionLowerer
             }
 
             return new CoreCall(CoreNamedProperties.FunctionName(function.Name, item), arguments, CoreType.Bool, call.Span);
-        }
-
-        if (WebValueFunctions.IsWebValueFunction(function))
-        {
-            return LowerWebValueCall(call, function, arguments);
-        }
-
-        if (WebSiteNames.IsServe(function))
-        {
-            return new CorePrimitive(CoreOperation.WebServe, arguments, CoreType.Nothing, call.Span);
-        }
-
-        if (WebLogNames.IsLog(function))
-        {
-            return LowerLog(syntax, arguments, call.Span);
         }
 
         if (function.IsBuiltIn)

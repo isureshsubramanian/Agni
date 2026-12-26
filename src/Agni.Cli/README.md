@@ -202,12 +202,6 @@ agni explain main.agni:7
 | List promises in plain words | `agni contracts main.agni` |
 | Build a .NET assembly | `agni build main.agni` |
 | Add a NuGet package | `agni add Humanizer` |
-| List the routes of a web program, one line each | `agni web routes main.agni` |
-| Check the settings of a web installation without starting it | `agni web check main.agni` |
-| Write an OpenAPI 3.1 file and name breaking changes | `agni web describe main.agni --compare old.openapi.json` |
-| Print the script of the login tables | `agni web tables main.agni` |
-| Make a one-time code for the first manager | `agni web first-account main.agni --email boss@example.com` |
-| Give the last manager a code for a new phone | `agni web restart-phone main.agni --email boss@example.com` |
 
 Run `agni <command> --help` for every option. Commands exit with `0` on success, `1` when
 something is wrong with the code (a mistake, a failed test, a broken promise) and `2` when the
@@ -243,13 +237,6 @@ To use a NuGet package, add it to the project and declare it in your file:
 ```sh
 agni add Humanizer
 ```
-
-`agni add` shows the package and everything it brings along, and a person types yes to approve
-them. The approvals are kept in `agni.packages.json`; commit it with your project. If you already
-have a project with packages, run `agni add <package> --version <its version>` once for one of them.
-Agni refuses packages that are not approved, that changed, or that have a serious known security
-hole, and it never runs code a package brings for the build. The driver versions named in the
-[database guide](https://github.com/isureshsubramanian/Agni/blob/main/skills/agni/DATABASE.md) need no approval.
 
 ```agni
 use package "Humanizer"
@@ -369,8 +356,7 @@ Small challenges that show what Agni can do. Each takes a few minutes.
 ## When something goes wrong
 
 Every message has a code such as `AGNI2005`, the place in the file, and a suggested fix.
-[`skills/agni/ERRORS.md`](https://github.com/isureshsubramanian/Agni/blob/main/skills/agni/ERRORS.md) lists the codes with what to do about them, and
-[`skills/agni/WEB-ERRORS.md`](https://github.com/isureshsubramanian/Agni/blob/main/skills/agni/WEB-ERRORS.md) those of web programs,
+[`skills/agni/ERRORS.md`](https://github.com/isureshsubramanian/Agni/blob/main/skills/agni/ERRORS.md) lists every code with what to do about it,
 and `agni explain` shows what Agni knew when it judged a line. Add `--json` to most commands
 for output a tool can read.
 

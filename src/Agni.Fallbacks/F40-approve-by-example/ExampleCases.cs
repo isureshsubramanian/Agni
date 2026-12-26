@@ -285,12 +285,7 @@ public static class ExampleCases
 
         if (reach.Reaches(function.Name))
         {
-            return reach.Why(function.Name);
-        }
-
-        if (function.GivesSecret)
-        {
-            return "its result holds a Secret, which is never shown or compared with ==";
+            return ForeignReach.DotnetReason;
         }
 
         if (ResultUnsupported(function.ReturnType, program) is { } result)

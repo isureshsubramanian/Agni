@@ -83,7 +83,6 @@ internal sealed partial class FileChecker
         bool broken = _broken.Contains(match);
         SyntaxNode? scrutinee = TreeReader.FirstExpression(match);
         AgniType type = scrutinee is null || TreeReader.IsAlreadyReported(scrutinee) ? AgniType.Error : CheckValue(scrutinee);
-        FieldSymbol? personal = PersonalPath(scrutinee);
         var rows = new List<(SyntaxNode Arm, Pat Pattern, bool Clean)>();
         var values = new List<(AgniType Type, SyntaxNode? Value)>();
         foreach (SyntaxNode arm in MatchArms(match))
@@ -91,11 +90,6 @@ internal sealed partial class FileChecker
             Scope outer = _scope;
             _scope = new Scope(ScopeKind.Block, outer);
             (Pat pattern, bool clean) = ArmPattern(arm) is { } patternNode ? CheckPattern(patternNode, type) : (Pat.Wild, true);
-            if (ArmPattern(arm) is { } bound)
-            {
-                MarkPersonalPattern(bound, personal);
-            }
-
             SyntaxNode? body = ArmBody(arm);
             if (body is not null && body.Kind != SyntaxKind.Block && ArmIsBroken(match, arm))
             {
@@ -370,7 +364,6 @@ internal sealed partial class FileChecker
         for (int i = 0; i < count; i++)
         {
             (Pat sub, bool subClean) = CheckPattern(inner[i], made.Fields[i].Type);
-            MarkPersonalPattern(inner[i], WebLogNames.IsPersonal(made.Fields[i]) ? made.Fields[i] : null);
             args.Add(sub);
             clean &= subClean;
         }

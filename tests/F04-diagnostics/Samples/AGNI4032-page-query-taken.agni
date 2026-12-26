@@ -1,5 +1,0 @@
-// Lists the items.
-get "/items?after={after}" access public
-fn items(after: Int?, page: PageRequest) -> Int {
-    return 1
-}

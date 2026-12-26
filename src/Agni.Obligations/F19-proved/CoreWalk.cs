@@ -191,8 +191,7 @@ internal sealed class ProgramFacts
                         called.Add(value.Function);
                         break;
                     case CorePrimitive { Operation: CoreOperation.CallValue or CoreOperation.SequenceToList or CoreOperation.KeeperMake
-                        or CoreOperation.KeeperGet or CoreOperation.KeeperSet or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave or CoreOperation.WebNow or CoreOperation.SettingsValue or CoreOperation.WebCall or CoreOperation.FilesKeep or CoreOperation.FilesRemove
-                        or CoreOperation.WebTestServer or CoreOperation.WebTestVisitor or CoreOperation.WebTestPretend or CoreOperation.WebTestSend }:
+                        or CoreOperation.KeeperGet or CoreOperation.KeeperSet or CoreOperation.KeeperEnter or CoreOperation.KeeperLeave }:
                     case CoreForeignCall or CoreAwait or CoreDatabaseCall or CoreDatabaseValue:
                         steady = false;
                         break;

@@ -1,3 +1,0 @@
-async fn main() {
-    await serve(5)
-}

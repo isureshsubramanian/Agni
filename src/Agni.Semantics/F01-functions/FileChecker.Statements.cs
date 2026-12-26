@@ -214,7 +214,7 @@ internal sealed partial class FileChecker
                 $"'{symbol.Name}' is already used in this function; inside one function a name can mean only one thing. Choose a different name.",
                 earlier.NameSpan.IsEmpty && earlier.Declaration is null ? null : [Related(earlier.NameSpan, "it is first declared here")]);
         }
-        else if (_fileScope.Lookup(symbol.Name) is FunctionSymbol function && !WebValueFunctions.GivesWayToOwnNames(function))
+        else if (_fileScope.Lookup(symbol.Name) is FunctionSymbol function)
         {
             Report(
                 DiagnosticCodes.NameAlreadyUsed,
@@ -994,10 +994,6 @@ internal sealed partial class FileChecker
             _symbols[statement] = loopValue;
         }
 
-        FieldSymbol? personal = PersonalPath(source);
-        MarkPersonal(loopValue, personal);
-        MarkPersonal(second, personal);
-
         bool overRange = itemType == AgniType.IntType && source is not null && TreeReader.Unwrap(source) is { Kind: SyntaxKind.BinaryExpression } bounds
             && TreeReader.OperatorToken(bounds) is { Kind: TokenKind.DotDot };
         CheckLoopPromises(statement, overRange ? loopValue : null, overRange ? null : loopValue?.Name, overSequence);
@@ -1233,7 +1229,7 @@ internal sealed partial class FileChecker
 
     private bool NameIsInUse(string name)
     {
-        if (_fileScope.Lookup(name) is { } declared && !WebValueFunctions.GivesWayToOwnNames(declared))
+        if (_fileScope.Lookup(name) is not null)
         {
             return true;
         }

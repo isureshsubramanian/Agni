@@ -75,7 +75,7 @@ internal sealed partial class FunctionLowerer
 
         SqlCommandText command = call.Command ?? throw Unexpected(node, "has no command");
         CoreRead answer = WaitFor(
-            new CoreDatabaseCall(action, command, database, values, most, CoreType.DatabaseAnswer, at) { Fields = FieldsOf(call), Routes = _file.RouteCommands.GetValueOrDefault(node) },
+            new CoreDatabaseCall(action, command, database, values, most, CoreType.DatabaseAnswer, at) { Fields = FieldsOf(call) },
             expression.Span,
             into);
         return action is CoreDatabaseAction.Read or CoreDatabaseAction.ChangeRead
@@ -266,11 +266,6 @@ internal sealed partial class FunctionLowerer
         List<CoreStatement> steps = optional ? [] : into;
         CoreLocal value = Temporary(type, at);
         steps.Add(Set(value, Part(CoreDatabasePart.Value, type, at, spot), at));
-        if (WebValueLowering.Checked(written) is { } checkedType)
-        {
-            steps.Add(CheckedRowValue(field, checkedType, value, place));
-        }
-
         foreach (RangeTypeSymbol rule in written.Range?.Chain ?? [])
         {
             steps.Add(new CoreIf(
@@ -296,9 +291,7 @@ internal sealed partial class FunctionLowerer
         return new CoreRead(maybe, at);
     }
 
-    private static CorePrimitive RowProblem(FieldSymbol field, RangeTypeSymbol rule, RowPlace place) => RowProblem(field, rule.FailureText, place);
-
-    private static CorePrimitive RowProblem(FieldSymbol field, string failure, RowPlace place)
+    private static CorePrimitive RowProblem(FieldSymbol field, RangeTypeSymbol rule, RowPlace place)
     {
         TextSpan at = place.At;
         var number = new CorePrimitive(CoreOperation.AddInt, [new CoreRead(place.Index, at), new CoreConstant(CoreType.IntType, 1L, at)], CoreType.IntType, at);
@@ -307,7 +300,7 @@ internal sealed partial class FunctionLowerer
             [
                 new CoreConstant(CoreType.Text, "row ", at),
                 new CorePrimitive(CoreOperation.TextOf, [number], CoreType.Text, at),
-                new CoreConstant(CoreType.Text, ", column " + field.Name + ": " + failure, at),
+                new CoreConstant(CoreType.Text, ", column " + field.Name + ": " + rule.FailureText, at),
             ],
             CoreType.Text,
             at);
@@ -321,8 +314,8 @@ internal sealed partial class FunctionLowerer
     private IReadOnlyList<DatabaseField> FieldsOf(DatabaseCall call) =>
         call.Row?.Data?.Cases is [var made]
             ? [.. made.Fields.Select(field => field.Type.Kind == TypeKind.Option
-                ? new DatabaseField(field.Name, WebValueLowering.DatabaseFieldType(field.Type.Element!, Names) + "?")
-                : new DatabaseField(field.Name, WebValueLowering.DatabaseFieldType(field.Type, Names)))]
+                ? new DatabaseField(field.Name, Names.TypeOf(field.Type.Element!).Name + "?")
+                : new DatabaseField(field.Name, Names.TypeOf(field.Type).Name))]
             : [];
 
     private sealed record RowPlace(CoreRead Answer, CoreLocal Index, CoreLocal Problem, int Loop, TextSpan At);

@@ -14,15 +14,6 @@
           "include": "#comment"
         },
         {
-          "include": "#tableLine"
-        },
-        {
-          "include": "#staticLine"
-        },
-        {
-          "include": "#link"
-        },
-        {
           "include": "#database"
         },
         {
@@ -69,66 +60,6 @@
     "comment": {
       "name": "comment.line.double-slash.agni",
       "match": "//.*$"
-    },
-    "tableLine": {
-      "name": "meta.table-line.agni",
-      "begin": "^(owned|shared)(?=\\s+\")",
-      "end": "$",
-      "beginCaptures": {
-        "1": {
-          "name": "keyword.other.table.agni"
-        }
-      },
-      "patterns": [
-        {
-          "include": "#comment"
-        },
-        {
-          "include": "#text"
-        },
-        {
-          "name": "keyword.other.table.agni",
-          "match": "\\b(?:also|through|read|change)\\b"
-        },
-        {
-          "name": "entity.name.type.agni",
-          "match": "\\b[A-Z][A-Za-z0-9]*\\b"
-        },
-        {
-          "name": "punctuation.separator.agni",
-          "match": ","
-        }
-      ]
-    },
-    "staticLine": {
-      "name": "meta.static-line.agni",
-      "begin": "^(static)(?=\\s+\")",
-      "end": "$",
-      "beginCaptures": {
-        "1": {
-          "name": "keyword.other.static.agni"
-        }
-      },
-      "patterns": [
-        {
-          "include": "#comment"
-        },
-        {
-          "include": "#text"
-        },
-        {
-          "name": "keyword.other.static.agni",
-          "match": "\\b(?:at|access|public|signed_in|or)\\b"
-        },
-        {
-          "name": "entity.name.type.agni",
-          "match": "\\b[A-Z][A-Za-z0-9]*\\b"
-        }
-      ]
-    },
-    "link": {
-      "name": "keyword.other.link.agni",
-      "match": "(?<![.\\w])link(?=[ \\t]*\"|[ \\t]+[a-z_][a-z0-9_]*(?:\\.[a-z_][a-z0-9_]*)?\\()"
     },
     "text": {
       "name": "string.quoted.double.agni",
@@ -191,7 +122,7 @@
         },
         {
           "name": "variable.parameter.sql.agni",
-          "match": "\\$(?:[0-9]+|owner\\b)"
+          "match": "\\$[0-9]+"
         },
         {
           "name": "keyword.other.sql.agni",
@@ -323,7 +254,7 @@
       "name": "keyword.control.agni"
     },
     "json": {
-      "match": "\\bjson(?=\\s+\")|\\bas\\s+text\\b|(?<=[\\w>?\"]\\s)(?<!return )personal(?=\\s*(?:$|[,)}]|//|(?:json|as|personal)\\b))",
+      "match": "\\bjson(?=\\s+\")|\\bas\\s+text\\b",
       "name": "storage.modifier.agni"
     },
     "keyword": {

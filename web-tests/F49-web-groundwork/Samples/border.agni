@@ -1,4 +1,0 @@
-// Runs the work it is given.
-pub fn run(work: fn(Int) -> Int) -> Int {
-    return work(1)
-}

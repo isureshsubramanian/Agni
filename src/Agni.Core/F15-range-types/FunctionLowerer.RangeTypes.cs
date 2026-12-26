@@ -64,11 +64,7 @@ internal sealed partial class FunctionLowerer
         var checks = new List<CoreStatement>();
         foreach ((AgniType type, CoreLocal local, TextSpan span) in received)
         {
-            if (WebValueLowering.Checked(type) is { } checkedType)
-            {
-                checks.Add(WebValueLowering.EntryCheck(checkedType, local, span));
-            }
-            else if (type.Kind == TypeKind.Range && type.Range is { } range)
+            if (type.Kind == TypeKind.Range && type.Range is { } range)
             {
                 foreach (RangeTypeSymbol step in range.Chain)
                 {
@@ -102,8 +98,6 @@ internal sealed partial class FunctionLowerer
                         RangePath = path,
                     });
                 }
-
-                checks.AddRange(EntryChecks.CheckedTextsIn(type).Select(text => WebValueLowering.NestedCheck(text, held, span)));
             }
         }
 

@@ -12,10 +12,7 @@ public sealed partial record DatabaseDescription
         try
         {
             using JsonDocument document = JsonDocument.Parse(text);
-            bool structured = HasStructure(document.RootElement);
-            Dictionary<string, JsonElement> root = structured
-                ? ReadObject(document.RootElement, "file", "kind", "changeRecord", "commands", TablesKey, ForeignKeysKey)
-                : ReadObject(document.RootElement, "file", "kind", "changeRecord", "commands");
+            Dictionary<string, JsonElement> root = ReadObject(document.RootElement, "file", "kind", "changeRecord", "commands");
             DatabaseEngine engine = ReadString(root["kind"], "kind") switch
             {
                 "sqlite" => DatabaseEngine.Sqlite,
@@ -37,7 +34,7 @@ public sealed partial record DatabaseDescription
                 commands.Add(command);
             }
 
-            return (new DatabaseDescription(engine, changeRecord, commands) { Structure = structured ? ReadStructure(root) : null }, null);
+            return (new DatabaseDescription(engine, changeRecord, commands), null);
         }
         catch (DescriptionProblem problem)
         {
@@ -70,7 +67,6 @@ public sealed partial record DatabaseDescription
             }
 
             writer.WriteEndArray();
-            WriteStructure(writer);
             writer.WriteEndObject();
         }
 

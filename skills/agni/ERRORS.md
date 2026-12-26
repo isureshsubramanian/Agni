@@ -2,9 +2,7 @@
 
 This file goes with `SKILL.md`: read that first. It holds how `agni` reports a mistake, its exit
 codes and `--json` answers, the mistakes you will meet most, why a program stops, what is not
-available yet and the habits to drop. The codes of web programs, settings and checked values such as
-`Secret` (`AGNI3820` to `AGNI3827`, `AGNI3880` to `AGNI3939`, `AGNI3980` to `AGNI3981`) are in [WEB-ERRORS.md](WEB-ERRORS.md#web-routes).
-Promises and proofs are in [PROOFS.md](PROOFS.md).
+available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PROOFS.md).
 
 ## Reading agni's answers: exit codes and `--json`
 
@@ -112,7 +110,7 @@ A folder passed where a source file is expected is a usage error. For example,
 | `AGNI2400` | a value that may be absent (`T?`) used as a plain value | `match`, `?` or `.unwrap()` |
 | `AGNI2401` | a value that may be a failure (`Result`) used as a plain value | `match`, or `?` |
 | `AGNI2402` | a `Result` left unused | handle it, or write `let _ = ` |
-| `AGNI2403` | `?` where the function cannot give that absent value or failure back. Imported types in the passed value or failure and in the function return type are shown with their module names | Add a matching `from` case to the return choice, write `.or_err(problem)?` to pass an absent value on as a failure, or handle it with `match` |
+| `AGNI2403` | `?` where the function cannot give that absent value or failure back. Imported types in the passed value or failure and in the function return type are shown with their module names | `match` instead |
 | `AGNI2404` | `?` on a value that is never absent and cannot fail | remove the `?` |
 | `AGNI2405` | `None`, `Ok` or `Err` where its type is not known | write the type, as in `let x: Int? = None` or `Box<Int?>(item: None)`. For `Some(None)`, give the inner `None` a type in its own binding. |
 | `AGNI2406` | `Result` without two types, or with a `Nothing` failure | `Result<Int, Text>` |
@@ -555,7 +553,7 @@ Inside and around `await transaction db { ... }?`:
 | `AGNI3733` | Keep one transaction: remove the inner one, or move it after the outer one. |
 | `AGNI3734` | Keep the answer in a `var` declared before the block and write `return`, `break` or `continue` after the block. |
 | `AGNI3735` | Do all other waiting before or after the block; inside, wait only for calls on its own database. |
-| `AGNI3736` | Use `match` when the transaction or its enclosing function cannot carry what `?` would pass on. A matching `from` case can convert a failure into the function's error choice, and `.or_err(problem)?` passes an absent value on as a failure. |
+| `AGNI3736` | Handle a value that is not a `DbError` failure with `match`; `?` passes on only a `DbError`. |
 | `AGNI3737` | Use `for_user` and `with_limit` before the block, then write `transaction` with the database they give. |
 
 `agni database check` reports `AGNI3740` to `AGNI3744` and writes no `agni.database.json` then:
@@ -652,7 +650,7 @@ A program that uses JSON on a .NET older than 11.0.1 does not start; install the
 | `AGNI3006` | A range rule depends on its own type. Express the rule using the underlying value and independent predicates. |
 | `AGNI3007` | Range type rules depend on one another in a cycle. Break the dependency between them. |
 | `AGNI3009` | A range rule calls a function that could stop. Use a total operation or helper in the rule. |
-| `AGNI3040` | An approved promise, example test, or description of a public function or public interface member changed, or a public function can now touch more than was approved (such as `changes database`). Restore a changed example test or ask a person to approve the file again with `contracts --approve`. |
+| `AGNI3040` | An approved promise, example test, or description of a public function or public interface member changed. Restore a changed example test or ask a person to approve the file again with `contracts --approve`. |
 | `AGNI3042` | An approved promise or example test is gone. Restore the test or ask a person to approve the file again with `contracts --approve`. |
 | `AGNI3043` | A verdict is weaker than the approved baseline. Restore the proof or have the change reviewed for approval. |
 | `AGNI3044` | The baseline does not approve the foreign binding. Review its signature and obtain approval. |

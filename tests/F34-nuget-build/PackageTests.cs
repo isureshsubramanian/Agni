@@ -33,7 +33,7 @@ internal static class PackageTests
                 ("found", A_listed_package_runs_interpreted_and_built),
                 ("dependency-only package with portable runtime assets", PortableRuntimeAsync),
                 ("unreadable runtime asset is a build failure", UnreadableRuntimeAsync),
-                ("a runtime asset that cannot be compared with its package is never used", static async token =>
+                ("unreadable runtime asset leaves the failing promise visible", static async token =>
                 {
                     using CliKit kit = await PackageKitAsync("f34-runtime-confirmation", token).ConfigureAwait(false);
                     string packed = await PackAsync(kit, "Package", Fixture, "1.0.0", token).ConfigureAwait(false);
@@ -48,7 +48,6 @@ internal static class PackageTests
                         await bytes.CopyToAsync(reference, token).ConfigureAwait(false);
                     }
 
-                    await PackageApprovals.WriteAsync(kit.Folder, token).ConfigureAwait(false);
                     await kit.WriteAsync("agni.toml", Listed.Replace(Fixture, Fixture + ".Extra", StringComparison.Ordinal), token).ConfigureAwait(false);
                     const string source = "use package \"Agni.PackageFixture.Extra\"\n\nfn half_up(n: Int) -> Int\n    requires n >= 0 and n <= 1000\n    ensures result * 2 >= n\n{\n    return n / 2\n}\n\nfn main() { print(\"ready\") }\n";
                     string path = await kit.WriteAsync("main.agni", source, token).ConfigureAwait(false);
@@ -58,19 +57,24 @@ internal static class PackageTests
                     Check.True(File.Exists(Path.Combine(cache, "ref", asset)), "the package reference is available");
                     string runtime = Path.Combine(cache, "lib", asset);
                     using var unreadable = new FileStream(runtime, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
-                    string[][] commands =
+                    ProcessResult build = await kit.AgniAsync(token, "build", "main.agni").ConfigureAwait(false);
+                    Check.Equal(1, build.ExitCode, build.Output + build.Error);
+                    Check.Contains("Could not read runtime asset '", build.Output + build.Error);
+                    Check.Contains(Path.Combine("agni.packagefixture", "1.0.0", "lib", asset) + "'", build.Output + build.Error);
+
+                    (string[] Arguments, string Verdict)[] commands =
                     [
-                        ["build", "main.agni"],
-                        ["verify", "main.agni", "--compiled"],
-                        ["verify", "main.agni", "--save"],
-                        ["test", "main.agni", "--generated", "--save"],
+                        (["verify", "main.agni", "--compiled"], "Broken"),
+                        (["verify", "main.agni", "--save"], "Broken"),
+                        (["test", "main.agni", "--generated", "--save"], "BROKEN"),
                     ];
-                    foreach (string[] command in commands)
+                    foreach (var command in commands)
                     {
-                        ProcessResult result = await kit.AgniAsync(token, command).ConfigureAwait(false);
-                        Check.Equal(2, result.ExitCode, result.Output + result.Error);
-                        Check.Contains(Fixture + " 1.0.0 was refused.", result.Error);
-                        Check.Contains(Path.Combine("agni.packagefixture", "1.0.0", "lib", asset) + "'", result.Error);
+                        ProcessResult result = await kit.AgniAsync(token, command.Arguments).ConfigureAwait(false);
+                        Check.Equal(1, result.ExitCode, result.Output + result.Error);
+                        Check.Contains(command.Verdict, result.Output);
+                        Check.Contains("the failing test could not be confirmed in a compiled run", result.Output);
+                        Check.Contains("Could not read runtime asset", result.Output);
                         Check.DoesNotContain("bug in agni", result.Output + result.Error);
                         Check.Equal(source, await File.ReadAllTextAsync(path, token).ConfigureAwait(false));
                     }
@@ -156,7 +160,6 @@ internal static class PackageTests
             }
         }
 
-        await PackageApprovals.WriteAsync(kit.Folder, cancellationToken).ConfigureAwait(false);
         await kit.WriteAsync("agni.toml", Listed.Replace(Fixture, Fixture + ".Extra", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
         string program = Program.Replace("use package \"" + Fixture + "\"", "use package \"" + Fixture + ".Extra\"", StringComparison.Ordinal);
         await kit.WriteAsync("main.agni", program + "\ntest \"package binding\" { assert Twice(21) == 42 }\n", cancellationToken).ConfigureAwait(false);
@@ -386,7 +389,6 @@ internal static class PackageTests
         Check.Equal(0, result.ExitCode, result.Output + result.Error);
         string packed = Path.Combine(source, (id ?? "Agni.PackageFixture.Extra") + "." + version + ".nupkg");
         Check.True(File.Exists(packed), packed + " was packed");
-        await PackageApprovals.WriteAsync(kit.Folder, cancellationToken).ConfigureAwait(false);
         return packed;
     }
 

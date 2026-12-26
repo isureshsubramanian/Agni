@@ -13,14 +13,9 @@ public static class ProgramStop
 
     public static string Format(StopKind kind, SourceLocation location, string details)
     {
-        if (kind is StopKind.RequiresBroken or StopKind.EnsuresBroken or StopKind.InvariantBroken or StopKind.RangeRuleBroken or StopKind.PromiseBitsLost or StopKind.TooLarge or StopKind.DotNetTooOld or StopKind.AskerMissing or StopKind.WebCallRefused or StopKind.WebTestStopped)
+        if (kind is StopKind.RequiresBroken or StopKind.EnsuresBroken or StopKind.InvariantBroken or StopKind.RangeRuleBroken or StopKind.PromiseBitsLost or StopKind.TooLarge or StopKind.DotNetTooOld)
         {
             return Prefix + details + " at " + location + "\n";
-        }
-
-        if (kind == StopKind.SettingsWrong)
-        {
-            return SettingsReport.Format(location, details);
         }
 
         string phrase = kind switch
@@ -42,11 +37,10 @@ public static class ProgramStop
             StopKind.ValueContainsItself => "a value contains itself",
             StopKind.ValueTooDeep => "a value is nested too deeply",
             StopKind.NotText => "a .NET object cannot be turned into text",
-            StopKind.ServerNotStarted => "the web server cannot start",
             StopKind.CallsTooDeep => "out of stack: calls nested too deep",
             _ => "unknown failure",
         };
-        string middle = string.IsNullOrEmpty(details) ? string.Empty : (kind is StopKind.UnwrappedFailure or StopKind.ServerNotStarted ? ": " + DataText.OneLine(details) : " in " + details);
+        string middle = string.IsNullOrEmpty(details) ? string.Empty : (kind == StopKind.UnwrappedFailure ? ": " + DataText.OneLine(details) : " in " + details);
         return Prefix + phrase + middle + " at " + location + "\n";
     }
 
@@ -62,14 +56,6 @@ public static class ProgramStop
             throw new InvalidOperationException("The exit action returned; a program stop must end the process.");
         }
 
-        string message = Format(kind, location, details);
-        ContainedWork.Current?.StopHere(kind, message);
-        StopProcess(message);
-    }
-
-    [DoesNotReturn]
-    internal static void StopProcess(string message)
-    {
         if (Interlocked.CompareExchange(ref s_stopping, 1, 0) != 0)
         {
             while (true)
@@ -78,19 +64,16 @@ public static class ProgramStop
             }
         }
 
+        string message = Format(kind, location, details);
         Console.Error.Write(message);
         Console.Error.Flush();
-        Report(message);
-        Environment.Exit(ExitCode);
-    }
-
-    internal static void Report(string message)
-    {
         if (StopReport.TryAppend(message) is string reportProblem)
         {
             Console.Error.Write(reportProblem);
             Console.Error.Flush();
         }
+
+        Environment.Exit(ExitCode);
     }
 
     public static IDisposable Redirected(Action<string> write, Action<int> exit)

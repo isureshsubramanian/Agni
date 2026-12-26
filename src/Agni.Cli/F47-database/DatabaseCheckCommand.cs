@@ -41,7 +41,6 @@ internal static class DatabaseCheckCommand
             {
                 string engine = ProjectDatabaseSettings.EngineName(database.Engine);
                 var described = new Dictionary<(SqlUse, string), DescribedCommand>();
-                OwnerDatabaseStructure? structure = null;
                 try
                 {
                     (DbConnection? connection, DatabaseFailure? failure) = await DatabaseDriver.Connect(
@@ -54,9 +53,6 @@ internal static class DatabaseCheckCommand
                         }
                         else
                         {
-                            IReadOnlySet<string> hidden = program.Files.Values.Any(static file => file.Routes.Count > 0)
-                                ? await DatabaseTables.ReachingFrameworkAsync(connection, database.Engine, stop).ConfigureAwait(false)
-                                : new HashSet<string>();
                             foreach (CheckedFile file in ProgramCommands.InFileOrder(program))
                             {
                                 foreach (DatabaseCommandUse use in file.DatabaseCommands)
@@ -67,15 +63,6 @@ internal static class DatabaseCheckCommand
                                         var diagnostic = new Diagnostic(DiagnosticCodes.DatabaseCommandMismatch.Code, Severity.Error, problem,
                                             new SourceLocation(file.Tree.File, use.Span));
                                         problems.Add(new CommandProblem(diagnostic, use.Written));
-                                    }
-                                    else if (hidden.Count > 0 && SqlCommands.NameIn(use.Written, database.Engine, hidden) is { } behind)
-                                    {
-                                        problems.Add(new CommandProblem(new Diagnostic(RouteRuleCodes.FrameworkTableUsed.Code, Severity.Error,
-                                            $"{behind} reaches a table whose name starts with agni_. Such tables belong to the framework, which keeps logins, sessions and the record of changes there. "
-                                            + $"A command of a program with routes never reaches them, also not through {behind}. Read your own tables instead."
-                                            + (database.Engine == DatabaseEngine.SqlServer
-                                                ? " Agni says this too when the account of the check may not read how it is made: then a person gives that once with grant view definition to the account." : string.Empty),
-                                            new SourceLocation(file.Tree.File, use.Span)), use.Written));
                                     }
                                 }
                             }
@@ -88,9 +75,6 @@ internal static class DatabaseCheckCommand
                             }
 
                             advice = await AdviceAsync(connection, engine, stop).ConfigureAwait(false);
-                            structure = program.Files.Values.Any(static file => file.Routes.Count > 0) || await HasTablesAsync(project.FullPath, stop).ConfigureAwait(false)
-                                ? await DatabaseTables.ReadAsync(connection, engine, stop).ConfigureAwait(false)
-                                : null;
                         }
                     }
                 }
@@ -104,7 +88,7 @@ internal static class DatabaseCheckCommand
                 {
                     var description = new DatabaseDescription(database.Engine, database.Changes,
                         [.. described.Values.OrderBy(static command => command.Use == SqlUse.Read ? "read" : "change", StringComparer.Ordinal)
-                            .ThenBy(static command => command.Written, StringComparer.Ordinal)]) { Structure = structure };
+                            .ThenBy(static command => command.Written, StringComparer.Ordinal)]);
                     try
                     {
                         await SaveAsync(ProjectDatabaseSettings.PathFor(project.FullPath), description.ToText(), stop).ConfigureAwait(false);
@@ -221,12 +205,6 @@ internal static class DatabaseCheckCommand
         return DatabaseFit.Problem(command, kind, types, use.Fields);
     }
 
-    private static async Task<bool> HasTablesAsync(string projectPath, CancellationToken stop)
-    {
-        string path = ProjectDatabaseSettings.PathFor(projectPath);
-        return File.Exists(path) && DatabaseDescription.Read(await File.ReadAllTextAsync(path, stop).ConfigureAwait(false)).Description?.Structure is not null;
-    }
-
     private static async Task KeepOtherProgramsAsync(DbConnection connection, string engine, DatabaseEngine kind, string projectPath,
         Dictionary<(SqlUse, string), DescribedCommand> described, CancellationToken stop)
     {
@@ -323,11 +301,11 @@ internal static class DatabaseCheckCommand
         }
     }
 
-    internal static bool WithoutCultures =>
+    private static bool WithoutCultures =>
         AppContext.TryGetSwitch(CultureSwitch, out bool invariant) && invariant
         && Assembly.GetEntryAssembly() == typeof(DatabaseCheckCommand).Assembly;
 
-    internal static async Task<int> RunWithCulturesAsync(TextWriter output, TextWriter error, CancellationToken stop)
+    private static async Task<int> RunWithCulturesAsync(TextWriter output, TextWriter error, CancellationToken stop)
     {
         string tool = typeof(DatabaseCheckCommand).Assembly.Location;
         JsonNode settings = JsonNode.Parse(await File.ReadAllTextAsync(Path.ChangeExtension(tool, ".runtimeconfig.json"), stop).ConfigureAwait(false))!;

@@ -242,11 +242,6 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
-        if (ReportSecretKey(key, entries[0].Span, "a key of a map"))
-        {
-            return AgniType.Error;
-        }
-
         if (!CollectionTypes.IsKeyType(key))
         {
             ReportNotYetSupported(entries[0].Span, $"A map whose keys are {key} (keys may be Int, Text, Byte, Bool or range types based on those types; which other types may be keys is not decided yet) is");
@@ -434,11 +429,6 @@ internal sealed partial class FileChecker
         if (method.Collection == CollectionOperation.ListContains && CollectionTypes.ContainsForeignObject(receiverType.Element!))
         {
             Report(DiagnosticCodes.ForeignObjectCompared, nameToken.Span, "List membership cannot compare opaque .NET objects.");
-            return AgniType.Error;
-        }
-
-        if (method.Collection == CollectionOperation.ListContains && ReportSecretCompared(nameToken, receiverType.Element!, receiverType.Element!))
-        {
             return AgniType.Error;
         }
 

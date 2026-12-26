@@ -159,11 +159,6 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
-        if (!reads && ReportSecretShown(value, type, "written as JSON"))
-        {
-            return AgniType.Error;
-        }
-
         if (JsonTypeProblem(type) is { } problem)
         {
             Report(DiagnosticCodes.JsonTypeWrong, reads ? token.Span : value.Span, problem);
@@ -258,7 +253,7 @@ internal sealed partial class FileChecker
         string? reason = type.Kind switch
         {
             TypeKind.IntType or TypeKind.FloatType or TypeKind.Bool or TypeKind.Text or TypeKind.Byte or TypeKind.Error => null,
-            TypeKind.Range or TypeKind.List or TypeKind.Set or TypeKind.CheckedText or TypeKind.Secret => null,
+            TypeKind.Range or TypeKind.List or TypeKind.Set => null,
             TypeKind.Option => type.Element!.Plain.Kind == TypeKind.Option ? "has two '?', and JSON has only one way to say that a value is absent" : null,
             TypeKind.Map => type.Key!.Plain == AgniType.Text ? null : $"is {WithShownArticle(type)}, and the names in a JSON object are always texts. Use a Map with Text keys",
             TypeKind.Record or TypeKind.Choice when JsonTypes.OpenArgument(type) is { } open => $"is {WithShownArticle(type)} with the type parameter '{open}', so its real type is not known here. Use from_json and to_json where the type is known",

@@ -58,14 +58,6 @@ internal sealed partial class FileChecker
 
     private AgniType Compute(SyntaxNode expression, AgniType? expected)
     {
-        NoteWantedSettings(expression, expected);
-        NoteWantedCall(expression, expected);
-        NoteWantedRead(expression, expected);
-        if (WebAddressReader.IsWebAddress(expression))
-        {
-            return CheckWebAddress(expression);
-        }
-
         switch (expression.Kind)
         {
             case SyntaxKind.LiteralExpression:
@@ -116,8 +108,6 @@ internal sealed partial class FileChecker
                 return CheckWithValue(expression, expected);
             case SyntaxKind.TransactionExpression:
                 return CheckTransaction(expression);
-            case SyntaxKind.LinkExpression:
-                return CheckLink(expression);
             default:
                 return AgniType.Error;
         }
@@ -142,7 +132,7 @@ internal sealed partial class FileChecker
             }
 
             AgniType type = CheckValue(inserted);
-            if (ReportSecretShown(inserted, type, "inserted into a text") || ReportDatabasePrinting(inserted, type) || ReportForeignObjectPrinting(inserted, type) || ReportSequencePrinting(inserted, type) || ReportKeeperPrinted(inserted, type))
+            if (ReportDatabasePrinting(inserted, type) || ReportForeignObjectPrinting(inserted, type) || ReportSequencePrinting(inserted, type) || ReportKeeperPrinted(inserted, type))
             {
                 continue;
             }
@@ -425,7 +415,7 @@ internal sealed partial class FileChecker
             case TokenKind.EqualEqual:
             case TokenKind.BangEqual:
                 TakeByteLiteralInComparison(left, ref leftType, right, ref rightType);
-                if (ReportSecretCompared(op, leftType, rightType) || ReportInterfaceComparison(op, leftType, rightType) || ReportSequenceComparison(op, left, leftType, right, rightType)
+                if (ReportInterfaceComparison(op, leftType, rightType) || ReportSequenceComparison(op, left, leftType, right, rightType)
                     || ReportKeeperCompared(op, leftType, rightType))
                 {
                     return AgniType.Error;
@@ -475,11 +465,6 @@ internal sealed partial class FileChecker
             return;
         }
 
-        if (leftType != rightType && CompareWebValueWithText(op, left, leftType, right, rightType))
-        {
-            return;
-        }
-
         if (leftType != rightType)
         {
             Report(
@@ -523,12 +508,7 @@ internal sealed partial class FileChecker
             return;
         }
 
-        if (leftType == rightType && (leftType.Kind is TypeKind.IntType or TypeKind.FloatType or TypeKind.Byte || WebValueTypes.IsOrdered(leftType)))
-        {
-            return;
-        }
-
-        if ((WebValueTypes.IsOrdered(leftType) || WebValueTypes.IsOrdered(rightType)) && CompareWebValueWithText(op, left, leftType, right, rightType))
+        if (leftType == rightType && leftType.Kind is TypeKind.IntType or TypeKind.FloatType or TypeKind.Byte)
         {
             return;
         }
@@ -665,18 +645,8 @@ internal sealed partial class FileChecker
             return true;
         }
 
-        if (ExpectWebValue(expected, actual, value, context) is { } webValue)
-        {
-            return webValue;
-        }
-
         if (InterfaceWidens(expected, actual))
         {
-            if (ReportSecretBehindInterface(value, actual, expected))
-            {
-                return false;
-            }
-
             RecordInterfaceConversion(value, actual, expected.Interface!);
             return true;
         }
@@ -773,7 +743,7 @@ internal sealed partial class FileChecker
             return CheckConstruction(call, callee, maker, arguments, argumentList, expected);
         }
 
-        if (ReportDatabaseTypeMade(token, arguments) || ReportJsonTypeMade(token, arguments) || ReportSettingsErrorMade(token, arguments) || ReportFrameworkValueMade(token, arguments) || ReportWebTestValueMade(token, arguments))
+        if (ReportDatabaseTypeMade(token, arguments) || ReportJsonTypeMade(token, arguments))
         {
             return AgniType.Error;
         }
@@ -860,20 +830,6 @@ internal sealed partial class FileChecker
 
         ReportMemberCalledFromInline(call, function);
         CheckAwaitedCall(call, function);
-        if (WebSiteNames.IsServe(function))
-        {
-            return CheckServeCall(call, arguments, token);
-        }
-
-        if (WebTestFunctions.IsServer(function))
-        {
-            return CheckTestServerCall(call, arguments, token);
-        }
-
-        if (WebLogNames.IsLog(function))
-        {
-            return CheckLogCall(arguments, token);
-        }
 
         if (NamedProperties.IsProperty(function) || function == BuiltIns.Sort)
         {
@@ -883,16 +839,6 @@ internal sealed partial class FileChecker
         if (JsonFunctions.Contains(function))
         {
             return CheckJsonCall(call, function, arguments, token, _wantedJson.GetValueOrDefault(call) ?? expected);
-        }
-
-        if (SettingsFunctions.Contains(function))
-        {
-            return CheckSettingsCall(call, arguments, token, _wantedSettings.GetValueOrDefault(call) ?? expected);
-        }
-
-        if (WebCallFunctions.Contains(function))
-        {
-            return CheckWebCall(call, function, arguments, token, _wantedCalls.GetValueOrDefault(call) ?? expected);
         }
 
         if (function.IsGeneric)
@@ -1175,38 +1121,16 @@ internal sealed partial class FileChecker
             return converted;
         }
 
-        if (CheckWebValueConversion(call, receiver, arguments, nameToken) is { } webValue)
-        {
-            return webValue;
-        }
-
         string name = TextOf(nameToken);
-        AgniType known = name == BuiltIns.OrErr.Name && expected is { Kind: TypeKind.Result, Element: { Kind: not TypeKind.Nothing } item }
-            ? CheckValue(receiver, BuiltInTypes.OptionOf(item))
-            : CheckValue(receiver);
+        AgniType known = CheckValue(receiver);
         if (CheckKeeperCallOutsideWith(call, receiver, nameToken, arguments, known) is { } refused)
         {
             return refused;
         }
 
-        if (BuiltInTypes.HasWebTestFunctions(known))
-        {
-            return CheckWebTestCall(call, receiver, nameToken, arguments, known, expected);
-        }
-
-        if (ReferenceEquals(known, BuiltInTypes.Files))
-        {
-            return CheckFileCall(call, nameToken, arguments);
-        }
-
         if (known.Kind == TypeKind.Database)
         {
             return CheckDatabaseCall(call, callee, receiver, nameToken, arguments, expected);
-        }
-
-        if (PageNames.IsRequest(known))
-        {
-            return CheckPageCall(call, nameToken, arguments);
         }
 
         if (known.Kind == TypeKind.TypeParameter)
@@ -1217,16 +1141,6 @@ internal sealed partial class FileChecker
         if (known.Interface is { } iface)
         {
             return CheckInterfaceCall(call, iface, nameToken, arguments);
-        }
-
-        if (AccountTypes.IsUser(known) && name == AccountTypes.HasName)
-        {
-            return CheckUserHas(call, callee, arguments);
-        }
-
-        if (known.Kind == TypeKind.Option && name == BuiltIns.OrErr.Name)
-        {
-            return CheckOrErr(call, callee, arguments, known, expected);
         }
 
         if (string.Equals(name, BuiltIns.Unwrap.Name, StringComparison.Ordinal))

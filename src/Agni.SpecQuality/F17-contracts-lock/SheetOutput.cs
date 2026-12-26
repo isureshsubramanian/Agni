@@ -131,8 +131,6 @@ public static class SheetOutput
 
         JsonNameSheet.WriteText(text, sheet.JsonNames);
         DatabaseSheet.WriteText(text, sheet.DatabaseCommands);
-        TableLineSheet.WriteText(text, sheet.TableLines);
-        StaticLineSheet.WriteText(text, sheet.StaticLines);
         text.Append(CultureInfo.InvariantCulture, $"\nTaken on trust: {sheet.AssumptionCount - guarded.Length} ");
         if (trusted.Length > 0)
         {
@@ -213,7 +211,6 @@ public static class SheetOutput
             }
         }
 
-        LabelSheet.WriteText(text, function.Labels, indent);
         if (!interfaceMember)
         {
             text.Append(indent).Append("Reading. ").Append(function.Reading).Append('\n');
@@ -240,7 +237,6 @@ public static class SheetOutput
         {
             writer.WriteBoolean("providerPromises", true);
             writer.WriteBoolean("checksPromiseText", true);
-            LabelSheet.WriteMark(writer, sheet);
         }
         if (sheet.Refinement is { } refinement)
         {
@@ -302,8 +298,6 @@ public static class SheetOutput
 
         JsonNameSheet.Write(writer, sheet.JsonNames);
         DatabaseSheet.Write(writer, sheet.DatabaseCommands, forBaseline);
-        TableLineSheet.Write(writer, sheet.TableLines, forBaseline);
-        StaticLineSheet.Write(writer, sheet.StaticLines, forBaseline);
         if (forBaseline)
         {
             LibraryAssumption.Write(writer, sheet.LibraryAssumptions);
@@ -394,7 +388,6 @@ public static class SheetOutput
         }
 
         writer.WriteEndArray();
-        LabelSheet.Write(writer, function.Labels, forBaseline);
         if (!forBaseline && function.InheritedPromises.Count > 0)
         {
             WriteInherited(writer, function.InheritedPromises);

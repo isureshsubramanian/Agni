@@ -342,8 +342,7 @@ of them is a bug report.
   is not reported as broken`.
 - `the candidate inputs were not run, because the function works for any type`; `... because the
   function calls .NET, directly or through another function, and such a call may change things
-  outside the program`; `... because it reads the machine's settings with read_settings(), ...`:
-  give the function the settings record as a parameter; `... because f uses values from the code around it, which cannot be made
+  outside the program`; `... because f uses values from the code around it, which cannot be made
   from the prover's case yet`; `the candidate needs different types for the same type parameter`.
 - `the test was not run, because running an async test to check it is not built yet` (or because
   it calls .NET, or the run limit).
@@ -434,7 +433,6 @@ Result: 1 tested, 1 broken, 1 too slow, 1 not tested, 4 total in 0.4 s (seed 1, 
 | `it works for any type, and inputs for a type parameter are not generated yet` | test it through a concrete function, or give the limit an example record |
 | `no record providing Shape can be generated` | declare a record in this file that provides it |
 | `it calls .NET, directly or through another function, and such a call may change things outside the program` | test the Agni part apart from the call |
-| `it reads the machine's settings with read_settings(), directly or through another function, so each machine may answer differently` | give the function the settings record as a parameter |
 | `cannot generate a sequence input` | take a `List` |
 | `the type ... is not generated yet` (function values) and `the type ... is not known to the generator` | write a `test` block |
 | `a ForeignError comes only from .NET, so it is not generated` | write a `test` block |

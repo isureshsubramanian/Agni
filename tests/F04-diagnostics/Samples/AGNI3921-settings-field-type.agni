@@ -1,7 +1,0 @@
-record Shop {
-    items: List<Text>
-}
-
-fn main() {
-    let shop: Shop = read_settings().unwrap()
-}

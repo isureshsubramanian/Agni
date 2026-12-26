@@ -60,7 +60,7 @@ internal static class DatabaseErrors
             _ => "Other",
         };
 
-        return kind == "CannotConnect" && Code(error, "SqliteErrorCode") == 26 ? NoSqliteFile() : new(kind, kind switch
+        return new(kind, kind switch
         {
             "TimeLimit" => "The time limit was reached. Try again or allow more time.",
             "Blocked" => "The database was busy. Try again.",
@@ -72,9 +72,6 @@ internal static class DatabaseErrors
             _ => $"The database command failed. Check the database and try again.{CodeOf(error)}",
         });
     }
-
-    internal static DatabaseFailure NoSqliteFile() =>
-        new("CannotConnect", "The file that the database address names is not an SQLite database. Check the path in the address.");
 
     internal static async ValueTask Dispose(IAsyncDisposable resource)
     {

@@ -61,7 +61,7 @@ internal static class AsyncCode
         return start.Succeeded ? start.Value : throw new InvalidOperationException(string.Join(" ", start.Problems));
     }
 
-    public static void WriteWait(MethodWriter method, ReferenceCatalog catalog, CoreWait wait, ClrType result, bool endsWithRequest = false)
+    public static void WriteWait(MethodWriter method, ReferenceCatalog catalog, CoreWait wait, ClrType result)
     {
         ArgumentNullException.ThrowIfNull(method);
         ClrType started = WaitTypeOf(catalog, wait, result);
@@ -72,11 +72,6 @@ internal static class AsyncCode
             method.LoadLocalAddress(slot);
             method.Call(Find(catalog, started, "AsTask", []));
             started = TaskOf(catalog, result);
-        }
-
-        if (endsWithRequest)
-        {
-            method.Call(RequestWaits.UntilMethod(catalog, result));
         }
 
         ClrType task = TaskOf(catalog, ClrType.Void);

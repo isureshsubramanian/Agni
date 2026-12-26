@@ -99,7 +99,7 @@ internal sealed partial class Replay
                     fields.Add(value);
                 }
 
-                return MadeInput.Of(ValueMaker.OfData(data.Type, data.Data, made, [.. fields]));
+                return MadeInput.Of(data.Data.IsKeeper ? ValueMaker.OfKeeper(data.Type, made, fields) : ValueMaker.OfData(data.Type, data.Data, made, [.. fields]));
             }
 
             case ListInput list:

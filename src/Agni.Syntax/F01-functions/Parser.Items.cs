@@ -94,11 +94,7 @@ public sealed partial class Parser
         string message = $"Expected a declaration such as 'fn' or 'test' here; found {DescribeCurrent()}.";
         SuggestedFix? fix = null;
         IReadOnlyList<RelatedLocation>? related = null;
-        if (NearRouteHint() is { } hint)
-        {
-            message += hint;
-        }
-        else if (Kind is TokenKind.Name or TokenKind.TypeName && CloseWord(TextOf(Current), DeclarationWords) is { } word)
+        if (Kind is TokenKind.Name or TokenKind.TypeName && CloseWord(TextOf(Current), DeclarationWords) is { } word)
         {
             message += $" Did you mean '{word}'?";
             fix = new SuggestedFix($"Write '{word}'", [new TextEdit(new SourceLocation(_file, Current.Span), word)], false);
@@ -251,8 +247,6 @@ public sealed partial class Parser
 
     private bool IsItemStart() => Kind switch
     {
-        TokenKind.Name => IsRouteStart() || IsTableLineStart() || IsStaticLineStart() || IsAccountsLineStart() || IsAccountMessageStart(),
-        TokenKind.OwnedKeyword => IsTableLineStart(),
         TokenKind.FnKeyword => PeekKind(1) != TokenKind.OpenParen,
         TokenKind.PubKeyword or TokenKind.TestKeyword or TokenKind.AsyncKeyword
             or TokenKind.RecordKeyword or TokenKind.ChoiceKeyword or TokenKind.InterfaceKeyword or TokenKind.TypeKeyword
@@ -347,31 +341,6 @@ public sealed partial class Parser
 
     private SyntaxNode ParseItem()
     {
-        if (IsRouteStart())
-        {
-            return ParseRoutedFunction();
-        }
-
-        if (IsTableLineStart())
-        {
-            return ParseTableLine();
-        }
-
-        if (IsStaticLineStart())
-        {
-            return ParseStaticLine();
-        }
-
-        if (IsAccountsLineStart())
-        {
-            return ParseAccountsLine();
-        }
-
-        if (IsAccountMessageStart())
-        {
-            return ParseMessageFunction();
-        }
-
         SyntaxToken? pub = TakeIf(TokenKind.PubKeyword);
         switch (Kind)
         {
@@ -931,7 +900,6 @@ public sealed partial class Parser
 
         children.Add(Expect(TokenKind.Colon));
         children.Add(ParseType());
-        ParseParameterSource(children);
         return new SyntaxNode(SyntaxKind.Parameter, children);
     }
 
@@ -1091,13 +1059,9 @@ public sealed partial class Parser
 
             if (canStartElement(Kind))
             {
-                int before = _position;
                 into.Add(Missing(TokenKind.Comma, null));
                 into.Add(parseElement());
-                if (_position > before)
-                {
-                    continue;
-                }
+                continue;
             }
 
             int firstIndex = _position;

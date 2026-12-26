@@ -31,12 +31,6 @@ internal sealed class ProjectPackages
         Libraries = libraries;
     }
 
-    public bool ChecksUnusedPackages { get; init; }
-
-    public IReadOnlyList<string> SafetyNotices { get; private set; } = [];
-
-    public IReadOnlyList<PackagePart> Parts { get; private set; } = [];
-
     public ProjectFile Project { get; }
 
     public string FullPath { get; }
@@ -87,8 +81,6 @@ internal sealed class ProjectPackages
                 $"The package '{use.Name}' has no .NET library for the target {target}, so nothing in it can be called."))];
     }
 
-    public bool KeepsLock { get; set; }
-
     public Task<PackagePreparation> PrepareAsync(IReadOnlyList<string> used, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(used);
@@ -135,50 +127,12 @@ internal sealed class ProjectPackages
             return new PackagePreparation(changed, []);
         }
 
-        try
-        {
-            PackageApproval[] approvals = await PackageSafety.ReadApprovalsAsync(Path.Combine(folder, PackageSafety.ApprovalFile),
-                DateTimeOffset.UtcNow, cancellationToken).ConfigureAwait(false);
-            PackageSafetyResult safety = await PackageSafety.Default.CheckAsync(folder, restored.Packages, approvals, cancellationToken).ConfigureAwait(false);
-            SafetyNotices = safety.Notices;
-            if (safety.Problems.Length > 0)
-            {
-                return new PackagePreparation(safety.Problems, []);
-            }
-
-            Parts = safety.Parts;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
-        {
-            return Refused(exception is InvalidDataException ? exception.Message : $"{PackageSafety.ApprovalFile} could not be used. {exception.Message}");
-        }
-
         string newLock = PackageLock.Write(restored.Packages.Select(static p => (p.Name, p.Version, p.Hash)));
-        if (!KeepsLock && !string.Equals(newLock, lockText, StringComparison.Ordinal))
+        if (!string.Equals(newLock, lockText, StringComparison.Ordinal))
         {
             try
             {
-                string guard = Path.Combine(folder, ".agni", "add.lock");
-                using var commit = new FileStream(guard, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
-                string? current = File.Exists(lockPath) ? await File.ReadAllTextAsync(lockPath, Utf8NoMark, cancellationToken).ConfigureAwait(false) : null;
-                string projectText = await File.ReadAllTextAsync(FullPath, Utf8NoMark, cancellationToken).ConfigureAwait(false);
-                if (!string.Equals(projectText, Text.TrimStart('\uFEFF'), StringComparison.Ordinal)
-                    || (!string.Equals(current, lockText, StringComparison.Ordinal) && !string.Equals(current, newLock, StringComparison.Ordinal)))
-                {
-                    return Refused($"The project or {PackageLock.FileName} changed during restore. Run Agni again.");
-                }
-
-                string staged = lockPath + "." + Guid.NewGuid().ToString("N");
-                try
-                {
-                    await File.WriteAllTextAsync(staged, newLock, Utf8NoMark, cancellationToken).ConfigureAwait(false);
-                    cancellationToken.ThrowIfCancellationRequested();
-                    File.Move(staged, lockPath, overwrite: true);
-                }
-                finally
-                {
-                    File.Delete(staged);
-                }
+                await File.WriteAllTextAsync(lockPath, newLock, Utf8NoMark, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -315,12 +269,6 @@ internal sealed class ProjectPackages
             {
                 names.Add(Path.GetFileNameWithoutExtension(library));
             }
-        }
-
-        Outcome<IReadOnlyList<string>> web = await WebLibraries.ReferencesAsync(Project.Target, SingleFileCommands.CompileRoot(), cancellationToken).ConfigureAwait(false);
-        if (web.Succeeded)
-        {
-            names.UnionWith(web.Value.Select(Path.GetFileNameWithoutExtension).OfType<string>());
         }
 
         names.Add(Path.GetFileNameWithoutExtension(AgniCompiler.RuntimeLibraryName));

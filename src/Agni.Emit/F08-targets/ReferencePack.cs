@@ -14,7 +14,7 @@ public static class ReferencePack
             return Outcome.Failed<string>("No .NET folder was given, so the " + profile.Moniker + " reference libraries cannot be found.");
         }
 
-        string? folder = await Task.Run(() => Find(profile, dotnetRoot, PackName, cancellationToken), cancellationToken).ConfigureAwait(false);
+        string? folder = await Task.Run(() => Find(profile, dotnetRoot, cancellationToken), cancellationToken).ConfigureAwait(false);
         return folder is not null
             ? Outcome.Ok<string>(folder)
             : Outcome.Failed<string>(
@@ -23,9 +23,9 @@ public static class ReferencePack
                 + profile.Major.ToString(CultureInfo.InvariantCulture) + ".x/ref/" + profile.Moniker + ".");
     }
 
-    internal static string? Find(TargetProfile profile, string dotnetRoot, string packName, CancellationToken cancellationToken)
+    private static string? Find(TargetProfile profile, string dotnetRoot, CancellationToken cancellationToken)
     {
-        string packs = Path.Combine(dotnetRoot, "packs", packName);
+        string packs = Path.Combine(dotnetRoot, "packs", PackName);
         if (!Directory.Exists(packs))
         {
             return null;

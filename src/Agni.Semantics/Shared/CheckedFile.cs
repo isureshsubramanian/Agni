@@ -57,25 +57,7 @@ public sealed class CheckedFile
 
     public IReadOnlyDictionary<SyntaxNode, JsonCall> JsonCalls { get; init; } = new Dictionary<SyntaxNode, JsonCall>(ReferenceEqualityComparer.Instance);
 
-    public IReadOnlyDictionary<SyntaxNode, SettingsCall> SettingsCalls { get; init; } = new Dictionary<SyntaxNode, SettingsCall>(ReferenceEqualityComparer.Instance);
-
     public DatabaseSettings? DatabaseSettings { get; init; }
-
-    public WebCallParts WebCalls { get; init; } = new();
-
-    public IReadOnlyList<CheckedRoute> Routes { get; init; } = [];
-
-    public ServeCall? Serve { get; init; }
-
-    public IReadOnlyList<CheckedTableLine> TableLines { get; init; } = [];
-
-    public IReadOnlyList<CheckedAccountsLine> AccountsLines { get; init; } = [];
-
-    public CheckedRoute? AccountMessage { get; init; }
-
-    public IReadOnlyList<UserRoleCheck> UserRoles { get; init; } = [];
-
-    public IReadOnlyDictionary<SyntaxNode, string> RouteCommands { get; internal set; } = new Dictionary<SyntaxNode, string>(ReferenceEqualityComparer.Instance);
 
     public string? ModuleName { get; internal set; }
 
@@ -221,16 +203,6 @@ public sealed class CheckedFile
         }
 
         foreach (AgniType made in JsonTypes.MadeWhileReading(JsonCalls.Values, found))
-        {
-            Add(made);
-        }
-
-        foreach (AgniType used in Routes.Concat(AccountMessage is null ? [] : [AccountMessage]).SelectMany(static route => route.UsedTypes))
-        {
-            Add(used);
-        }
-
-        foreach (AgniType made in WebCalls.TypesInUse(found))
         {
             Add(made);
         }

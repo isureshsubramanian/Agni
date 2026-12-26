@@ -11,22 +11,15 @@
   </PropertyGroup>
   <ItemGroup>
     <None Include="README.md" Pack="true" PackagePath="/" />
-    <None Include="../../THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="/" />
     <None Include="../../skills/agni/**/*" LinkBase="skills/agni" CopyToOutputDirectory="Never" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
-    <EmbeddedResource Include="F56-package-safety/starting-packages.json" LogicalName="starting-packages.json" />
-  </ItemGroup>
-  <ItemGroup>
-    <InternalsVisibleTo Include="Agni.Web.Tests" />
     <ProjectReference Include="../Agni.Diagnostics/Agni.Diagnostics.csproj" />
     <ProjectReference Include="../Agni.Syntax/Agni.Syntax.csproj" />
     <ProjectReference Include="../Agni.Semantics/Agni.Semantics.csproj" />
     <ProjectReference Include="../Agni.Core/Agni.Core.csproj" />
     <ProjectReference Include="../Agni.Emit/Agni.Emit.csproj" />
     <ProjectReference Include="../Agni.Fallbacks/Agni.Fallbacks.csproj" />
-    <ProjectReference Include="../Agni.Web/Agni.Web.csproj" />
-    <ProjectReference Include="../Agni.Web.Testing/Agni.Web.Testing.csproj" />
     <ProjectReference Include="../Agni.Runtime/Agni.Runtime.csproj" />
     <ProjectReference Include="../Agni.SpecQuality/Agni.SpecQuality.csproj" />
     <ProjectReference Include="../Agni.Lock/Agni.Lock.csproj" />
