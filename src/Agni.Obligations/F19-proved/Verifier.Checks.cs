@@ -65,6 +65,51 @@ public static partial class Verifier
         return verdicts;
     }
 
+    private static void AddUnfollowed(
+        CoreProgram program, IEnumerable<FunctionSummary> functions, List<OverflowVerdict> verdicts, Func<CorePrimitive, bool> known, IReadOnlySet<string>? only, CancellationToken cancellationToken)
+    {
+        var summaries = functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
+        if (summaries.Values.All(static f => f.TooComplex is null))
+        {
+            return;
+        }
+
+        ParallelTasks tasks = ParallelTasks.Of(program, cancellationToken);
+        foreach (CoreFunction function in program.Functions)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (function.Kind != CoreFunctionKind.Function || function.IsLemma || IsPackageCode(program, function))
+            {
+                continue;
+            }
+
+            string owner = summaries.ContainsKey(function.Name) ? function.Name : tasks.OwnerOf(function.Name) ?? function.Name;
+            if (!summaries.TryGetValue(owner, out FunctionSummary? summary) || summary.TooComplex is not { } crowded || !IsNamedOrLifted(owner, only))
+            {
+                continue;
+            }
+
+            foreach (CorePrimitive operation in CoreWalk.Expressions(function.Body).OfType<CorePrimitive>().Distinct<CorePrimitive>(ReferenceEqualityComparer.Instance))
+            {
+                if (operation is { Span.Length: > 0, IsLoopIncrement: false } && MayStop(operation, function.IsSequence) && !known(operation))
+                {
+                    verdicts.Add(new OverflowVerdict(owner, operation, false, crowded));
+                }
+            }
+        }
+    }
+
+    private static bool MayStop(CorePrimitive primitive, bool inSequence) => primitive.Operation switch
+    {
+        CoreOperation.ListSlice or CoreOperation.ListGet or CoreOperation.ListSet => primitive.Written || inSequence,
+        CoreOperation.TextSplit or CoreOperation.TextReplace => primitive.Arguments is not [_, CoreConstant { Value: string { Length: > 0 } }, ..],
+        _ => IsCheckedArithmetic(primitive.Operation),
+    };
+
+    private static bool IsCheckedArithmetic(CoreOperation operation) => operation is CoreOperation.AddInt or CoreOperation.SubtractInt or CoreOperation.MultiplyInt
+        or CoreOperation.NegateInt or CoreOperation.DivideInt or CoreOperation.RemainderInt or CoreOperation.ShiftLeft or CoreOperation.ShiftRight
+        or CoreOperation.RoundToInt or CoreOperation.TextPart or CoreOperation.TextAt;
+
     private static IEnumerable<CoreCheck> RuntimeChecks(IEnumerable<CoreStatement> statements)
     {
         foreach (CoreStatement statement in statements)

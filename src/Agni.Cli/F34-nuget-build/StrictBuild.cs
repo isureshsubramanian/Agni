@@ -39,13 +39,24 @@ internal static class StrictBuild
             return null;
         }
 
-        VerificationReport report = await Counterexamples.VerifyAsync(
-            program, new VerifyOptions { CertificateStore = store }, runMain: true, new ReplayRuns(), null, SolverBudget.Default, cancellationToken).ConfigureAwait(false);
-        return await RefuseAsync(command, source.Path, program, report, json, msbuild, output, error, cancellationToken).ConfigureAwait(false);
+        VerifyProgress? progress = msbuild ? null : VerifyProgress.ForTerminal(error, json);
+        VerificationReport report;
+        try
+        {
+            report = await Counterexamples.VerifyAsync(
+                program, new VerifyOptions { CertificateStore = store }, runMain: true, new ReplayRuns(),
+                progress is null ? null : p => progress.Report(string.Empty, p), SolverBudget.Default, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            progress?.Finish();
+        }
+
+        return await RefuseAsync(command, source.Path, checkedProgram, program, report, json, msbuild, output, error, cancellationToken).ConfigureAwait(false);
     }
 
     public static async Task<int?> RefuseAsync(
-        string command, string path, CoreProgram program, VerificationReport report, bool json, bool msbuild,
+        string command, string path, CheckedProgram checkedProgram, CoreProgram program, VerificationReport report, bool json, bool msbuild,
         TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         Diagnostic[] places = Places(program, WrittenVerdicts.ForReport(program, report));
@@ -54,20 +65,21 @@ internal static class StrictBuild
             return null;
         }
 
+        Diagnostic[] shown = [.. checkedProgram.AllDiagnostics, .. places];
         if (msbuild)
         {
-            await SingleFileCommands.WriteBuildDiagnosticsAsync(error, path, places, [], cancellationToken).ConfigureAwait(false);
+            await SingleFileCommands.WriteBuildDiagnosticsAsync(error, path, shown, [], cancellationToken).ConfigureAwait(false);
         }
         else if (json)
         {
-            await SingleFileCommands.WriteJsonAsync(output, command, path, command == "run" ? "not-built" : "errors", ExitCodes.Failures, places, [], _ => { }, cancellationToken)
+            await SingleFileCommands.WriteJsonAsync(output, command, path, command == "run" ? "not-built" : "errors", ExitCodes.Failures, shown, [], _ => { }, cancellationToken)
                 .ConfigureAwait(false);
         }
         else
         {
-            await SingleFileCommands.WriteDiagnosticsAsync(error, places, [], cancellationToken).ConfigureAwait(false);
+            await SingleFileCommands.WriteDiagnosticsAsync(error, shown, [], cancellationToken).ConfigureAwait(false);
             string count = places.Length == 1 ? "1 place" : places.Length.ToString(CultureInfo.InvariantCulture) + " places";
-            await error.WriteLineAsync($"Not built: {count} may stop this program, and agni.toml says checks = \"strict\".".AsMemory(), cancellationToken).ConfigureAwait(false);
+            await error.WriteLineAsync($"Not built: {count} may stop this {(LibraryBuild.IsLibrary(ProjectTarget.Project) ? "library" : "program")}{(report.Promises.Any(static p => p.IsTwin && !p.Proved) ? " or give a wrong answer" : string.Empty)}, and agni.toml says checks = \"strict\".".AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
         return ExitCodes.Failures;
@@ -78,6 +90,7 @@ internal static class StrictBuild
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(report);
         var found = new List<Diagnostic>();
+        var lemmas = program.Lemmas.Select(static l => l.Name).ToHashSet(StringComparer.Ordinal);
         void Add(bool safe, string what, string reason, TextSpan span)
         {
             if (safe)
@@ -93,12 +106,12 @@ internal static class StrictBuild
 
         foreach (PromiseVerdict promise in report.Promises)
         {
-            Add(promise.NoCaller || (promise.Proved && !promise.IsBroken), "The promise '" + promise.Promise.Text + "' is not proved", promise.Reason, promise.Promise.Span);
+            Add(promise.NoCaller || lemmas.Contains(promise.Function) || (promise.Proved && !promise.IsBroken), "The promise '" + promise.Promise.Text + "' is not proved", promise.Reason, promise.Promise.Span);
         }
 
         foreach (LoopVerdict loop in report.Loops)
         {
-            Add(loop.Proved && !loop.IsBroken, "The loop promise '" + loop.Promise.Text + "' is not proved", loop.Reason, loop.Promise.Span);
+            Add(!loop.Promise.IsInvariant || lemmas.Contains(loop.Function) || (loop.Proved && !loop.IsBroken), "The loop promise '" + loop.Promise.Text + "' is not proved", loop.Reason, loop.Promise.Span);
         }
 
         foreach (AssertVerdict check in report.InnerChecks)

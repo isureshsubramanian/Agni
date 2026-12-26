@@ -508,14 +508,16 @@ checks = "strict"
 
 Each such place is an `AGNI3633` error with its line and reason: a promise, loop promise, `assert`, range fit check,
 `.unwrap()`, keeper rule or arithmetic check that is Broken or not sure, and each .NET call that may stop the program.
-Nothing is written into `bin/` and nothing runs. Without the line, a program builds as before and every unproved check
+A `same answers as` line that is not proved is one too, as the fast function may give a wrong answer.
+Nothing is written into `bin/` and nothing runs; files of an earlier build stay in `bin/`. Without the line, a program builds as before and every unproved check
 stays in it.
 
 These do not block a strict build:
 
 - a `requires` that nothing calls yet
 - anything inside a `test` block
-- a loop or function that may never finish: a program may be meant to run forever
+- a loop or function that may never finish, with or without a `decreases` line: a program may be meant to run forever
+- a lemma that is not proved, as it never runs; a line that relies on it is not sure and does block
 
 A strict build does not find every way a program can end. Not covered: calling functions too deep, a list or text that
 grows too large, running out of memory, an exit code of `main` outside 0 to 255, a .NET method that gives back no value

@@ -195,7 +195,7 @@ internal static class LibraryBuild
             CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForPackageVerification(CoreLowering.Lower(checkedProgram)), cancellationToken).ConfigureAwait(false);
             VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: true, cancellationToken).ConfigureAwait(false);
             if (StrictBuild.IsOn(project)
-                && await StrictBuild.RefuseAsync("build", source.Path, program, report, json, msbuild, output, error, cancellationToken).ConfigureAwait(false) is int strict)
+                && await StrictBuild.RefuseAsync("build", source.Path, checkedProgram, program, report, json, msbuild, output, error, cancellationToken).ConfigureAwait(false) is int strict)
             {
                 return strict;
             }
