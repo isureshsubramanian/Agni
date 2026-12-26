@@ -19,7 +19,9 @@ public static partial class Verifier
         CoreProgram program, IEnumerable<FunctionSummary> functions, List<OverflowVerdict> verdicts, List<ObligationResult> results, IReadOnlySet<string>? only, CancellationToken cancellationToken)
     {
         var summaries = functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
-        var answered = new HashSet<CorePrimitive>(results.Select(static r => r.Obligation.Operation).OfType<CorePrimitive>(), ReferenceEqualityComparer.Instance);
+        var answered = new HashSet<CorePrimitive>(results
+            .Where(static r => r.Obligation.Operation is not { Operation: CoreOperation.DivideInt } || r.Obligation.Kind == ObligationKind.Overflow)
+            .Select(static r => r.Obligation.Operation).OfType<CorePrimitive>(), ReferenceEqualityComparer.Instance);
         ParallelTasks tasks = ParallelTasks.Of(program, cancellationToken);
         foreach (CoreFunction function in program.Functions)
         {
@@ -56,18 +58,20 @@ public static partial class Verifier
         foreach (CoreFunction caller in program.Functions.Concat(program.Tests))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            bool followed = caller.Kind == CoreFunctionKind.Test ? walkedTests.Contains(caller.Name)
-                : walked.TryGetValue(tasks.OwnerOf(caller.Name) ?? caller.Name, out FunctionSummary? summary) && summary.TooComplex is null;
-            if (!followed || caller.IsLemma || IsPackageCode(program, caller))
+            if (caller.IsLemma || IsPackageCode(program, caller) || CoreWalk.IsPromiseHelper(caller.Name) || CoreDataNames.IsHelper(caller.Name))
             {
                 continue;
             }
 
+            FunctionSummary? summary = walked.GetValueOrDefault(caller.Name) ?? (tasks.OwnerOf(caller.Name) is { } owner ? walked.GetValueOrDefault(owner) : null);
+            string reason = caller.Kind == CoreFunctionKind.Test
+                ? (walkedTests.Contains(caller.Name) ? LoopVerdicts.NotReached : Limits.TooManyPaths)
+                : summary is null ? Limits.NotFollowed : summary.TooComplex ?? LoopVerdicts.NotReached;
             foreach (CoreCheck check in PromiseChecksOf(caller.Body))
             {
                 if (check.Condition is CoreCall { Function: { } helper } && !answered.Contains(check))
                 {
-                    missing.TryAdd(helper, (check.Kind == CoreCheckKind.Requires ? "the call on " + Where(program, check.Span) + " in " + program.ShownName(caller.Name) : AtReturn(program, caller, check.Condition.Span)) + ": " + LoopVerdicts.NotReached);
+                    missing.TryAdd(helper, (check.Kind == CoreCheckKind.Requires ? "the call on " + Where(program, check.Span) + " in " + program.ShownName(caller.Name) : AtReturn(program, caller, check.Condition.Span)) + ": " + reason);
                 }
             }
         }

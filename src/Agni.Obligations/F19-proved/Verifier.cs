@@ -37,6 +37,8 @@ public sealed record PromiseVerdict(string Function, CorePromise Promise, bool P
     public bool IsBroken => Counterexample is not null;
 
     public bool NoCaller { get; init; }
+
+    internal bool HasUntriedCall { get; init; }
 }
 
 public sealed record OverflowVerdict(string Function, CorePrimitive Operation, bool Proved, string Reason)
@@ -778,7 +780,7 @@ public static partial class Verifier
                         crowded.Any(c => facts.Calls(c, function.Name) && summaries[c].TooComplex is Limits.DatabaseNotFollowed) ? Limits.DatabaseNotFollowed : Limits.TooManyPaths);
                 if ((verdict.Proved || verdict.NoCaller) && missingChecks.TryGetValue(promise.Helper, out string? missed))
                 {
-                    verdict = new PromiseVerdict(function.Name, promise, false, missed);
+                    verdict = new PromiseVerdict(function.Name, promise, false, missed) { HasUntriedCall = !missed.EndsWith(LoopVerdicts.NotReached, StringComparison.Ordinal) };
                 }
 
                 bool callsValue = string.Equals(verdict.Reason, Limits.MayNotFinishValue, StringComparison.Ordinal);
@@ -821,7 +823,7 @@ public static partial class Verifier
                     UncheckedInterfaceCaller(program, summaries, walkedTests, promise.Helper, cancellationToken));
                 if ((verdict.Proved || verdict.NoCaller) && missingChecks.TryGetValue(promise.Helper, out string? missed))
                 {
-                    verdict = new PromiseVerdict(iface + "." + member, promise, false, missed);
+                    verdict = new PromiseVerdict(iface + "." + member, promise, false, missed) { HasUntriedCall = !missed.EndsWith(LoopVerdicts.NotReached, StringComparison.Ordinal) };
                 }
 
                 if (!packaged || !verdict.NoCaller)
