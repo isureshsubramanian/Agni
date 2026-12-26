@@ -9,6 +9,7 @@ public static partial class Verifier
         Asserts,
         RangeFits,
         Unwraps,
+        ExitCodes,
     }
 
     public static IEnumerable<CoreCheck> AssertsOf(CoreFunction function)
@@ -97,7 +98,7 @@ public static partial class Verifier
         foreach (CoreFunction function in rangeFits ? program.Functions.Concat(program.Tests) : program.Functions)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (shared && (IsPackageCode(program, function) || (group == CheckGroup.Unwraps && InTest(program, function))))
+            if (shared && (IsPackageCode(program, function) || (group is CheckGroup.Unwraps or CheckGroup.ExitCodes && InTest(program, function))))
             {
                 continue;
             }
@@ -117,6 +118,7 @@ public static partial class Verifier
             {
                 CheckGroup.RangeFits => RangeFitsOf(function),
                 CheckGroup.Unwraps => UnwrapsOf(function),
+                CheckGroup.ExitCodes => ExitCodeCheck.Of(program, function) is { } exit ? [exit] : [],
                 _ => AssertsOf(function),
             };
             foreach (CoreCheck check in checks)
@@ -190,7 +192,7 @@ public static partial class Verifier
             && string.Equals(r.Obligation.Function, owner, StringComparison.Ordinal)).ToList();
         if (mine.Count == 0)
         {
-            return new AssertVerdict(owner, check, false, check.IsRangeFit ? Limits.NoPathToRangeFit : check.IsUnwrap ? Limits.NoPathToUnwrap : Limits.NoPathToAssert);
+            return new AssertVerdict(owner, check, false, check.IsRangeFit ? Limits.NoPathToRangeFit : check.IsUnwrap ? Limits.NoPathToUnwrap : check.IsExitCode ? Limits.NoPathToExitCode : Limits.NoPathToAssert);
         }
 
         if (mine.FirstOrDefault(static r => r.Counterexample is not null) is { } broken)

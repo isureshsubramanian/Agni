@@ -81,6 +81,7 @@ public sealed record VerificationReport(
             && RangeFits.All(static a => a.Proved && !a.IsBroken && !a.IsBounded)
             && Asserts.All(static a => a.Proved && !a.IsBroken && !a.IsBounded)
             && Unwraps.All(static a => a.Proved && !a.IsBroken && !a.IsBounded)
+            && ExitCodes.All(static a => a.Proved && !a.IsBroken && !a.IsBounded)
             && DotNetCalls.Count == 0
             && Keepers.All(static k => k.Proved && !k.IsBroken && !k.IsBounded);
 
@@ -105,9 +106,11 @@ public sealed record VerificationReport(
 
     public IReadOnlyList<AssertVerdict> Unwraps { get; init; } = [];
 
+    public IReadOnlyList<AssertVerdict> ExitCodes { get; init; } = [];
+
     public IReadOnlyList<DotNetCallVerdict> DotNetCalls { get; init; } = [];
 
-    public IEnumerable<AssertVerdict> InnerChecks => Asserts.Concat(RangeFits).Concat(Unwraps);
+    public IEnumerable<AssertVerdict> InnerChecks => Asserts.Concat(RangeFits).Concat(Unwraps).Concat(ExitCodes);
 
     public IReadOnlyList<KeeperVerdict> Keepers { get; init; } = [];
 
@@ -318,6 +321,7 @@ public static partial class Verifier
             Asserts = Checks(program, set.Functions, results, allLoops, onlyFunctions, CheckGroup.Asserts, cancellationToken),
             RangeFits = Checks(program, set.Functions.Concat(TestCheckSummaries(set.Tests)), results, allLoops, onlyFunctions, CheckGroup.RangeFits, cancellationToken),
             Unwraps = Checks(program, set.Functions, results, allLoops, onlyFunctions, CheckGroup.Unwraps, cancellationToken),
+            ExitCodes = Checks(program, set.Functions, results, allLoops, onlyFunctions, CheckGroup.ExitCodes, cancellationToken),
             DotNetCalls = DotNetCalls(program, set.Functions, results, onlyFunctions, cancellationToken),
             Keepers = KeeperVerdicts.Judge(program, set.Functions, results, allLoops, onlyFunctions, cancellationToken),
             ProofWork = work,
@@ -415,6 +419,7 @@ public static partial class Verifier
             Asserts = Checks(program, report.Functions, all, report.Loops, only, CheckGroup.Asserts, cancellationToken),
             RangeFits = Checks(program, report.Functions.Concat(TestCheckSummaries(report.Tests)), all, report.Loops, only, CheckGroup.RangeFits, cancellationToken),
             Unwraps = Checks(program, report.Functions, all, report.Loops, only, CheckGroup.Unwraps, cancellationToken),
+            ExitCodes = Checks(program, report.Functions, all, report.Loops, only, CheckGroup.ExitCodes, cancellationToken),
             DotNetCalls = DotNetCalls(program, report.Functions, all, only, cancellationToken),
             Keepers = KeeperVerdicts.Judge(program, report.Functions, all, report.Loops, only, cancellationToken),
             ProofWork = report.ProofWork,
@@ -1092,7 +1097,7 @@ public static partial class Verifier
                 || report.Overflows.Any(o => string.Equals(o.Function, current.Name, StringComparison.Ordinal) && (!o.Proved || o.IsBroken || o.IsBounded))
                 || report.Asserts.Any(a => string.Equals(a.Function, current.Name, StringComparison.Ordinal) && (!a.Proved || a.IsBroken || a.IsBounded))
                 || report.Keepers.Any(k => string.Equals(k.Function, current.Name, StringComparison.Ordinal) && (!k.Proved || k.IsBroken || k.IsBounded))
-                || report.Unwraps.Any(u => string.Equals(u.Function, current.Name, StringComparison.Ordinal) && (!u.Proved || u.IsBroken || u.IsBounded))
+                || report.Unwraps.Concat(report.ExitCodes).Any(u => string.Equals(u.Function, current.Name, StringComparison.Ordinal) && (!u.Proved || u.IsBroken || u.IsBounded))
                 || report.RangeFits.Any(r => string.Equals(r.Function, current.Name, StringComparison.Ordinal) && (!r.Proved || r.IsBroken || r.IsBounded))
                 || report.Results.Any(r => r.Obligation.Test is null && string.Equals(r.Obligation.Function, current.Name, StringComparison.Ordinal)
                     && (!r.Proved || r.Counterexample is not null)))

@@ -117,6 +117,7 @@ internal static class StrictBuild
         foreach (AssertVerdict check in report.InnerChecks)
         {
             string what = check.Check.IsUnwrap ? "'" + check.Check.Description + "' may stop the program"
+                : check.Check.IsExitCode ? "The exit code of main may be outside 0 to 255"
                 : check.Check.IsRangeFit ? "The value may not fit " + check.Check.Promiser + " where " + check.Check.Description
                 : "'" + VerifyCommand.CheckText(check.Check) + "' may fail";
             Add(check.Proved && !check.IsBroken, what, check.Reason, check.Check.Span);

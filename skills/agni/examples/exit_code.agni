@@ -1,5 +1,7 @@
 // fn main() -> Int: the number main gives back becomes the exit code (0 to 255).
-fn count_failures(scores: Int, pass_mark: Int) -> Int {
+fn count_failures(scores: Int, pass_mark: Int) -> Int
+    ensures result >= 0 and result <= 1
+{
     if scores < pass_mark {
         return 1
     }

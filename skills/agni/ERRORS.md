@@ -259,6 +259,8 @@ These codes appear in the SARIF report from `agni verify --report`.
 | `AGNI3130` | A replayed input made `.unwrap()` stop: the value was absent or a failure. Use `match` or `?`, or check the value first. |
 | `AGNI3131` | That `.unwrap()` always finds a value is not proved. Use `match` or `?`, or check the value first. |
 | `AGNI3132` | A .NET call may stop the program. Bind the method with `-> Result<..., ForeignError>`, and limit a number that may be too big for it. |
+| `AGNI3133` | Running `main` gave an exit code outside 0 to 255, which stops the program. Return a number from 0 to 255. |
+| `AGNI3134` | That the exit code of `main` is 0 to 255 is not proved. Give the function it comes from an `ensures`, or check the number first. |
 
 ## Promise quality and explanations
 

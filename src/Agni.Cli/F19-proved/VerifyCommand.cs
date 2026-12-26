@@ -506,7 +506,7 @@ internal static class VerifyCommand
         int overflowBounded = report.Overflows.Count(static o => o.IsBounded);
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{proved} of {report.Promises.Count} {(report.Promises.Count == 1 ? "promise" : "promises")} proved{BoundedCount(bounded)}{BrokenCount(broken)}; {overflowProved} of {report.Overflows.Count} arithmetic {(report.Overflows.Count == 1 ? "check" : "checks")} proved{BoundedCount(overflowBounded)}{BrokenCount(overflowBroken)}{LoopCount(report)}{CheckCount(report.Asserts, "assert")}{CheckCount(report.RangeFits, "range fit check")}{CheckCount(report.Unwraps, "unwrap")}{DotNetCount(report)}{KeeperCount(report)}{ProofOutput.Count(report)}.");
+            $"{proved} of {report.Promises.Count} {(report.Promises.Count == 1 ? "promise" : "promises")} proved{BoundedCount(bounded)}{BrokenCount(broken)}; {overflowProved} of {report.Overflows.Count} arithmetic {(report.Overflows.Count == 1 ? "check" : "checks")} proved{BoundedCount(overflowBounded)}{BrokenCount(overflowBroken)}{LoopCount(report)}{CheckCount(report.Asserts, "assert")}{CheckCount(report.RangeFits, "range fit check")}{CheckCount(report.Unwraps, "unwrap")}{CheckCount(report.ExitCodes, "exit code check")}{DotNetCount(report)}{KeeperCount(report)}{ProofOutput.Count(report)}.");
     }
 
     public static bool AnyBroken(VerificationReport report)
@@ -758,6 +758,7 @@ internal static class VerifyCommand
     internal static string CheckText(CoreCheck check) =>
         check.IsRangeFit ? "value fits " + check.Promiser + " where " + check.Description
         : check.IsUnwrap ? check.Description + (check.Kind == CoreCheckKind.Present ? " finds a value" : " never meets a failure")
+        : check.IsExitCode ? check.Description
         : "assert " + check.Description;
 
     internal static string OperationShown(CoreOperation operation) => operation switch
@@ -857,6 +858,7 @@ internal static class VerifyCommand
         WriteCheckVerdicts(writer, program, "asserts", report.Asserts);
         WriteCheckVerdicts(writer, program, "rangeFits", report.RangeFits);
         WriteCheckVerdicts(writer, program, "unwraps", report.Unwraps);
+        WriteCheckVerdicts(writer, program, "exitCodes", report.ExitCodes);
         writer.WriteStartArray("dotNetCalls");
         foreach (DotNetCallVerdict call in report.DotNetCalls)
         {
@@ -1025,8 +1027,9 @@ internal static class VerifyCommand
             string code = assert.Check.IsRangeFit
                 ? (assert.IsBroken ? "AGNI3128" : "AGNI3129")
                 : assert.Check.IsUnwrap ? (assert.IsBroken ? "AGNI3130" : "AGNI3131")
+                : assert.Check.IsExitCode ? (assert.IsBroken ? "AGNI3133" : "AGNI3134")
                 : (assert.IsBroken ? "AGNI3126" : "AGNI3127");
-            string title = (assert.Check.IsRangeFit ? "Range fit check" : assert.Check.IsUnwrap ? "Unwrap" : "Assert") + (assert.IsBroken ? " broken" : " not proved");
+            string title = (assert.Check.IsRangeFit ? "Range fit check" : assert.Check.IsUnwrap ? "Unwrap" : assert.Check.IsExitCode ? "Exit code" : "Assert") + (assert.IsBroken ? " broken" : " not proved");
             Severity severity = assert.IsBroken ? Severity.Error : Severity.Warning;
             string message = $"{program.ShownName(assert.Function)}: {CheckText(assert.Check)} ({assert.Reason})";
             entries.Add(new SarifEntry(code, severity, message, filePath, pos.Line, pos.Column, title));

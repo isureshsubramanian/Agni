@@ -1,6 +1,7 @@
 using System.Numerics;
 using Agni.Core;
 using Agni.Prover;
+using Agni.Runtime;
 
 namespace Agni.Obligations;
 
@@ -588,6 +589,17 @@ internal sealed partial class Walker
         {
             Found.Add(obligation);
         }
+    }
+
+    private void ExitCode(CoreCheck check, Term number, PathState path)
+    {
+        Formula fits = Ranges.Within(number, CheckedProgram.SmallestExitCode, CheckedProgram.LargestExitCode);
+        string? limit = LimitOf([number], path, division: false);
+        AddLast(new Obligation(function.Name, ObligationKind.InnerCheck, null, null, check.Span, fits, path.Facts, limit)
+        {
+            Check = check,
+            Gap = limit is null ? Unbounded(fits, path) : null,
+        }, check);
     }
 
     private void DotNetNumber(CoreForeignCall call, Term number, (long Min, long Max) limits, PathState path)

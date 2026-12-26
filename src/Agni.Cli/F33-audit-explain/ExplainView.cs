@@ -86,7 +86,7 @@ internal static class ExplainView
                 program.SourceAt(assert.Check.Span),
                 program.ShownName(assert.Function),
                 VerifyCommand.StableId(program, assert.Function),
-                assert.Check.IsRangeFit ? "range fit" : assert.Check.IsUnwrap ? "unwrap" : "assert",
+                assert.Check.IsRangeFit ? "range fit" : assert.Check.IsUnwrap ? "unwrap" : assert.Check.IsExitCode ? "exit code" : "assert",
                 line,
                 column,
                 endLine,

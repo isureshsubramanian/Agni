@@ -45,7 +45,7 @@ public sealed record Obligation(
 
     public CoreForeignCall? DotNetCall { get; init; }
 
-    public bool ComesLast => DotNetCall is not null || (Kind == ObligationKind.InnerCheck && Check is { IsUnwrap: true });
+    public bool ComesLast => DotNetCall is not null || (Kind == ObligationKind.InnerCheck && Check is { IsUnwrap: true } or { IsExitCode: true });
 
     public string? Test { get; init; }
 
@@ -322,6 +322,8 @@ public static class Limits
     public const string UncheckedPromiseRangeFit = "the prover could not check the conversion inside this promise, so it is still checked as the program runs";
 
     public const string NoPathToUnwrap = "no path through the function that reaches this '.unwrap()' could be followed, so it is only checked as the program runs";
+
+    public const string NoPathToExitCode = "no path through main that reaches its end could be followed, so the exit code is only checked as the program runs";
 
     public const string DotNetMayFail = "a .NET method may fail, and here a failure stops the program; write '-> Result<..., ForeignError>' in the foreign block to receive the failure as a value";
 

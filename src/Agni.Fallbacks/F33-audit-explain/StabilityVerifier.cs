@@ -180,8 +180,8 @@ public static class StabilityVerifier
 
         foreach (AssertVerdict assert in report.InnerChecks)
         {
-            string kind = assert.Check.IsRangeFit ? "range fit" : assert.Check.IsUnwrap ? "unwrap" : "assert";
-            string check = assert.Check.IsRangeFit ? "value fits " + assert.Check.Promiser + " where " + assert.Check.Description : (assert.Check.IsUnwrap ? string.Empty : "assert ") + assert.Check.Description;
+            string kind = assert.Check.IsRangeFit ? "range fit" : assert.Check.IsUnwrap ? "unwrap" : assert.Check.IsExitCode ? "exit code" : "assert";
+            string check = assert.Check.IsRangeFit ? "value fits " + assert.Check.Promiser + " where " + assert.Check.Description : (assert.Check.IsUnwrap || assert.Check.IsExitCode ? string.Empty : "assert ") + assert.Check.Description;
             string text = check + " at " + Verifier.Where(program, assert.Check.Span);
             var key = new ItemKey(kind, assert.Function, check, assert.Check.Span.Start, assert.Check.Span.Length, 0);
             var descriptor = new ItemDescriptor(assert.Function, program.ShownName(assert.Function), false, kind, text, assert.Check.Span);
