@@ -44,7 +44,7 @@ internal sealed partial class FileChecker
         {
             BuiltInTypes.TestAnswerName => "It has the fields status and text, and the functions read(), problem() and header(\"Name\").",
             BuiltInTypes.TestVisitorName => "It sends requests with 'send' and 'send_text'.",
-            _ => "It has the functions visitor(\"ann@example.com\"), stranger() and pretend(site, text).",
+            _ => "It has the functions visitor(\"ann@example.com\"), stranger(), program(keys: [...]) and pretend(site, text).",
         });
         return true;
     }
@@ -151,7 +151,7 @@ internal sealed partial class FileChecker
         string name = TextOf(nameToken);
         bool server = ReferenceEquals(known, BuiltInTypes.TestServer);
         bool visitor = ReferenceEquals(known, BuiltInTypes.TestVisitor);
-        FunctionSymbol[] offered = server ? [WebTestFunctions.Visitor, WebTestFunctions.Stranger, WebTestFunctions.Pretend]
+        FunctionSymbol[] offered = server ? [WebTestFunctions.Visitor, WebTestFunctions.Stranger, WebTestFunctions.Program, WebTestFunctions.Pretend]
             : visitor ? [WebTestFunctions.Send, WebTestFunctions.SendText]
             : [WebTestFunctions.Read, WebTestFunctions.Problem, WebTestFunctions.Header];
         if (offered.FirstOrDefault(function => string.Equals(function.Name, name, StringComparison.Ordinal)) is not { } called)
@@ -160,7 +160,7 @@ internal sealed partial class FileChecker
             if (server)
             {
                 Report(WebTestCodes.VisitorWrong, nameToken.Span,
-                    $"A TestServer has no '{name}'. It has visitor(\"ann@example.com\") for a signed-in person, stranger() for someone not signed in, and pretend(site, text) for the answer of another site; the visitor then sends the requests.");
+                    $"A TestServer has no '{name}'. It has visitor(\"ann@example.com\") for a signed-in person, stranger() for someone not signed in, program(keys: [...]) for a program with a key, and pretend(site, text) for the answer of another site; the visitor then sends the requests.");
             }
             else if (visitor)
             {
@@ -184,6 +184,7 @@ internal sealed partial class FileChecker
         }
 
         return ReferenceEquals(called, WebTestFunctions.Visitor) ? CheckVisitor(call, receiver, arguments)
+            : ReferenceEquals(called, WebTestFunctions.Program) ? CheckTestProgram(call, receiver, arguments)
             : ReferenceEquals(called, WebTestFunctions.Pretend) ? CheckPretend(call, receiver, arguments)
             : ReferenceEquals(called, WebTestFunctions.Send) || ReferenceEquals(called, WebTestFunctions.SendText) ? CheckTestSend(call, receiver, nameToken, called, arguments)
             : ReferenceEquals(called, WebTestFunctions.Read) ? CheckTestRead(call, receiver, nameToken, arguments, _wantedReads.GetValueOrDefault(call) ?? expected)
@@ -288,6 +289,46 @@ internal sealed partial class FileChecker
         if (good)
         {
             TestParts.CallUses[call] = new WebTestUse(WebTestFunctions.Visitor, receiver) { Email = email, Roles = roles ?? [], Fresh = fresh };
+        }
+
+        return BuiltInTypes.TestVisitor;
+    }
+
+    private AgniType CheckTestProgram(SyntaxNode call, SyntaxNode receiver, SyntaxNode[] arguments)
+    {
+        const string Shape = "'program' is another program that sends a key, and takes only the keys it was given, as cases of the choice the route lines use after 'key': shop.program(keys: [StockFeed]).";
+        SyntaxNode? list = arguments.Length == 1 && LabelOf(arguments[0]) is { } label && TextOf(label) == WebTestFunctions.KeysLabel ? TreeReader.FirstExpression(arguments[0]) : null;
+        SyntaxNode[] items = list is not null && TreeReader.Unwrap(list) is { Kind: SyntaxKind.ListExpression } written
+            ? [.. written.ChildNodes().Where(static node => TreeReader.IsExpression(node.Kind))]
+            : [];
+        if (items.Length == 0)
+        {
+            CheckArgumentsQuietly(arguments);
+            Report(ProgramKeyCodes.TestProgramWrong, (list ?? call.ChildNode(SyntaxKind.ArgumentList) ?? call).Span, Shape);
+            return BuiltInTypes.TestVisitor;
+        }
+
+        var keys = new List<UserRoleCheck>();
+        foreach (SyntaxNode item in items)
+        {
+            AgniType type = CheckValue(item);
+            if (type.IsError)
+            {
+                continue;
+            }
+
+            if (item.Kind == SyntaxKind.CallExpression || _symbols.GetValueOrDefault(item) is not CaseSymbol key || !IsCaller(key))
+            {
+                Report(ProgramKeyCodes.TestProgramWrong, item.Span, $"{Shape} This is {WithShownArticle(type)}.");
+                continue;
+            }
+
+            keys.Add(new UserRoleCheck(key, item.Span));
+        }
+
+        if (keys.Count == items.Length)
+        {
+            TestParts.CallUses[call] = new WebTestUse(WebTestFunctions.Program, receiver) { Keys = keys, Roles = [.. keys.Select(static key => key.Role.Name)] };
         }
 
         return BuiltInTypes.TestVisitor;

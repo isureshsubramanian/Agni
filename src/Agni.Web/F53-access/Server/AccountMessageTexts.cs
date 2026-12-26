@@ -36,6 +36,9 @@ internal static class AccountMessageTexts
             AccessChangeKind.PasswordReset => "The password of your account was set with a reset code. If you did not do it, tell the people who run this site at once.",
             AccessChangeKind.RecoveryCodesRenewed => "Your account has new recovery codes; the old ones no longer work. If you did not do it, choose a new password at once.",
             AccessChangeKind.PhoneRestarted => "The phone setup of your account was restarted: every session ended, and the old phone and recovery codes no longer work. If you did not ask for it, tell the people who run this site at once.",
+            AccessChangeKind.ProgramKeyMade => "A key for a program was made in your name: " + change.KeyName + ". It works until " +
+                (change.KeyEnds ?? change.At).UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ". If you did not expect it, tell the people who run this site at once.",
+            AccessChangeKind.ProgramKeyCancelled => "A key for a program in your name was cancelled: " + change.KeyName + ". Programs that use it are refused from now on.",
             _ => "A new phone was set up for the codes of your account. If you did not do it, choose a new password at once.",
         });
 }

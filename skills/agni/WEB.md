@@ -127,7 +127,7 @@ async fn main() {
 
 - Every answer carries `X-Content-Type-Options: nosniff`, so a browser never takes a plain text for a page.
 - A broken promise or check, a stop, or a .NET error is status 500 that shows only the request number; the reason is in the log under it. Time over (`with seconds:`) is 503. When the login cannot reach its database, that is 503 `busy` with `Retry-After`; nobody is signed out by it. No answer shows inner text, file names or .NET names.
-- Without an [accounts line](#sign-in-the-accounts-line) nobody can sign in. A route for a key answers 401 until program keys come.
+- Without an [accounts line](WEB-ACCOUNTS.md#sign-in-the-accounts-line) nobody can sign in, and nobody can make a [key](WEB-ACCOUNTS.md#keys-for-programs), so only `access public` compiles.
 - `GET /health/live` answers 200 `ok` while the server runs. `GET /health/ready` answers 200 `ok` when the database answers a question within 1 second, and 503 `not ready` when it does not; a program without a database is ready while it runs. Both are plain text and need no login. All askers share one question to the database, and its answer is kept for 1 second. A good answer writes no log line; a question that fails writes one, however many asked it. A health request that carries a body is not answered here.
 - A fixed word wins whatever the method: with `get "/items/new"` and `delete "/items/{id}"`, `DELETE /items/new` is 405 and lists the methods of `/items/new`. `OPTIONS` lists the methods of an address and gives no other site permission.
 - Each request writes one JSON line to the log (standard error). `agni run main.agni` starts the server and Ctrl+C stops it with exit code 0, and so does the stop signal SIGTERM on Mac and Linux; running requests get up to 30 seconds to end; `agni test` never starts it; `agni check` and `agni verify` treat `serve` as an effect.
@@ -161,184 +161,9 @@ record Person {
 - A field marked `personal`, written once after its type (`AGNI3939`), is never written to the log: `log` refuses every value written with it, such as `"{person.name}"`, and the names that a `match` or a `for` gives to it (`AGNI3938`), the fields of a failure case show `(personal)` in its place, and so does every text made of the whole record, such as `"{person}"`.
 - What Agni cannot follow: once the value is copied into a `Text` of its own, such as `let name: Text = person.name`, it is a plain text and may be logged. Keep personal values in their fields.
 
-## Sign in: the accounts line
+## Sign in
 
-One line gives a program its login: accounts, passwords, codes from a phone, invitations and roles. It stands at the top level of a file, at the start of a line, at most once in a program with `[web]` (`AGNI3990` to `AGNI3992`). The framework answers the addresses below `/account`; the program writes its own routes and one function that sends messages.
-
-```agni
-choice Role {
-    Member
-    Manager
-}
-
-choice MailError {
-    NotSent(problem: CallError) status 503 "Not sent"
-}
-
-record Mail {
-    to: Email
-    subject: Text
-    text: Secret
-}
-
-record ClubSettings {
-    mail_key: Secret
-}
-
-accounts access Manager sign_up invited
-
-// Sends the invitations, codes and warnings of the accounts.
-on account_message
-async fn send_mail(message: AccountMessage, settings: ClubSettings) -> Result<Nothing, MailError> {
-    let mail = Mail(to: message.to, subject: message.subject, text: message.text)
-    let sent: Result<Nothing, CallError> = await web_post(web"https://mail.example.com/send", mail, bearer: settings.mail_key)
-    match sent {
-        Ok() => return Ok()
-        Err(problem) => return Err(NotSent(problem: problem))
-    }
-}
-
-// Says who is asking.
-get "/me" access signed_in
-fn me(user: User) -> Text {
-    return "{user.id} {user.email} {user.has(Manager)}"
-}
-
-async fn main() {
-    let settings: ClubSettings = read_settings().unwrap()
-    match await open_database() {
-        Ok(db) => await serve(db, settings)
-        Err(problem) => print(problem.message)
-    }
-}
-```
-
-```toml
-name = "club"
-
-[web]
-calls = "https://mail.example.com"
-
-[database]
-kind = "sqlite"
-```
-
-- `Manager` is a role of the choice the route lines use (`AGNI3993`); people with it invite people and give roles. `sign_up invited` lets in only invited people; `sign_up open` lets everybody make an account. `needs device` is not available yet (`AGNI3996`).
-- Every route or `static` line for `signed_in` or a role needs the accounts line (`AGNI3994`), the accounts line needs the message function (`AGNI3998`), and `serve` is given the `Database` (`AGNI3995`).
-
-### From nothing to the first person signed in
-
-1. **Make the login tables.** Set up the database as in [DATABASE.md](DATABASE.md). `agni web tables main.agni` prints their script for the database kind in `agni.toml` and changes nothing. The owner of the database runs it once. Without the tables the server does not start and says so.
-2. **Set the settings:** `DATABASE_URL`, and `WEB_ACCOUNTS_KEY` with 64 hex letters from `openssl rand -hex 32`, the same at every start; also the program's own settings, here `MAIL_KEY`. `agni web check main.agni` tests them all and the tables. A missing or wrong key, or another key than the one this database was used with, stops the start with one line.
-3. **Make a code for the first manager:** `agni web first-account main.agni --email boss@example.com`. The code is valid for 30 minutes and shown only there. Once a manager exists the command is refused, and so is every such code made earlier; a person who accepted a code and never signed in counts as manager only until that code ends.
-4. **Start the server** with `agni run main.agni` and accept the code with a new password:
-
-   ```sh
-   curl -b jar -c jar -H "Sec-Fetch-Site: same-origin" --json '{"code": "THE CODE", "password": "a long password"}' http://localhost:8080/account/invitation/accept
-   ```
-
-   The answer is shown once: `phone_secret`, which the person types as the key into an authenticator app on the phone (time-based, 6 digits), and `recovery_codes`, which they keep in a safe place. When the answer got lost, send the same code with the same password again: until the first complete sign-in, and within the time of the code, each time gives fresh secrets and the earlier ones no longer work.
-5. **Sign in** in two steps, first the password, then the number the phone shows (or a recovery code, each once):
-
-   ```sh
-   curl -b jar -c jar -H "Sec-Fetch-Site: same-origin" --json '{"email": "boss@example.com", "password": "a long password"}' http://localhost:8080/account/sign-in
-   curl -b jar -c jar -H "Sec-Fetch-Site: same-origin" --json '{"code": "123456"}' http://localhost:8080/account/sign-in/code
-   curl -b jar http://localhost:8080/me
-   ```
-
-6. **Invite the others:** the manager posts `{"email": "ann@example.com", "role": "Member"}` to `/account/people/invite`. The message function sends Ann a code, and Ann goes on at step 4.
-
-A browser keeps the cookie and sends `Sec-Fetch-Site` itself; other programs send that header with every `POST`.
-
-### The person asking
-
-- One value says who is asking. The server makes it once per request from the session and gives it to the access check, to `$owner` and to the function. A route function may ask for `user: User`: `user.id` (the same number the `owned` columns hold), `user.email` and `user.has(Staff)`, with a role written directly (`AGNI3940`). `User` is refused on a route open to `public` or to a key (`AGNI3997`). Only the login makes a `User` or an `AccountMessage`; outside a test the program never does (`AGNI3950`).
-- Not signed in is 401 `no-login`; signed in with the wrong role is 403 `not-allowed`; `needs fresh` wants a sign-in or `/account/prove-again` in the last 5 minutes, else 403 `needs-fresh-proof`. Never a redirect.
-- Roles are stored by case name. A stored name the program no longer has gives no right. A changed role works from the next request; a running request keeps the roles it started with.
-- Signing out, signing out everywhere, a password change or reset (for the other sessions), closing an account and ending its sessions also end the requests running for those sessions: they answer 401.
-- `db` in a route records the person's number in the record of changes (`changed_by`).
-- `user.email` and `message.to` are [personal fields](#personal-fields): `log` refuses them, and `"{user}"` shows `(personal)`. Log `user.id`.
-
-### The message function
-
-`on account_message` stands directly above one async function (`AGNI3999`) that takes `message: AccountMessage` and, by type, the `Database` and the settings record, and gives `Result<Nothing, E>`. Without it a program with an accounts line does not compile (`AGNI3998`). `AccountMessage` has `kind` (`"invitation"`, `"reset"`, `"phone"` or `"warning"`), `to: Email`, `subject: Text` and `text: Secret`. The text holds the code, so the program cannot print, log or answer with it, or make a `Text` of it; it goes on in a `Secret` field of the body of `web_post`, as in the example. Messages are sent in the background, after the answer: an `Err` or a stop is logged as `account message not sent` with the kind only, never the code or the address, and the visitor's answer does not change. With SQLite, let the function send the message and write nothing to the database: only known people get a reset message, so a write there can be measured by a stranger.
-
-### While somebody guesses passwords
-
-Wrong tries never switch a password off and never send the person a message. The second proof is always needed. Each network has 5 tries at one account, then waits that grow to 15 minutes. After 50 tries at one account from all networks, until one hour passes without a try:
-
-- A browser that signed in to this account before goes on as usual. A sign-in with both proofs gives it the cookie `__Host-known` for 180 days; it holds no personal data and is no proof. It has its own 5 tries with growing waits. A new password, a reset, signing out everywhere, a new phone, a restarted phone, closing the account and a manager ending the sessions end it; that browser then gets a puzzle like any other.
-- Every other browser gets a puzzle, also for an address that has no account. The person clicks nothing and waits about 1 to 2 seconds, a slow phone a few more. Nothing goes to another service.
-
-A page loads the script of the framework and calls one function, which solves the puzzle when asked:
-
-```html
-<script src="/account/puzzle.js" defer></script>
-```
-
-```js
-const answer = await agniSignIn(email, password);
-```
-
-`answer` is the `Response` of `POST /account/sign-in`: 200 leads to the code step, 401, 429 and 503 (`busy`, try again) are shown to the person. The script works under the content rules of `static` files, and computes in a worker so that the page stays usable.
-
-**Without the script** (a program, a page of your own): send `email` and `password` as always. The refusal is status 403 and holds the puzzle:
-
-```json
-{"type": "about:blank#needs-puzzle", "title": "Please solve the puzzle and send this again", "status": 403, "number": "...", "problems": [], "puzzle": {"text": "0000019B...", "bits": 15, "parts": 16, "seconds": 120}}
-```
-
-1. For every part `p` from 0 to `parts` - 1, find a whole number `n` (try 0, 1, 2, ...) for which the SHA-256 of the ASCII text `text` + `.` + `p` + `.` + `n` starts with `bits` zero bits. `text` is taken letter by letter as it came; `p` and `n` are written in decimal digits.
-2. Join the numbers in the order of the parts with `-`, such as `81234-502-...`.
-3. Send the same request again within `seconds`, with two more fields: `"puzzle"` (the `text`) and `"solution"` (the joined numbers).
-
-A solution works once and only for that address. When it is wrong, late or used, the answer is a new puzzle.
-
-### Addresses below `/account`
-
-The `POST` addresses take JSON or a form (`application/x-www-form-urlencoded`), give JSON, and refuse other content types (415) and unknown fields (400). A `POST` needs `Sec-Fetch-Site: same-origin` or the site's own `Origin`, else 403 `cross-site`. Known and unknown people get the same answer in the same time: the steps that may send a message answer 202 at once and do the work in the background.
-
-| Address | Who | Sends | Answer |
-|---|---|---|---|
-| `POST /account/sign-in` | everybody | `email`, `password`; after a [puzzle](#while-somebody-guesses-passwords) also `puzzle`, `solution` | 200 `{"next": "code"}` and a step cookie; else 401 `sign-in-refused` or 403 `needs-puzzle` |
-| `GET /account/puzzle.js` | everybody | nothing | the script with `agniSignIn` |
-| `POST /account/sign-in/code` | everybody with the step cookie | `code`: phone code or recovery code | 200 `{"next": "done"}` and the session cookie; else 401 `sign-in-refused` |
-| `POST /account/sign-out` | signed in | nothing | 204 |
-| `POST /account/sign-out-everywhere` | signed in | nothing | 204, every session of the person ends |
-| `GET /account/me` | signed in | nothing | 200 `{"id", "email", "roles"}` |
-| `POST /account/password` | signed in | `password`, `new_password` | 204; the other sessions end |
-| `POST /account/reset/start` | everybody | `email` | 202 `{"sent": "if-known"}`; a known person gets a reset code |
-| `POST /account/reset/finish` | everybody | `code`, `password` | 204, every session ends; else 400 `code-refused` |
-| `POST /account/phone/start` | signed in, fresh | `password`, `code` | 200 `{"phone_secret"}` |
-| `POST /account/phone/finish` | signed in | `code` from the new phone | 204; else 400 `code-refused` |
-| `POST /account/phone/restart` | everybody | `code` from the message, `password` | 200 `{"phone_secret", "recovery_codes"}`; else 400 `code-refused` |
-| `POST /account/recovery-codes` | signed in, fresh | `password`, `code` | 200 `{"recovery_codes": [...]}`; the old ones end |
-| `POST /account/invitation/accept` | everybody | `code`, `password` | 200 `{"phone_secret", "recovery_codes"}`, again with the same password until the first sign-in; else 400 `code-refused` |
-| `POST /account/sign-up` | everybody, only with `sign_up open` | `email` | 202 `{"sent": "if-new"}`; a new address gets an invitation, a known one a warning |
-| `POST /account/prove-again` | signed in | `password`, `code` | 204 and a new session cookie that counts as fresh |
-| `GET /account/people?after=N` | `Manager`, fresh | nothing | 200 `{"people": [{"id", "email", "invited", "closed", "roles"}], "next"}`, 50 a page |
-| `POST /account/people/invite` | `Manager`, fresh | `email`, `role` (may be left out) | 202 `{"sent": "if-new"}` |
-| `POST /account/people/give-role` | `Manager`, fresh | `person`, `role` | 204; 404 `no-person` |
-| `POST /account/people/take-role` | `Manager`, fresh | `person`, `role` | 204; 409 `last-manager` for the last manager |
-| `POST /account/people/close` | `Manager`, fresh | `person` | 204, its sessions end; 409 `last-manager` |
-| `POST /account/people/reopen` | `Manager`, fresh | `person` | 204 |
-| `POST /account/people/end-sessions` | `Manager`, fresh | `person` | 204 |
-| `POST /account/people/restart-phone` | `Manager`, fresh | `person`, `person_checked` (may be left out) | 204; 404 `no-person`, 409 `own-account`, 409 `password-by-mail`; see [a lost phone](#someone-lost-their-phone) |
-
-- All servers of one program need the right time, at most about 30 seconds apart; a server with a wrong clock refuses correct phone numbers.
-- Every sign-in needs the second proof. An invitation works within 72 hours and ends with the first sign-in, a reset code or phone code works once within 10 minutes. `invited` in the list of people is true until the first sign-in. A person who forgot the password before it needs a new invitation; one who already has a role gets it only from a manager. Managers together can send one address 3 invitations in 10 minutes, sign-ups up to 3 more; further ones are dropped without a message. Too many tries give 429 with `Retry-After`.
-- A wrong `role` or `person` is 400 naming the field. A password has at least 8 letters and is not one of the 10,000 most common ones, in capitals or small letters; it is checked before the code, so a refused password uses up neither the code nor a try.
-
-### Someone lost their phone
-
-A recovery code signs in, and `/account/phone/start` sets up the new phone. Without phone and recovery codes a manager helps:
-
-1. The manager speaks with the person and posts `{"person": 7}` to `/account/people/restart-phone`. At once every session and running request of the person ends, and the old phone and all recovery codes stop working. The person gets a warning and a message of kind `phone` with a code; the manager never sees the code. At most 3 restarts in 10 minutes.
-2. The person posts that code **and their password** to `/account/phone/restart` within 10 minutes, gets a new `phone_secret` and new `recovery_codes`, and signs in with the first number of the new phone.
-
-- **Password forgotten too:** first the password, then the phone. The person chooses a new password with a reset code; that ends an open phone code. The next restart is refused with 409 `password-by-mail`, because such a password shows only that somebody reads the mailbox. The manager makes sure it is really the person, in person or by a call to a known number, and sends `"person_checked": "yes"` as well.
-- **The last manager** cannot ask anybody. Whoever runs the server calls `agni web restart-phone main.agni --email boss@example.com`. It prints a code, valid for 30 minutes, for step 2, and is refused while another manager can sign in. It does not say whether the password came by mail, so make sure first that it is really this person. It sends no message; the person gets a warning when the new phone is set up.
-- The database keeps who did the latest restart and when: in `agni_person_roles` the person has the row `#phone-restart-by-3`, with the number of the manager, or `#phone-restart-by-server`.
+The line `accounts access Manager sign_up invited` gives the program sign-in, invitations, roles and keys for other programs: read [WEB-ACCOUNTS.md](WEB-ACCOUNTS.md).
 
 ## Say whose rows a route reaches
 
@@ -390,11 +215,11 @@ async fn list_items(db: Database, page: PageRequest) -> Result<Page<Item>, ShopP
 
 ## Look at a web program: `agni web`
 
-Three commands read a web program and change nothing in it, not even `agni.lock` (`agni web tables`, `agni web first-account` and [`agni web restart-phone`](#someone-lost-their-phone) serve [the login](#from-nothing-to-the-first-person-signed-in)):
+Three commands read a web program and change nothing in it, not even `agni.lock` (`agni web tables`, `agni web first-account` and [`agni web restart-phone`](WEB-ACCOUNTS.md#someone-lost-their-phone) serve [the login](WEB-ACCOUNTS.md#from-nothing-to-the-first-person-signed-in)):
 
 - `agni web routes main.agni` writes one line per route, sorted by address: method and address, who may call, `needs`, the limits, the inputs, the answer and the failure statuses, the tables with their line (`owned`, `shared`), the labels (`reads database`, `changes database`, `network`, `files`) and whether a public route still waits for a person's approval. A static line is one line too: `STATIC /app | access public | folder site | files 3 | approval given`. A changed route changes only its own line, so two lists can be compared line by line. `--json` gives the same as the lists `routes` and `staticLines`.
 - `agni web check main.agni` tests the settings of this installation without starting the server: every `WEB_` setting, the program's own settings record, the certificate file (readable, not run out, made for `WEB_SITE_NAMES`), whether each listen address can be used, `WEB_FILES` when a route asks for `Files`, the copies of the static files that `agni build` put in `bin`, the database of `DATABASE_URL` and its tables against `agni.database.json`, the .NET run-time, and with an accounts line `WEB_ACCOUNTS_KEY` and the login tables. It names every problem at once, never shows a value, and gives 0 when all is ready, 1 otherwise.
-- `agni web describe main.agni` writes `main.openapi.json` beside the program (`--out <file>` writes elsewhere): OpenAPI 3.1 with every route, its inputs and their range rules, the body, the answers with their status codes, the failure texts and who may call (`x-agni-access`). The same program always gives the same file. A redirect is 303 with `Location`, a `Download` an attachment, and an `Upload` a body of the picture kinds that `keep` names (`image/*` when they cannot be read from the route). Static lines stand under `x-agni-static` with address and access. It lists the rules OpenAPI cannot hold, such as `requires`, roles, `needs`, `per_minute:` and owned rows; the server still checks them. The addresses below `/account` belong to the framework, so neither `routes` nor `describe` lists them; `describe` names the puzzle among its rules.
+- `agni web describe main.agni` writes `main.openapi.json` beside the program (`--out <file>` writes elsewhere): OpenAPI 3.1 with every route, its inputs and their range rules, the body, the answers with their status codes, the failure texts and who may call (`x-agni-access`). The standard `security` of a route names `signIn`, the `__Host-session` cookie, and for a [key](WEB-ACCOUNTS.md#keys-for-programs) `programKey`, the `Authorization: Bearer` header; a public route has none. The same program always gives the same file. A redirect is 303 with `Location`, a `Download` an attachment, and an `Upload` a body of the picture kinds that `keep` names (`image/*` when they cannot be read from the route). Static lines stand under `x-agni-static` with address and access. It lists the rules OpenAPI cannot hold, such as `requires`, roles, `needs`, `per_minute:` and owned rows; the server still checks them. The addresses below `/account` belong to the framework, so neither `routes` nor `describe` lists them; `describe` names the puzzle among its rules.
 - `agni web describe main.agni --compare old.json` also names each change against an older file: breaking are a removed route or static address, a new required input, a narrower range or new rule for an input, a wider range of an answer, a removed or changed answer field, a failure with another status and stricter access; harmless are, for example, a new route, a new optional input and a new answer field. It gives 1 when one change is breaking.
 
 ## Checked values: `Secret`, `Email`, `Date` and friends
@@ -497,7 +322,7 @@ lines; the mistakes below are then told when `serve` is called:
 | `WEB_CERTIFICATE`, `WEB_CERTIFICATE_KEY` | full paths of PEM files that exist and fit together, the key without a password; the certificate file may also hold the certificates above it, its own one first; needed outside this computer unless a proxy is listed |
 | `WEB_TRUSTED_PROXIES` | exact addresses of the proxies in front, no ranges; an IPv4 address is written as `10.0.0.5` |
 | `WEB_FILES` | the full path of an existing folder that is not a link, for the server's files |
-| `WEB_ACCOUNTS_KEY` | 64 hex letters, the secret key of the login; needed with an [accounts line](#sign-in-the-accounts-line) |
+| `WEB_ACCOUNTS_KEY` | 64 hex letters, the secret key of the login; needed with an [accounts line](WEB-ACCOUNTS.md#sign-in-the-accounts-line) |
 
 ## Call another site
 
@@ -595,7 +420,7 @@ fn send_photo(name: FilePath) -> Download {
 
 - **Static files:** `static "site" at "/app" access public` serves the folder `site` beside
   `agni.toml` at `/app`; `access` takes `public`, `signed_in` or roles, as a route does, never a key;
-  all but `public` need the [accounts line](#sign-in-the-accounts-line), and so do the routes above.
+  all but `public` need the [accounts line](WEB-ACCOUNTS.md#sign-in-the-accounts-line), and so do the routes above.
   The folder is relative, in pieces of ASCII letters, digits and `-_.~` (`AGNI4004`), and must exist
   (`AGNI4005`). The build lists every file with its length, kind and SHA-256; only these are served,
   by exact address, so nothing a visitor sends becomes a file path: `..`, `%2e`, `\`, `//`, drive
@@ -735,7 +560,8 @@ test "the rate comes from the other site" {
 - **Who asks:** `shop.visitor("ann@example.com", roles: [Staff], fresh: true)` is a signed-in person of
   a program with an `accounts` line (`AGNI4056`); `user`, `$owner`, the roles and the record of changes
   work as for a real one. Leave out `roles:` for none and `fresh:` for a sign-in ten minutes ago. The
-  same address is the same person, with the roles named last. `shop.stranger()` is not signed in. There
+  same address is the same person, with the roles named last. `shop.stranger()` is not signed in.
+  `shop.program(keys: [StockFeed])` is another program with a key for these rights (`AGNI4070`). There
   is no `device:` yet (`AGNI4054`).
 - **Send:** `await ann.send(link place_order(), body: order)` sends the method of the route line and the
   body as JSON or form; `send_text` sends a text as it is, for bodies that do not fit. The link stands in

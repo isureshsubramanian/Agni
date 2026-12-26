@@ -12,6 +12,8 @@ public sealed record WebTestUse(FunctionSymbol Function, SyntaxNode? Target)
 
     public IReadOnlyList<string> Roles { get; init; } = [];
 
+    public IReadOnlyList<UserRoleCheck> Keys { get; init; } = [];
+
     public SyntaxNode? Fresh { get; init; }
 
     public string Method { get; init; } = "GET";

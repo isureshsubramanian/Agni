@@ -80,7 +80,7 @@ internal sealed class AccountBody
                 }
             }
         }
-        catch (JsonException)
+        catch (Exception problem) when (problem is JsonException or InvalidOperationException)
         {
             throw Wrong("body", "is not JSON");
         }

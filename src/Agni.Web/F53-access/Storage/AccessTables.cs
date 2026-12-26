@@ -21,7 +21,8 @@ public static class AccessTables
         new("agni_slow_down_counters", ["counter_key", "tries", "blocked_until", "expires_at"]),
         new("agni_cookie_keys", ["key_id", "sealed_key", "created_at", "expires_at"]),
         new("agni_reset_codes", ["code_hash", "person_number", "credential_version", "issued_at", "expires_at", "used_at"]),
-        new("agni_program_keys", ["key_hash", "person_number", "key_name", "created_at", "expires_at", "revoked_at"]),
+        new("agni_program_keys", ["key_hash", "key_id", "person_number", "key_name", "created_at", "expires_at", "revoked_at"]),
+        new("agni_program_key_rights", ["key_hash", "right_name"]),
         new("agni_person_roles", ["person_number", "role_name", "customer_number", "assigned_at"]),
     ];
 

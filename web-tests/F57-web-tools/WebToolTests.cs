@@ -303,6 +303,7 @@ internal static class WebToolTests
             ("paths./items/{id}.get.responses.503.description", "\"The shop could not reach its items; The request took too long\""),
             ("paths./items/{id}.get.security", "[]"),
             ("paths./items/{id}.delete.x-agni-needs", "[\"fresh\"]"),
+            ("paths./orders.get.security", "[{\"signIn\":[]}]"),
             ("paths./orders.get.responses.401.description", "\"Please sign in\""),
             ("components.schemas.NewItem", "\"count\":{\"type\":\"integer\",\"format\":\"int64\",\"minimum\":1,\"maximum\":100,\"x-agni-type\":\"Quantity\"}"),
             ("components.schemas.NewItem", "\"required\":[\"name\",\"count\"],\"additionalProperties\":false"),
@@ -321,7 +322,6 @@ internal static class WebToolTests
             Check.Contains(fact.Shows, found?.ToJsonString() ?? "(nothing at " + fact.Pointer + ")");
         }
 
-        Check.True(document["paths"]!["/orders"]!["get"]!["security"] is null, "a route that is not public does not claim to need no security");
         string[] rules =
         [
             "Wrote main.openapi.json with 7 routes (OpenAPI 3.1.0).",

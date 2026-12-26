@@ -103,6 +103,21 @@ internal static class LimitTests
             cases.Is("L8", "the holding table empties", site.Server.Layer.Holding == 0, site.Server.Layer.Holding);
         }
 
+        var keys = new HeldKeys();
+        await using (ShopSite site = await ShopSite.StartShopAsync(cancellationToken, new SiteChoices(PerVisitor: 2, Who: keys)).ConfigureAwait(false))
+        {
+            static HttpContext Guess(string from) => MemoryRequest.Make("GET", "/items", IPAddress.Parse(from), https: true, headers: ("Authorization", "Bearer x"));
+            Task[] looking = [.. Enumerable.Range(0, 2).Select(_ => site.Server.HandleAsync(Guess("192.0.2.1")))];
+            HttpContext third = Guess("192.0.2.1");
+            Task refused = site.Server.HandleAsync(third);
+            Task elsewhere = site.Server.HandleAsync(Guess("192.0.2.2"));
+            await MemoryRequest.WaitUntil(() => keys.Asked >= 3, cancellationToken).ConfigureAwait(false);
+            cases.Is("L10", "a third key from one visitor is not looked up", keys.Asked == 3 && refused.IsCompleted && third.Response.StatusCode == 429, keys.Asked + " " + third.Response.StatusCode);
+            keys.Answer.SetResult();
+            await Task.WhenAll([.. looking, refused, elsewhere]).ConfigureAwait(false);
+            cases.Is("L8", "the looked-up keys are let go", site.Server.Layer.Holding == 0, site.Server.Layer.Holding);
+        }
+
         await using (ShopSite site = await ShopSite.StartShopAsync(cancellationToken).ConfigureAwait(false))
         {
             string ann = site.SignIn("ann");

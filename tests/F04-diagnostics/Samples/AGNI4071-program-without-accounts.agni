@@ -1,0 +1,14 @@
+choice Program {
+    StockFeed
+}
+
+// Gives a number.
+get "/numbers/{id}" access public
+fn number(id: Int) -> Int {
+    return id
+}
+
+test "numbers" {
+    let shop = await test_server()
+    let feed = shop.program(keys: [StockFeed])
+}

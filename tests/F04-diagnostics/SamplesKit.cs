@@ -411,6 +411,8 @@ internal static class SamplesKit
         ["AGNI4060"] = (10, 50, "send"),
         ["AGNI4061"] = (10, 24, "read"),
         ["AGNI4062"] = (8, 15, "Visitor"),
+        ["AGNI4070"] = (29, 35, "StockFeed"),
+        ["AGNI4071"] = (13, 36, "StockFeed"),
     };
 
     public static readonly IReadOnlyDictionary<string, string[]> EditArguments = new Dictionary<string, string[]>(StringComparer.Ordinal)

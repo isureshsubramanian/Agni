@@ -85,14 +85,22 @@ internal static class SqliteTables
 
         CREATE TABLE agni_program_keys (
             key_hash TEXT NOT NULL PRIMARY KEY CHECK (length(key_hash) <= 64),
+            key_id TEXT NOT NULL CHECK (length(key_id) <= 32),
             person_number INTEGER NOT NULL REFERENCES agni_people (person_number) ON DELETE CASCADE,
             key_name TEXT NOT NULL CHECK (length(key_name) <= 200),
             created_at INTEGER NOT NULL,
             expires_at INTEGER NULL,
-            revoked_at INTEGER NULL
+            revoked_at INTEGER NULL,
+            CONSTRAINT agni_program_keys_id UNIQUE (key_id)
         ) STRICT;
         CREATE INDEX agni_program_keys_by_person ON agni_program_keys (person_number);
         CREATE INDEX agni_program_keys_by_expiry ON agni_program_keys (expires_at);
+
+        CREATE TABLE agni_program_key_rights (
+            key_hash TEXT NOT NULL REFERENCES agni_program_keys (key_hash) ON DELETE CASCADE,
+            right_name TEXT NOT NULL CHECK (length(right_name) <= 100),
+            PRIMARY KEY (key_hash, right_name)
+        ) STRICT;
 
         CREATE TABLE agni_person_roles (
             person_number INTEGER NOT NULL REFERENCES agni_people (person_number) ON DELETE CASCADE,

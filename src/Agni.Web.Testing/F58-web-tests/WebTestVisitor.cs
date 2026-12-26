@@ -13,6 +13,8 @@ internal sealed class WebTestVisitor(WebTestServer server, IPAddress address)
 
     public IPAddress Address { get; } = address;
 
+    public string? Key { get; set; }
+
     public string? Cookies => _cookies.IsEmpty ? null : string.Join("; ", _cookies.OrderBy(static pair => pair.Key, StringComparer.Ordinal).Select(static pair => pair.Key + "=" + pair.Value));
 
     public void Keep(string name, string value) => _cookies[name] = value;
@@ -37,4 +39,7 @@ internal sealed class WebTestVisitor(WebTestServer server, IPAddress address)
     }
 }
 
-internal sealed record WebTestPerson(WebTestVisitor Visitor, string Name, IReadOnlyList<string> Roles, bool Fresh, SourceLocation Location);
+internal sealed record WebTestPerson(WebTestVisitor Visitor, string Name, IReadOnlyList<string> Roles, bool Fresh, SourceLocation Location)
+{
+    public bool IsProgram { get; init; }
+}

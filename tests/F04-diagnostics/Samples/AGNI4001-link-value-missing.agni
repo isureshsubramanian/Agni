@@ -1,5 +1,5 @@
 // Shows one item.
-get "/items/{id}" access key Stock
+get "/items/{id}" access public
 fn get_item(id: Int) -> Text {
     return "item {id}"
 }
@@ -10,8 +10,4 @@ fn place() -> SitePath {
 
 fn main() {
     print("hi")
-}
-
-choice Feed {
-    Stock
 }

@@ -9,4 +9,5 @@ internal sealed record SiteChoices(
     TimeSpan? HeadersTimeout = null,
     TimeSpan? SlowDataGrace = null,
     double SlowestAnswerBytesPerSecond = 240,
-    IReadOnlyList<WebEndpoint>? Endpoints = null);
+    IReadOnlyList<WebEndpoint>? Endpoints = null,
+    IWhoIsAsking? Who = null);

@@ -51,7 +51,7 @@ internal static class AccountSite
         AccountMessageRoute sender = Sender(entry, routes, accounts, answer, database, settings);
         var work = new AccountWork(sender.SendAsync, used.Log, used.Clock);
         var login = new AccessLogin(store, used.Clock, key, onChange: change => work.Post(AccountMessageTexts.Changed(change))) { Puzzles = used.Puzzles };
-        var door = new AccountDoor(login, accounts, work, store);
+        var door = new AccountDoor(login, accounts, work, store, AccountDoor.Rights(routes, used.Files));
         if (!await login.HoldsItsKeyAsync(cancellationToken).ConfigureAwait(false))
         {
             await door.DisposeAsync().ConfigureAwait(false);

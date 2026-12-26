@@ -6,5 +6,7 @@ public enum AccessChangeKind
     PasswordReset,
     RecoveryCodesRenewed,
     PhoneReplaced,
-    PhoneRestarted
+    PhoneRestarted,
+    ProgramKeyMade,
+    ProgramKeyCancelled
 }

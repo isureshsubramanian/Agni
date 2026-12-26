@@ -14,4 +14,8 @@ public sealed class AccessChange
     public AccessChangeKind Kind { get; }
 
     public DateTimeOffset At { get; }
+
+    public string? KeyName { get; init; }
+
+    public DateTimeOffset? KeyEnds { get; init; }
 }

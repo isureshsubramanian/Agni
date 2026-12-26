@@ -14,6 +14,10 @@ internal static class AccountRefusals
 
     public static WebFailureException NoPerson() => new(404, "no-person", "There is no such person");
 
+    public static WebFailureException NoKey() => new(404, "no-key", "There is no such key");
+
+    public static WebFailureException TooManyKeys() => new(409, "too-many-keys", "This person has the most keys a person can have; cancel one first");
+
     public static WebFailureException LastManager() => new(409, "last-manager", "The last manager keeps the manager role");
 
     public static WebFailureException OwnAccount() => new(409, "own-account", "Change your own phone at /account/phone/start, or ask another manager");

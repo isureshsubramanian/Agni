@@ -204,7 +204,7 @@ internal static class RouteRuleTests
     [Test(TimeoutSeconds = 600)]
     private static async Task Shared_lines_are_approved_like_public_routes(CancellationToken cancellationToken)
     {
-        string hello = "\n" + RouteCode.Intent + "get \"/hello\" access key StockFeed\nfn hello() -> Text {\n    return \"hello\"\n}\n\nasync fn main() {\n    await serve()\n}\n\nchoice Feed {\n    StockFeed\n}\n";
+        string hello = "\n" + RouteCode.Intent + "get \"/hello\" access key StockFeed\nfn hello() -> Text {\n    return \"hello\"\n}\n\nfn main() {\n}\n\nchoice Feed {\n    StockFeed\n}\n\nchoice Role {\n    Manager\n}\n\n" + RouteCode.Accounts;
         string folder = RouteCode.Folder("shared");
         string file = Path.Combine(folder, "main.agni");
         try
@@ -250,7 +250,7 @@ internal static class RouteRuleTests
             (string Change, string Text, int Unapproved)[] changes =
             [
                 ("the same line in other capitals", "shared \"Item\"\nowned \"notes.person_id\"\n" + hello, 0),
-                ("an owned line given roles", "shared \"item\"\nowned \"notes.person_id\" also read Staff\n" + hello + "\nchoice Role {\n    Staff\n}\n", 0),
+                ("an owned line given roles", "shared \"item\"\nowned \"notes.person_id\" also read Manager\n" + hello, 0),
                 ("an owned line made shared", "shared \"item\"\nshared \"notes\"\n" + hello, 1),
                 ("another shared table", "shared \"stock\"\nowned \"notes.person_id\"\n" + hello, 1),
             ];

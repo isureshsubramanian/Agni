@@ -27,8 +27,8 @@ public static class AccountCodes
         "After 'accounts access' stands the role that manages people: a case without fields of the choice the route lines use for roles.");
 
     public static readonly DiagnosticCodeInfo AccountsLineMissing = new(
-        "AGNI3994", "Signed-in route without an accounts line",
-        "A route for signed_in, for a role, or with 'needs' needs people who can sign in. Add 'accounts access Manager sign_up invited' at the top level of a file.");
+        "AGNI3994", "Route for people or keys without an accounts line",
+        "A route for signed_in, for a role, for a key, or with 'needs' needs people who can sign in; a manager among them makes the keys. Add 'accounts access Manager sign_up invited' at the top level of a file.");
 
     public static readonly DiagnosticCodeInfo AccountsNeedDatabase = new(
         "AGNI3995", "Accounts without a database",

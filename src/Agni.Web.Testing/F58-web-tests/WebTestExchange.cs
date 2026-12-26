@@ -12,7 +12,7 @@ internal sealed class WebTestExchange : IDisposable
     private readonly MemoryStream _body = new();
     private readonly Life _life = new();
 
-    public WebTestExchange(string method, string address, IPAddress from, string? cookies, string? contentType, string body)
+    public WebTestExchange(string method, string address, IPAddress from, string? cookies, string? key, string? contentType, string body)
     {
         var features = new FeatureCollection();
         features.Set<IHttpRequestFeature>(new HttpRequestFeature { Method = method, RawTarget = address, Scheme = "http", Protocol = "HTTP/1.1" });
@@ -23,7 +23,15 @@ internal sealed class WebTestExchange : IDisposable
         _context.Request.Host = new HostString(WebTestServer.SiteName);
         _context.Connection.RemoteIpAddress = from;
         _context.Connection.LocalIpAddress = IPAddress.Loopback;
-        _context.Request.Headers["Sec-Fetch-Site"] = "same-origin";
+        if (key is null)
+        {
+            _context.Request.Headers["Sec-Fetch-Site"] = "same-origin";
+        }
+        else
+        {
+            _context.Request.Headers.Authorization = "Bearer " + key;
+        }
+
         if (cookies is not null)
         {
             _context.Request.Headers.Cookie = cookies;

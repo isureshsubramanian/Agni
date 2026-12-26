@@ -1,13 +1,9 @@
 // Takes a picture.
-get "/photo" access key Stock
+get "/photo" access public
 fn take(photo: Upload) -> Text {
     return photo.shown_name
 }
 
 fn main() {
     print("hi")
-}
-
-choice Feed {
-    Stock
 }

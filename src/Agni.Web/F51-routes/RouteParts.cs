@@ -31,7 +31,7 @@ public sealed class RouteParts
         _settings = settings;
     }
 
-    internal async Task<object?[]> ReadAsync(WebRoute route, RouteMatch match, RequestAddress address, HttpContext context, RouteLimits limits, Func<string> newUpload, PersonSession? person, CancellationToken cancellationToken)
+    internal async Task<object?[]> ReadAsync(WebRoute route, RouteMatch match, RequestAddress address, HttpContext context, RouteLimits limits, Func<string> newUpload, PersonSession? person, ProgramKey? key, CancellationToken cancellationToken)
     {
         string? upload = route.Body == BodyKind.File ? (string?)await BodyReader.ReadAsync(route, null, context, limits, newUpload, cancellationToken).ConfigureAwait(false) : null;
         string? body = upload is null ? await BodyReader.ReadTextAsync(route, context, limits, cancellationToken).ConfigureAwait(false) : null;
@@ -74,7 +74,7 @@ public sealed class RouteParts
                     break;
                 default:
                     values[at] = string.Equals(input.Key, SettingsKey, StringComparison.Ordinal) ? _settings
-                        : _database is AgniDatabase database && person?.Number is { } changer ? database.ForUser(changer.ToString(System.Globalization.CultureInfo.InvariantCulture)) : _database;
+                        : _database is AgniDatabase database && Changer(person, key) is { } changer ? database.ForUser(changer) : _database;
                     break;
             }
         }
@@ -97,6 +97,9 @@ public sealed class RouteParts
         _write(route.Number, call.Answer, reply);
         return reply.Answer ?? throw new WebFailureException(500, "unexpected", "Something went wrong", new InvalidOperationException("The route wrote no answer."));
     }
+
+    private static string? Changer(PersonSession? person, ProgramKey? key) =>
+        person?.Number is { } number ? number.ToString(System.Globalization.CultureInfo.InvariantCulture) : key?.Changer;
 
     private static void Refuse(List<InputProblem> problems)
     {

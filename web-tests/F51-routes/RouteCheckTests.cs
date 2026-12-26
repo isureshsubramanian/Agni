@@ -193,7 +193,7 @@ internal static class RouteCheckTests
         [
             ("two-role-choices", ["main.agni", "roles.agni"], ["AGNI3884", "AGNI3994", "AGNI3994"], []),
             ("same-shape", ["main.agni", "roles.agni"], ["AGNI3892"], []),
-            ("key-as-role", ["main.agni", "roles.agni"], ["AGNI3884", "AGNI3994"], []),
+            ("key-as-role", ["main.agni", "roles.agni"], ["AGNI3884", "AGNI3994", "AGNI3994"], []),
             ("both-good", ["main.agni", "roles.agni"], [], ["main.a", "main.send_account_message", "roles.b"]),
             ("same-role-name", ["main.agni", "roles.agni", "levels.agni"], ["AGNI3884"], []),
             ("own-role-name", ["main.agni", "roles.agni"], ["AGNI3884"], []),

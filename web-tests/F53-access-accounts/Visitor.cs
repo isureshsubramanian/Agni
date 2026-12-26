@@ -21,6 +21,8 @@ internal sealed class Visitor : IDisposable
         set => Set("__Host-session", value);
     }
 
+    public string? Authorization { get; set; }
+
     public string? Step
     {
         get => _cookies.GetValueOrDefault("__Host-step");
@@ -60,6 +62,11 @@ internal sealed class Visitor : IDisposable
         if (site is not null)
         {
             request.Headers.Add("Sec-Fetch-Site", site);
+        }
+
+        if (Authorization is not null)
+        {
+            request.Headers.TryAddWithoutValidation("Authorization", Authorization);
         }
 
         if (_from is not null)

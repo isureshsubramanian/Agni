@@ -8,14 +8,7 @@ internal sealed partial class AccountDoor
     private async Task<WebAnswer> PeopleAsync(AccountCall call)
     {
         long after = 0;
-        string[] given = [.. call.Context.Request.Query["after"].Select(static value => value ?? string.Empty)];
-        string[] other = [.. call.Context.Request.Query.Keys.Where(static key => key != "after")];
-        if (other.Length > 0)
-        {
-            throw AccountBody.Wrong(other[0], "is not a field of this address");
-        }
-
-        if (given.Length > 1 || (given.Length == 1 && !long.TryParse(given[0], NumberStyles.None, CultureInfo.InvariantCulture, out after)))
+        if (After(call, "whole number") is { } given && !long.TryParse(given, NumberStyles.None, CultureInfo.InvariantCulture, out after))
         {
             throw AccountBody.Wrong("after", "must be one whole number");
         }
@@ -39,6 +32,18 @@ internal sealed partial class AccountDoor
                 json.WriteNull("next");
             }
         });
+    }
+
+    private static string? After(AccountCall call, string kind)
+    {
+        string[] given = [.. call.Context.Request.Query["after"].Select(static value => value ?? string.Empty)];
+        string[] other = [.. call.Context.Request.Query.Keys.Where(static key => key != "after")];
+        if (other.Length > 0)
+        {
+            throw AccountBody.Wrong(other[0], "is not a field of this address");
+        }
+
+        return given.Length > 1 ? throw AccountBody.Wrong("after", "must be one " + kind) : given.FirstOrDefault();
     }
 
     private Task<WebAnswer> InviteAsync(AccountCall call)

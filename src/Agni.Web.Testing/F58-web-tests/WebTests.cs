@@ -17,6 +17,8 @@ public static class WebTests
 
     private const string UnwrittenBody = "unwritten";
 
+    private const string ProgramOwner = "program@example.com";
+
     private static readonly ConcurrentDictionary<long, WebTestServer> s_servers = new();
     private static readonly ConcurrentDictionary<long, WebTestVisitor> s_visitors = new();
     private static long s_number;
@@ -42,6 +44,10 @@ public static class WebTests
         {
             string name = AccessLogin.AccountName(email) ?? StopText(location, "this email address cannot be the name of an account");
             found.SignIn(new WebTestPerson(visitor, name, roles.Split('\n', StringSplitOptions.RemoveEmptyEntries), fresh, location));
+        }
+        else if (roles.Length > 0)
+        {
+            found.SignIn(new WebTestPerson(visitor, ProgramOwner, roles.Split('\n'), Fresh: false, location) { IsProgram = true });
         }
 
         long number = Interlocked.Increment(ref s_number);

@@ -12,7 +12,7 @@ internal sealed class WebTestAccounts : IAsyncDisposable
     private readonly CookieProtection _cookies;
     private readonly TimeProvider _clock;
 
-    public WebTestAccounts(WebAccountsText accounts, AccountMessageRoute sender, WebTestSites sites, WebServerSettings used, AgniDatabase? database)
+    public WebTestAccounts(WebAccountsText accounts, AccountMessageRoute sender, WebTestSites sites, WebServerSettings used, AgniDatabase? database, IReadOnlyList<WebRoute> routes)
     {
         _clock = used.Clock;
         _store = new MemoryAccessStore { KeepPerson = database is null ? null : (person, token) => KeepAsync(database, person, token) };
@@ -20,10 +20,25 @@ internal sealed class WebTestAccounts : IAsyncDisposable
         _cookies = new CookieProtection(new SecretStorage(key));
         var work = new AccountWork((message, token) => SendAsync(sender, sites, message, token), used.Log, used.Clock);
         var login = new AccessLogin(_store, used.Clock, key, onChange: change => work.Post(AccountMessageTexts.Changed(change)));
-        Door = new AccountDoor(login, accounts, work, null);
+        Door = new AccountDoor(login, accounts, work, null, AccountDoor.Rights(routes, used.Files));
     }
 
     public AccountDoor Door { get; }
+
+    public async Task GiveKeyAsync(WebTestPerson program, CancellationToken cancellationToken)
+    {
+        string secret = AccessTokens.Create();
+        IAccessStore store = _store;
+        await store.ExecuteAsync(_clock, async (transaction, now, token) =>
+        {
+            AccessAccount owner = await transaction.FindPersonAsync(program.Name, forUpdate: true, token).ConfigureAwait(false)
+                ?? await AddAsync(transaction, program.Name, token).ConfigureAwait(false);
+            var key = new ProgramKeyEntry(Guid.NewGuid(), owner.Number, "test", now, now.AddDays(1), [.. program.Roles.Distinct(StringComparer.Ordinal)]);
+            await transaction.AddProgramKeyAsync(AccessTokens.Digest(secret)!, key, token).ConfigureAwait(false);
+            return true;
+        }, cancellationToken).ConfigureAwait(false);
+        program.Visitor.Key = secret;
+    }
 
     public async Task SignInAsync(WebTestPerson signed, CancellationToken cancellationToken)
     {

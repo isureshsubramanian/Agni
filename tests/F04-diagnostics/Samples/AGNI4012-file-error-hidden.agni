@@ -7,7 +7,7 @@ choice PhotoError {
 }
 
 // Keeps a picture.
-post "/photo" access key Stock with body: 1_000_000
+post "/photo" access public with body: 1_000_000
 async fn take(photo: Upload, files: Files) -> Result<Text, PhotoError> {
     let kept = await files.keep(photo, kinds: [Png])
     return Ok("kept")
@@ -15,8 +15,4 @@ async fn take(photo: Upload, files: Files) -> Result<Text, PhotoError> {
 
 fn main() {
     print("hi")
-}
-
-choice Feed {
-    Stock
 }

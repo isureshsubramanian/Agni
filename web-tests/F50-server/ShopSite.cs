@@ -32,7 +32,7 @@ internal sealed class ShopSite : IAsyncDisposable
             OtherSites = [PartnerSite],
             Log = Log,
             Clock = used,
-            WhoIsAsking = People,
+            WhoIsAsking = choices.Who ?? People,
             AtOnce = choices.AtOnce,
             PerVisitor = choices.PerVisitor,
             Proxies = choices.Proxies ?? [],

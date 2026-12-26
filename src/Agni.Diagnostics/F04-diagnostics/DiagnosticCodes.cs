@@ -2596,6 +2596,7 @@ public static class DiagnosticCodes
         .. FileRouteCodes.All,
         .. PageCodes.All,
         .. WebTestCodes.All,
+        .. ProgramKeyCodes.All,
     ];
 
     public static DiagnosticCodeInfo? Find(string code)

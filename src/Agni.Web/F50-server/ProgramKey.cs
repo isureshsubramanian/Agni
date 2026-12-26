@@ -10,6 +10,14 @@ public sealed class ProgramKey(string owner, IReadOnlyList<string> rights, DateT
 
     public DateTimeOffset Ends { get; } = ends;
 
+    public string? Number { get; init; }
+
+    public long? OwnerNumber { get; init; }
+
+    public string? Changer => OwnerNumber is { } owner && Number is { } number
+        ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{owner} key {number}")
+        : null;
+
     public bool Cancelled
     {
         get => _cancelled;

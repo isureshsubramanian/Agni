@@ -17,14 +17,16 @@ internal sealed partial class AccountDoor : IAsyncDisposable
     private readonly AccountWork _work;
     private readonly PasswordResetRequests _resets;
     private readonly IAsyncDisposable? _store;
+    private readonly IReadOnlyList<string> _rights;
     private readonly Dictionary<long, AccountEndpoint> _endpoints = [];
 
-    public AccountDoor(AccessLogin login, WebAccountsText accounts, AccountWork work, IAsyncDisposable? store)
+    public AccountDoor(AccessLogin login, WebAccountsText accounts, AccountWork work, IAsyncDisposable? store, IReadOnlyList<string> rights)
     {
         _login = login;
         _accounts = accounts;
         _work = work;
         _store = store;
+        _rights = rights;
         _resets = new PasswordResetRequests(login, (account, code, token) => work.SendAsync(AccountMessageTexts.ResetCode(account, code), token));
         Who = new AccountsWho(login, accounts);
         long number = FirstNumber;
@@ -43,7 +45,12 @@ internal sealed partial class AccountDoor : IAsyncDisposable
         "/account/people/give-role", "/account/people/take-role", "/account/people/close", "/account/people/reopen", "/account/people/end-sessions",
         "/account/people/restart-phone",
         PuzzleScript.Address,
+        "/account/keys", "/account/keys/make", "/account/keys/cancel",
     ];
+
+    public static IReadOnlyList<string> Rights(IReadOnlyList<WebRoute> routes, IReadOnlyList<StaticFile> files) =>
+        [.. routes.Select(static route => route.Access).Concat(files.Select(static file => file.Access)).SelectMany(static access => access?.Keys ?? [])
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
     internal bool IsIdle => _resets.IsIdle && _work.IsIdle;
 
@@ -113,6 +120,9 @@ internal sealed partial class AccountDoor : IAsyncDisposable
         yield return new("POST", "/account/people/end-sessions", manager, true, ["person"], EndSessionsAsync);
         yield return new("POST", "/account/people/restart-phone", manager, true, ["person", "person_checked"], RestartPhoneAsync);
         yield return new("POST", "/account/phone/restart", everyone, false, ["code", "password"], PhoneRestartAsync);
+        yield return new("GET", "/account/keys", manager, true, [], KeysAsync);
+        yield return new("POST", "/account/keys/make", manager, true, ["person", "name", "rights", "days"], MakeKeyAsync);
+        yield return new("POST", "/account/keys/cancel", manager, true, ["number"], CancelKeyAsync);
     }
 
     private static void SetSession(AccountCall call, string value)

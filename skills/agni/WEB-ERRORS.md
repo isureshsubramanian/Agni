@@ -132,7 +132,7 @@ How tables are guarded is in [WEB.md](WEB.md#say-whose-rows-a-route-reaches).
 
 ## Signing in
 
-How the accounts line, `User` and the message function work is in [WEB.md](WEB.md#sign-in-the-accounts-line).
+How the accounts line, `User` and the message function work is in [WEB-ACCOUNTS.md](WEB-ACCOUNTS.md#sign-in-the-accounts-line).
 
 | Code | Fix |
 |---|---|
@@ -199,3 +199,5 @@ How a test sends requests in memory is in [WEB.md](WEB.md#test-the-web-program).
 | `AGNI4060` | Wait for each request as its own step: `let answer = await ann.send(...)`. For several at once, call async functions in the `parallel` block. |
 | `AGNI4061` | Use `status`, `text`, `read()`, `problem()` and `header("Name")`; write the type beside `read()`: `let order: Order = answer.read().unwrap()`. |
 | `AGNI4062` | Never make a `TestServer`, `Visitor` or `TestAnswer` yourself: they come from `test_server`, the server and a request. |
+| `AGNI4070` | Write `shop.program(keys: [StockFeed])`: a list, written directly, of cases of the choice the route lines use after `key`. |
+| `AGNI4071` | Without an `accounts` line nobody can make a key: use `shop.stranger()`, or add the line. |

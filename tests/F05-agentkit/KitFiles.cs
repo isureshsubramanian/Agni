@@ -53,7 +53,9 @@ internal static class KitFiles
 
     public static string WebPath => Path.Combine(SkillFolder, "WEB.md");
 
-    public static IReadOnlyList<string> TextPaths => [SkillPath, LanguagePath, DatabasePath, JsonPath, WebPath, ProofsPath, ProofMessagesPath, ErrorsPath, WebErrorsPath];
+    public static string WebAccountsPath => Path.Combine(SkillFolder, "WEB-ACCOUNTS.md");
+
+    public static IReadOnlyList<string> TextPaths => [SkillPath, LanguagePath, DatabasePath, JsonPath, WebPath, WebAccountsPath, ProofsPath, ProofMessagesPath, ErrorsPath, WebErrorsPath];
 
     public const int MostLinesPerTextFile = 800;
 

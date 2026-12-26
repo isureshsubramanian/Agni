@@ -42,14 +42,15 @@ internal static partial class TablesTests
                     Check.True(body.Contains(column + time, StringComparison.Ordinal), $"{name}: {table.Name}.{column} must hold whole milliseconds.");
 
                 bool child = table.Name is not ("agni_people" or "agni_schema_version" or "agni_slow_down_counters" or "agni_cookie_keys");
-                Check.Equal(child, body.Contains("REFERENCES agni_people (person_number) ON DELETE CASCADE", StringComparison.Ordinal),
+                string parent = table.Name == "agni_program_key_rights" ? "agni_program_keys (key_hash)" : "agni_people (person_number)";
+                Check.Equal(child, body.Contains("REFERENCES " + parent + " ON DELETE CASCADE", StringComparison.Ordinal),
                     $"{name}: {table.Name} foreign key");
             }
 
             foreach (var (table, _) in AccessCleanup.Expiring)
                 Check.True(script.Contains($"ON {table} (expires_at)", StringComparison.Ordinal), $"{name}: {table} needs an index for clean-up.");
 
-            foreach (string index in new[] { "ON agni_sessions (person_number)", "ON agni_reset_codes (person_number, issued_at)", "ON agni_cookie_keys (created_at)" })
+            foreach (string index in new[] { "ON agni_sessions (person_number)", "ON agni_reset_codes (person_number, issued_at)", "ON agni_cookie_keys (created_at)", "UNIQUE (key_id)", "PRIMARY KEY (key_hash, right_name)" })
                 Check.True(script.Contains(index, StringComparison.Ordinal), $"{name}: an index is missing: {index}");
 
             Check.True(script.Contains("agni_people_name UNIQUE (account_name)", StringComparison.Ordinal), name + ": account names must be unique.");
@@ -73,9 +74,9 @@ internal static partial class TablesTests
     {
         (AccessDatabase Database, string Hash)[] published =
         [
-            (AccessDatabase.PostgreSql, "6E415A88FA6E965DB8AFA350CA63A399A13AF6CDEBAC0593A23206D3F97C70B2"),
-            (AccessDatabase.SqlServer, "6297262FFC09697E2A6150199FD53583B101A81515A444AD506B6351DF67AA60"),
-            (AccessDatabase.Sqlite, "8E03BBD3CE29493286AD99EE15391F84EE16EC54020DE73AD2D24BDB1EAEB2B1")
+            (AccessDatabase.PostgreSql, "86BF761EEA2ED4C867BD736BFA46F4CF0A11D998DE3B65AC501CC936CF9B99C6"),
+            (AccessDatabase.SqlServer, "FC61E1093D7B78D6F0270DD346650E0B5A8F2196131E6AC65F0EA2DFA8BCFD89"),
+            (AccessDatabase.Sqlite, "E2F101DD9EC3EDBEBDD51A980EF7B35A87C30E8E0E12BC83635D6BBF0F4107C4")
         ];
         foreach (var (database, hash) in published)
         {
@@ -162,6 +163,9 @@ internal static partial class TablesTests
 
             Check.True(commands.Where(command => command.Text.StartsWith("INSERT INTO agni_sessions", StringComparison.Ordinal) || command.Text.StartsWith("INSERT INTO agni_people", StringComparison.Ordinal))
                 .All(command => command.Text.Contains(" (", StringComparison.Ordinal)), database + ": every insert names its columns.");
+            string find = commands.First(command => command.Text.Contains("WHERE k.key_hash = ", StringComparison.Ordinal)).Text;
+            Check.True(find.Contains("k.revoked_at IS NULL AND k.expires_at > ", StringComparison.Ordinal) && find.Contains("NOT EXISTS (SELECT c.person_number FROM agni_person_roles c", StringComparison.Ordinal),
+                database + ": one read finds only a key that is live and whose owner's account is open.");
             Check.True(commands.Any(command => command.Values.OfType<string>().Contains("o'brien@example.com")), database + ": the account name travels as a parameter.");
         }
     }
@@ -198,6 +202,14 @@ internal static partial class TablesTests
         await transaction.AddResetCodeAsync(digest, new PasswordReset(person.Number, person.CredentialVersion, now), now.AddMinutes(10), token).ConfigureAwait(false);
         await transaction.FindResetCodeAsync(digest, forUpdate: true, token).ConfigureAwait(false);
         await transaction.UseResetCodeAsync(digest, token).ConfigureAwait(false);
+        var key = new ProgramKeyEntry(Guid.NewGuid(), person.Number, "o'brien feed", now, now.AddDays(1), ["StockFeed", "PriceFeed"]);
+        await transaction.AddProgramKeyAsync(digest, key, token).ConfigureAwait(false);
+        await transaction.FindProgramKeyAsync(digest, token).ConfigureAwait(false);
+        await transaction.FindProgramKeyAsync(key.Id, token).ConfigureAwait(false);
+        await transaction.CountProgramKeysAsync(person.Number, token).ConfigureAwait(false);
+        await transaction.ListProgramKeysAsync(key.Number, 50, token).ConfigureAwait(false);
+        await transaction.CancelProgramKeyAsync(key.Id, token).ConfigureAwait(false);
+        await transaction.CancelProgramKeysAsync(person.Number, token).ConfigureAwait(false);
         await transaction.CountResetCodesAsync(person.Number, now.AddMinutes(-10), now.AddMinutes(10), token).ConfigureAwait(false);
         return true;
     }

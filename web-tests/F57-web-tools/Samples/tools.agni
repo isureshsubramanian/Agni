@@ -125,10 +125,6 @@ pub record Item {
     name: Text
 }
 
-choice Feed {
-    StockFeed
-}
-
 choice Bad {
     Gone status 410 "Gone away"
 }
@@ -140,7 +136,7 @@ fn first(id: Int, name: Text) -> Item {
 }
 
 // Removes an item.
-delete "/a/{thing}/b/{number}" access key StockFeed
+delete "/a/{thing}/b/{number}" access public
 fn second(thing: Text, number: Int) {
 }
 
