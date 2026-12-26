@@ -215,7 +215,7 @@ internal sealed partial class Walker
 
     private void AddTwin(CorePromise promise, Formula goal, PathState path, string? limit)
     {
-        if (Found.Count >= ObligationGenerator.MaxObligations)
+        if (Found.Count >= ObligationGenerator.MaxObligations && Counted >= ObligationGenerator.MaxObligations)
         {
             throw new TooManyPaths();
         }

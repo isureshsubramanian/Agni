@@ -457,7 +457,7 @@ internal sealed partial class Walker
             }
 
             CountWrittenItemVisit();
-            if (writtenItemVisits > ObligationGenerator.MaxPaths || ++allWrittenItemVisits > ObligationGenerator.MaxPaths * 32 || Found.Count > ObligationGenerator.MaxObligations)
+            if (writtenItemVisits > ObligationGenerator.MaxPaths || ++allWrittenItemVisits > ObligationGenerator.MaxPaths * 32 || HasTooMany())
             {
                 throw new TooManyPaths();
             }

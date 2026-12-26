@@ -170,12 +170,13 @@ internal static class VerifyOptionsTests
                 ("a value checked first", "fn f(x: Int?) -> Int {\n    if x == None {\n        return 0\n    }\n    return x.unwrap()\n}\n", "Proved    f  x.unwrap() finds a value at line 5, column 14", 0, 0),
                 ("a value taken away", "fn f(y: Int?) -> Int {\n    var x: Int? = Some(1)\n    x = y\n    return x.unwrap()\n}\n", "Broken    f  x.unwrap() finds a value at line 4, column 14", 1, 1),
                 ("a failure", "fn f(x: Result<Int, Text>) -> Int {\n    return x.unwrap()\n}\n", "Broken    f  x.unwrap() never meets a failure at line 2, column 14", 1, 1),
+                ("a branched function keeps its proofs", "fn f(" + string.Join(", ", Enumerable.Range(0, 9).Select(static i => "b" + i + ": Bool")) + ", x: Int?) -> Int\n    requires x != None\n    ensures result >= 0\n{\n    var t = 0\n" + string.Concat(Enumerable.Range(0, 9).Select(static i => "    if b" + i + " {\n        t += " + i + "\n    }\n")) + string.Concat(Enumerable.Range(0, 6).Select(static i => "    let y" + i + " = x.unwrap()\n")) + "    return t\n}\n", "Proved    f  ensures result >= 0", 0, 1),
                 ("a sure success", "fn f(n: Int) -> Int {\n    let x: Result<Int, Text> = Ok(n)\n    return x.unwrap()\n}\n", "Proved    f  x.unwrap() never meets a failure at line 3, column 14", 0, 0),
                 ("a parallel item", "async fn f(x: Int?) -> Int {\n    let (a, b) = await parallel { x.unwrap(), 2 }\n    return a\n}\n", "Broken    f  x.unwrap() finds a value at line 2, column 37", 1, 1),
-                ("a .NET call that may fail", Parse, "not sure  f  .NET call System.Int32.Parse at line 6, column 12 cannot stop the program", 0, 1),
+                ("a .NET call that may fail", Parse, "not sure  f  .NET call System.Int32.Parse at line 6, column 12 may stop the program", 0, 1),
                 ("a .NET call that gives a Result", Parse.Replace("-> Int", "-> Result<Int, ForeignError>", StringComparison.Ordinal), null, 0, 0),
                 ("a number that fits the .NET call", Big, null, 0, 0),
-                ("a number one too big for the .NET call", Big.Replace("2147483647", "2147483648", StringComparison.Ordinal), "not sure  f  .NET call System.Math.BigMul at line 9, column 12 cannot stop the program", 0, 1),
+                ("a number one too big for the .NET call", Big.Replace("2147483647", "2147483648", StringComparison.Ordinal), "not sure  f  .NET call System.Math.BigMul at line 9, column 12 may stop the program", 0, 1),
             ])
         {
             await kit.WriteAsync("take.agni", program + Main, cancellationToken).ConfigureAwait(false);

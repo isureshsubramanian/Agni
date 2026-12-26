@@ -552,7 +552,7 @@ internal static class VerifyCommand
             : string.Create(CultureInfo.InvariantCulture, $"; {report.DotNetCalls.Count} .NET {(report.DotNetCalls.Count == 1 ? "call" : "calls")} may stop the program");
 
     internal static string DotNetText(CoreProgram program, DotNetCallVerdict call) =>
-        ".NET call " + call.Call.Target.FullMemberName + " at " + Verifier.Where(program, call.Call.Span) + " cannot stop the program";
+        ".NET call " + call.Call.Target.FullMemberName + " at " + Verifier.Where(program, call.Call.Span) + " may stop the program";
 
     private static string LoopCount(VerificationReport report)
     {

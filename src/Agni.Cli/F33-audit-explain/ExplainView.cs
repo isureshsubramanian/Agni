@@ -97,6 +97,24 @@ internal static class ExplainView
                 assert.Counterexample));
         }
 
+        foreach (DotNetCallVerdict call in report.DotNetCalls)
+        {
+            (int line, int column, int endLine) = Place(program, call.Call.Span);
+            goals.Add(new ExplainGoal(
+                program.SourceAt(call.Call.Span),
+                program.ShownName(call.Function),
+                VerifyCommand.StableId(program, call.Function),
+                ".NET call",
+                line,
+                column,
+                endLine,
+                VerifyCommand.DotNetText(program, call),
+                () => files.KnownBefore(call.Call.Span),
+                VerifyCommand.Word(false, null, null),
+                call.Reason,
+                null));
+        }
+
         foreach (KeeperVerdict keeper in report.Keepers)
         {
             (int line, int column, int endLine) = Place(program, keeper.Check.Span);

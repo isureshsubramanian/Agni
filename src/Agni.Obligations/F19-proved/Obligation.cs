@@ -45,6 +45,8 @@ public sealed record Obligation(
 
     public CoreForeignCall? DotNetCall { get; init; }
 
+    public bool ComesLast => DotNetCall is not null || (Kind == ObligationKind.InnerCheck && Check is { IsUnwrap: true });
+
     public string? Test { get; init; }
 
     public bool Beyond { get; init; }

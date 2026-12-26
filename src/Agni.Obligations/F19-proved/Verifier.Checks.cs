@@ -37,7 +37,7 @@ public static partial class Verifier
         foreach (CoreFunction function in program.Functions)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (function.Kind != CoreFunctionKind.Function || function.IsLemma || IsPackageCode(program, function))
+            if (function.Kind != CoreFunctionKind.Function || function.IsLemma || IsPackageCode(program, function) || InTest(program, function))
             {
                 continue;
             }
@@ -97,7 +97,7 @@ public static partial class Verifier
         foreach (CoreFunction function in rangeFits ? program.Functions.Concat(program.Tests) : program.Functions)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (shared && IsPackageCode(program, function))
+            if (shared && (IsPackageCode(program, function) || (group == CheckGroup.Unwraps && InTest(program, function))))
             {
                 continue;
             }
@@ -155,13 +155,19 @@ public static partial class Verifier
             }
         }
 
-        return verdicts;
+        return group != CheckGroup.Unwraps ? verdicts
+            : [.. verdicts.GroupBy(static v => (v.Function, v.Check.Span, v.Check.Description, v.Check.Kind))
+                .Select(static g => g.FirstOrDefault(static v => v.IsBroken) ?? g.FirstOrDefault(static v => !v.Proved) ?? g.First())];
 
         CoreFunction? HostOf(CoreFunction helper) =>
             program.Functions.Where(f => !f.IsPromise && !CoreWalk.IsPromiseHelper(f.Name) && f.Span.Start <= helper.Span.Start && f.Span.End >= helper.Span.End
                 && !string.Equals(f.Name, helper.Name, StringComparison.Ordinal))
                 .MinBy(static f => f.Span.Length);
     }
+
+    private static bool InTest(CoreProgram program, CoreFunction function) =>
+        function.Name.StartsWith(LiftedFunctions.Prefix, StringComparison.Ordinal)
+        && program.Tests.Any(test => test.Span.Start <= function.Span.Start && function.Span.End <= test.Span.End);
 
     private static bool IsPackageCode(CoreProgram program, CoreFunction function) =>
         function.Library is not null || program.ModuleAt(function.Span)?.IsPackage == true;

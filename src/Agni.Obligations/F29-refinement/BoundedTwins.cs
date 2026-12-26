@@ -29,7 +29,7 @@ internal static class BoundedTwins
             var tally = new BoundedTally();
             var walker = new Walker(program, facts, function) { Mode = new WalkMode { Bound = bound, TwinListLength = count, Tally = tally, Nested = true } };
             if (!walker.Walk() || tally.RecursionCut || !walker.Found.Any(static o => o.Kind == ObligationKind.Twin)
-                || goals.Count + walker.Found.Count > ObligationGenerator.MaxObligations)
+                || goals.Count(static o => !o.ComesLast) + walker.Counted > ObligationGenerator.MaxObligations)
             {
                 return [];
             }

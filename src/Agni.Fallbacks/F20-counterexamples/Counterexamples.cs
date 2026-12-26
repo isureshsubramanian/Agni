@@ -76,21 +76,21 @@ public static class Counterexamples
         ArgumentNullException.ThrowIfNull(report);
         ArgumentNullException.ThrowIfNull(runs);
         var replay = new Replay(program, runMain, runs);
-        var results = new List<ObligationResult>(report.Results.Count);
+        List<ObligationResult> results = [.. report.Results];
         bool changed = false;
         IReadOnlySet<string>? only = report.OnlyFunctions;
-        foreach (ObligationResult result in report.Results)
+        foreach (int position in Enumerable.Range(0, results.Count).OrderBy(i => report.Results[i].Obligation.ComesLast))
         {
             cancellationToken.ThrowIfCancellationRequested();
+            ObligationResult result = report.Results[position];
             if (!Verifier.IsNamedOrLifted(result.Obligation.Function, only))
             {
-                results.Add(result);
                 continue;
             }
 
-            ObligationResult judged = await replay.JudgeAsync(result, results.Count, cancellationToken).ConfigureAwait(false);
+            ObligationResult judged = await replay.JudgeAsync(result, position, cancellationToken).ConfigureAwait(false);
             changed |= !ReferenceEquals(judged, result);
-            results.Add(judged);
+            results[position] = judged;
         }
 
         changed |= await replay.RefillAsync(results, cancellationToken).ConfigureAwait(false);

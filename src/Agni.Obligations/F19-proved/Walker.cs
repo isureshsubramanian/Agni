@@ -233,10 +233,30 @@ internal sealed partial class Walker
         }
     }
 
+    private readonly HashSet<object> givenUp = new(ReferenceEqualityComparer.Instance);
+
+    private int lastCount;
+
+    internal int Counted => Found.Count(static o => !o.ComesLast);
+
+    private bool HasTooMany() => Found.Count > ObligationGenerator.MaxObligations && Counted > ObligationGenerator.MaxObligations;
+
+    private void AddLast(Obligation obligation, object site)
+    {
+        if (++lastCount <= ObligationGenerator.MaxObligations)
+        {
+            Found.Add(obligation);
+        }
+        else if (givenUp.Add(site))
+        {
+            Found.Add(obligation with { Goal = Formula.False, Assumptions = [], Limitation = Limits.TooManyPaths, Gap = null });
+        }
+    }
+
     private void Run(PathState path, Continuation? next)
     {
         paths++;
-        if (paths > ObligationGenerator.MaxPaths || Found.Count > ObligationGenerator.MaxObligations)
+        if (paths > ObligationGenerator.MaxPaths || HasTooMany())
         {
             throw new TooManyPaths();
         }
@@ -554,11 +574,19 @@ internal sealed partial class Walker
     private void AddInnerCheck(CoreCheck check, Formula goal, PathState path, int known)
     {
         string? limit = Limits.Sharpen(PathLimit(path, known, Logic.NamesOf(goal)), goal);
-        Found.Add(new Obligation(function.Name, ObligationKind.InnerCheck, null, null, check.Span, goal, path.Facts.AddRange(binders), limit)
+        var obligation = new Obligation(function.Name, ObligationKind.InnerCheck, null, null, check.Span, goal, path.Facts.AddRange(binders), limit)
         {
             Check = check,
             Gap = limit is null ? Unbounded(goal, path) : null,
-        });
+        };
+        if (check.IsUnwrap)
+        {
+            AddLast(obligation, check);
+        }
+        else
+        {
+            Found.Add(obligation);
+        }
     }
 
     private void DotNetNumber(CoreForeignCall call, Term number, (long Min, long Max) limits, PathState path)
@@ -569,10 +597,10 @@ internal sealed partial class Walker
         }
 
         Formula fits = Ranges.Within(number, limits.Min, limits.Max);
-        Found.Add(new Obligation(function.Name, ObligationKind.DotNetNumber, null, null, call.Span, fits, path.Facts, LimitOf([number], path, division: false))
+        AddLast(new Obligation(function.Name, ObligationKind.DotNetNumber, null, null, call.Span, fits, path.Facts, LimitOf([number], path, division: false))
         {
             DotNetCall = call,
-        });
+        }, call);
         path.Assume(fits);
     }
 
