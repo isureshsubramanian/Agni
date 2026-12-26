@@ -65,6 +65,8 @@ public sealed record AssertVerdict(string Function, CoreCheck Check, bool Proved
     public bool IsBroken => Counterexample is not null;
 }
 
+public sealed record DotNetCallVerdict(string Function, CoreForeignCall Call, string Reason);
+
 public sealed record VerificationReport(
     IReadOnlyList<PromiseVerdict> Promises,
     IReadOnlyList<OverflowVerdict> Overflows,
@@ -76,6 +78,8 @@ public sealed record VerificationReport(
             && Overflows.All(static o => o.Proved && !o.IsBroken && !o.IsBounded)
             && RangeFits.All(static a => a.Proved && !a.IsBroken && !a.IsBounded)
             && Asserts.All(static a => a.Proved && !a.IsBroken && !a.IsBounded)
+            && Unwraps.All(static a => a.Proved && !a.IsBroken && !a.IsBounded)
+            && DotNetCalls.Count == 0
             && Keepers.All(static k => k.Proved && !k.IsBroken && !k.IsBounded);
 
     public long SolverWork { get; init; }
@@ -96,6 +100,12 @@ public sealed record VerificationReport(
     public IReadOnlyList<AssertVerdict> Asserts { get; init; } = [];
 
     public IReadOnlyList<AssertVerdict> RangeFits { get; init; } = [];
+
+    public IReadOnlyList<AssertVerdict> Unwraps { get; init; } = [];
+
+    public IReadOnlyList<DotNetCallVerdict> DotNetCalls { get; init; } = [];
+
+    public IEnumerable<AssertVerdict> InnerChecks => Asserts.Concat(RangeFits).Concat(Unwraps);
 
     public IReadOnlyList<KeeperVerdict> Keepers { get; init; } = [];
 
@@ -302,8 +312,10 @@ public static partial class Verifier
             Loops = shownLoops,
             Tests = set.Tests,
             ProofSteps = shownSteps,
-            Asserts = Checks(program, set.Functions, results, allLoops, onlyFunctions, rangeFits: false, cancellationToken),
-            RangeFits = Checks(program, set.Functions.Concat(TestCheckSummaries(set.Tests)), results, allLoops, onlyFunctions, rangeFits: true, cancellationToken),
+            Asserts = Checks(program, set.Functions, results, allLoops, onlyFunctions, CheckGroup.Asserts, cancellationToken),
+            RangeFits = Checks(program, set.Functions.Concat(TestCheckSummaries(set.Tests)), results, allLoops, onlyFunctions, CheckGroup.RangeFits, cancellationToken),
+            Unwraps = Checks(program, set.Functions, results, allLoops, onlyFunctions, CheckGroup.Unwraps, cancellationToken),
+            DotNetCalls = DotNetCalls(program, set.Functions, results, onlyFunctions, cancellationToken),
             Keepers = KeeperVerdicts.Judge(program, set.Functions, results, allLoops, onlyFunctions, cancellationToken),
             ProofWork = work,
             SolverWork = effort.Account?.Used ?? 0,
@@ -397,8 +409,10 @@ public static partial class Verifier
             Loops = report.Loops,
             Tests = report.Tests,
             ProofSteps = report.ProofSteps,
-            Asserts = Checks(program, report.Functions, all, report.Loops, only, rangeFits: false, cancellationToken),
-            RangeFits = Checks(program, report.Functions.Concat(TestCheckSummaries(report.Tests)), all, report.Loops, only, rangeFits: true, cancellationToken),
+            Asserts = Checks(program, report.Functions, all, report.Loops, only, CheckGroup.Asserts, cancellationToken),
+            RangeFits = Checks(program, report.Functions.Concat(TestCheckSummaries(report.Tests)), all, report.Loops, only, CheckGroup.RangeFits, cancellationToken),
+            Unwraps = Checks(program, report.Functions, all, report.Loops, only, CheckGroup.Unwraps, cancellationToken),
+            DotNetCalls = DotNetCalls(program, report.Functions, all, only, cancellationToken),
             Keepers = KeeperVerdicts.Judge(program, report.Functions, all, report.Loops, only, cancellationToken),
             ProofWork = report.ProofWork,
             SolverWork = report.SolverWork,
@@ -1063,6 +1077,7 @@ public static partial class Verifier
                 || report.Overflows.Any(o => string.Equals(o.Function, current.Name, StringComparison.Ordinal) && (!o.Proved || o.IsBroken || o.IsBounded))
                 || report.Asserts.Any(a => string.Equals(a.Function, current.Name, StringComparison.Ordinal) && (!a.Proved || a.IsBroken || a.IsBounded))
                 || report.Keepers.Any(k => string.Equals(k.Function, current.Name, StringComparison.Ordinal) && (!k.Proved || k.IsBroken || k.IsBounded))
+                || report.Unwraps.Any(u => string.Equals(u.Function, current.Name, StringComparison.Ordinal) && (!u.Proved || u.IsBroken || u.IsBounded))
                 || report.RangeFits.Any(r => string.Equals(r.Function, current.Name, StringComparison.Ordinal) && (!r.Proved || r.IsBroken || r.IsBounded))
                 || report.Results.Any(r => r.Obligation.Test is null && string.Equals(r.Obligation.Function, current.Name, StringComparison.Ordinal)
                     && (!r.Proved || r.Counterexample is not null)))

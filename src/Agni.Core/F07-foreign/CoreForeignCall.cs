@@ -68,6 +68,9 @@ public sealed record CoreForeignTarget(
 
     public bool IsNarrowed(int parameter) => NarrowedParameters is not null && NarrowedParameters[parameter];
 
+    public (long Min, long Max)? LimitsOf(int parameter) =>
+        parameter < ParameterTypes.Count && IsNarrowed(parameter) ? Agni.Runtime.ForeignChecks.Bounds(ClrParameters?[parameter] ?? "System.Int32") : null;
+
     public ForeignType? DelegateParameter(int parameter) => DelegateParameters?[parameter];
 
     public string FullMemberName => TypeName + "." + MemberName;

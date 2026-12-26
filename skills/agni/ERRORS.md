@@ -256,6 +256,9 @@ These codes appear in the SARIF report from `agni verify --report`.
 | `AGNI3127` | An assert or proof step has no proof. Read the reason and establish the missing fact before that point. |
 | `AGNI3128` | A replayed input failed an implicit conversion into a range type. Use the reported input to correct the value or guard the conversion with the range rule. |
 | `AGNI3129` | An implicit conversion into a range type has no proof. Read the reason and show that the value satisfies the range rule, for example by adding a guard or a proved bound. |
+| `AGNI3130` | A replayed input made `.unwrap()` stop: the value was absent or a failure. Use `match` or `?`, or check the value first. |
+| `AGNI3131` | That `.unwrap()` always finds a value is not proved. Use `match` or `?`, or check the value first. |
+| `AGNI3132` | A .NET call may stop the program. Bind the method with `-> Result<..., ForeignError>`, and limit a number that may be too big for it. |
 
 ## Promise quality and explanations
 

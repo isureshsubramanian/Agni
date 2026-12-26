@@ -804,11 +804,11 @@ internal static class AuditReport
             }
         }
 
-        foreach (AssertVerdict assert in report.Asserts.Concat(report.RangeFits))
+        foreach (AssertVerdict assert in report.InnerChecks)
         {
             if (assert.Proved && string.Equals(assert.Function, functionName, StringComparison.Ordinal))
             {
-                items.Add(new ProvedItem(assert.Check.IsRangeFit ? "range fit" : "assert", VerifyCommand.CheckText(assert.Check), assert.Check.Span));
+                items.Add(new ProvedItem(assert.Check.IsRangeFit ? "range fit" : assert.Check.IsUnwrap ? "unwrap" : "assert", VerifyCommand.CheckText(assert.Check), assert.Check.Span));
             }
         }
 

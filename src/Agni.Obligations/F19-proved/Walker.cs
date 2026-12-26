@@ -531,7 +531,7 @@ internal sealed partial class Walker
             CheckTwinSafety(goal, path, check.Span);
         }
 
-        if (check.IsRangeFit || (check.Kind is CoreCheckKind.Assert && function.Kind == CoreFunctionKind.Function && !function.IsLemma)
+        if (check.IsRangeFit || ((check.Kind is CoreCheckKind.Assert || check.IsUnwrap) && function.Kind == CoreFunctionKind.Function && !function.IsLemma)
             || (check.Kind is CoreCheckKind.Assert or CoreCheckKind.Present or CoreCheckKind.RangeRule or CoreCheckKind.Failed
                 && ProofCalls.Of(program).Contains(function.Name)))
         {
@@ -559,6 +559,21 @@ internal sealed partial class Walker
             Check = check,
             Gap = limit is null ? Unbounded(goal, path) : null,
         });
+    }
+
+    private void DotNetNumber(CoreForeignCall call, Term number, (long Min, long Max) limits, PathState path)
+    {
+        if (Proving(path))
+        {
+            return;
+        }
+
+        Formula fits = Ranges.Within(number, limits.Min, limits.Max);
+        Found.Add(new Obligation(function.Name, ObligationKind.DotNetNumber, null, null, call.Span, fits, path.Facts, LimitOf([number], path, division: false))
+        {
+            DotNetCall = call,
+        });
+        path.Assume(fits);
     }
 
     private void PromiseArithmetic(CorePrimitive primitive, List<Sym> values, Term? value, PathState path)

@@ -76,6 +76,8 @@ internal static class Verdicts
             .. report.Overflows.Select(o => Make(o.Operation.Span, o.Proved, o.Counterexample, false, o.Reason, "AGNI3124", "This arithmetic")),
             .. report.Asserts.Select(a => Make(a.Check.Span, a.Proved, a.Counterexample, false, a.Reason, "AGNI3126", "assert " + a.Check.Description)),
             .. report.RangeFits.Select(a => Make(a.Check.Span, a.Proved, a.Counterexample, false, a.Reason, "AGNI3128", "The value fits " + a.Check.Promiser)),
+            .. report.Unwraps.Select(a => Make(a.Check.Span, a.Proved, a.Counterexample, false, a.Reason, "AGNI3130", a.Check.Description)),
+            .. report.DotNetCalls.Select(c => Make(c.Call.Span, false, null, false, c.Reason, "AGNI3132", ".NET call " + c.Call.Target.FullMemberName)),
             .. report.Keepers.Select(k => Make(k.Check.Span, k.Proved, k.Counterexample, false, k.Reason, "AGNI3120", k.Shown)),
         ];
     }

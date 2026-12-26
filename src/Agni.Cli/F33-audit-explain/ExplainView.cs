@@ -79,14 +79,14 @@ internal static class ExplainView
                 loop.Counterexample));
         }
 
-        foreach (AssertVerdict assert in report.Asserts.Concat(report.RangeFits))
+        foreach (AssertVerdict assert in report.InnerChecks)
         {
             (int line, int column, int endLine) = Place(program, assert.Check.Span);
             goals.Add(new ExplainGoal(
                 program.SourceAt(assert.Check.Span),
                 program.ShownName(assert.Function),
                 VerifyCommand.StableId(program, assert.Function),
-                assert.Check.IsRangeFit ? "range fit" : "assert",
+                assert.Check.IsRangeFit ? "range fit" : assert.Check.IsUnwrap ? "unwrap" : "assert",
                 line,
                 column,
                 endLine,

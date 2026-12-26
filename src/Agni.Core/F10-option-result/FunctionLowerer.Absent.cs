@@ -53,7 +53,7 @@ internal sealed partial class FunctionLowerer
         into.Add(new CoreIf(
             new CoreIsCase(held, BuiltInTypes.Ok, at),
             [],
-            [new CoreCheck(CoreCheckKind.Failed, message, string.Empty, at)],
+            [new CoreCheck(CoreCheckKind.Failed, message, TextOf(call), at)],
             at));
         return Names.TypeOf(type.Element!) == CoreType.Nothing
             ? CallAlreadyDone

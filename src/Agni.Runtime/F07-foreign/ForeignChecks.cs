@@ -75,7 +75,7 @@ public static class ForeignChecks
         return (uint)value;
     }
 
-    private static (long Min, long Max) Bounds(string type) => type switch
+    public static (long Min, long Max) Bounds(string type) => type switch
     {
         "System.Int16" => (short.MinValue, short.MaxValue),
         "System.SByte" => (sbyte.MinValue, sbyte.MaxValue),

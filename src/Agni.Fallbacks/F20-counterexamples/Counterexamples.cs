@@ -153,7 +153,7 @@ internal sealed partial class Replay
 
     public async Task<ObligationResult> JudgeAsync(ObligationResult result, int position, CancellationToken cancellationToken)
     {
-        if (result.Counterexample is not null || result.Obligation.Kind is ObligationKind.TwinLemma or ObligationKind.TwinSafety || (result.Obligation.Kind == ObligationKind.InnerCheck && result.Obligation.Check is not ({ Kind: CoreCheckKind.Assert } or { IsRangeFit: true })))
+        if (result.Counterexample is not null || result.Obligation.Kind is ObligationKind.TwinLemma or ObligationKind.TwinSafety or ObligationKind.DotNetNumber || (result.Obligation.Kind == ObligationKind.InnerCheck && result.Obligation.Check is not ({ Kind: CoreCheckKind.Assert } or { IsRangeFit: true } or { IsUnwrap: true })))
         {
             return result;
         }
@@ -874,6 +874,16 @@ internal sealed partial class Replay
             {
                 return string.Equals(ProgramStop.Format(StopKind.RangeRuleBroken, program.Locate(check.Span),
                     RangeChecks.RuleDetails(check.Promiser, check.Description)).Trim(), stop, StringComparison.Ordinal);
+            }
+
+            if (check.Kind == CoreCheckKind.Present)
+            {
+                return string.Equals(ProgramStop.Format(StopKind.AbsentValue, program.Locate(check.Span), string.Empty).Trim(), stop, StringComparison.Ordinal);
+            }
+
+            if (check.Kind == CoreCheckKind.Failed)
+            {
+                return stop.EndsWith(at, StringComparison.Ordinal) && stop.StartsWith(ProgramStop.Prefix + "unwrapped a failure", StringComparison.Ordinal);
             }
 
             return check.Kind == CoreCheckKind.Assert

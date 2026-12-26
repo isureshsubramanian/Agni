@@ -24,6 +24,7 @@ public enum ObligationKind
     Twin,
     TwinLemma,
     TwinSafety,
+    DotNetNumber,
 }
 
 public sealed record Obligation(
@@ -41,6 +42,8 @@ public sealed record Obligation(
     internal IReadOnlyList<ParameterInput> ScreenInputs { get; init; } = [];
 
     public CoreCheck? Check { get; init; }
+
+    public CoreForeignCall? DotNetCall { get; init; }
 
     public string? Test { get; init; }
 
@@ -311,6 +314,12 @@ public static class Limits
     public const string NoPathToRangeFit = "the prover could not reach this range fit check, so it is still checked as the program runs";
 
     public const string UncheckedPromiseRangeFit = "the prover could not check the conversion inside this promise, so it is still checked as the program runs";
+
+    public const string NoPathToUnwrap = "no path through the function that reaches this '.unwrap()' could be followed, so it is only checked as the program runs";
+
+    public const string DotNetMayFail = "a .NET method may fail, and here a failure stops the program; write '-> Result<..., ForeignError>' in the foreign block to receive the failure as a value";
+
+    public const string DotNetNumber = "a number given to the .NET method may be too big for it, which stops the program; limit the number first, for example with an 'if' or a requires";
 
     public const string NoPathToAssert = "no path through the function that reaches this assert could be followed, so it is only checked as the program runs";
 
