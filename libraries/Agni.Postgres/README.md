@@ -1,5 +1,22 @@
 # Agni.Postgres
 
-Import `Agni.Sql` and `Agni.Postgres`, set `kind = "postgresql"` under `[database]` in `agni.toml`, then use `await postgres.open()`.
+Open a PostgreSQL connection from Agni.
 
-Install the .NET driver with `agni add Npgsql`.
+```agni
+use package "Agni.Sql"
+use package "Agni.Postgres"
+```
+
+Set `kind = "postgresql"` under `[database]` in `agni.toml` and put the connection
+address in `DATABASE_URL`. From an async function, call `await postgres.open()`.
+It returns `Result<sql.Database, sql.DbError>`.
+
+Agni bundles the two Agni packages. Install the separate .NET driver with
+`agni add Npgsql`. Run `agni database check main.agni`, then have a person
+review and approve the SQL before running or building the program. Agni never
+changes the schema.
+
+Use `agni build main.agni` for a native executable or
+`agni build main.agni --msbuild` for a managed DLL.
+
+See the [database guide](https://github.com/isureshsubramanian/Agni/blob/main/skills/agni/DATABASE.md).

@@ -68,6 +68,12 @@ internal sealed class FileIndex
         return before;
     }
 
+    public SyntaxToken? PackageTextAt(int offset) =>
+        TokenAt(offset) is { Kind: TokenKind.TextLiteral } token
+            && ParentOf(token) is { } literal && ParentOf(literal) is { Kind: SyntaxKind.UseLine } use
+            && use.ChildTokens().Any(word => word.Kind == TokenKind.Name && TextOf(word) == "package")
+            ? token : null;
+
     public Symbol? Resolve(SyntaxToken token)
     {
         string name = TextOf(token);

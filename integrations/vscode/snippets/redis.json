@@ -1,0 +1,26 @@
+{
+  "Import Agni.Redis": {
+    "prefix": "redis-package",
+    "body": "use package \"Agni.Redis\""
+  },
+  "Open Redis": {
+    "prefix": "redis-open",
+    "body": "await redis.open()"
+  },
+  "Read a Redis key": {
+    "prefix": "redis-get",
+    "body": "await ${1:store}.get(\"${2:key}\")"
+  },
+  "Write a Redis key": {
+    "prefix": "redis-set",
+    "body": "await ${1:store}.set(\"${2:key}\", ${3:value}, seconds: ${4:60})"
+  },
+  "Increment a Redis counter": {
+    "prefix": "redis-add",
+    "body": "await ${1:store}.add(\"${2:key}\", ${3:1}, seconds: ${4:60})"
+  },
+  "Remove a Redis key": {
+    "prefix": "redis-remove",
+    "body": "await ${1:store}.remove(\"${2:key}\")"
+  }
+}

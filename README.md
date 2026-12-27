@@ -9,8 +9,8 @@ thought of. Agni checks all of them.
 In Agni you write ordinary code and, next to each function, the promises it keeps: what it
 needs from its caller and what it guarantees in return. Before your program runs, Agni tries
 to prove every promise for **every possible input**. When it cannot, it shows you the exact
-input that breaks it. The result is a normal .NET assembly that C#, F# and the rest of .NET
-can use.
+input that breaks it. Build standalone programs as native executables. Agni also builds managed .NET
+assemblies for debuggers and for libraries that C#, F# and other .NET languages can use.
 
 ## Try it in two minutes
 
@@ -125,6 +125,9 @@ This creates `agni.toml`, `main.agni`, `.gitignore`, `.vscode/tasks.json`,
 `.vscode/launch.json`, `.vscode/settings.json`, `.vscode/extensions.json` and
 `.github/workflows/agni.yml`.
 
+The default VS Code build task produces a native executable. The generated C# launch
+configuration uses a separate task, `agni build main.agni --msbuild`, to build its debug DLL.
+
 For `agni new --lib shop`, `shop.agni` replaces `main.agni`, the scaffold omits
 `.vscode/launch.json` and `tasks.json` has no `agni run` task. The library workflow also runs `agni build shop.agni --pack`.
 
@@ -221,9 +224,15 @@ agni explain main.agni:7
 | Format the code | `agni fmt main.agni` |
 | Understand a result | `agni explain main.agni:12` |
 | List promises in plain words | `agni contracts main.agni` |
-| Make a program that runs without .NET, in `bin/` | `agni build main.agni` |
+| Build a Native AOT executable in `bin/` | `agni build main.agni` |
+| Build a managed DLL for a debugger | `agni build main.agni --msbuild` |
 | Add a NuGet package | `agni add Humanizer` |
 | Check database commands against the database | `agni database check main.agni` |
+
+`agni run` and `agni test` compile and execute in memory. To deploy a standalone program,
+build on the target OS and architecture with the .NET SDK and its native toolchain. Run
+`bin/main` on macOS or Linux, or `bin\main.exe` on Windows. The target machine needs no .NET
+installation. Keep any companion files from the build with the executable.
 
 Run `agni <command> --help` for every option. Commands exit with `0` on success, `1` when
 something is wrong with the code (a mistake, a failed test, a broken promise) and `2` when the
@@ -278,7 +287,9 @@ generic types such as `Queue<T>` can be used too. See the network example in
 `Agni.Sql` provides the shared database types, checked SQL and transactions.
 To open a connection, also import `Agni.Sqlite`, `Agni.Postgres` or `Agni.SqlServer` for your database.
 To switch databases, change that `use package` line, the `open()` call and the `kind` in
-`agni.toml`, then adapt and check any SQL commands that differ.
+`agni.toml`, then adapt and check any SQL commands that differ. The four packages ship with Agni.
+Declare them with `use package` in source. Add the provider’s separate .NET driver with
+`agni add`.
 
 ```agni
 use package "Agni.Sql"
@@ -327,9 +338,11 @@ without Microsoft's written approval.
 ## Using Redis
 
 `Agni.Redis` keeps texts and numbers in a Redis server for a limited time, for example a counter. It
-offers only `get`, `set`, `add` and `remove`, and every value you write needs a lifetime. The connection
-is encrypted and the certificate is checked, except for a Redis on the same computer. The calls, limits
-and server setup are in the [Redis guide](skills/agni/REDIS.md).
+comes with Agni. Write `use package "Agni.Redis"` and call `await redis.open()` with
+`REDIS_URL` set in the program’s environment. Use `get`, `set`, `add` and `remove` on the
+returned store. The `set` and `add` calls require `seconds:`. Remote connections use
+TLS with certificate validation. Plain connections require a numeric loopback address.
+See the [Redis guide](skills/agni/REDIS.md) for call signatures, limits and setup.
 
 ## Reading and writing JSON
 

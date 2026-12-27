@@ -73,20 +73,33 @@ internal static class MistakeTests
         await editor.WaitForDiagnosticsAsync("main.agni", [], cancellationToken).ConfigureAwait(false);
         const string Answers = "agni.database.json";
         string saved = await editor.TextAsync(Answers, cancellationToken).ConfigureAwait(false);
-        foreach (bool present in new[] { false, true })
+        const string Damaged = "agni.database.json is damaged or was changed by hand, so Agni does not use it. Look at who changed it, then run agni database check with each program of this folder.";
+        foreach ((string? contents, int kind, string[] expected, string? message) in new (string?, int, string[], string?)[]
         {
-            if (present)
-            {
-                await editor.WriteAsync(Answers, saved, cancellationToken).ConfigureAwait(false);
-            }
-            else
+            (null, 3, ["17 AGNI3711"], null),
+            (saved, 1, [], null),
+            ("{", 2, ["1 "], Damaged),
+            (saved, 2, [], null),
+            (saved.Replace("insert into order_line ( order_id", "insert into other_table ( order_id", StringComparison.Ordinal), 2, ["1 "], Damaged),
+            (saved, 2, [], null),
+        })
+        {
+            if (contents is null)
             {
                 File.Delete(editor.PathOf(Answers));
             }
+            else
+            {
+                await editor.WriteAsync(Answers, contents, cancellationToken).ConfigureAwait(false);
+            }
 
-            var change = new JsonObject { ["uri"] = editor.UriOf(Answers), ["type"] = present ? 1 : 3 };
+            var change = new JsonObject { ["uri"] = editor.UriOf(Answers), ["type"] = kind };
             await editor.NotifyAsync("workspace/didChangeWatchedFiles", new JsonObject { ["changes"] = new JsonArray(change) }, cancellationToken).ConfigureAwait(false);
-            await editor.WaitForDiagnosticsAsync("main.agni", present ? [] : ["17 AGNI3711"], cancellationToken).ConfigureAwait(false);
+            await editor.WaitForDiagnosticsAsync("main.agni", expected, cancellationToken).ConfigureAwait(false);
+            if (message is not null)
+            {
+                Check.Equal(message, editor.MessagesOf("main.agni"), Answers);
+            }
         }
     }
 }

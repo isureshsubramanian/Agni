@@ -23,6 +23,12 @@ internal static class Features
                 : index.ModuleOf(token) is { } module ? "```agni\nuse " + module.ModuleName + "\n```" : null;
         }
 
+        if (text is null && index.PackageTextAt(offset) is not null
+            && index.TextOf(token) is ['"', .. var package, '"'] && LibraryModule.Find(package) is { } imported)
+        {
+            text = "```agni\nuse package \"" + imported.Package + "\"\n```\n\n" + imported.Library.Declaration.Subject;
+        }
+
         if (text is null && token.Kind is TokenKind.Name or TokenKind.ResultKeyword or TokenKind.ValueKeyword
             && index.TypedNodeAt(token) is { } node && index.File.TypeOf(node) is { IsError: false } type)
         {

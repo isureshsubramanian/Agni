@@ -27,18 +27,37 @@ internal static class NavigationTests
 
         await using EditorSession shop = await EditorSession.StartAsync("shop", cancellationToken).ConfigureAwait(false);
         string program = await shop.OpenAsync("main.agni", cancellationToken).ConfigureAwait(false);
-        foreach ((string marker, string hover) in new[]
+        const string Redis = """
+            use package "Agni.Redis"
+
+            async fn go(store: redis.Redis, key: Text) -> Result<Nothing, redis.RedisError> {
+                let opened = await redis.open()?
+                let from_store = await store.get(key)?
+                await store.set(key, "hello", seconds: 60)?
+                let count = await store.add("counter", 1, seconds: 60)?
+                return await store.remove(key)
+            }
+            """;
+        await shop.OpenAsync("redis.agni", cancellationToken, Redis).ConfigureAwait(false);
+        foreach ((string file, string source, string marker, string hover) in new[]
         {
-            ("await |sqlite.open()", "use package \"Agni.Sqlite\""),
-            ("sqlite.|open()", "async fn sqlite.open()"),
-            ("sql.|transaction db", "await sql.transaction handle { ... }"),
-            ("db: sql.|Database", "sql.Database"),
-            (", sql.|DbError>", "sql.DbError"),
+            ("main.agni", program, "await |sqlite.open()", "use package \"Agni.Sqlite\""),
+            ("main.agni", program, "sqlite.|open()", "async fn sqlite.open()"),
+            ("main.agni", program, "sql.|transaction db", "await sql.transaction handle { ... }"),
+            ("main.agni", program, "db: sql.|Database", "sql.Database"),
+            ("main.agni", program, ", sql.|DbError>", "sql.DbError"),
+            ("redis.agni", Redis, "Agni.|Redis", "Redis store"),
+            ("redis.agni", Redis, "redis.|open()", "async fn redis.open()"),
+            ("redis.agni", Redis, "store.|get(", "async fn get(key: Text)"),
+            ("redis.agni", Redis, "store.|set(", "async fn set(key: Text, value: Text, seconds: Int)"),
+            ("redis.agni", Redis, "store.|add(", "async fn add(key: Text, increment: Int, seconds: Int)"),
+            ("redis.agni", Redis, "store.|remove(", "async fn remove(key: Text)"),
+            ("redis.agni", Redis, "1, |seconds:", "seconds: Int"),
         })
         {
-            JsonNode? shown = await shop.RequestAsync("textDocument/hover", shop.At("main.agni", program, marker), cancellationToken).ConfigureAwait(false);
+            JsonNode? shown = await shop.RequestAsync("textDocument/hover", shop.At(file, source, marker), cancellationToken).ConfigureAwait(false);
             Check.Contains(hover, (string?)shown?["contents"]?["value"] ?? "nothing at " + marker);
-            Check.True(await shop.RequestAsync("textDocument/definition", shop.At("main.agni", program, marker), cancellationToken).ConfigureAwait(false) is null, marker);
+            Check.True(await shop.RequestAsync("textDocument/definition", shop.At(file, source, marker), cancellationToken).ConfigureAwait(false) is null, marker);
         }
     }
 
@@ -103,6 +122,10 @@ internal static class NavigationTests
         {
             ("use package \"Agni.Redis\"\n\nasync fn go(store: redis.Redis) {\n    ", "let n = await redis.|", ["Redis", "RedisError", "open"]),
             ("use package \"Agni.Redis\"\n\nasync fn go(store: redis.Redis) {\n    ", "let n = await store.|", ["get", "set", "add", "remove"]),
+            ("", "use package \"Agni.Re|\"", ["Agni.Redis"]),
+            ("", "use package \"Agni.Re|", ["Agni.Redis"]),
+            ("use package \"Agni.Redis\"\n\nasync fn go(store: redis.Redis) {\n    ", "let n = await store.set(\"key\", \"value\", se|)", ["seconds:"]),
+            ("use package \"Agni.Redis\"\n\nasync fn go(store: redis.Redis) {\n    ", "let n = await store.add(\"key\", 1, |)", ["seconds:"]),
             (Drafts, "let n = await draft.|", ["add", "add_many", "count", "last", "lines", "line_at", "find", "with_room"]),
             (Drafts, "let n = await drafts.|", ["Draft", "DraftError", "open", "together"]),
             ("use package \"Agni.Drafts\"\n\nrecord Pair {\n    x: Int\n    y: Int\n}\n\nfn go(drafts: Pair) {\n    ",

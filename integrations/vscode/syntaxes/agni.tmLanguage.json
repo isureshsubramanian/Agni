@@ -35,7 +35,7 @@
           "include": "#library-block"
         },
         {
-          "include": "#sql-library"
+          "include": "#library-symbols"
         },
         {
           "include": "#json"
@@ -48,6 +48,9 @@
         },
         {
           "include": "#type"
+        },
+        {
+          "include": "#argument-label"
         },
         {
           "include": "#call"
@@ -301,7 +304,7 @@
         }
       }
     },
-    "sql-library": {
+    "library-symbols": {
       "patterns": [
         {
           "match": "(?<!\\.)\\b(sql)(\\.)(Database|DbError)\\b",
@@ -312,7 +315,15 @@
           }
         },
         {
-          "match": "(?<!\\.)\\b(sqlite|postgres|sqlserver)(\\.)(open)(?=\\s*\\()",
+          "match": "(?<!\\.)\\b(redis)(\\.)(Redis|RedisError)\\b",
+          "captures": {
+            "1": { "name": "entity.name.namespace.agni" },
+            "2": { "name": "punctuation.accessor.agni" },
+            "3": { "name": "entity.name.type.agni" }
+          }
+        },
+        {
+          "match": "(?<!\\.)\\b(sqlite|postgres|sqlserver|redis)(\\.)(open)(?=\\s*\\()",
           "captures": {
             "1": { "name": "entity.name.namespace.agni" },
             "2": { "name": "punctuation.accessor.agni" },
@@ -320,6 +331,12 @@
           }
         }
       ]
+    },
+    "argument-label": {
+      "match": "(?<=[(,])([ \t]*)([a-z][a-z0-9_]*)(?=\\s*:)",
+      "captures": {
+        "2": { "name": "variable.parameter.agni" }
+      }
     },
     "json": {
       "match": "\\bjson(?=\\s+\")|\\bas\\s+text\\b",
@@ -378,8 +395,11 @@
       ]
     },
     "call": {
-      "name": "entity.name.function.call.agni",
-      "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\()"
+      "match": "(?:(\\.))?\\b([A-Za-z_][A-Za-z0-9_]*)(?=\\s*\\()",
+      "captures": {
+        "1": { "name": "punctuation.accessor.agni" },
+        "2": { "name": "entity.name.function.call.agni" }
+      }
     },
     "member": {
       "match": "(?<!\\.)(\\.)([a-z][a-z0-9_]*)",

@@ -181,8 +181,27 @@ internal sealed class Workspace
             return null;
         }
 
-        string? answers = await DiskTextAsync(ProjectLibraryFiles.PathFor(project, library), cancellationToken).ConfigureAwait(false);
-        return new LibrarySettings(used.Package, used.Values, answers is null ? null : library.ReadSaved(answers));
+        string answers;
+        try
+        {
+            answers = await File.ReadAllTextAsync(ProjectLibraryFiles.PathFor(project, library), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return new LibrarySettings(used.Package, used.Values, null);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            throw new IOException($"Allow Agni to read {library.SavedName}.");
+        }
+        catch (IOException)
+        {
+            throw new IOException($"Check that Agni can read {library.SavedName}, then run agni {library.Section} check.");
+        }
+
+        return library.ReadSaved(answers) is { } saved
+            ? new LibrarySettings(used.Package, used.Values, saved)
+            : throw new IOException($"{library.SavedName} is damaged or was changed by hand, so Agni does not use it. Look at who changed it, then run agni {library.Section} check with each program of this folder.");
     }
 
     private async Task<IReadOnlyDictionary<string, string>?> UnsavedSourcesAsync(OpenDocument document, CancellationToken cancellationToken)

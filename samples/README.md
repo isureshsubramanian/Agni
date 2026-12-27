@@ -1,8 +1,8 @@
 # Agni samples
 
-Four small projects written with Agni. Every promise in the first three is
-Proved by `agni verify --all-proved`, and their tests pass. The fourth needs a database. Each folder has its own README that
-explains what it shows and how to run it.
+Five small projects written with Agni. Every promise in the first three is Proved by
+`agni verify --all-proved`; the last two need a database and a Redis. Each folder has a README
+with its setup and commands.
 
 | Sample | What it shows |
 |---|---|
@@ -12,5 +12,8 @@ explains what it shows and how to run it.
 | [`database-shop`](database-shop/) | A program using `Agni.Sqlite` to open SQLite and `Agni.Sql` to read rows into records and save an order and its lines in one transaction. A person approves its checked `sql"..."` commands. |
 | [`redis-visits`](redis-visits/) | A program using `Agni.Redis` to keep short-lived values: it saves a name for an hour and counts visits. It needs a Redis address in `REDIS_URL`; without one it prints that there is no connection. |
 
-To try one, install Agni (`dotnet tool install -g Agni`), open the folder, and run
-`agni verify` and `agni test` on its main file. For `database-shop`, follow its README.
+Install Agni with `dotnet tool install -g Agni` and open the sample folder. Use
+`agni run <file>` and `agni test <file>` to run programs and tests in memory.
+`agni build <file>` builds a native executable for the current platform in `bin/`.
+For debugging, use `agni build <file> --msbuild`. The invoice library sample uses
+the managed library packaging and C# workflow.
