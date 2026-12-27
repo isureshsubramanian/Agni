@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- Keep the compatibility declaration without requesting the SDK linker NuGet pack. -->
+    <_RequiresILLinkPack>false</_RequiresILLinkPack>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Agni.Runtime/Agni.Runtime.csproj" />
+    <InternalsVisibleTo Include="Agni.Tests" />
+  </ItemGroup>
+</Project>
