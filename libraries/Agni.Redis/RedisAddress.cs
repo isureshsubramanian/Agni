@@ -56,7 +56,7 @@ internal sealed class RedisAddress(string host, int port, IPAddress? ip, bool tl
         return new(host, port, ip, tls, userBytes, passwordBytes);
     }
 
-    internal async ValueTask<Stream> ConnectAsync(CancellationToken cancellationToken)
+    internal async ValueTask<RedisConnection> ConnectAsync(CancellationToken cancellationToken)
     {
         var transport = new Socket(SocketType.Stream, ProtocolType.Tcp);
         await using CancellationTokenRegistration abort = cancellationToken.UnsafeRegister(
@@ -73,7 +73,8 @@ internal sealed class RedisAddress(string host, int port, IPAddress? ip, bool tl
                 await transport.ConnectAsync(ip, port, cancellationToken).ConfigureAwait(false);
             }
 
-            stream = new NetworkStream(transport, ownsSocket: true);
+            var network = new RedisNetworkStream(transport, tls);
+            stream = network;
             if (tls)
             {
                 var encrypted = new SslStream(stream, leaveInnerStreamOpen: false);
@@ -87,7 +88,7 @@ internal sealed class RedisAddress(string host, int port, IPAddress? ip, bool tl
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            return stream;
+            return new RedisConnection(stream, network);
         }
         catch
         {

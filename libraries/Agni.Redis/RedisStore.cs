@@ -12,27 +12,36 @@ public sealed class RedisStore : LibraryHandle, IDisposable
     private static readonly TimeSpan CommandLimit = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan WaitLimit = TimeSpan.FromSeconds(5);
 
-    private readonly Func<CancellationToken, ValueTask<Stream>> _connect;
+    private static readonly TimeSpan IdleLimit = TimeSpan.FromSeconds(60);
+
+    private readonly Func<CancellationToken, ValueTask<RedisConnection>> _connect;
     private readonly RedisAddress _address;
     private readonly SemaphoreSlim _slots = new(PoolSize, PoolSize);
     private readonly CancellationTokenSource _closed = new();
     private readonly CancellationToken _closedToken;
     private readonly TimeSpan _commandLimit;
     private readonly TimeSpan _waitLimit;
-    private int _disposed;
+    private readonly TimeSpan _idleLimit;
+    private readonly Lock _poolLock = new();
+    private readonly Dictionary<RedisConnection.Idle, Timer> _idle = [];
+    private bool _disposed;
 
-    private RedisStore(RedisAddress address, Func<CancellationToken, ValueTask<Stream>>? connect, TimeSpan? commandLimit, TimeSpan? waitLimit)
+    private RedisStore(RedisAddress address, Func<CancellationToken, ValueTask<Stream>>? connect,
+        TimeSpan? commandLimit, TimeSpan? waitLimit, TimeSpan? idleLimit)
     {
         _address = address;
-        _connect = connect ?? address.ConnectAsync;
+        _connect = connect is null ? address.ConnectAsync
+            : async cancellationToken => new RedisConnection(await connect(cancellationToken).ConfigureAwait(false));
         _closedToken = _closed.Token;
         _commandLimit = commandLimit ?? CommandLimit;
         _waitLimit = waitLimit ?? WaitLimit;
+        _idleLimit = idleLimit ?? IdleLimit;
     }
 
     internal static async Task<LibraryOpening> OpenAsync(
         string? address, CancellationToken cancellationToken,
-        Func<CancellationToken, ValueTask<Stream>>? connect = null, TimeSpan? commandLimit = null, TimeSpan? waitLimit = null)
+        Func<CancellationToken, ValueTask<Stream>>? connect = null, TimeSpan? commandLimit = null, TimeSpan? waitLimit = null,
+        TimeSpan? idleLimit = null)
     {
         if (LibraryTests.IsActive)
         {
@@ -44,9 +53,9 @@ public sealed class RedisStore : LibraryHandle, IDisposable
         RedisStore? store = null;
         try
         {
-            store = new RedisStore(RedisAddress.Parse(address), connect, commandLimit, waitLimit);
-            await using Stream probe = await store.ConnectAsync(stop.Token).ConfigureAwait(false);
-            stop.Token.ThrowIfCancellationRequested();
+            store = new RedisStore(RedisAddress.Parse(address), connect, commandLimit, waitLimit, idleLimit);
+            RedisConnection probe = await store.ConnectAsync(stop.Token).ConfigureAwait(false);
+            store.ReturnOrClose(probe, stop.Token);
             return new LibraryOpening(store, null);
         }
         catch (Exception error) when (RedisProblem.IsExpected(error))
@@ -98,11 +107,26 @@ public sealed class RedisStore : LibraryHandle, IDisposable
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0)
+        lock (_poolLock)
         {
-            _closed.Cancel();
-            _closed.Dispose();
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            foreach (var (idle, timer) in _idle)
+            {
+                timer.Dispose();
+                idle.Connection.Dispose();
+                idle.Dispose();
+            }
+
+            _idle.Clear();
         }
+
+        _closed.Cancel();
+        _closed.Dispose();
     }
 
     private async Task<LibraryAnswer> UseAsync(Request request, CancellationToken cancellationToken)
@@ -111,25 +135,48 @@ public sealed class RedisStore : LibraryHandle, IDisposable
         try
         {
             stop.Token.ThrowIfCancellationRequested();
-            byte[] key = Encode(request.Name, minimum: 1, MaxKeyBytes);
-            byte[] value = request.Kind == Operation.Set ? Encode(request.Value, minimum: 0, RedisWire.MaxValueBytes) : [];
-            long seconds = request.Kind is Operation.Set or Operation.Add ? Lifetime(request.Seconds) : 0;
             if (!await _slots.WaitAsync(_waitLimit, stop.Token).ConfigureAwait(false))
             {
                 throw RedisProblem.Blocked();
             }
 
+            RedisConnection? connection = null;
             try
             {
                 stop.CancelAfter(_commandLimit);
-                await using Stream stream = await ConnectAsync(stop.Token).ConfigureAwait(false);
-                await using CancellationTokenRegistration abort = stop.Token.UnsafeRegister(static state => Abort((Stream)state!), stream);
-                LibraryAnswer answer = await RunAsync(new RedisWire(stream), request.Kind, key, value, request.Increment, seconds, stop.Token).ConfigureAwait(false);
+                byte[] key = Encode(request.Name, minimum: 1, MaxKeyBytes);
+                byte[] value = request.Kind == Operation.Set ? Encode(request.Value, minimum: 0, RedisWire.MaxValueBytes) : [];
+                long seconds = request.Kind is Operation.Set or Operation.Add ? Lifetime(request.Seconds) : 0;
+                ReadOnlyMemory<byte> frame = request.Kind switch
+                {
+                    Operation.Get => RedisWire.Frame("GET"u8.ToArray(), key),
+                    Operation.Set => RedisWire.Frame("SET"u8.ToArray(), key, value, "EX"u8.ToArray(), RedisWire.Decimal(seconds)),
+                    Operation.Add => RedisWire.AddBlock(key, request.Increment, seconds),
+                    Operation.Remove => RedisWire.Frame("DEL"u8.ToArray(), key),
+                    _ => throw RedisProblem.NotAllowed(),
+                };
+                connection = await RentAsync(stop.Token).ConfigureAwait(false);
+                LibraryAnswer answer;
+                bool reusable;
+                await using (stop.Token.UnsafeRegister(static state => ((RedisConnection)state!).Dispose(), connection))
+                {
+                    await connection.Wire.WriteAsync(frame, stop.Token).ConfigureAwait(false);
+                    (answer, reusable) = await ReadAnswerAsync(connection.Wire, request.Kind, stop.Token).ConfigureAwait(false);
+                }
+
                 stop.Token.ThrowIfCancellationRequested();
+                if (reusable)
+                {
+                    RedisConnection completed = connection;
+                    connection = null;
+                    ReturnOrClose(completed, stop.Token);
+                }
+
                 return answer;
             }
             finally
             {
+                connection?.Dispose();
                 _slots.Release();
             }
         }
@@ -140,59 +187,165 @@ public sealed class RedisStore : LibraryHandle, IDisposable
         }
     }
 
-    private static async Task<LibraryAnswer> RunAsync(
-        RedisWire wire, Operation operation, byte[] key, byte[] value, long increment, long seconds, CancellationToken cancellationToken)
+    private static async Task<(LibraryAnswer Answer, bool Reusable)> ReadAnswerAsync(
+        RedisWire wire, Operation operation, CancellationToken cancellationToken)
     {
         switch (operation)
         {
             case Operation.Get:
-                return Scalar(await wire.GetAsync(key, cancellationToken).ConfigureAwait(false));
+                return (Scalar(await wire.ReadGetAsync(cancellationToken).ConfigureAwait(false)), true);
             case Operation.Set:
-                await wire.SetAsync(key, value, seconds, cancellationToken).ConfigureAwait(false);
-                return new LibraryAnswer();
+                await wire.ReadSetAsync(cancellationToken).ConfigureAwait(false);
+                return (new LibraryAnswer(), true);
             case Operation.Add:
-                return Scalar(await wire.AddAsync(key, increment, seconds, cancellationToken).ConfigureAwait(false));
+                RedisWire.AddReply reply = await wire.ReadAddAsync(cancellationToken).ConfigureAwait(false);
+                return (reply.Refused ? new LibraryAnswer { Failure = RedisProblem.Refused().Failure } : Scalar(reply.Value), reply.Reusable);
             case Operation.Remove:
-                await wire.RemoveAsync(key, cancellationToken).ConfigureAwait(false);
-                return new LibraryAnswer();
+                await wire.ReadRemoveAsync(cancellationToken).ConfigureAwait(false);
+                return (new LibraryAnswer(), true);
             default:
                 throw RedisProblem.NotAllowed();
         }
     }
 
-    private async ValueTask<Stream> ConnectAsync(CancellationToken cancellationToken)
+    private async ValueTask<RedisConnection> RentAsync(CancellationToken cancellationToken)
     {
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(ConnectLimit);
-        Stream? stream = null;
+        RedisConnection.Idle? idle = TakeIdle();
+        if (idle is not null)
+        {
+            RedisConnection? reused = await ResumeOrCloseAsync(idle, cancellationToken).ConfigureAwait(false);
+            if (reused is not null)
+            {
+                return reused;
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        RedisConnection connection = await ConnectAsync(cancellationToken).ConfigureAwait(false);
+        RedisConnection.Idle probe;
         try
         {
-            stream = await _connect(deadline.Token).ConfigureAwait(false);
-            await using CancellationTokenRegistration abort = deadline.Token.UnsafeRegister(static state => Abort((Stream)state!), stream);
-            await new RedisWire(stream).SignInAsync(_address, deadline.Token).ConfigureAwait(false);
-            deadline.Token.ThrowIfCancellationRequested();
-            return stream;
+            probe = connection.Observe(cancellationToken);
         }
-        catch (Exception error) when (RedisProblem.IsExpected(error))
+        catch
         {
-            if (stream is not null)
-            {
-                Abort(stream);
-            }
+            connection.Dispose();
+            throw;
+        }
 
-            LibraryFailure failure = RedisProblem.From(error, deadline.Token, opening: true);
-            throw new RedisProblem(failure.Kind, failure.Message);
+        return await ResumeOrCloseAsync(probe, cancellationToken).ConfigureAwait(false) ?? throw RedisProblem.Protocol();
+    }
+
+    private static async ValueTask<RedisConnection?> ResumeOrCloseAsync(RedisConnection.Idle idle, CancellationToken cancellationToken)
+    {
+        using (idle)
+        {
+            bool resumed = false;
+            try
+            {
+                resumed = await idle.ResumeAsync(cancellationToken).ConfigureAwait(false);
+                return resumed ? idle.Connection : null;
+            }
+            finally
+            {
+                if (!resumed)
+                {
+                    idle.Connection.Dispose();
+                }
+            }
         }
     }
 
-    private static void Abort(Stream stream)
+    private RedisConnection.Idle? TakeIdle()
     {
+        lock (_poolLock)
+        {
+            foreach (var (idle, timer) in _idle)
+            {
+                _idle.Remove(idle);
+                timer.Dispose();
+                return idle;
+            }
+
+            return null;
+        }
+    }
+
+    private void ReturnOrClose(RedisConnection connection, CancellationToken cancellationToken)
+    {
+        RedisConnection.Idle? idle = null;
+        bool pooled = false;
         try
         {
-            stream.Dispose();
+            idle = connection.Observe(cancellationToken);
+            lock (_poolLock)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (idle.HasData)
+                {
+                    throw RedisProblem.Protocol();
+                }
+
+                if (!_disposed && idle.IsQuiet)
+                {
+                    var timer = new Timer(_ => Expire(idle), null, _idleLimit, Timeout.InfiniteTimeSpan);
+                    _idle.Add(idle, timer);
+                    pooled = true;
+                }
+            }
+        }
+        finally
+        {
+            if (!pooled)
+            {
+                connection.Dispose();
+                idle?.Dispose();
+            }
+        }
+    }
+
+    private void Expire(RedisConnection.Idle idle)
+    {
+        lock (_poolLock)
+        {
+            if (_idle.Remove(idle, out Timer? timer))
+            {
+                timer.Dispose();
+                idle.Connection.Dispose();
+                idle.Dispose();
+            }
+        }
+    }
+
+    private async ValueTask<RedisConnection> ConnectAsync(CancellationToken cancellationToken)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(ConnectLimit);
+        RedisConnection? connection = null;
+        bool connected = false;
+        try
+        {
+            connection = await _connect(deadline.Token).ConfigureAwait(false);
+            await using (deadline.Token.UnsafeRegister(static state => ((RedisConnection)state!).Dispose(), connection))
+            {
+                await connection.Wire.SignInAsync(_address, deadline.Token).ConfigureAwait(false);
+            }
+
+            deadline.Token.ThrowIfCancellationRequested();
+            connected = true;
+            return connection;
         }
         catch (Exception error) when (RedisProblem.IsExpected(error))
         {
+            LibraryFailure failure = RedisProblem.From(error, deadline.Token, opening: true);
+            throw new RedisProblem(failure.Kind, failure.Message);
+        }
+        finally
+        {
+            if (!connected)
+            {
+                connection?.Dispose();
+            }
         }
     }
 

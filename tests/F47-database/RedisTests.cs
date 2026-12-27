@@ -25,21 +25,30 @@ internal static class RedisTests
             ("set", "set", [Reply("+OK\r\n", "SET", Key, Value, "EX", "31536000")], null, ""),
             ("remove missing", "remove", [Reply(":0\r\n", "DEL", Key)], null, ""),
             ("remove existing", "remove", [Reply(":1\r\n", "DEL", Key)], null, ""),
-            ("add new", "add", AddSteps("$-1\r\n", "*1\r\n+OK\r\n", "1", "EX", "1", "NX"), 1L, ""),
-            ("add existing", "add", AddSteps(Bulk("41"), "*1\r\n+OK\r\n", "42", "KEEPTTL", "XX"), 42L, ""),
-            ("add conflict", "add", AddSteps("$-1\r\n", "*-1\r\n", "1", "EX", "1", "NX"), null, "Blocked"),
-            ("add conditional refusal", "add", AddSteps(Bulk("41"), "*1\r\n$-1\r\n", "42", "KEEPTTL", "XX"), null, "Blocked"),
-            ("add permission refusal", "add", AddSteps("$-1\r\n", "*1\r\n-NOPERM private\r\n", "1", "EX", "1", "NX"), null, "NotAllowed"),
-            ("add lost commit reply", "add", AddSteps("$-1\r\n", "", "1", "EX", "1", "NX"), null, "ConnectionLost"),
-            ("add unexpected nested reply", "add", AddSteps("$-1\r\n", "*1\r\n*1\r\n+OK\r\n", "1", "EX", "1", "NX"), null, "ConnectionLost"),
-            ("add excess array length", "add", AddSteps("$-1\r\n", "*99999999\r\n", "1", "EX", "1", "NX"), null, "ConnectionLost"),
-            ("noncanonical integer", "add", [Reply("+OK\r\n", "WATCH", Key), Reply(Bulk("01"), "GET", Key)], null, "Refused"),
-            ("overflow", "add", [Reply("+OK\r\n", "WATCH", Key), Reply(Bulk("9223372036854775807"), "GET", Key)], null, "Refused"),
+            ("add new", "add", [AddStep("*2\r\n+OK\r\n:1\r\n")], 1L, ""),
+            ("add existing", "add", [AddStep("*2\r\n$-1\r\n:42\r\n")], 42L, ""),
+            ("add null array", "add", [AddStep("*-1\r\n")], null, "ConnectionLost"),
+            ("add conditional null", "add", [AddStep("*2\r\n$-1\r\n:42\r\n")], 42L, ""),
+            ("add permission refusal", "add", [AddStep("*2\r\n-NOPERM private\r\n:42\r\n")], null, "Refused"),
+            ("add queue refusal", "add", [AddStep("-EXECABORT private\r\n", "+OK\r\n-NOPERM private\r\n+QUEUED\r\n")], null, "Refused"),
+            ("add lost commit reply", "add", [AddStep("") with { End = true }], null, "ConnectionLost"),
+            ("add unexpected nested reply", "add", [AddStep("*2\r\n*1\r\n+OK\r\n:1\r\n")], null, "ConnectionLost"),
+            ("add excess array length", "add", [AddStep("*99999999\r\n")], null, "ConnectionLost"),
+            ("noncanonical integer reply", "add", [AddStep("*2\r\n$-1\r\n:01\r\n")], null, "ConnectionLost"),
+            ("stored noninteger", "add", [AddStep("*2\r\n$-1\r\n-ERR value is not an integer or out of range\r\n")], null, "Refused"),
+            ("overflow", "add", [AddStep("*2\r\n$-1\r\n-ERR increment or decrement would overflow\r\n")], null, "Refused"),
+            ("error and invalid tail", "add", [AddStep("*2\r\n-NOPERM private\r\n+OK\r\n")], null, "ConnectionLost"),
+            ("extra after add", "add", [AddStep("*2\r\n+OK\r\n:42\r\n:0\r\n")], null, "ConnectionLost"),
+            ("extra beyond read buffer", "add", [AddStep("*2\r\n+OK\r\n:42\r\n:0\r\n")], null, "ConnectionLost"),
+            ("add minimum integer", "add", [AddStep("*2\r\n$-1\r\n:-9223372036854775808\r\n")], long.MinValue, ""),
         ];
 
         foreach (var row in cases)
         {
-            var session = new Script([Auth, .. row.steps], chunkSize: 3);
+            bool reuse = row.failure == "" || row.label is "stored noninteger" or "overflow";
+            Step[] sessionSteps = reuse ? [Auth, .. row.steps, Reply(Bulk(Value), "GET", Key)] : [Auth, .. row.steps];
+            int chunkSize = row.label switch { "extra after add" => int.MaxValue, "extra beyond read buffer" => 1, _ => 3 };
+            var session = new Script(sessionSteps, chunkSize);
             var server = new PretendServer(session);
             using RedisStore store = await server.OpenAsync(cancellationToken).ConfigureAwait(false);
             LibraryAnswer answer = await CallAsync(store, row.operation, cancellationToken).ConfigureAwait(false);
@@ -50,8 +59,20 @@ internal static class RedisTests
                 Check.True(Equals(row.expected, answer.Rows.SingleOrDefault()?[0]), row.label);
             }
 
+            if (reuse)
+            {
+                Check.Equal(Value, (await store.Get(Key, cancellationToken).ConfigureAwait(false)).TextAt(0, 0), row.label);
+                Check.True(!session.Closed, row.label);
+            }
+            else
+            {
+                Check.True(session.Closed, row.label);
+            }
+
+            Check.DoesNotContain("private", answer.FailureMessage);
             Check.Equal(0, session.Remaining, row.label);
-            Check.Equal(2, server.Opened, row.label);
+            Check.Equal(1, server.Opened, row.label);
+            store.Dispose();
             Check.True(session.Closed, row.label);
         }
 
@@ -61,6 +82,21 @@ internal static class RedisTests
         using RedisStore bound = await new PretendServer(boundary).OpenAsync(cancellationToken).ConfigureAwait(false);
         LibraryAnswer maximum = await bound.Get(largestKey, cancellationToken).ConfigureAwait(false);
         Check.True(!maximum.Failed && maximum.TextAt(0, 0) == largestValue, "The largest permitted text and key must fit.");
+        var first = new Script([Auth, AddStep("") with { Response = null }]);
+        var second = new Script([Auth, AddStep("", increment: "-3") with { Response = null }]);
+        var concurrent = new PretendServer(first, second);
+        using RedisStore left = await concurrent.OpenAsync(cancellationToken).ConfigureAwait(false);
+        using RedisStore right = await concurrent.OpenAsync(cancellationToken).ConfigureAwait(false);
+        Task<LibraryAnswer> leftAdd = left.Add(Key, 1, 1, cancellationToken);
+        Task<LibraryAnswer> rightAdd = right.Add(Key, -3, 1, cancellationToken);
+        await Task.WhenAll(first.Stalled.Task, second.Stalled.Task).WaitAsync(cancellationToken).ConfigureAwait(false);
+        second.Deliver(AddStep("*2\r\n$-1\r\n:-2\r\n").Response!);
+        first.Deliver(AddStep("*2\r\n+OK\r\n:1\r\n").Response!);
+        Check.True(Equals(-2L, (await rightAdd.ConfigureAwait(false)).Rows.Single()[0]), "The second caller must read its own increment result.");
+        Check.True(Equals(1L, (await leftAdd.ConfigureAwait(false)).Rows.Single()[0]), "The first caller must read its own increment result.");
+        Check.Equal(2, concurrent.Opened);
+        Check.Equal(0, first.Remaining);
+        Check.Equal(0, second.Remaining);
     }
 
     [Test]
@@ -95,7 +131,7 @@ internal static class RedisTests
         Check.Equal("NotAllowed", test.FailureKind);
         Check.Equal(0, unused.Opened);
 
-        using (RedisStore store = await unused.OpenAsync(cancellationToken).ConfigureAwait(false))
+        using (RedisStore store = await new PretendServer(new Script([Auth])).OpenAsync(cancellationToken).ConfigureAwait(false))
         {
             (string label, Func<Task<LibraryAnswer>> call)[] inputs =
             [
@@ -114,7 +150,6 @@ internal static class RedisTests
                 Check.Equal("NotAllowed", (await row.call().ConfigureAwait(false)).FailureKind, row.label);
             }
 
-            Check.Equal(1, unused.Opened);
         }
 
         (string label, byte[] reply, string failure)[] replies =
@@ -132,7 +167,7 @@ internal static class RedisTests
         ];
         foreach (var row in replies)
         {
-            var broken = new Script([Auth, new Step(Frame("GET", Key), row.reply)]);
+            var broken = new Script([Auth, new Step(Frame("GET", Key), row.reply, End: row.label == "truncated bulk")]);
             var next = new Script([Auth, Reply(Bulk(Value), "GET", Key)]);
             var server = new PretendServer(broken, next);
             using RedisStore store = await server.OpenAsync(cancellationToken).ConfigureAwait(false);
@@ -141,7 +176,7 @@ internal static class RedisTests
             Check.DoesNotContain("private", answer.FailureMessage);
             Check.True(broken.Closed, row.label);
             Check.Equal(Value, (await store.Get(Key, cancellationToken).ConfigureAwait(false)).TextAt(0, 0), row.label);
-            Check.Equal(3, server.Opened, row.label);
+            Check.Equal(2, server.Opened, row.label);
         }
 
         foreach (var row in new[]
@@ -201,8 +236,31 @@ internal static class RedisTests
                 await CheckCanceledAsync(Task.WhenAll(calls)).ConfigureAwait(false);
             }
 
-            Check.Equal(active + 1, server.Opened, mode);
+            Check.Equal(active, server.Opened, mode);
             Check.True(held.All(static stream => stream.Closed), mode);
+        }
+
+        foreach (string mode in new[] { "late byte", "idle EOF", "idle expiry" })
+        {
+            var old = new Script([Auth, Reply(Bulk("first"), "GET", Key)]);
+            var next = new Script([Auth, Reply(Bulk("second"), "GET", Key)]);
+            var server = new PretendServer(old, next);
+            using RedisStore store = await server.OpenAsync(cancellationToken,
+                idleLimit: mode == "idle expiry" ? TimeSpan.FromMilliseconds(400) : null).ConfigureAwait(false);
+            Check.Equal("first", (await store.Get(Key, cancellationToken).ConfigureAwait(false)).TextAt(0, 0), mode);
+            if (mode == "idle expiry")
+            {
+                await old.Disconnected.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                old.Deliver(mode == "late byte" ? Bytes(Bulk("unexpected")) : [], end: true);
+                await old.Delivered.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            Check.Equal("second", (await store.Get(Key, cancellationToken).ConfigureAwait(false)).TextAt(0, 0), mode);
+            Check.Equal(2, server.Opened, mode);
+            Check.True(old.Closed, mode);
         }
     }
 
@@ -232,6 +290,8 @@ internal static class RedisTests
                 Check.True(!opening.Failed, opening.FailureMessage);
                 using var store = (RedisStore)opening.Handle;
                 Check.Equal(Value, (await store.Get(Key, cancellationToken).ConfigureAwait(false)).TextAt(0, 0), row);
+                Check.True(Equals(1L, (await store.Add(Key, 1, 1, cancellationToken).ConfigureAwait(false)).Rows.Single()[0]), row);
+                Check.Equal(Value, (await store.Get(Key, cancellationToken).ConfigureAwait(false)).TextAt(0, 0), row);
             }
 
             await server.ConfigureAwait(false);
@@ -240,17 +300,15 @@ internal static class RedisTests
 
     private static async Task ServeAsync(TcpListener listener, CancellationToken cancellationToken)
     {
-        foreach (Step[] session in new[] { new[] { Auth }, new[] { Auth, Reply(Bulk(Value), "GET", Key) } })
+        using TcpClient client = await listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
+        await using NetworkStream stream = client.GetStream();
+        Step[] session = [Auth, Reply(Bulk(Value), "GET", Key), AddStep("*2\r\n+OK\r\n:1\r\n"), Reply(Bulk(Value), "GET", Key)];
+        foreach (Step step in session)
         {
-            using TcpClient client = await listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
-            await using NetworkStream stream = client.GetStream();
-            foreach (Step step in session)
-            {
-                var received = new byte[step.Request.Length];
-                await stream.ReadExactlyAsync(received, cancellationToken).ConfigureAwait(false);
-                Check.True(received.AsSpan().SequenceEqual(step.Request), "The local server received an unexpected frame.");
-                await stream.WriteAsync(step.Response, cancellationToken).ConfigureAwait(false);
-            }
+            var received = new byte[step.Request.Length];
+            await stream.ReadExactlyAsync(received, cancellationToken).ConfigureAwait(false);
+            Check.True(received.AsSpan().SequenceEqual(step.Request), "The local server received an unexpected frame.");
+            await stream.WriteAsync(step.Response, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -303,11 +361,10 @@ internal static class RedisTests
         throw new CheckFailedException("The canceled Redis calls completed without cancellation.");
     }
 
-    private static Step[] AddSteps(string get, string exec, string value, params string[] options) =>
-    [
-        Reply("+OK\r\n", "WATCH", Key), Reply(get, "GET", Key), Reply("+OK\r\n", "MULTI"),
-        Reply("+QUEUED\r\n", ["SET", Key, value, .. options]), Reply(exec, "EXEC"),
-    ];
+    private static Step AddStep(string response, string queued = "+OK\r\n+QUEUED\r\n+QUEUED\r\n",
+        string increment = "1") =>
+        new([.. Frame("MULTI"), .. Frame("SET", Key, "0", "EX", "1", "NX"),
+            .. Frame("INCRBY", Key, increment), .. Frame("EXEC")], Bytes(queued + response));
 
     private static Step Reply(string response, params string[] request) => new(Frame(request), Bytes(response));
 
@@ -318,7 +375,7 @@ internal static class RedisTests
 
     private static byte[] Bytes(string text) => Encoding.UTF8.GetBytes(text);
 
-    private sealed record Step(byte[] Request, byte[]? Response);
+    private sealed record Step(byte[] Request, byte[]? Response, bool End = false);
 
     private sealed class PretendServer(params Script[] sessions)
     {
@@ -326,9 +383,10 @@ internal static class RedisTests
 
         internal int Opened => Volatile.Read(ref _opened);
 
-        internal async Task<RedisStore> OpenAsync(CancellationToken cancellationToken, TimeSpan? commandLimit = null, TimeSpan? waitLimit = null)
+        internal async Task<RedisStore> OpenAsync(CancellationToken cancellationToken, TimeSpan? commandLimit = null, TimeSpan? waitLimit = null,
+            TimeSpan? idleLimit = null)
         {
-            LibraryOpening opening = await RedisStore.OpenAsync(Address, cancellationToken, ConnectAsync, commandLimit, waitLimit).ConfigureAwait(false);
+            LibraryOpening opening = await RedisStore.OpenAsync(Address, cancellationToken, ConnectAsync, commandLimit, waitLimit, idleLimit).ConfigureAwait(false);
             Check.True(!opening.Failed, opening.FailureMessage);
             return (RedisStore)opening.Handle;
         }
@@ -337,21 +395,29 @@ internal static class RedisTests
         {
             cancellationToken.ThrowIfCancellationRequested();
             int session = Interlocked.Increment(ref _opened);
-            Check.True(session <= sessions.Length + 1, "Redis opened an unexpected connection.");
-            return ValueTask.FromResult<Stream>(session == 1 ? new Script([Auth]) : sessions[session - 2]);
+            Check.True(session <= sessions.Length, "Redis opened an unexpected connection.");
+            return ValueTask.FromResult<Stream>(sessions[session - 1]);
         }
     }
 
     private sealed class Script(Step[] steps, int chunkSize = int.MaxValue) : Stream
     {
         private readonly Queue<Step> _steps = new(steps);
+        private readonly System.Threading.Lock _gate = new();
         private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private byte[]? _response = [];
         private int _position;
+        private bool _end;
+        private bool _delivered;
+        private TaskCompletionSource _available = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         internal TaskCompletionSource Stalled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        internal bool Closed => _closed.Task.IsCompleted;
+        internal TaskCompletionSource Delivered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal Task Disconnected => _closed.Task;
+
+        internal bool Closed => Disconnected.IsCompleted;
 
         internal int Remaining => _steps.Count;
 
@@ -364,25 +430,78 @@ internal static class RedisTests
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (_response is null)
+            while (true)
             {
-                Stalled.TrySetResult();
-                await _closed.Task.ConfigureAwait(false);
-                return 0;
-            }
+                Task available;
+                bool stalled;
+                lock (_gate)
+                {
+                    if (Closed)
+                    {
+                        return 0;
+                    }
 
-            int count = Math.Min(Math.Min(buffer.Length, chunkSize), _response.Length - _position);
-            _response.AsMemory(_position, count).CopyTo(buffer);
-            _position += count;
-            return count;
+                    if (_response is not null && (_position != _response.Length || _end))
+                    {
+                        int count = Math.Min(Math.Min(buffer.Length, chunkSize), _response.Length - _position);
+                        _response.AsMemory(_position, count).CopyTo(buffer);
+                        _position += count;
+                        if (_delivered)
+                        {
+                            Delivered.TrySetResult();
+                        }
+
+                        return count;
+                    }
+
+                    available = _available.Task;
+                    stalled = _response is null;
+                    if (stalled)
+                    {
+                        Stalled.TrySetResult();
+                    }
+                }
+
+                if (stalled)
+                {
+                    await available.ConfigureAwait(false);
+                }
+                else
+                {
+                    await available.WaitAsync(cancellationToken).ConfigureAwait(false);
+                }
+            }
+        }
+
+        internal void Deliver(byte[] reply, bool end = false)
+        {
+            lock (_gate)
+            {
+                _response = reply;
+                _position = 0;
+                _end = end;
+                _delivered = true;
+                TaskCompletionSource waiter = _available;
+                _available = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                waiter.TrySetResult();
+            }
         }
 
         public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Check.True(_steps.TryDequeue(out Step? step) && buffer.Span.SequenceEqual(step.Request), "Redis sent an unexpected command or framing.");
-            _response = step!.Response;
-            _position = 0;
+            lock (_gate)
+            {
+                Check.True(!Closed, "Redis wrote to a closed connection.");
+                Check.True(_steps.TryDequeue(out Step? step) && buffer.Span.SequenceEqual(step.Request),
+                    "Redis sent an unexpected command or framing.");
+                _available = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _response = step!.Response;
+                _position = 0;
+                _end = step.End;
+                _delivered = false;
+            }
+
             return ValueTask.CompletedTask;
         }
 
@@ -390,7 +509,11 @@ internal static class RedisTests
         {
             if (disposing)
             {
-                _closed.TrySetResult();
+                lock (_gate)
+                {
+                    _closed.TrySetResult();
+                    _available.TrySetResult();
+                }
             }
 
             base.Dispose(disposing);
