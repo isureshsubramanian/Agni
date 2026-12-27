@@ -74,6 +74,15 @@ internal sealed partial class CodeGenBody
                 }
 
                 body.Call(imported);
+                if (function.IsAsync)
+                {
+                    AsyncCode.WriteWait(
+                        body,
+                        context.Catalog ?? throw new InvalidOperationException("The code generator needs the reference libraries to wait."),
+                        CoreWait.Task,
+                        CodeGenerator.ClrTypeOf(function.ReturnType));
+                }
+
                 body.Return();
                 continue;
             }

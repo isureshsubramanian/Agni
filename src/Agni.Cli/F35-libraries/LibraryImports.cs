@@ -525,7 +525,7 @@ internal static class LibraryImports
             body.Append("return ");
         }
 
-        body.Append(tree.TextOf(syntax.Name)).Append('(').AppendJoin(", ", syntax.Parameters.Select(p => tree.TextOf(p.Name))).Append(")\n}\n");
+        body.Append(syntax.IsAsync ? "await " : string.Empty).Append(tree.TextOf(syntax.Name)).Append('(').AppendJoin(", ", syntax.Parameters.Select(p => tree.TextOf(p.Name))).Append(")\n}\n");
         return body.ToString();
     }
 
@@ -648,7 +648,7 @@ internal static class LibraryImports
         }
 
         var syntax = new FunctionSyntax(item);
-        if (!syntax.IsPublic || syntax.IsAsync || syntax.IsLemma || syntax.IsMutating || syntax.GenericParameters is not null
+        if (!syntax.IsPublic || (syntax.IsAsync && function.Name.Contains('.', StringComparison.Ordinal)) || syntax.IsLemma || syntax.IsMutating || syntax.GenericParameters is not null
             || tree.TextOf(syntax.Name) != function.Name[(function.Name.LastIndexOf('.') + 1)..] || function.Name == "main" || syntax.Body.ChildNodes().Any())
         {
             throw new InvalidDataException($"The function header '{function.Header}' of '{function.Name}' cannot be imported.");
