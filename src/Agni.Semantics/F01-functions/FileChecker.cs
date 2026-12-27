@@ -281,7 +281,7 @@ internal sealed partial class FileChecker
                             [new TextEdit(Location(nameToken.Span), name + "_value")], isMachineSafe: false)]);
                 }
 
-                else if (LibraryModuleNamed(name) is not null)
+                else if (IsLibraryModule(name))
                 {
                     Report(DiagnosticCodes.ModuleNameConflict, nameToken!.Span, LibraryNameClash(name),
                         fixes: [new SuggestedFix("Rename the function that shares a name with a library",

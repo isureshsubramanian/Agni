@@ -252,9 +252,8 @@ rows and database behavior through tests and database review.
   `update` and `delete` in changes. A person changes the structure, outside Agni.
 - `update` and `delete` without `where`. Write `where 1 = 1` if every row is meant.
 - Two commands in one text, `NOLOCK`, `READPAST` and `skip locked`.
-- A write to `agni_changes`, the change log Agni keeps. A program cannot
-  `insert`, `update` or `delete` there; let Agni record changes. Reading it is
-  allowed.
+- `agni_changes`, the change log Agni keeps, anywhere in an `insert`, `update` or
+  `delete`. Let Agni record changes. A `select` may read it.
 - A `sql.Database` in a parallel task, in a record or in a list. Read first, then
   calculate in parallel.
 - `[database]` in the `agni.toml` of a library: only programs use a database.

@@ -12,6 +12,8 @@ internal static class DatabaseDescriptionTests
     private static string FileWith(string commands) =>
         "{\"kind\":\"postgresql\",\"changeRecord\":true,\"commands\":[" + commands + "]}";
 
+    private static string SentText(string written, DatabaseEngine engine) => SqlCommands.Check(written, SqlUse.Read, engine).Command!.Sent;
+
     [Test]
     private static Task Description_json_has_a_stable_order_and_rejects_damaged_files(CancellationToken cancellationToken)
     {
@@ -22,9 +24,9 @@ internal static class DatabaseDescriptionTests
         })
         {
             DescribedCommand later = new("select ä\r\n", SqlUse.Read, [], []) { Sent = "select ä" };
-            DescribedCommand earlier = new("select Z", SqlUse.Read, ["bigint", "text"], [new("b", "bigint", false), new("a", "text", true)])
+            DescribedCommand earlier = new("select $1, $2", SqlUse.Read, ["bigint", "text"], [new("b", "bigint", false), new("a", "text", true)])
             {
-                Sent = "select $1, $2",
+                Sent = SentText("select $1, $2", engine),
             };
             DescribedCommand change = new("delete from item where 1 = 1", SqlUse.Change, [], []) { Sent = "delete from item where 1 = 1" };
             DatabaseDescription description = new(engine, true, [later, earlier, change]);
@@ -66,6 +68,10 @@ internal static class DatabaseDescriptionTests
             (FileWith(Command.Replace("\"sent\":\"select $1\",", "", StringComparison.Ordinal)), "missing sent"),
             (FileWith(Command.Replace("\"sent\":\"select $1\"", "\"sent\":null", StringComparison.Ordinal)), "sent as text"),
             (FileWith(Command.Replace("\"sent\":\"select $1\"", "\"sent\":\"\\uD800\"", StringComparison.Ordinal)), "invalid JSON"),
+            (FileWith(Command.Replace("\"sent\":\"select $1\"", "\"sent\":\"select $1 , 2\"", StringComparison.Ordinal)), "differs from the command"),
+            (FileWith(Command.Replace("\"sent\":\"select $1\"", "\"sent\":\"delete from item where 1 = 1\"", StringComparison.Ordinal)), "differs from the command"),
+            (FileWith(Command.Replace("select $1", "select 1; select 2", StringComparison.Ordinal)), "differs from the command"),
+            (FileWith(Command.Replace("\"use\":\"read\"", "\"use\":\"change\"", StringComparison.Ordinal)), "differs from the command"),
             (FileWith(Command.Replace("\"use\":\"read\",", "\"use\":\"read\",\"extra\":true,", StringComparison.Ordinal)), "unknown key from the command entry"),
             (FileWith(Command.Replace("[\"bigint\"]", "[123]", StringComparison.Ordinal)), "value type as text"),
             (FileWith(Command.Replace("\"type\":\"bigint\",", "", StringComparison.Ordinal)), "missing type"),

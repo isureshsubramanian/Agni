@@ -204,7 +204,7 @@ internal static class DatabaseSourceTests
         Check.Equal(2, legacy.AllDiagnostics.Count(diagnostic => diagnostic.Code == DiagnosticCodes.OldDatabaseSyntax.Code));
         CheckedFile migrated = CheckWith(ApplySafeFixes(legacy), settings);
         Check.True(!migrated.AllDiagnostics.Any(), "the existing saved answers still fit:\n" + DiagnosticText.Format(migrated.AllDiagnostics));
-        Check.Equal(described.ToText(), migrated.LibrarySettings?.Saved);
+        Check.Equal(settings.Saved, migrated.LibrarySettings?.Saved);
         Check.Equal(Select, migrated.CheckedTexts.Single().Written);
         CheckedFile accepted = CheckWith(right, settings);
         Check.True(!accepted.AllDiagnostics.Any(), "a described command:\n" + DiagnosticText.Format(accepted.AllDiagnostics));

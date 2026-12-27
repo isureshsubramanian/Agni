@@ -206,7 +206,7 @@ internal sealed partial class FileChecker
                 fixes: [new SuggestedFix("Rename the local declaration",
                     [new TextEdit(Location(symbol.NameSpan), symbol.Name + "_value")], isMachineSafe: false)]);
         }
-        else if (LibraryModuleNamed(symbol.Name) is not null)
+        else if (IsLibraryModule(symbol.Name))
         {
             Report(DiagnosticCodes.ModuleNameConflict, symbol.NameSpan, LibraryNameClash(symbol.Name),
                 fixes: [new SuggestedFix("Rename the local declaration",

@@ -21,6 +21,11 @@ public sealed partial record DatabaseDescription
             foreach (JsonElement item in ReadArray(root["commands"], "commands"))
             {
                 DescribedCommand command = ReadCommand(item);
+                if (SqlCommands.Check(command.Written, command.Use, SqlRules.For(engine)).Command?.Sent != command.Sent)
+                {
+                    throw new DescriptionProblem("A saved command text differs from the command it belongs to.");
+                }
+
                 if (!seen.Add((command.Use, command.Written)))
                 {
                     throw new DescriptionProblem("Keep each command and use only once.");

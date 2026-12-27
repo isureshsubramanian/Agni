@@ -129,9 +129,9 @@ public static partial class SqlCommands
         }
 
         verb = tokens[main].Text.ToLowerInvariant();
-        if (ChangeVerbs.Contains(verb) && ReservedTarget(tokens, main, verb) is >= 0 and int reserved)
+        if (ChangeVerbs.Contains(verb) && tokens.FindIndex(NamesChangeLog) is >= 0 and int reserved)
         {
-            return At(tokens[reserved], $"'{ChangeLogTable}' is Agni's change log; a program cannot write to it directly. Read it if you need to, and let Agni record changes.");
+            return At(tokens[reserved], $"'{ChangeLogTable}' is Agni's change log, so a changing command cannot name it. Read it with a select command, and let Agni record changes.");
         }
 
         bool sawWhere = false;
@@ -262,37 +262,36 @@ public static partial class SqlCommands
 
     private const string OperatorCharacters = "<>=!|:&#~^*%/+-";
 
-    private static int ReservedTarget(List<Token> tokens, int main, string verb)
+    private static bool NamesChangeLog(Token token)
     {
-        int at = main + 1;
-        if (verb == "insert" && at < tokens.Count && IsWord(tokens[at], "into"))
+        if (token.Kind is not (TokenKind.Word or TokenKind.Quoted or TokenKind.Text))
         {
+            return false;
+        }
+
+        int at = 0;
+        foreach (char written in token.Text)
+        {
+            char letter = written is >= '\uFF01' and <= '\uFF5E' ? (char)(written - 0xFEE0) : written;
+            letter = char.ToLowerInvariant(letter);
+            if (letter != '_' && !char.IsLetterOrDigit(letter))
+            {
+                continue;
+            }
+
+            if (at == ChangeLogTable.Length || (letter != ChangeLogTable[at] && !IsUnusualLatin(letter)))
+            {
+                return false;
+            }
+
             at++;
         }
-        else if (verb == "delete" && at < tokens.Count && IsWord(tokens[at], "from"))
-        {
-            at++;
-        }
 
-        if (at >= tokens.Count || !IsIdentifier(tokens[at]))
-        {
-            return -1;
-        }
-
-        int nameAt = at;
-        while (at + 2 < tokens.Count && IsSymbol(tokens[at + 1], ".") && IsIdentifier(tokens[at + 2]))
-        {
-            at += 2;
-            nameAt = at;
-        }
-
-        return Unquote(tokens[nameAt].Text).Equals(ChangeLogTable, StringComparison.OrdinalIgnoreCase) ? nameAt : -1;
+        return at == ChangeLogTable.Length;
     }
 
-    private static string Unquote(string text) =>
-        text.Length >= 2 && ((text[0] == '"' && text[^1] == '"') || (text[0] == '`' && text[^1] == '`') || (text[0] == '[' && text[^1] == ']'))
-            ? text[1..^1]
-            : text;
+    private static bool IsUnusualLatin(char letter) =>
+        letter is >= '\u00AA' and <= '\u02AF' or >= '\u1D00' and <= '\u1DBF' or >= '\u1E00' and <= '\u1EFF' or >= '\u2071' and <= '\u214F' or >= '\u24B6' and <= '\u24E9';
 
     private static bool IsChange(Token token) => token.Kind == TokenKind.Word && ChangeVerbs.Contains(token.Text);
 

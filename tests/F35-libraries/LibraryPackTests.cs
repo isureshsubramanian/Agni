@@ -146,6 +146,8 @@ internal static class LibraryPackTests
         }
     }
 
+    private static readonly string[] LibraryModules = ["sql", "sqlite"];
+
     private static async Task Library_names_stay_apart(CancellationToken cancellationToken)
     {
         const string Use = "use package \"Agni.Sql\"\nuse package \"Agni.Sqlite\"\n\n";
@@ -172,6 +174,8 @@ internal static class LibraryPackTests
                 "'sql' is already the name of a library used by this file"),
             ("a module named like a used library is refused", Use + "use sql\n\n" + Open, "check", 1,
                 "'sql' is already the name of a library used by this file"),
+            ("a module named like the library that opens is refused", Use + "use sqlite\n\n" + Open, "check", 1,
+                "'sqlite' is already the name of a library used by this file"),
         ];
         foreach (var row in rows)
         {
@@ -179,9 +183,9 @@ internal static class LibraryPackTests
             {
                 using CliKit kit = CliKit.Open("library-names");
                 string source = row.Source;
-                if (source.Contains("use sql\n", StringComparison.Ordinal))
+                foreach (string module in LibraryModules.Where(name => source.Contains($"use {name}\n", StringComparison.Ordinal)))
                 {
-                    await kit.WriteAsync("sql.agni", Note + " Gives one.\npub fn one() -> Int { return 1 }\n", token).ConfigureAwait(false);
+                    await kit.WriteAsync(module + ".agni", Note + " Gives one.\npub fn one() -> Int { return 1 }\n", token).ConfigureAwait(false);
                 }
 
                 if (source.StartsWith(Use, StringComparison.Ordinal))

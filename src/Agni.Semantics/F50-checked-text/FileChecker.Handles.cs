@@ -29,6 +29,18 @@ internal sealed partial class FileChecker
     private HandleLibrary? LibraryModuleNamed(string name) =>
         HandleLibraries.FirstOrDefault(library => library.Declaration.ModuleName == name);
 
+    private bool IsLibraryModule(string name) =>
+        LibraryModuleNamed(name) is not null || (OpeningLibrary.Named(name) is { } opening && HasPackage(opening.Package));
+
+    private void CheckLibraryModule(SyntaxToken module)
+    {
+        string name = TextOf(module);
+        if (IsLibraryModule(name) && _fileScope.Modules?.Contains(name) == true && _reportedLibraryModules.Add(name))
+        {
+            Report(DiagnosticCodes.ModuleNameConflict, module.Span, LibraryNameClash(name) + " Rename the module file you use.");
+        }
+    }
+
     private static string LibraryNameClash(string name) =>
         $"'{name}' is already the name of a library used by this file ('use package'), so '{name}.' would mean two things.";
 
@@ -41,7 +53,10 @@ internal sealed partial class FileChecker
 
         foreach (SyntaxNode line in _tree.Root.ChildNodes().Where(static node => node.Kind is SyntaxKind.UseLine or SyntaxKind.RefinesLine))
         {
-            _ = HandleLibraryNamed(line.ChildTokens().FirstOrDefault(static token => token.Kind == TokenKind.Name));
+            if (line.ChildTokens().FirstOrDefault(static token => token.Kind == TokenKind.Name) is { IsMissing: false } module)
+            {
+                CheckLibraryModule(module);
+            }
         }
     }
 
@@ -58,13 +73,8 @@ internal sealed partial class FileChecker
             return null;
         }
 
-        HandleLibrary? library = LibraryModuleNamed(name);
-        if (library is not null && _fileScope.Modules?.Contains(name) == true && _reportedLibraryModules.Add(name))
-        {
-            Report(DiagnosticCodes.ModuleNameConflict, module.Span, LibraryNameClash(name) + " Rename the module file you use.");
-        }
-
-        return library;
+        CheckLibraryModule(module);
+        return LibraryModuleNamed(name);
     }
 
     private AgniType? ResolveHandleType(SyntaxNode type)

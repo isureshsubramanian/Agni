@@ -50,7 +50,15 @@ internal sealed class DatabaseCallKit : IDisposable
         new(HandleLibrary.SqlPackage, new Dictionary<string, string> { ["kind"] = DatabaseDescription.KindName(engine), ["changes"] = changes ? "true" : "false" }, null) { IsDescribing = true };
 
     public static LibrarySettings SavedFor(DatabaseDescription description) =>
-        SettingsFor(description.Engine) with { Saved = description.ToText(), IsDescribing = false };
+        SettingsFor(description.Engine) with
+        {
+            Saved = (description with
+            {
+                Commands = [.. description.Commands.Select(command =>
+                    command with { Sent = SqlCommands.Check(command.Written, command.Use, description.Engine).Command!.Sent })],
+            }).ToText(),
+            IsDescribing = false,
+        };
 
     private readonly WriterKit _writer;
     private readonly AssemblyLoadContext _context = new("database calls", isCollectible: true);
