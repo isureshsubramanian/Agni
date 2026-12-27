@@ -47,7 +47,7 @@ internal sealed partial class FileChecker
             ? owner.Parameters : [];
         AgniType[] methodArguments = [.. typeParameters.Where(t => !ownerArguments.Contains(t))];
         string lookupName = constructor ? ForeignLookup.ConstructorName : setter ? name[4..] : name;
-        MemberLookupResult found = ForeignLookup.FindMembers(References!, typeName, lookupName, detailed: true);
+        MemberLookupResult found = ForeignLookup.FindMembers(References!, location, lookupName, detailed: true);
         if (ownerArguments.Count == GenericArity(typeName) && (!constructor || owner?.ForeignObject == opaque
             && (location.Library.Reader.GetTypeDefinition(location.Handle).Attributes & TypeAttributes.Abstract) == 0))
         {
@@ -91,7 +91,7 @@ internal sealed partial class FileChecker
         }
 
         Report(DiagnosticCodes.ForeignGenericBinding, nameToken.Span,
-            $"'{name}' must match exactly one supported .NET generic signature, including its receiver, type parameters and result.");
+            found.SignatureProblem ?? $"'{name}' must match exactly one supported .NET generic signature, including its receiver, type parameters and result.");
         return null;
     }
 

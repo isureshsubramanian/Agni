@@ -22,6 +22,9 @@ internal static class BindingCheckerTests
             + "foreign \"System.IO.File\" {\n    fn Exists(path: Text) -> Bool\n    fn WriteAllText(path: Text, contents: Text)\n}\n"
             + "fn main() {\n    print(\"{Max(1, 2)} {Exists(\"x\")}\")\n}\n";
         CheckedFile file = await BindingKit.AcceptedAsync(text, cancellationToken).ConfigureAwait(false);
+        await BindingKit.AcceptedAsync(
+            "foreign \"System.Text.Json.Serialization.Metadata.JsonPropertyInfoValues`1\" {\n    type Props<T>\n    fn IsProperty<T>(p: Props<T>) -> Bool\n}\n",
+            cancellationToken).ConfigureAwait(false);
         ForeignBinding max = file.Bindings.Single(b => b.MemberName == "Max");
         Check.Equal("System.Math.Max(System.Int64, System.Int64)", max.Describe());
         Check.Equal(AgniType.IntType, max.ReturnType);
@@ -34,6 +37,12 @@ internal static class BindingCheckerTests
     {
         (string Label, string Source, DiagnosticCodeInfo Code, string[] Messages, string? Replacement, bool? MachineSafe)[] rows =
         [
+            ("object opaque declaration", "foreign \"System.Object\" {\n    type OpaqueObject\n}\n",
+                DiagnosticCodes.ForeignObjectDeclarationWrong, ["supported .NET class or interface"], null, null),
+            ("object member with unsupported parameter types", "foreign \"System.Object\" {\n    fn ReferenceEquals(a: Text, b: Text) -> Bool\n}\n",
+                DiagnosticCodes.ForeignNoMatchingOverload, ["ReferenceEquals"], null, null),
+            ("init accessor", "foreign \"System.Text.Json.Serialization.Metadata.JsonPropertyInfoValues`1\" {\n    type Props<T>\n    fn set_IsProperty<T>(p: Props<T>, enabled: Bool)\n}\n",
+                DiagnosticCodes.ForeignGenericBinding, ["set_IsProperty", "init-only"], null, null),
             ("type name case", "foreign \"System.math\" {\n    fn Max(a: Int, b: Int) -> Int\n}\n",
                 DiagnosticCodes.ForeignTypeNotFound, ["System.Math"], "\"System.Math\"", null),
             ("misspelled member", "foreign \"System.Math\" {\n    fn Maxx(a: Int, b: Int) -> Int\n}\n",

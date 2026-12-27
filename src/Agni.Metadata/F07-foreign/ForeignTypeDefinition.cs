@@ -11,6 +11,10 @@ public sealed record ForeignTypeDefinition(
     bool IsDelegate,
     ForeignMember? DelegateInvoke)
 {
+    public string? Problem { get; init; }
+
+    public ImmutableArray<string> MemberProblems { get; init; } = [];
+
     public bool IsBoxableStruct { get; init; }
 }
 
