@@ -57,7 +57,7 @@ public static partial class CoreLowering
         {
             RangeTypes = [.. file.RangeTypes.Select(range => FunctionLowerer.DescribeRange(range, names))],
             Lemmas = lemmas,
-            Database = file.DatabaseSettings,
+            Database = file.LibrarySettings,
             HandleLibraries = UsedHandleLibraries(file),
             Interfaces = DescribeInterfaces(file, names),
             ProvidedInterfaces = ProvidedInterfaces(file, names),

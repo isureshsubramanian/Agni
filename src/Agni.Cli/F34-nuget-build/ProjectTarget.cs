@@ -11,9 +11,9 @@ internal static class ProjectTarget
 
     private static readonly AsyncLocal<ProjectPackages?> ChosenProject = new();
 
-    private static readonly AsyncLocal<DatabaseSettings?> ChosenDatabase = new();
+    private static readonly AsyncLocal<LibrarySettings?> ChosenLibrary = new();
 
-    public static DatabaseSettings? DatabaseSettings => ChosenDatabase.Value;
+    public static LibrarySettings? LibrarySettings => ChosenLibrary.Value;
 
     public static TargetProfile Current => Chosen.Value ?? TargetProfiles.Default;
 
@@ -21,12 +21,12 @@ internal static class ProjectTarget
 
     public static string? Namespace => ChosenNamespace.Value;
 
-    public static void UseProject(ProjectFile project, string fullPath, string shownPath, string text, DatabaseSettings? databaseSettings)
+    public static void UseProject(ProjectFile project, string fullPath, string shownPath, string text, LibrarySettings? librarySettings)
     {
         ArgumentNullException.ThrowIfNull(project);
         Chosen.Value = project.Target;
         ChosenNamespace.Value = CodeGenerator.NamespaceFor(project.Name);
-        ChosenDatabase.Value = databaseSettings;
+        ChosenLibrary.Value = librarySettings;
         ChosenProject.Value = new ProjectPackages(project, fullPath, shownPath, text, PackageLibraries.Begin());
     }
 

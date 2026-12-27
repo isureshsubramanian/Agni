@@ -108,7 +108,7 @@ internal sealed partial class FileChecker
                 $"A '{shown}' block cannot stand inside another one: everything in the outer block is already saved together. Remove this one and keep its lines, or move it after the outer block.",
                 [Related(_blocks.Peek().Word, "the outer block starts here")]);
         }
-        else if (handle is not null && library?.Declaration.Section is { AllowsChanges: { } allows } section && SettingsOf(library) is not { Changes: true })
+        else if (handle is not null && library?.Declaration.Section is { AllowsChanges: { } allows } section && !(SettingsOf(library) is { } settings && MayChange(settings)))
         {
             Report(
                 DiagnosticCodes.TransactionNeedsChanges,

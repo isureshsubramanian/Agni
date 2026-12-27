@@ -56,13 +56,13 @@ public sealed class CheckedFile
 
     public IReadOnlyDictionary<SyntaxNode, HandleCall> HandleCalls { get; init; } = new Dictionary<SyntaxNode, HandleCall>(ReferenceEqualityComparer.Instance);
 
-    public IReadOnlyList<CheckedTextUse> DatabaseCommands { get; init; } = [];
+    public IReadOnlyList<CheckedTextUse> CheckedTexts { get; init; } = [];
 
     internal IReadOnlyDictionary<FunctionSymbol, HandleLibrary> HandleUsers { get; init; } = new Dictionary<FunctionSymbol, HandleLibrary>();
 
     public IReadOnlyDictionary<SyntaxNode, JsonCall> JsonCalls { get; init; } = new Dictionary<SyntaxNode, JsonCall>(ReferenceEqualityComparer.Instance);
 
-    public DatabaseSettings? DatabaseSettings { get; init; }
+    public LibrarySettings? LibrarySettings { get; init; }
 
     public string? ModuleName { get; internal set; }
 

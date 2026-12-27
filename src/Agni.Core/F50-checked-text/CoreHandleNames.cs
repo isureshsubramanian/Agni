@@ -8,14 +8,6 @@ public static class CoreHandleNames
     public const string BadRow = "BadRow";
 
     public const string NotInterpreted = "The reference interpreter does not run calls of a library that keeps data, such as a database, so this part of the program was not run.";
-
-    public static string Engine(DatabaseEngine engine) => engine switch
-    {
-        DatabaseEngine.Sqlite => "sqlite",
-        DatabaseEngine.Postgres => "postgresql",
-        DatabaseEngine.SqlServer => "sqlserver",
-        _ => throw new ArgumentOutOfRangeException(nameof(engine), "This database kind has no name."),
-    };
 }
 
 public static partial class CoreBuiltInData

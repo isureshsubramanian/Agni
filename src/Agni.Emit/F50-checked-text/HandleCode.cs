@@ -39,9 +39,9 @@ internal sealed partial class CodeGenBody
                 _method.LoadText(library);
                 if (library == Agni.Semantics.HandleLibrary.DatabasePackage)
                 {
-                    Agni.Semantics.DatabaseSettings settings = _context.Program.Database
+                    Agni.Semantics.LibrarySettings settings = _context.Program.Database
                         ?? throw new InvalidOperationException("The program opens a database, but it carries no database settings.");
-                    LoadTexts([CoreHandleNames.Engine(settings.Engine), settings.Description?.ToText() ?? string.Empty]);
+                    LoadTexts([settings.Values["kind"], settings.Saved ?? string.Empty]);
                 }
                 else
                 {
@@ -70,26 +70,14 @@ internal sealed partial class CodeGenBody
 
     private void WriteCommand(CoreHandleCall call)
     {
-        Agni.Semantics.SqlCommandText command = call.Command ?? new Agni.Semantics.SqlCommandText(string.Empty, string.Empty, 0, string.Empty);
+        Agni.Semantics.CheckedCommand command = call.Command ?? new Agni.Semantics.CheckedCommand(string.Empty, string.Empty, 0, new Dictionary<string, IReadOnlyList<string>>());
         _method.LoadText(command.Written);
         _method.LoadText(command.Sent);
-        _method.LoadText(command.Verb);
-        if (command.InsertTable is { } table)
-        {
-            _method.LoadText(table);
-        }
-        else
-        {
-            _method.Emit(ILOpCode.Ldnull);
-        }
-
-        LoadTexts(command.InsertColumns);
+        LoadTexts(command.NoteList);
         LoadTexts([.. call.Fields.Select(static field => field.Name + ":" + field.Type)]);
         _method.NewObject(_context.Runtime.Method(
             HandleCode.Command,
             ".ctor",
-            ClrType.AgniText,
-            ClrType.AgniText,
             ClrType.AgniText,
             ClrType.AgniText,
             HandleCode.Texts,

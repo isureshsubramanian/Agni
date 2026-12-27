@@ -1,4 +1,5 @@
 using Agni.Core;
+using Agni.Database.Checks;
 using Agni.Diagnostics;
 using Agni.Semantics;
 using Agni.Syntax;
@@ -8,11 +9,11 @@ namespace Agni.Tests.DatabaseGroup;
 
 internal static class TransactionKit
 {
-    public static DatabaseSettings MayChange { get; } = new(DatabaseEngine.Sqlite, true, null) { IsDescribing = true };
+    public static LibrarySettings MayChange { get; } = Database.DatabaseCallKit.SettingsFor(DatabaseEngine.Sqlite);
 
-    public static DatabaseSettings MayOnlyRead { get; } = new(DatabaseEngine.Sqlite, false, null) { IsDescribing = true };
+    public static LibrarySettings MayOnlyRead { get; } = Database.DatabaseCallKit.SettingsFor(DatabaseEngine.Sqlite, changes: false);
 
-    public static CheckedFile CheckWith(string text, DatabaseSettings? settings) =>
+    public static CheckedFile CheckWith(string text, LibrarySettings? settings) =>
         Checker.Check(Parser.Parse(new SourceFile("transaction.agni", text)), null, settings);
 
     public static string Command(string table) => $"sql\"update {table} set v = 1 where v = 2\"";

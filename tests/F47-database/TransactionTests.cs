@@ -62,7 +62,7 @@ internal static class TransactionTests
     private static async Task Transaction_rules_are_checked(CancellationToken cancellationToken)
     {
         await Task.Yield();
-        (string Label, string Text, DatabaseSettings? Settings, DiagnosticCodeInfo? Code, string Says)[] rows =
+        (string Label, string Text, LibrarySettings? Settings, DiagnosticCodeInfo? Code, string Says)[] rows =
         [
             ("changes and an outside var", Work("await transaction db {", "    total = " + Change, "}?"), MayChange, null, ""),
             ("change_many is an ordinary call", Pair + Work("await transaction db {", "    total = await db.change_many(sql\"insert into a (v) values ($1)\", [Pair(v: 1), Pair(v: 2)], most: 2)?", "}?"), MayChange, null, ""),

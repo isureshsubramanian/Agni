@@ -14,21 +14,18 @@ internal static class TextLibraries
 
     public static bool NeedsUse { get; } = Environment.GetEnvironmentVariable("AGNI_SAMPLE_NEEDS_USE") == "1";
 
+    public static IReadOnlyList<string> TrustedNames => Trusted;
+
     public static bool IsTrusted(string name) => Trusted.Contains(name, StringComparer.Ordinal);
 
     public static ITextLibrary? Find(string name) =>
         IsTrusted(name) ? Loaded.GetOrAdd(name, static n => new Lazy<ITextLibrary?>(() => Load<ITextLibrary>(n))).Value : null;
 
-    public static TextAnswer Check(ITextLibrary library, TextQuestion question)
-    {
-        TextAnswer? answer = Guarded(() => library.Check(question));
-        return answer is null ? new TextAnswer(string.Empty, 0, Broken(library, question))
-            : answer.Problem is { } problem ? answer with { Problem = Safe(problem, question) }
-            : answer;
-    }
+    public static TextAnswer Check(ITextLibrary library, TextQuestion question) =>
+        Guarded(() => Sound(library.Check(question), question)) ?? new TextAnswer(string.Empty, 0, Broken(library, question));
 
     public static IReadOnlyList<TextProblem> CheckSaved(ITextLibrary library, TextQuestion question, string saved) =>
-        Guarded(() => library.CheckSaved(question, saved)) is { } found ? [.. found.Select(problem => Safe(problem, question))] : [Broken(library, question)];
+        Guarded(() => library.CheckSaved(question, saved).Select(problem => Safe(problem, question)).ToArray()) ?? [Broken(library, question)];
 
     internal static T? Load<T>(string name) where T : class
     {
@@ -42,11 +39,11 @@ internal static class TextLibraries
         return found is null ? null : (T?)Activator.CreateInstance(found);
     }
 
-    private static T? Guarded<T>(Func<T> ask) where T : class
+    internal static T? Guarded<T>(Func<T?> ask) where T : class
     {
         try
         {
-            Task<T> asked = Task.Factory.StartNew(ask, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            Task<T?> asked = Task.Factory.StartNew(ask, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             return asked.Wait(Longest) ? asked.Result : null;
         }
         catch (AggregateException)
@@ -55,15 +52,35 @@ internal static class TextLibraries
         }
     }
 
+    internal static string Shown(string text) => string.Concat(text.Select(static c => char.IsControl(c) ? '?' : c));
+
     private static TextProblem Broken(ITextLibrary library, TextQuestion question) =>
         new($"The library that checks {library.Word}\"...\" failed, so this text was not checked", 0, question.Text.Length);
+
+    private static TextAnswer? Sound(TextAnswer? answer, TextQuestion question)
+    {
+        if (answer?.Problem is { } problem)
+        {
+            return answer with { Problem = Safe(problem, question) };
+        }
+
+        if (answer is not { Sent: { } sent, Values: >= 0, Notes: { } notes } || (sent.Length == 0 && question.Function.Length > 0))
+        {
+            return null;
+        }
+
+        Dictionary<string, IReadOnlyList<string>> kept = notes.ToDictionary(static note => note.Key, static note => (IReadOnlyList<string>)[.. note.Value], StringComparer.Ordinal);
+        return kept.All(static note => note.Key.Length > 0 && !note.Key.Contains(':', StringComparison.Ordinal) && note.Value.All(static value => value is not null))
+            ? answer with { Notes = kept }
+            : null;
+    }
 
     private static TextProblem Safe(TextProblem problem, TextQuestion question)
     {
         int offset = Math.Clamp(problem.Offset, 0, question.Text.Length);
         return problem with
         {
-            Message = string.Concat(problem.Message.Select(static c => char.IsControl(c) ? '?' : c)),
+            Message = Shown(problem.Message),
             Offset = offset,
             Length = Math.Clamp(problem.Length, 0, question.Text.Length - offset),
         };

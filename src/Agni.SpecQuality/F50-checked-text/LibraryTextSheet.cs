@@ -1,81 +1,50 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using Agni.CheckedText;
 using Agni.Diagnostics;
 using Agni.Semantics;
 using Agni.Syntax;
 
 namespace Agni.SpecQuality;
 
-public sealed record SheetDatabaseCommand(string Written, SqlUse Use, IReadOnlyList<string> Functions, TextSpan Span)
+public sealed record SheetLibraryText(string Package, string Written, bool Changes, IReadOnlyList<string> Functions, TextSpan Span)
 {
     public string UsedBy => Functions.Count == 0 ? "used in another file" : "used by " + string.Join(", ", Functions);
 }
 
-public static class DatabaseSheet
+public static class LibraryTextSheet
 {
-    public const string Field = "databaseCommands";
+    private static readonly ApprovalWords NoWords = new("checkedTexts", "checked text", "text", "reads something", "changes something");
 
-    public static IReadOnlyList<SheetDatabaseCommand> Commands(CheckedFile file)
+    public static IReadOnlyList<SheetLibraryText> Collect(CheckedFile file)
     {
         ArgumentNullException.ThrowIfNull(file);
-        if (file.DatabaseCommands.Count == 0)
+        if (file.CheckedTexts.Count == 0)
         {
             return [];
         }
 
         (string Name, TextSpan Span)[] owners = [.. Owners(file.Tree)];
-        return [.. file.DatabaseCommands.OrderBy(static use => use.Span.Start)
-            .GroupBy(static use => (use.Written, use.Use))
-            .Select(same => new SheetDatabaseCommand(same.Key.Written, same.Key.Use,
+        return [.. file.CheckedTexts.OrderBy(static use => use.Span.Start)
+            .GroupBy(static use => (use.Package, use.Written, use.Changes))
+            .Select(same => new SheetLibraryText(same.Key.Package, same.Key.Written, same.Key.Changes,
                 [.. same.Select(use => OwnerOf(owners, use.Span)).Distinct(StringComparer.Ordinal)], same.First().Span))];
     }
 
-    private static readonly string[] QueryRunningFunctions =
-        ["query_to_xml", "query_to_xml_and_xmlschema", "ts_stat", "dblink", "dblink_exec"];
+    public static ApprovalWords WordsOf(string package) => ProjectLibrary.Find(package)?.Approval ?? NoWords;
 
-    public static string? Caution(string written)
+    public static string? Caution(string package, string written) =>
+        ProjectLibrary.Find(package)?.Caution(written) is { Length: > 0 } caution ? caution : null;
+
+    public static string Does(string package, bool changes) => WordsOf(package) is var words && changes ? words.Changes : words.Reads;
+
+    public static string Word(bool changes) => changes ? "change" : "read";
+
+    public static bool? ChangesIn(string? word) => word switch
     {
-        ArgumentNullException.ThrowIfNull(written);
-        foreach (string name in QueryRunningFunctions)
-        {
-            if (NamesFunction(written, name))
-            {
-                return $"Caution: it uses {name}, which runs its text value as a query, so the value decides what runs. Make sure only safe values reach it.";
-            }
-        }
-
-        return null;
-    }
-
-    private static bool NamesFunction(string text, string name)
-    {
-        int at = 0;
-        while ((at = text.IndexOf(name, at, StringComparison.OrdinalIgnoreCase)) >= 0)
-        {
-            int end = at + name.Length;
-            bool whole = (at == 0 || !IsIdentifierChar(text[at - 1])) && (end >= text.Length || !IsIdentifierChar(text[end]));
-            if (whole)
-            {
-                return true;
-            }
-
-            at = end;
-        }
-
-        return false;
-    }
-
-    private static bool IsIdentifierChar(char c) => char.IsLetterOrDigit(c) || c is '_' or '$';
-
-    public static string Does(SqlUse use) => use == SqlUse.Read ? "reads data" : "changes data";
-
-    public static string Word(SqlUse use) => use == SqlUse.Read ? "read" : "change";
-
-    public static SqlUse? UseOf(string? word) => word switch
-    {
-        "read" => SqlUse.Read,
-        "change" => SqlUse.Change,
+        "read" => false,
+        "change" => true,
         _ => null,
     };
 
@@ -112,53 +81,50 @@ public static class DatabaseSheet
         or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator or UnicodeCategory.SpaceSeparator
         or UnicodeCategory.PrivateUse or UnicodeCategory.Surrogate or UnicodeCategory.OtherNotAssigned;
 
-    internal static void WriteText(StringBuilder text, IReadOnlyList<SheetDatabaseCommand> commands)
+    internal static void WriteText(StringBuilder text, IReadOnlyList<SheetLibraryText> written)
     {
-        if (commands.Count == 0)
+        foreach (IGrouping<string, SheetLibraryText> library in written.GroupBy(static item => item.Package))
         {
-            return;
-        }
-
-        text.Append("\nDatabase commands:\n");
-        foreach (SheetDatabaseCommand command in commands)
-        {
-            text.Append("   ").Append(Shown(command.Written)).Append('\n');
-            text.Append("     This command ").Append(Does(command.Use)).Append(", ").Append(command.UsedBy).Append(".\n");
-            if (Caution(command.Written) is { } caution)
+            ApprovalWords words = WordsOf(library.Key);
+            text.Append('\n').Append(char.ToUpperInvariant(words.Name[0])).Append(words.Name.AsSpan(1)).Append("s:\n");
+            foreach (SheetLibraryText item in library)
             {
-                text.Append("     ").Append(caution).Append('\n');
+                text.Append("   ").Append(Shown(item.Written)).Append('\n');
+                text.Append("     This ").Append(words.ShortName).Append(' ').Append(Does(item.Package, item.Changes)).Append(", ").Append(item.UsedBy).Append(".\n");
+                if (Caution(item.Package, item.Written) is { } caution)
+                {
+                    text.Append("     ").Append(caution).Append('\n');
+                }
             }
         }
     }
 
-    internal static void Write(Utf8JsonWriter writer, IReadOnlyList<SheetDatabaseCommand> commands, bool forBaseline)
+    internal static void Write(Utf8JsonWriter writer, IReadOnlyList<SheetLibraryText> written, bool forBaseline)
     {
-        if (commands.Count == 0)
+        foreach (IGrouping<string, SheetLibraryText> library in written.GroupBy(static item => item.Package))
         {
-            return;
-        }
-
-        writer.WriteStartArray(Field);
-        foreach (SheetDatabaseCommand command in commands.OrderBy(static c => c.Use).ThenBy(static c => c.Written, StringComparer.Ordinal))
-        {
-            writer.WriteStartObject();
-            writer.WriteString("use", Word(command.Use));
-            writer.WriteString("command", command.Written);
-            if (!forBaseline)
+            writer.WriteStartArray(WordsOf(library.Key).Field);
+            foreach (SheetLibraryText item in library.OrderBy(static c => c.Changes).ThenBy(static c => c.Written, StringComparer.Ordinal))
             {
-                writer.WriteStartArray("functions");
-                foreach (string function in command.Functions)
+                writer.WriteStartObject();
+                writer.WriteString("use", Word(item.Changes));
+                writer.WriteString("command", item.Written);
+                if (!forBaseline)
                 {
-                    writer.WriteStringValue(function);
+                    writer.WriteStartArray("functions");
+                    foreach (string function in item.Functions)
+                    {
+                        writer.WriteStringValue(function);
+                    }
+
+                    writer.WriteEndArray();
                 }
 
-                writer.WriteEndArray();
+                writer.WriteEndObject();
             }
 
-            writer.WriteEndObject();
+            writer.WriteEndArray();
         }
-
-        writer.WriteEndArray();
     }
 
     private static string OwnerOf((string Name, TextSpan Span)[] owners, TextSpan use) =>

@@ -1,12 +1,10 @@
-using System.Globalization;
 using Agni.CheckedText;
-using Agni.Semantics;
 
 namespace Agni.Database.Checks;
 
 public sealed class DatabaseText : ITextLibrary
 {
-    private (string Text, DatabaseDescription? Description) _last;
+    private SavedAnswer? _last;
 
     public string Word => "sql";
 
@@ -15,16 +13,8 @@ public sealed class DatabaseText : ITextLibrary
     public TextAnswer Check(TextQuestion question)
     {
         ArgumentNullException.ThrowIfNull(question);
-        var lists = new Dictionary<int, bool>();
-        for (int i = 0; i < question.Values.Count && question.Function != "change_many"; i++)
-        {
-            if (question.Values[i] is "List<Int>" or "List<Text>")
-            {
-                lists.Add(i + 1, question.Values[i] == "List<Int>");
-            }
-        }
-
-        (SqlCommandText? text, SqlProblem? problem) = SqlCommands.Check(question.Text, UseOf(question), EngineOf(question), lists.Count == 0 ? null : lists);
+        Dictionary<int, bool>? lists = question.Function == "change_many" ? null : ListsIn(question.Values);
+        (SqlCommandText? text, SqlProblem? problem) = SqlCommands.Check(question.Text, UseOf(question), EngineOf(question.Settings), lists);
         return text is null
             ? new TextAnswer(string.Empty, 0, new TextProblem(problem?.Message ?? "this command is not allowed", problem?.Offset ?? 0, problem?.Length ?? question.Text.Length))
             : new TextAnswer(text.Sent, text.Values, null)
@@ -41,14 +31,21 @@ public sealed class DatabaseText : ITextLibrary
     public IReadOnlyList<TextProblem> CheckSaved(TextQuestion question, string saved)
     {
         ArgumentNullException.ThrowIfNull(question);
-        if (!ReferenceEquals(_last.Text, saved))
+        SavedAnswer? last = Volatile.Read(ref _last);
+        if (last is null || !ReferenceEquals(last.Text, saved))
         {
-            _last = (saved, DatabaseDescription.Read(saved).Description);
+            last = new SavedAnswer(saved, DatabaseDescription.Read(saved).Description);
+            Volatile.Write(ref _last, last);
         }
 
-        if (_last.Description is not { } description)
+        if (last.Description is not { } description)
         {
             return [Whole(question, "unreadable", "The saved answer of the database cannot be read. Run {check} again.")];
+        }
+
+        if (description.Engine != EngineOf(question.Settings))
+        {
+            return [Whole(question, "other", $"{DatabaseDescription.FileName} was made for another kind of database than agni.toml names. Run {{check}} again.")];
         }
 
         var problems = new List<TextProblem>();
@@ -62,7 +59,7 @@ public sealed class DatabaseText : ITextLibrary
         {
             problems.Add(Whole(question, "new", "This command is new or changed, and it was not checked against the database yet. Run {check}."));
         }
-        else if (DatabaseFit.Problem(described, EngineOf(question), question.Values, question.Fields?.Select(static f => new HandleField(f.Name, f.Type)).ToArray()) is { } problem)
+        else if (DatabaseFit.Problem(described, description.Engine, question.Values, question.Fields) is { } problem)
         {
             problems.Add(Whole(question, "fit", problem));
         }
@@ -70,15 +67,26 @@ public sealed class DatabaseText : ITextLibrary
         return problems;
     }
 
+    internal static Dictionary<int, bool> ListsIn(IReadOnlyList<string> values)
+    {
+        var lists = new Dictionary<int, bool>();
+        for (int i = 0; i < values.Count; i++)
+        {
+            if (values[i] is "List<Int>" or "List<Text>")
+            {
+                lists.Add(i + 1, values[i] == "List<Int>");
+            }
+        }
+
+        return lists;
+    }
+
+    internal static SqlUse UseOf(TextQuestion question) => question.Function.StartsWith("change", StringComparison.Ordinal) ? SqlUse.Change : SqlUse.Read;
+
+    internal static DatabaseEngine EngineOf(IReadOnlyDictionary<string, string> settings) =>
+        DatabaseDescription.EngineNamed(settings["kind"]) ?? throw new ArgumentException("The settings name no kind of database.", nameof(settings));
+
     private static TextProblem Whole(TextQuestion question, string kind, string message) => new(message, 0, question.Text.Length) { Kind = kind };
 
-    private static SqlUse UseOf(TextQuestion question) => question.Function.StartsWith("change", StringComparison.Ordinal) ? SqlUse.Change : SqlUse.Read;
-
-    private static DatabaseEngine EngineOf(TextQuestion question) => question.Settings["kind"] switch
-    {
-        "sqlite" => DatabaseEngine.Sqlite,
-        "postgresql" => DatabaseEngine.Postgres,
-        "sqlserver" => DatabaseEngine.SqlServer,
-        var other => throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Unknown kind {other}.")),
-    };
+    private sealed record SavedAnswer(string Text, DatabaseDescription? Description);
 }

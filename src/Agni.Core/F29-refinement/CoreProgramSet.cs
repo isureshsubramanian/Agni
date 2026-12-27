@@ -297,7 +297,7 @@ public static partial class CoreLowering
             LibraryTypes = program.Contracts.SelectMany(module => module.Value.Types.Select(type => (Name: module.Key + "." + type.Key, type.Value)))
                 .ToDictionary(static type => type.Name, static type => type.Value, StringComparer.Ordinal),
             RangeTypes = ranges,
-            Database = program.Files.Values.Select(static file => file.DatabaseSettings).FirstOrDefault(static settings => settings is not null),
+            Database = program.Files.Values.Select(static file => file.LibrarySettings).FirstOrDefault(static settings => settings is not null),
             InterfaceImplementations = implementations,
             HandleLibraries = [.. program.Files.Values.SelectMany(UsedHandleLibraries).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
             InterfaceContracts = contracts,

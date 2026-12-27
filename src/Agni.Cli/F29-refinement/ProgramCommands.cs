@@ -12,13 +12,13 @@ internal static class ProgramCommands
 {
     public static async Task<CheckedProgram> LoadAsync(string path, string text, CancellationToken cancellationToken)
     {
-        DatabaseSettings? databaseSettings = ProjectTarget.DatabaseSettings;
+        LibrarySettings? librarySettings = ProjectTarget.LibrarySettings;
         var entry = new SourceFile(path, text);
-        CheckedProgram program = await AgniCompiler.LoadProgramAsync(entry, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken, databaseSettings: databaseSettings).ConfigureAwait(false);
+        CheckedProgram program = await AgniCompiler.LoadProgramAsync(entry, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken, librarySettings: librarySettings).ConfigureAwait(false);
         IReadOnlyList<PackageUse> uses = PackageUses.Collect(program);
         ProjectPackages? project = ProjectTarget.Project;
-        string? driver = ProjectDatabaseSettings.ListedDriver(project?.Project);
-        if (uses.Count == 0 && driver is null)
+        IReadOnlyList<string> needed = ProjectLibraryFiles.ListedPackages(project?.Project);
+        if (uses.Count == 0 && needed.Count == 0)
         {
             return program;
         }
@@ -30,7 +30,7 @@ internal static class ProgramCommands
             return program;
         }
 
-        string[] used = [.. uses.Select(static use => use.Name!).Concat(driver is null ? [] : [driver]).Distinct(StringComparer.OrdinalIgnoreCase)];
+        string[] used = [.. uses.Select(static use => use.Name!).Concat(needed).Distinct(StringComparer.OrdinalIgnoreCase)];
         PackagePreparation prepared = await project.PrepareAsync(used, cancellationToken).ConfigureAwait(false);
         if (prepared.Problems.Count > 0)
         {
@@ -39,7 +39,7 @@ internal static class ProgramCommands
 
         CheckedProgram withPackages = project.Libraries.References.Count == 0 && project.Contracts.Count == 0
             ? program
-            : await AgniCompiler.LoadProgramAsync(entry, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken, project.Contracts.Select(static c => c.Module).ToArray(), databaseSettings: databaseSettings).ConfigureAwait(false);
+            : await AgniCompiler.LoadProgramAsync(entry, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken, project.Contracts.Select(static c => c.Module).ToArray(), librarySettings: librarySettings).ConfigureAwait(false);
         PackageUses.Attach(withPackages, ProjectPackages.WithoutLibrary(PackageUses.Collect(withPackages), prepared.WithoutLibrary, project.Project.Target.Moniker));
         foreach ((string key, PackageContractModule contract) in withPackages.Contracts)
         {
@@ -91,10 +91,10 @@ internal static class ProgramCommands
         return diagnostics;
     }
 
-    public static Task<IReadOnlyList<Diagnostic>> DatabaseApprovalsAsync(CheckedProgram checkedProgram, CancellationToken cancellationToken) =>
+    public static Task<IReadOnlyList<Diagnostic>> LibraryApprovalsAsync(CheckedProgram checkedProgram, CancellationToken cancellationToken) =>
         checkedProgram.HasErrors
             ? Task.FromResult<IReadOnlyList<Diagnostic>>([])
-            : DatabaseApprovals.CheckAsync([.. InFileOrder(checkedProgram)],
+            : LibraryTextApprovals.CheckAsync([.. InFileOrder(checkedProgram)],
                 static path => CommandHint.Quoted("contracts", ShownPaths.Diagnostic(path), " --approve"), cancellationToken);
 
     public static VerificationReport ForFile(CoreProgram program, VerificationReport report, SourceFile source, bool includeLibraryRequires = false)

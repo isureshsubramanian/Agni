@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace Agni.Semantics;
+namespace Agni.Database.Checks;
 
 public static partial class SqlCommands
 {

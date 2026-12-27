@@ -8,7 +8,7 @@ public sealed record HandleCall(HandleLibrary Library, HandleFunction? Function,
 {
     public bool IsOpening => Function is null;
 
-    public SqlCommandText? Command { get; init; }
+    public CheckedCommand? Command { get; init; }
 
     public SyntaxNode? Most { get; init; }
 
@@ -16,5 +16,3 @@ public sealed record HandleCall(HandleLibrary Library, HandleFunction? Function,
 
     public IReadOnlyList<HandleField> Fields { get; init; } = [];
 }
-
-public sealed record CheckedTextUse(string Written, SqlUse Use, TextSpan Span, IReadOnlyList<string> Values, IReadOnlyList<HandleField>? Fields);

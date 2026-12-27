@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace Agni.Semantics;
+namespace Agni.Database.Checks;
 
 public enum DatabaseEngine
 {

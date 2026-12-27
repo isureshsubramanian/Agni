@@ -3,9 +3,7 @@
     <RootNamespace>Agni.Database.Checks</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../src/Agni.Semantics/F47-database/SqlCommands*.cs;../../src/Agni.Semantics/F47-database/DatabaseFit.cs;../../src/Agni.Semantics/F47-database/DatabaseDescription*.cs" LinkBase="FromCompiler" />
-  </ItemGroup>
-  <ItemGroup>
     <ProjectReference Include="../../src/Agni.CheckedText/Agni.CheckedText.csproj" />
+    <ProjectReference Include="../Agni.Database/Agni.Database.csproj" />
   </ItemGroup>
 </Project>

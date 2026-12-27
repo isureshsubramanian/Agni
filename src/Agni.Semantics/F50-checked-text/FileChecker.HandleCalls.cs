@@ -80,7 +80,7 @@ internal sealed partial class FileChecker
     {
         HandleFunction declared = asked.Declared;
         bool hasSection = !declared.Waits || HasSection(asked.Library, asked.Name.Span);
-        if (declared.Changes && asked.Library.Declaration.Section is { AllowsChanges: { } allows } section && SettingsOf(asked.Library) is { Changes: false })
+        if (declared.Changes && asked.Library.Declaration.Section is { AllowsChanges: { } allows } section && SettingsOf(asked.Library) is { } settings && !MayChange(settings))
         {
             Report(
                 DiagnosticCodes.DatabaseChangesOff,

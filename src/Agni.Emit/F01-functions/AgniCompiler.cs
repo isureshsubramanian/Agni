@@ -121,14 +121,14 @@ public static class AgniCompiler
         tree.Root.ChildNodes().Any(node => node.Kind == SyntaxKind.RefinesLine || (node.Kind == SyntaxKind.UseLine && !node.ChildNodes().Any()));
 
     public static Task<CheckedProgram> LoadProgramAsync(SourceFile entry, TargetProfile profile, string dotnetRoot, CancellationToken cancellationToken,
-        IReadOnlyList<PackageContractModule>? contracts = null, IReadOnlyDictionary<string, string>? sources = null, DatabaseSettings? databaseSettings = null) =>
-        LoadProgramAsync(entry, profile, dotnetRoot, PackageLibraries.Current, cancellationToken, contracts, sources, databaseSettings);
+        IReadOnlyList<PackageContractModule>? contracts = null, IReadOnlyDictionary<string, string>? sources = null, LibrarySettings? librarySettings = null) =>
+        LoadProgramAsync(entry, profile, dotnetRoot, PackageLibraries.Current, cancellationToken, contracts, sources, librarySettings);
 
     private static async Task<CheckedProgram> LoadProgramAsync(SourceFile entry, TargetProfile profile, string dotnetRoot,
         PackageLibrarySet libraries, CancellationToken cancellationToken, IReadOnlyList<PackageContractModule>? contracts = null,
-        IReadOnlyDictionary<string, string>? sources = null, DatabaseSettings? databaseSettings = null)
+        IReadOnlyDictionary<string, string>? sources = null, LibrarySettings? librarySettings = null)
     {
-        CheckedProgram program = await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, contracts: contracts, sources: sources, database: databaseSettings).ConfigureAwait(false);
+        CheckedProgram program = await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, contracts: contracts, sources: sources, database: librarySettings).ConfigureAwait(false);
         if (!program.Files.Values.Any(file => ForeignCheck.HasBindings(file.Tree)))
         {
             return program;
@@ -141,7 +141,7 @@ public static class AgniCompiler
         }
 
         using ReferenceSet references = await PackageLibraries.OpenReferencesAsync(folder.Value, libraries, cancellationToken).ConfigureAwait(false);
-        return await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, references, contracts, sources, databaseSettings).ConfigureAwait(false);
+        return await ProgramLoader.LoadAsync(entry.Path, entry.Text, cancellationToken, references, contracts, sources, librarySettings).ConfigureAwait(false);
     }
 
     public static async Task<IReadOnlyList<string>> CheckLibraryLinksAsync(

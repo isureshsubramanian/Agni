@@ -1,8 +1,10 @@
-namespace Agni.Semantics;
+using Agni.CheckedText;
+
+namespace Agni.Database.Checks;
 
 public static class DatabaseFit
 {
-    public static string? Problem(DescribedCommand command, DatabaseEngine engine, IReadOnlyList<string> values, IReadOnlyList<HandleField>? fields)
+    public static string? Problem(DescribedCommand command, DatabaseEngine engine, IReadOnlyList<string> values, IReadOnlyList<TextField>? fields)
     {
         ArgumentNullException.ThrowIfNull(command);
         for (int i = 0; i < values.Count && i < command.Values.Count; i++)
@@ -38,7 +40,7 @@ public static class DatabaseFit
 
         foreach (DescribedColumn column in command.Columns)
         {
-            HandleField? field = fields.FirstOrDefault(f => f.Name.Equals(column.Name, StringComparison.OrdinalIgnoreCase));
+            TextField? field = fields.FirstOrDefault(f => f.Name.Equals(column.Name, StringComparison.OrdinalIgnoreCase));
             if (field is null)
             {
                 return $"The command returns the column {column.Name}, but the record has no matching field. Add the field, or leave the column out.";

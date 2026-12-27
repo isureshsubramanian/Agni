@@ -1,10 +1,5 @@
 namespace Agni.Semantics;
 
-public sealed record DatabaseSettings(DatabaseEngine Engine, bool Changes, DatabaseDescription? Description)
-{
-    public bool IsDescribing { get; init; }
-}
-
 public static class DatabaseTypes
 {
     public const string DatabaseName = "Database";

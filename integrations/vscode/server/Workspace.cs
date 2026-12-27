@@ -103,9 +103,9 @@ internal sealed class Workspace
         try
         {
             IReadOnlyDictionary<string, string>? sources = await UnsavedSourcesAsync(document, cancellationToken).ConfigureAwait(false);
-            DatabaseSettings? database = await DatabaseOfAsync(document.Path, cancellationToken).ConfigureAwait(false);
+            LibrarySettings? database = await DatabaseOfAsync(document.Path, cancellationToken).ConfigureAwait(false);
             CheckedProgram program = await AgniCompiler.LoadProgramAsync(
-                document.File, TargetProfiles.Default, DotnetFolder(), cancellationToken, sources: sources, databaseSettings: database).ConfigureAwait(false);
+                document.File, TargetProfiles.Default, DotnetFolder(), cancellationToken, sources: sources, librarySettings: database).ConfigureAwait(false);
             return new Analysis(document, program, null);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -168,7 +168,7 @@ internal sealed class Workspace
         return folder ?? Path.GetPathRoot(Environment.CurrentDirectory) ?? ".";
     }
 
-    private static async Task<DatabaseSettings?> DatabaseOfAsync(string path, CancellationToken cancellationToken)
+    private static async Task<LibrarySettings?> DatabaseOfAsync(string path, CancellationToken cancellationToken)
     {
         if (ProjectFileReader.Find(path) is not { } project)
         {
@@ -176,13 +176,13 @@ internal sealed class Workspace
         }
 
         byte[] bytes = await File.ReadAllBytesAsync(project, cancellationToken).ConfigureAwait(false);
-        if (ProjectFileReader.Read(project, bytes).Project?.Database is not { } database)
+        if (ProjectFileReader.Read(project, bytes).Project?.Library is not { } used || ProjectLibrary.Find(used.Package) is not { } library)
         {
             return null;
         }
 
-        string? answers = await DiskTextAsync(Path.Combine(Path.GetDirectoryName(project)!, DatabaseDescription.FileName), cancellationToken).ConfigureAwait(false);
-        return new DatabaseSettings(database.Engine, database.Changes, answers is null ? null : DatabaseDescription.Read(answers).Description);
+        string? answers = await DiskTextAsync(ProjectLibraryFiles.PathFor(project, library), cancellationToken).ConfigureAwait(false);
+        return new LibrarySettings(used.Package, used.Values, answers is null ? null : library.ReadSaved(answers));
     }
 
     private async Task<IReadOnlyDictionary<string, string>?> UnsavedSourcesAsync(OpenDocument document, CancellationToken cancellationToken)

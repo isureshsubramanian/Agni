@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using Agni.CheckedText;
 using Agni.Diagnostics;
 using Agni.Syntax;
@@ -8,16 +7,16 @@ namespace Agni.Semantics;
 
 internal sealed partial class FileChecker
 {
-    private static readonly ConditionalWeakTable<DatabaseDescription, string> SavedTexts = [];
-
     private readonly Dictionary<SyntaxNode, CheckedTextUse> _databaseCommands = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<string> _sectionsReported = new(StringComparer.Ordinal);
     private bool _databaseDescriptionReported;
     private bool _changeRecordReported;
 
-    internal DatabaseSettings? Database { get; init; }
+    internal LibrarySettings? Database { get; init; }
 
-    private DatabaseSettings? SettingsOf(HandleLibrary library) => library.Package == HandleLibrary.DatabasePackage ? Database : null;
+    private LibrarySettings? SettingsOf(HandleLibrary library) => Database is { } settings && settings.Package == library.Package ? settings : null;
+
+    private static bool MayChange(LibrarySettings settings) => settings.Values.GetValueOrDefault("changes") == "true";
 
     private bool HasSection(HandleLibrary library, TextSpan at)
     {
@@ -123,7 +122,7 @@ internal sealed partial class FileChecker
             return;
         }
 
-        var question = new TextQuestion(written, declared.Name, [.. types.Select(static t => IsListValue(t) ? $"List<{t.Element!.Plain.Name}>" : string.Empty)], null, SettingsText(asked.Library));
+        var question = new TextQuestion(written, declared.Name, [.. types.Select(static t => IsListValue(t) ? $"List<{t.Element!.Plain.Name}>" : string.Empty)], null, SettingsOf(asked.Library)?.Values ?? new Dictionary<string, string>());
         TextAnswer answer = TextLibraries.Check(library, question);
         if (answer.Problem is { } problem)
         {
@@ -131,12 +130,7 @@ internal sealed partial class FileChecker
             return;
         }
 
-        IReadOnlyList<string> Note(string name) => answer.Notes.GetValueOrDefault(name) ?? [];
-        var command = new SqlCommandText(written, answer.Sent, answer.Values, Note("verb") is [var verb, ..] ? verb : string.Empty)
-        {
-            InsertTable = Note("table") is [var table, ..] ? table : null,
-            InsertColumns = Note("columns"),
-        };
+        var command = new CheckedCommand(written, answer.Sent, answer.Values, answer.Notes);
         _handleCalls[asked.Call] = made with { Command = command };
         int given = declared.Many ? made.Fields.Count : made.Values.Count;
         if (given != command.Values && (!declared.Many || given > 0))
@@ -151,12 +145,9 @@ internal sealed partial class FileChecker
         }
 
         IReadOnlyList<HandleField>? columns = declared.GivesRows ? made.Fields : null;
-        _databaseCommands[asked.Call] = new CheckedTextUse(written, declared.Changes ? SqlUse.Change : SqlUse.Read, text.Span, sent, columns);
+        _databaseCommands[asked.Call] = new CheckedTextUse(written, declared.Changes, text.Span, sent, columns) { Package = asked.Library.Package, Function = declared.Name };
         CheckAgainstSaved(text, asked.Library, section, library, question with { Values = sent, Fields = columns?.Select(static f => new TextField(f.Name, f.Type)).ToArray() });
     }
-
-    private Dictionary<string, string> SettingsText(HandleLibrary library) =>
-        SettingsOf(library) is { } settings ? new() { ["kind"] = KindName(settings.Engine) } : [];
 
     private string[]? CheckSentValues(HandleLibrary library, List<SyntaxNode> values, List<AgniType> types)
     {
@@ -218,7 +209,7 @@ internal sealed partial class FileChecker
         }
 
         string check = CheckCommandOf(section);
-        if (settings.Description is not { } description || description.Engine != settings.Engine)
+        if (settings.Saved is not { } saved)
         {
             if (!_databaseDescriptionReported)
             {
@@ -226,42 +217,33 @@ internal sealed partial class FileChecker
                 Report(
                     DiagnosticCodes.DatabaseCommandNotDescribed,
                     command.Span,
-                    settings.Description is null
-                        ? $"The commands of this program were not checked against the {owner.Declaration.Subject} yet. Run {check}; it saves the answer in {section.SavedAnswer}."
-                        : $"{section.SavedAnswer} was made for another kind of {owner.Declaration.Subject} than agni.toml names. Run {check} again.");
+                    $"The commands of this program were not checked against the {owner.Declaration.Subject} yet. Run {check}; it saves the answer in {section.SavedAnswer}.");
             }
 
             return;
         }
 
-        foreach (TextProblem problem in TextLibraries.CheckSaved(library, question, SavedText(description)))
+        foreach (TextProblem problem in TextLibraries.CheckSaved(library, question, saved))
         {
-            if (problem.Kind == "record" && _changeRecordReported)
+            if ((problem.Kind == "record" && _changeRecordReported) || (problem.Kind == "other" && _databaseDescriptionReported))
             {
                 continue;
             }
 
             _changeRecordReported |= problem.Kind == "record";
+            _databaseDescriptionReported |= problem.Kind == "other";
+            string message = problem.Message.Replace("{check}", check, StringComparison.Ordinal);
             Report(
                 problem.Kind switch
                 {
                     "record" => DiagnosticCodes.DatabaseChangeRecordMissing,
-                    "new" => DiagnosticCodes.DatabaseCommandNotDescribed,
+                    "new" or "other" => DiagnosticCodes.DatabaseCommandNotDescribed,
                     _ => DiagnosticCodes.DatabaseCommandDoesNotFit,
                 },
                 command.Span,
-                AsSentence(problem.Message.Replace("{check}", check, StringComparison.Ordinal)));
+                section.SavedAnswer is { } savedName && message.StartsWith(savedName, StringComparison.Ordinal) ? message : AsSentence(message));
         }
     }
-
-    private static string SavedText(DatabaseDescription description) => SavedTexts.GetValue(description, static d => d.ToText());
-
-    private static string KindName(DatabaseEngine engine) => engine switch
-    {
-        DatabaseEngine.Sqlite => "sqlite",
-        DatabaseEngine.Postgres => "postgresql",
-        _ => "sqlserver",
-    };
 
     private static string AsSentence(string text)
     {
