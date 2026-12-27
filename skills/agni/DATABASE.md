@@ -41,6 +41,11 @@ Only a person approves; never approve for them. `agni build`, `agni run` and
 counts for all programs in the same folder. When a command is new or changed,
 check it again and ask a person to approve it.
 
+Approving a command approves everything it can read, including the database's
+system catalogs (table and column names, the file path, other database names).
+Agni has no row- or table-level guard of its own, so give the program's database
+account only the rights it needs.
+
 `agni.database.json` serves all programs in the folder. A check keeps the saved
 commands of the others that the database still accepts.
 
