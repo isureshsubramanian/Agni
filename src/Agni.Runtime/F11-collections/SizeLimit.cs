@@ -23,19 +23,38 @@ public static class SizeLimit
     public static void TooLarge(string kind, string unit, long limit) =>
         ProgramStop.Stop(StopKind.TooLarge, Caller(), Details(kind, unit, limit));
 
-    public static string Concat(string first, string second)
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void TooLarge(string kind, string unit, long limit, SourceLocation location) =>
+        ProgramStop.Stop(StopKind.TooLarge,
+            RuntimeFeature.IsDynamicCodeSupported || location.File is null ? Caller() : location,
+            Details(kind, unit, limit));
+
+    public static string Concat(string first, string second) => Concat(first, second, default);
+
+    public static string Concat(string first, string second, SourceLocation location)
     {
         ArgumentNullException.ThrowIfNull(first);
         ArgumentNullException.ThrowIfNull(second);
         if ((long)first.Length + second.Length > LargestText)
         {
-            TooLarge("text", "UTF-16 code units", LargestText);
+            TooLarge("text", "UTF-16 code units", LargestText, location);
         }
 
         return string.Concat(first, second);
     }
 
     internal static SourceLocation Caller()
+    {
+        if (RuntimeFeature.IsDynamicCodeSupported && AgniFrame() is { } location)
+        {
+            return location;
+        }
+
+        return new SourceLocation("the running program", 0, 0);
+    }
+
+    private static SourceLocation? AgniFrame()
     {
         foreach (StackFrame frame in new StackTrace(true).GetFrames())
         {
@@ -47,6 +66,6 @@ public static class SizeLimit
             }
         }
 
-        return new SourceLocation("the running program", 0, 0);
+        return null;
     }
 }

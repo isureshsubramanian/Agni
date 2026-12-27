@@ -3,6 +3,8 @@ using Agni.Core;
 
 namespace Agni.Emit;
 
+internal sealed record AgniCallerInstruction(ClassWriter Caller) : Instruction;
+
 internal sealed partial class CodeGenBody
 {
     internal static IReadOnlyList<ClrType?> InterfaceLimits(IReadOnlyList<CoreType> parameters) =>
@@ -94,10 +96,12 @@ internal sealed partial class CodeGenBody
     {
         BoxIfValue(call.Target.Type);
         _method.LoadText(iface.Name[(iface.Name.LastIndexOf('.') + 1)..]);
-        CallChecked(
-            _context.Runtime.Method(ClrType.Runtime("Agni.Runtime", "InterfaceBoundary"), "AgniCallsNext",
-                ClrType.AnyObject, ClrType.AgniText, _context.Library.SourceLocation),
-            call.Span);
+        LoadLocation(call.Span);
+        _method.LoadAgniCaller();
+        _method.Call(new MethodTarget(ClrType.Runtime("Agni.Runtime", "InterfaceBoundary"), "AgniCallsNextFrom",
+            isStatic: true, ClrType.Void,
+            [ClrType.AnyObject, ClrType.AgniText, _context.Library.SourceLocation,
+                Catalog().FindType("System.RuntimeTypeHandle").Value]));
     }
 
     private bool WriteLimitedListOperation(CorePrimitive primitive)
@@ -177,6 +181,12 @@ internal sealed partial class CodeGenBody
 public sealed partial class MethodWriter
 {
     internal IReadOnlyList<ClrType?> GenericParameterLimits { get; set; } = [];
+
+    internal void LoadAgniCaller()
+    {
+        Track(0, 1);
+        _instructions.Add(new AgniCallerInstruction(DeclaringClass));
+    }
 
     internal void Constrain(ClrType type) => _instructions.Add(new TypeOperandInstruction(ILOpCode.Constrained, type));
 }

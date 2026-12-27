@@ -470,8 +470,16 @@ internal sealed partial class CodeGenBody
         {
             WriteExpression(value);
             BoxIfValue(value.Type);
-            WriteExpression(aliases);
-            _method.Call(_context.Runtime.Method(ClrType.Runtime("Agni.Runtime", "InterfaceText"), "Format", ObjectType, ClrType.AgniText));
+            ClrType formatter = ClrType.Runtime("Agni.Runtime", "InterfaceText");
+            if (aliases is CoreConstant { Value: "" })
+            {
+                _method.Call(_context.Runtime.Method(formatter, "FormatOpaque", ObjectType));
+            }
+            else
+            {
+                WriteExpression(aliases);
+                _method.Call(_context.Runtime.Method(formatter, "Format", ObjectType, ClrType.AgniText));
+            }
             return;
         }
 
@@ -603,7 +611,7 @@ internal sealed partial class CodeGenBody
             case CoreOperation.Concat:
                 for (int i = 1; i < primitive.Arguments.Count; i++)
                 {
-                    _method.Call(library.Concat);
+                    CallChecked(library.Concat, _markedSpan ?? primitive.Span);
                 }
 
                 break;
@@ -724,8 +732,11 @@ internal sealed partial class CodeGenBody
 
     private RuntimeLocation Locate(TextSpan span) => _context.Locate(span);
 
+    private TextSpan? _markedSpan;
+
     private void MarkLine(TextSpan span)
     {
+        _markedSpan = span;
         SourceFile source = _context.Program.SourceOf(_function);
         int startOffset = Math.Clamp(_context.Program.LocalOffset(span.Start, span), 0, source.Text.Length);
         int endOffset = Math.Clamp(_context.Program.LocalOffset(span.End, span), startOffset, source.Text.Length);

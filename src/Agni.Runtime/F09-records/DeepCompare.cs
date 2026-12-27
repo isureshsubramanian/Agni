@@ -165,7 +165,7 @@ public static class DeepCompare
 
     private static object?[] Parts(object value) => value is TextBoundary.ICollection collection
         ? collection.BoundaryItems()
-        : ValueText.ShapeOf(value.GetType()).Read(value);
+        : ValueText.ShapeOf((IAgniData)value).Read(value);
 
     private sealed class PairComparer : IEqualityComparer<(object, object)>
     {

@@ -108,6 +108,8 @@ internal sealed partial class MetadataEmitter
             _constructorRows[made]);
         AddDataParameters(row, made.Owner);
         _metadata.AddInterfaceImplementation(row, AgniDataMarker());
+        _metadata.AddInterfaceImplementation(row, TypeHandle(ClrType.GenericInstance(
+            ClrType.Named("Agni.Runtime", "IAgniDataMetadata`1", RuntimeLibrary(), isValueType: false), [made.OpenType])));
         foreach (NamedParameter field in made.Fields)
         {
             var signature = new BlobBuilder();
@@ -207,6 +209,11 @@ internal sealed partial class MetadataEmitter
     {
         switch (instruction)
         {
+            case AgniCallerInstruction caller:
+                EnsureRuntimeAccess();
+                encoder.OpCode(ILOpCode.Ldtoken);
+                encoder.Token(MetadataTokens.TypeDefinitionHandle(_program.Classes.ToList().IndexOf(caller.Caller) + 2));
+                return true;
             case NewDataInstruction { Case.IsRuntime: true } made:
                 encoder.OpCode(ILOpCode.Newobj);
                 encoder.Token(MemberReference(made.Case.Constructor!));

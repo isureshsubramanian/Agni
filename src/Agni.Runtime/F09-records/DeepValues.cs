@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
@@ -22,6 +23,10 @@ public static class DeepValues
         var function = (Delegate)work;
         return Run(() => function.DynamicInvoke(arguments), location);
     }
+
+    public static object? ContinueTyped<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] TDelegate>(
+        TDelegate work, object?[] arguments, SourceLocation location) where TDelegate : Delegate =>
+        Continue(work, arguments, location);
 
     public static T Run<T>(Func<T> work, SourceLocation? location)
     {

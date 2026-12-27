@@ -1,16 +1,19 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq.Expressions;
+using System.Reflection;
 
 namespace Agni.Runtime;
 
 public static class ForeignCallbacks
 {
-    public static TDelegate ConvertTo<TDelegate>(Delegate callback) where TDelegate : Delegate
+    public static TDelegate ConvertTo<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] TDelegate>(Delegate callback) where TDelegate : Delegate
     {
         ArgumentNullException.ThrowIfNull(callback);
         return (TDelegate)Adapt(typeof(TDelegate), arguments => Expression.Invoke(Expression.Constant(callback), arguments));
     }
 
-    public static Delegate FromInterpreter(Type delegateType, Func<object?[], object?> callback)
+    [RequiresDynamicCode("The Agni interpreter creates delegates at run time.")]
+    public static Delegate FromInterpreter([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] Type delegateType, Func<object?[], object?> callback)
     {
         ArgumentNullException.ThrowIfNull(delegateType);
         ArgumentNullException.ThrowIfNull(callback);
@@ -23,7 +26,7 @@ public static class ForeignCallbacks
         });
     }
 
-    private static Delegate Adapt(Type delegateType, Func<Expression[], Expression> body)
+    private static Delegate Adapt([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicMethods)] Type delegateType, Func<Expression[], Expression> body)
     {
         var invoke = delegateType.GetMethod("Invoke")!;
         ParameterExpression[] parameters = [.. invoke.GetParameters()
@@ -38,6 +41,8 @@ public static class ForeignCallbacks
         return Expression.Lambda(delegateType, result, parameters).Compile();
     }
 
+    private static readonly MethodInfo CheckTextMethod = ((Func<string, string>)CheckText).Method;
+
     private static Expression CheckArgument(ParameterExpression parameter)
     {
         Type agniType = AgniTypeOf(parameter.Type);
@@ -47,7 +52,7 @@ public static class ForeignCallbacks
         }
 
         return agniType == typeof(string)
-            ? Expression.Call(typeof(ForeignCallbacks), nameof(CheckText), null, parameter)
+            ? Expression.Call(CheckTextMethod, parameter)
             : parameter;
     }
 

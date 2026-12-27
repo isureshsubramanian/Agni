@@ -98,7 +98,11 @@ internal sealed partial class CodeGenBody
             _method.Emit(ILOpCode.Stelem_ref);
         }
 
-        CallChecked(_context.Runtime.Method(DeepStackType, "Continue", ObjectType, ClrType.ArrayOf(ObjectType), _context.Library.SourceLocation), _function.Span);
+        CallChecked(new MethodTarget(DeepStackType, "ContinueTyped", isStatic: true,
+            ObjectType, [ClrType.MethodParameter(0), ClrType.ArrayOf(ObjectType), _context.Library.SourceLocation])
+        {
+            TypeArguments = [work],
+        }, _function.Span);
         _method.UnboxAny(CodeGenerator.ClrTypeOf(_function.ReturnType));
         _method.Return();
         _method.MarkLabel(body);

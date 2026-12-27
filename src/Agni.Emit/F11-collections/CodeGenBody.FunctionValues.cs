@@ -39,12 +39,18 @@ internal sealed partial class CodeGenBody
             }
 
             case CoreOperation.SetAdd:
+                WriteOperand(primitive.Arguments[0], quiet: true);
+                WriteExpression(primitive.Arguments[1]);
+                CallChecked(runtime.Method(CodeGenerator.ClrTypeOf(primitive.Arguments[0].Type), "Add",
+                    CodeGenerator.ClrTypeOf(primitive.Arguments[1].Type), _context.Library.SourceLocation), _markedSpan ?? primitive.Span);
+                MarkShared(primitive.Type);
+                return true;
             case CoreOperation.SetRemove:
             case CoreOperation.MapValue:
                 WriteOperand(primitive.Arguments[0], quiet: true);
                 WriteExpression(primitive.Arguments[1]);
                 _method.Call(runtime.Method(CodeGenerator.ClrTypeOf(primitive.Arguments[0].Type),
-                    primitive.Operation == CoreOperation.SetAdd ? "Add" : primitive.Operation == CoreOperation.SetRemove ? "Remove" : "Value",
+                    primitive.Operation == CoreOperation.SetRemove ? "Remove" : "Value",
                     CodeGenerator.ClrTypeOf(primitive.Arguments[1].Type)));
                 MarkShared(primitive.Type);
                 return true;
