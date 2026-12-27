@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <Description>Short-lived values in Redis for Agni.</Description>
     <IsAotCompatible>true</IsAotCompatible>
     <!-- Keep the compatibility declaration without requesting the SDK linker NuGet pack. -->
-    <_RequiresILLinkPack>false</_RequiresILLinkPack>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Agni.Runtime/Agni.Runtime.csproj" />

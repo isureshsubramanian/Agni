@@ -90,7 +90,7 @@ internal static class RedisTests
         using CodeGenKit compiler = CodeGenKit.Open("redis-visits");
         CompileResult compiled = await compiler.CompileAsync(source, "redis.agni", cancellationToken).ConfigureAwait(false);
         Check.True(compiled.Succeeded, DiagnosticText.Format(compiled.Diagnostics) + string.Join(" ", compiled.Problems));
-        Check.True(!compiled.UsesDatabase, "A Redis-only program has no database dependency.");
+        Check.True(compiled.DatabasePackages.Count == 0, "A Redis-only program has no database dependency.");
         Check.SameItems(["Agni.Redis.dll", "Agni.Runtime.dll"],
             Directory.EnumerateFiles(compiler.OutputFolder, "Agni.*.dll").Select(Path.GetFileName).Order(StringComparer.Ordinal));
 

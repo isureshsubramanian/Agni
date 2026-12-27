@@ -255,6 +255,12 @@ internal static class SingleFileCommands
         if (getTargetName)
         {
             string targetName = library ? project!.File.Name! : assemblyName!;
+            if (HandleLibrary.IsBundled(targetName) || targetName.Equals(HandleLibrary.DatabasePackage, StringComparison.OrdinalIgnoreCase))
+            {
+                return await ReportInputProblemsAsync(path, [$"{targetName} is reserved for the bundled library. Choose a different assembly name."],
+                    msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
             await output.WriteLineAsync(targetName.AsMemory(), cancellationToken).ConfigureAwait(false);
             return ExitCodes.Success;
         }

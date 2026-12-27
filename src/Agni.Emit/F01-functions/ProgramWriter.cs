@@ -71,7 +71,7 @@ public sealed partial class ProgramWriter
 
     internal bool InvariantGlobalization { get; set; } = true;
 
-    internal LibraryIdentity? DatabaseDependency { get; set; }
+    internal IReadOnlyList<LibraryIdentity> DatabaseDependencies { get; set; } = [];
 
     internal string? OldestVersion { get; set; }
 

@@ -26,7 +26,9 @@ public sealed class CompileResult
 
     public string? RuntimeLibraryPath { get; }
 
-    public bool UsesDatabase { get; init; }
+    public IReadOnlyList<string> DatabasePackages { get; init; } = [];
+
+    public IReadOnlyList<string> DirectDatabasePackages { get; init; } = [];
 
     public bool Succeeded => Files is not null;
 }
@@ -290,13 +292,11 @@ public static class AgniCompiler
             writer.Value.AddResource(resource.Name, resource.Content);
         }
 
-        string[] databaseFiles = DatabaseLibraries(program, libraries).Select(static name => name + ".dll").ToArray();
-        bool usesDatabase = databaseFiles.Length > 0;
-        if (usesDatabase)
-        {
-            writer.Value.DatabaseDependency = new LibraryIdentity(HandleLibrary.SqlPackage,
-                typeof(Agni.Runtime.LibraryHandle).Assembly.GetName().Version!, string.Empty, []);
-        }
+        string[] directDatabasePackages = DirectDatabaseLibraries(program);
+        string[] databasePackages = CombinedDatabaseLibraries(directDatabasePackages, libraries);
+        string[] databaseFiles = [.. databasePackages.Select(static name => name + ".dll")];
+        Version runtimeVersion = typeof(Agni.Runtime.LibraryHandle).Assembly.GetName().Version!;
+        writer.Value.DatabaseDependencies = [.. databasePackages.Select(name => new LibraryIdentity(name, runtimeVersion, string.Empty, []))];
 
         writer.Value.OldestVersion = JsonCode.OldestVersion(program);
         writer.Value.InvariantGlobalization = !PackageRuntime.NeedsCultures(libraries.PortableRuntime);
@@ -325,7 +325,7 @@ public static class AgniCompiler
             string stem = Path.GetFileNameWithoutExtension(staged.ProgramPath);
             string marker = stem + ".agni-database";
             string publishManifest = stem + ".agni-runtime-files";
-            if (usesDatabase)
+            if (databaseFiles.Length > 0)
             {
                 await OutputFiles.WriteAsync(outputFolder, async token =>
                 {
@@ -355,7 +355,11 @@ public static class AgniCompiler
                 Path.Combine(outputFolder, Path.GetFileName(staged.ProgramPath)),
                 Path.Combine(outputFolder, Path.GetFileName(staged.PdbPath)),
                 Path.Combine(outputFolder, Path.GetFileName(staged.RuntimeConfigPath)));
-            return new CompileResult(diagnostics, [], files, runtimeCopy) { UsesDatabase = usesDatabase };
+            return new CompileResult(diagnostics, [], files, runtimeCopy)
+            {
+                DatabasePackages = databasePackages,
+                DirectDatabasePackages = directDatabasePackages,
+            };
         }
         catch (Exception exception) when (exception is RuntimeAssetReadException or PackageRuntimeConflictException)
         {
@@ -400,14 +404,14 @@ public static class AgniCompiler
         string[] recorded = await File.ReadAllLinesAsync(path, cancellationToken).ConfigureAwait(false);
         return recorded.Length == 0
             ? ["Agni.Database.dll"]
-            : recorded.Where(static name => HandleLibrary.DatabaseLibraries.Contains(Path.GetFileNameWithoutExtension(name), StringComparer.Ordinal)).Distinct(StringComparer.Ordinal);
+            : recorded.Intersect(HandleLibrary.DatabaseLibraries.Select(static name => name + ".dll"), StringComparer.Ordinal);
     }
 
     internal static async Task<IReadOnlyList<string>> CopyHandleLibrariesAsync(CoreProgram program, PackageLibrarySet libraries, string folder, CancellationToken cancellationToken)
     {
         string[] files = [.. program.HandleLibraries
             .Where(static name => name != HandleLibrary.DatabasePackage)
-            .Union(DatabaseLibraries(program, libraries), StringComparer.Ordinal)
+            .Union(CombinedDatabaseLibraries(DirectDatabaseLibraries(program), libraries), StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .Select(static name => name + ".dll")];
 
@@ -420,17 +424,22 @@ public static class AgniCompiler
         return files;
     }
 
-    private static string[] DatabaseLibraries(CoreProgram program, PackageLibrarySet libraries)
+    private static string[] CombinedDatabaseLibraries(string[] direct, PackageLibrarySet libraries) =>
+        libraries.DatabasePackages.Count == 0 ? direct
+        : [.. direct.Union(libraries.DatabasePackages, StringComparer.Ordinal)
+            .Union([HandleLibrary.SqlPackage], StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+
+    private static string[] DirectDatabaseLibraries(CoreProgram program)
     {
-        HashSet<string> used = new(program.HandleLibraries.Where(static name => HandleLibrary.DatabaseLibraries.Contains(name, StringComparer.Ordinal)), StringComparer.Ordinal);
+        HashSet<string> used = new(program.HandleLibraries.Intersect(HandleLibrary.DatabaseLibraries, StringComparer.Ordinal), StringComparer.Ordinal);
         bool legacy = program.HandleLibraries.Contains(HandleLibrary.DatabasePackage, StringComparer.Ordinal);
-        if (used.Count == 0 && !legacy && !libraries.UsesDatabase)
+        if (used.Count == 0 && !legacy)
         {
             return [];
         }
 
         used.Add(HandleLibrary.SqlPackage);
-        if ((legacy || libraries.UsesDatabase) && program.Database?.Values.GetValueOrDefault("kind") is { } kind)
+        if (legacy && program.Database?.Values.GetValueOrDefault("kind") is { } kind)
         {
             used.Add(DatabaseProvider(kind));
         }

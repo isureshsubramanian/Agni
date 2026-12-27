@@ -1,0 +1,20 @@
+<Project>
+  <Import Project="../Directory.Build.targets" />
+
+  <PropertyGroup Condition="'$(AgniLibraryPackage)' == 'true'">
+    <IsPackable>true</IsPackable>
+    <PackageId>$(MSBuildProjectName)</PackageId>
+    <NuspecFile>$(MSBuildThisFileDirectory)library.package.nuspec</NuspecFile>
+    <NuspecBasePath>$(MSBuildThisFileDirectory)</NuspecBasePath>
+    <_AgniPackageDependency Condition="'$(PackageId)' == 'Agni.Sql' Or '$(PackageId)' == 'Agni.Redis'">Agni.Runtime</_AgniPackageDependency>
+    <_AgniPackageDependency Condition="'$(_AgniPackageDependency)' == ''">Agni.Sql</_AgniPackageDependency>
+    <NuspecProperties>id=$(PackageId);version=$(Version);authors=$(Authors);license=$(PackageLicenseExpression);description=$(Description);repository=$(RepositoryUrl);tfm=$(TargetFramework);dependency=$(_AgniPackageDependency)</NuspecProperties>
+  </PropertyGroup>
+
+  <Target Name="AgniLibraryNuspecProperties" BeforeTargets="GenerateNuspec" DependsOnTargets="AgniStampReadme"
+          Condition="'$(AgniLibraryPackage)' == 'true'">
+    <PropertyGroup>
+      <NuspecProperties>$(NuspecProperties);dll=$(TargetPath);pdb=$(TargetDir)$(TargetName).pdb;readme=$([System.IO.Path]::GetFullPath('$(AgniStampedReadme)', '$(MSBuildProjectDirectory)'))</NuspecProperties>
+    </PropertyGroup>
+  </Target>
+</Project>

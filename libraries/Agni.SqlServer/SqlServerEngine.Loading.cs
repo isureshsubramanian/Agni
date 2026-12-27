@@ -35,7 +35,7 @@ public sealed partial class SqlServerEngine
 
     [DynamicDependency(InstanceField, FactoryType, Package)]
     [DynamicDependency(NumberGetter + "()", ExceptionType, Package)]
-    [DynamicDependency(CopyConstructor + "(" + ConnectionType + "," + OptionsType + "," + TransactionType + ")", BulkCopyType, Package)]
+    [DynamicDependency("#ctor(" + ConnectionType + "," + OptionsType + "," + TransactionType + ")", BulkCopyType, Package)]
     [DynamicDependency(CheckConstraints, OptionsType, Package)]
     [DynamicDependency(FireTriggers, OptionsType, Package)]
     [DynamicDependency(KeepNulls, OptionsType, Package)]
@@ -122,6 +122,7 @@ public sealed partial class SqlServerEngine
         try
         {
             await ((Task)members.Write.Invoke(copy, BindingFlags.DoNotWrapExceptions, null, [reader, cancellationToken], null)!).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             return Changed((long)members.Count.Invoke(copy, null)!);
         }
         catch (InvalidOperationException) when (connection.State == ConnectionState.Open && !cancellationToken.IsCancellationRequested)

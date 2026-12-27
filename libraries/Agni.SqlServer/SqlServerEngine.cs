@@ -82,6 +82,7 @@ public sealed partial class SqlServerEngine : SqlEngine
         try
         {
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             return Changed(rows.Value is long count ? count : -1);
         }
         finally

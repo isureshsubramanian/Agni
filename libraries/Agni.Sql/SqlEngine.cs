@@ -117,8 +117,12 @@ public abstract partial class SqlEngine
         return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 
-    protected virtual async Task<long> CountChanges(DatabaseDriver driver, DbCommand command, CancellationToken cancellationToken) =>
-        Changed(await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false));
+    protected virtual async Task<long> CountChanges(DatabaseDriver driver, DbCommand command, CancellationToken cancellationToken)
+    {
+        int count = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Changed(count);
+    }
 
     protected virtual Task<long?> LoadMany(DatabaseDriver driver, DbConnection connection, DbTransaction transaction,
         LibraryCommand command, IReadOnlyList<object?[]> rows, long most, int seconds, CancellationToken cancellationToken) =>

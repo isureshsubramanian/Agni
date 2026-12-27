@@ -57,10 +57,14 @@
 
   <Target Name="AddAgniFilesToVsix" BeforeTargets="GetVsixSourceItems">
     <ItemGroup>
-      <AgniServerFile Include="$(ServerFolder)**/*" Exclude="$(ServerFolder)**/*.pdb;$(ServerFolder)**/*.xml" />
+      <AgniBundledLibrary Include="Agni.Sql;Agni.Sqlite;Agni.Postgres;Agni.SqlServer;Agni.Redis" />
+      <AgniServerLibrary Include="@(AgniBundledLibrary->'$(ServerFolder)libraries/%(Identity).dll');@(AgniBundledLibrary->'$(ServerFolder)libraries/%(Identity).Checks.dll')" />
+      <AgniServerFile Include="$(ServerFolder)**/*" Exclude="$(ServerFolder)**/*.pdb;$(ServerFolder)**/*.xml;$(ServerFolder)libraries/**/*" />
+      <VSIXSourceItem Include="@(AgniServerLibrary)" VSIXSubPath="Server/libraries/" />
       <VSIXSourceItem Include="@(AgniServerFile)" VSIXSubPath="Server/%(AgniServerFile.RecursiveDir)" />
       <VSIXSourceItem Include="$(GrammarFolder)*.json" VSIXSubPath="Grammars" />
       <VSIXSourceItem Include="$(MSBuildThisFileDirectory)obj/LICENSE.txt" />
     </ItemGroup>
+    <Error Condition="!Exists('%(AgniServerLibrary.Identity)')" Text="The Agni server build is missing %(AgniServerLibrary.Filename)%(AgniServerLibrary.Extension)." />
   </Target>
 </Project>

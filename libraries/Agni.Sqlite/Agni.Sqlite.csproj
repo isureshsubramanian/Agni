@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <IsAotCompatible>true</IsAotCompatible>
+    <Description>SQLite connections for Agni.</Description>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Agni.Sql/Agni.Sql.csproj" />

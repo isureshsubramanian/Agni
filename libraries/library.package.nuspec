@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+  <metadata>
+    <id>$id$</id>
+    <version>$version$</version>
+    <authors>$authors$</authors>
+    <license type="expression">$license$</license>
+    <description>$description$</description>
+    <repository type="git" url="$repository$" />
+    <projectUrl>$repository$</projectUrl>
+    <readme>README.md</readme>
+    <dependencies>
+      <group targetFramework="$tfm$">
+        <dependency id="$dependency$" version="[$version$]" />
+      </group>
+    </dependencies>
+  </metadata>
+  <files>
+    <file src="$dll$" target="lib/$tfm$" />
+    <file src="$pdb$" target="lib/$tfm$" />
+    <file src="$readme$" target="" />
+  </files>
+</package>

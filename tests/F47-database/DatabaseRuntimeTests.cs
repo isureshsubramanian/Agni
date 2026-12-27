@@ -306,6 +306,22 @@ internal static class DatabaseRuntimeTests
                 }
             }
 
+            provider.Change = static _ =>
+            {
+                Thread.Sleep(1_200);
+                return -1;
+            };
+            Check.Equal("TimeLimit", (await database.WithLimit(1).Change(Insert, new LibraryValues().AddInt(3), 1).ConfigureAwait(false)).FailureKind,
+                "a driver that returns without a count after the time limit");
+            provider.Read = static _ =>
+            {
+                Thread.Sleep(1_200);
+                return PretendDatabase.Rows([]);
+            };
+            Check.Equal("TimeLimit", (await database.WithLimit(1).Read(select, new(), 1).ConfigureAwait(false)).FailureKind,
+                "a driver that returns no columns after the time limit");
+            provider.Read = static _ => PretendDatabase.Rows(["id"], [1L]);
+
             provider.Change = static _ => 1;
             provider.SaveError = new InvalidOperationException("private value");
             Check.Equal("SaveFailed", (await database.Change(Insert, new LibraryValues().AddInt(1), 1).ConfigureAwait(false)).FailureKind);
