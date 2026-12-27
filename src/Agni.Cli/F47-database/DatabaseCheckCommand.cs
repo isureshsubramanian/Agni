@@ -191,7 +191,7 @@ internal static class DatabaseCheckCommand
                 return "Check the values used in the SQL command.";
             }
 
-            (DatabaseShape? shape, DatabaseFailure? failure) = await DatabaseStructure.Describe(
+            (DatabaseShape? shape, DatabaseFailure? failure) = await DatabaseStructure.DescribeGuarded(
                 connection, engine, scalar.Sent, use.Use == SqlUse.Change, scalar.Values, alreadyChecked: false, stop).ConfigureAwait(false);
             if (shape is null)
             {
@@ -221,7 +221,7 @@ internal static class DatabaseCheckCommand
                 continue;
             }
 
-            (DatabaseShape? shape, _) = await DatabaseStructure.Describe(
+            (DatabaseShape? shape, _) = await DatabaseStructure.DescribeGuarded(
                 connection, engine, scalar.Sent, old.Use == SqlUse.Change, scalar.Values, alreadyChecked: false, stop).ConfigureAwait(false);
             if (shape is not null)
             {

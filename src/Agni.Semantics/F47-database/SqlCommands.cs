@@ -40,6 +40,8 @@ public static partial class SqlCommands
 
     private static readonly HashSet<string> ChangeVerbs = new(StringComparer.OrdinalIgnoreCase) { "insert", "update", "delete" };
 
+    private const string ChangeLogTable = "agni_changes";
+
     public static (SqlCommandText? Command, SqlProblem? Problem) Check(string written, SqlUse use, DatabaseEngine engine, IReadOnlyDictionary<int, bool>? listsOfNumbers = null)
     {
         ArgumentNullException.ThrowIfNull(written);
@@ -129,6 +131,11 @@ public static partial class SqlCommands
         }
 
         verb = tokens[main].Text.ToLowerInvariant();
+        if (ChangeVerbs.Contains(verb) && ReservedTarget(tokens, main, verb) is >= 0 and int reserved)
+        {
+            return At(tokens[reserved], $"'{ChangeLogTable}' is Agni's change log; a program cannot write to it directly. Read it if you need to, and let Agni record changes.");
+        }
+
         bool sawWhere = false;
         bool sawSelect = verb == "select";
         bool sawValues = false;
@@ -273,6 +280,38 @@ public static partial class SqlCommands
             || (IsSymbol(left, ".") && right.Kind == TokenKind.Number));
 
     private const string OperatorCharacters = "<>=!|:&#~^*%/+-";
+
+    private static int ReservedTarget(List<Token> tokens, int main, string verb)
+    {
+        int at = main + 1;
+        if (verb == "insert" && at < tokens.Count && IsWord(tokens[at], "into"))
+        {
+            at++;
+        }
+        else if (verb == "delete" && at < tokens.Count && IsWord(tokens[at], "from"))
+        {
+            at++;
+        }
+
+        if (at >= tokens.Count || !IsIdentifier(tokens[at]))
+        {
+            return -1;
+        }
+
+        int nameAt = at;
+        while (at + 2 < tokens.Count && IsSymbol(tokens[at + 1], ".") && IsIdentifier(tokens[at + 2]))
+        {
+            at += 2;
+            nameAt = at;
+        }
+
+        return Unquote(tokens[nameAt].Text).Equals(ChangeLogTable, StringComparison.OrdinalIgnoreCase) ? nameAt : -1;
+    }
+
+    private static string Unquote(string text) =>
+        text.Length >= 2 && ((text[0] == '"' && text[^1] == '"') || (text[0] == '`' && text[^1] == '`') || (text[0] == '[' && text[^1] == ']'))
+            ? text[1..^1]
+            : text;
 
     private static bool IsChange(Token token) => token.Kind == TokenKind.Word && ChangeVerbs.Contains(token.Text);
 

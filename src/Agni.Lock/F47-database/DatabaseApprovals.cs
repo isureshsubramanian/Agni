@@ -42,9 +42,10 @@ public static class DatabaseApprovals
         {
             (SourceFile source, SheetDatabaseCommand first) = same.First();
             string functions = string.Join(", ", same.SelectMany(static item => item.Command.Functions).Distinct(StringComparer.Ordinal));
+            string caution = DatabaseSheet.Caution(first.Written) is { } note ? " " + note : string.Empty;
             diagnostics.Add(new Diagnostic(DiagnosticCodes.DatabaseCommandNotApproved.Code, Severity.Error,
                 $"This database command is new or changed, and no person has approved it. It {DatabaseSheet.Does(first.Use)} and is used by {functions}. "
-                + $"Ask a person to read it and then run {approvalCommand(source.Path)}. The command: {DatabaseSheet.Shown(first.Written)}",
+                + $"Ask a person to read it and then run {approvalCommand(source.Path)}. The command: {DatabaseSheet.Shown(first.Written)}{caution}",
                 new SourceLocation(source, first.Span)));
         }
 

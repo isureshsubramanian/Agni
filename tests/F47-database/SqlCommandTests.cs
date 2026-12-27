@@ -88,6 +88,18 @@ internal static partial class SqlCommandTests
             (SqlUse.Change, "delete from item where 1 = 1", null),
             (SqlUse.Change, "update item set a = 1 where id = 1", null),
             (SqlUse.Change, "delete from item output deleted.id into victim where id = 1", "into"),
+            (SqlUse.Change, "insert into agni_changes (at_ms, command, rows_changed, changed_by) values ($1, $2, $3, $4)", "agni_changes"),
+            (SqlUse.Change, "INSERT INTO AGNI_CHANGES (at_ms) values ($1)", "AGNI_CHANGES"),
+            (SqlUse.Change, "update agni_changes set changed_by = $1 where 1 = 1", "agni_changes"),
+            (SqlUse.Change, "delete from agni_changes where 1 = 1", "agni_changes"),
+            (SqlUse.Change, "insert into agni_changes (at_ms) select at_ms from item", "agni_changes"),
+            (SqlUse.Change, "with x as (select 1 as at_ms) delete from agni_changes where at_ms in (select at_ms from x)", "agni_changes"),
+            (SqlUse.Change, "insert into main.agni_changes (at_ms) values ($1)", "agni_changes"),
+            (SqlUse.Change, "insert into agni_changes_backup (at_ms) values ($1)", null),
+            (SqlUse.Change, "insert into my_agni_changes (at_ms) values ($1)", null),
+            (SqlUse.Change, "update item set note = 'delete from agni_changes' where id = $1", null),
+            (SqlUse.Read, "select command, changed_by from agni_changes order by at_ms", null),
+            (SqlUse.Read, "select command from agni_changes where changed_by = $1", null),
         ];
 
         foreach (DatabaseEngine engine in Engines)
@@ -129,6 +141,10 @@ internal static partial class SqlCommandTests
             (DatabaseEngine.Postgres, SqlUse.Read, "select id from item for key share SKIP /\u002A x \u002A/ LOCKED", "SKIP"),
             (DatabaseEngine.Postgres, SqlUse.Read, "select id, skip from item where name = 'skip locked'", null),
             (DatabaseEngine.SqlServer, SqlUse.Read, "select id, skip from item where name = 'skip locked'", null),
+            (DatabaseEngine.Sqlite, SqlUse.Change, "insert into [agni_changes] (at_ms) values ($1)", "[agni_changes]"),
+            (DatabaseEngine.SqlServer, SqlUse.Change, "insert into [agni_changes] (at_ms) values ($1)", "[agni_changes]"),
+            (DatabaseEngine.Sqlite, SqlUse.Change, "insert into \"agni_changes\" (at_ms) values ($1)", "\"agni_changes\""),
+            (DatabaseEngine.Postgres, SqlUse.Change, "insert into public.agni_changes (at_ms) values ($1)", "agni_changes"),
         ];
 
         foreach ((DatabaseEngine engine, SqlUse use, string sql, string? token) in dialectRows)

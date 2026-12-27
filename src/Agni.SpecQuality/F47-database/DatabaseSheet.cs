@@ -31,6 +31,43 @@ public static class DatabaseSheet
                 [.. same.Select(use => OwnerOf(owners, use.Span)).Distinct(StringComparer.Ordinal)], same.First().Span))];
     }
 
+    private static readonly string[] QueryRunningFunctions =
+        ["query_to_xml", "query_to_xml_and_xmlschema", "ts_stat", "dblink", "dblink_exec"];
+
+    public static string? Caution(string written)
+    {
+        ArgumentNullException.ThrowIfNull(written);
+        foreach (string name in QueryRunningFunctions)
+        {
+            if (NamesFunction(written, name))
+            {
+                return $"Caution: it uses {name}, which runs its text value as a query, so the value decides what runs. Make sure only safe values reach it.";
+            }
+        }
+
+        return null;
+    }
+
+    private static bool NamesFunction(string text, string name)
+    {
+        int at = 0;
+        while ((at = text.IndexOf(name, at, StringComparison.OrdinalIgnoreCase)) >= 0)
+        {
+            int end = at + name.Length;
+            bool whole = (at == 0 || !IsIdentifierChar(text[at - 1])) && (end >= text.Length || !IsIdentifierChar(text[end]));
+            if (whole)
+            {
+                return true;
+            }
+
+            at = end;
+        }
+
+        return false;
+    }
+
+    private static bool IsIdentifierChar(char c) => char.IsLetterOrDigit(c) || c is '_' or '$';
+
     public static string Does(SqlUse use) => use == SqlUse.Read ? "reads data" : "changes data";
 
     public static string Word(SqlUse use) => use == SqlUse.Read ? "read" : "change";
@@ -87,6 +124,10 @@ public static class DatabaseSheet
         {
             text.Append("   ").Append(Shown(command.Written)).Append('\n');
             text.Append("     This command ").Append(Does(command.Use)).Append(", ").Append(command.UsedBy).Append(".\n");
+            if (Caution(command.Written) is { } caution)
+            {
+                text.Append("     ").Append(caution).Append('\n');
+            }
         }
     }
 
