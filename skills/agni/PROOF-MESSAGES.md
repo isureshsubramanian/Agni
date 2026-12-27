@@ -457,14 +457,21 @@ Result: 1 tested, 1 broken, 1 too slow, 1 not tested, 4 total in 0.4 s (seed 1, 
 | `neither version could be compared to completion on a generated input` | twins: bound the inputs |
 | `the comparison needs answers and mut outputs that support equality. Sequence collection is limited to the outer return` | twins: give back comparable values |
 
-A twin that is Broken shows `fast.f and simple.f give different answers`, in `agni verify` and
-`agni test --generated`. When the first difference is between two decimals, they follow, the
-refining function's first: `...: 1.5 and 2.0`. For twins any NaN matches any NaN, and `0.0` does
-not match `-0.0`: `...: -0.0 and 0.0 (the sign of zero counts)`. Ordinary `==` is unchanged, so a
-test that `--save` writes for such a twin compares the answers as text:
-`assert "{fast_answer}" == "{simple_answer}"`. When the simple function has a loop, an open twin
-says `the simple function has a loop; a lemma about its result or --bounded may help`, and for
-answers that hold decimals only `--bounded may help`, because a lemma proves ordinary `==`.
+When both twins finish with unequal answers, `agni verify` and `agni test --generated` can report
+`fast.f and simple.f give different answers`. Generated tests show the input with the first unequal
+map value, missing key or missing set member they find. Iteration and display expose insertion order.
+Like `==`, the generated comparison ignores it.
+
+When the first difference is between two decimals, the report shows the refining function's value
+first, as in `...: 1.5 and 2.0`. Any NaN matches any NaN in a twin comparison, and opposite signs
+of zero give `...: -0.0 and 0.0 (the sign of zero counts)`. For decimal answers without maps or sets,
+`--save` compares the answers as text with `assert "{fast_answer}" == "{simple_answer}"`.
+When an answer or final `mut` value can hold both a Float and a map or set, generated testing
+reports the failure and explains why it cannot save an assertion with the same comparison rules.
+
+When the simple function has a loop, an open twin says `the simple function has a loop; a lemma
+about its result or --bounded may help`. For answers that hold decimals the message suggests
+`--bounded`, because a lemma proves ordinary `==`.
 
 ## Libraries and the proof cache
 
