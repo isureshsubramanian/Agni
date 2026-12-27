@@ -38,7 +38,7 @@ internal sealed partial class TokenScanner
             Report(
                 DiagnosticCodes.TextNotClosed,
                 TextSpan.FromBounds(quote, _pos),
-                "This database command has no closing double quote before the end of the line.",
+                "This checked text has no closing double quote before the end of the line.",
                 Fix("Add the closing double quote", new TextSpan(_pos, 0), "\"", machineSafe: true));
         }
     }

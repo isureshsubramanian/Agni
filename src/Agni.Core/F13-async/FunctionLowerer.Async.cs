@@ -17,9 +17,9 @@ internal sealed partial class FunctionLowerer
             return LowerHandleCall(expression, Unwrap(operand), database, into);
         }
 
-        if (Unwrap(operand) is { Kind: SyntaxKind.LibraryBlockExpression } transaction)
+        if (Unwrap(operand) is { Kind: SyntaxKind.LibraryBlockExpression } block)
         {
-            return LowerBlockOf(transaction, into);
+            return LowerBlockOf(block, into);
         }
 
         CoreExpression call = Compute(operand, into);

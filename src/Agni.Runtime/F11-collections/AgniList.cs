@@ -49,9 +49,9 @@ public sealed class AgniList<T> : ISharedValue, TextBoundary.ICollection
 
     public bool IsShared => _shared;
 
-    public AgniList<T> Add(T item) => Add(item, default);
+    public AgniList<T> Add(T item) => AddAt(item, default);
 
-    public AgniList<T> Add(T item, SourceLocation location)
+    public AgniList<T> AddAt(T item, SourceLocation location)
     {
         Append(item, location);
         return this;

@@ -56,6 +56,8 @@ public abstract partial class SqlEngine
 
     protected virtual bool QueueWriters => false;
 
+    protected virtual int ReserveSeconds => 0;
+
     protected virtual bool AllowsNonFinite => false;
 
     protected virtual string? GuardRead => null;
@@ -145,6 +147,8 @@ public abstract partial class SqlEngine
         Offload ? Task.Run(() => work(cancellationToken), CancellationToken.None) : work(cancellationToken);
 
     internal bool UsesWriterQueue => QueueWriters;
+
+    internal int DriverSeconds(int seconds) => seconds + ReserveSeconds;
 
     internal bool AcceptsNonFinite => AllowsNonFinite;
 

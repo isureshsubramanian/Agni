@@ -32,7 +32,7 @@ internal static class DatabaseProofKit
     public static CoreProgram WithDatabaseParameter(CoreProgram program, string function) => program with
     {
         Functions = [.. program.Functions.Select(f => string.Equals(f.Name, function, StringComparison.Ordinal)
-            ? f with { Parameters = [.. f.Parameters.Select(static (p, i) => i == 0 ? p with { Type = CoreType.Database } : p)] }
+            ? f with { Parameters = [.. f.Parameters.Select(static (p, i) => i == 0 ? p with { Type = CoreType.Handle("Database") } : p)] }
             : f)],
     };
 
@@ -83,9 +83,9 @@ internal static class DatabaseProofKit
         private CoreExpression Stored(CoreCall call, List<CoreStatement> into)
         {
             TextSpan at = call.Span;
-            CoreExpression database = Part(CoreHandlePart.Opened, CoreType.Database, at,
+            CoreExpression database = Part(CoreHandlePart.Opened, CoreType.Handle("Database"), at,
                 new CoreHandleCall(CoreHandleAction.Open, null, null, null, null, CoreType.LibraryOpening, at));
-            CoreExpression limited = Part(CoreHandlePart.Choose, CoreType.Database, at, Part(CoreHandlePart.Choose, CoreType.Database, at, database, Given(new CoreConstant(CoreType.Text, "u", at))), Given(Number(5, at)));
+            CoreExpression limited = Part(CoreHandlePart.Choose, CoreType.Handle("Database"), at, Part(CoreHandlePart.Choose, CoreType.Handle("Database"), at, database, Given(new CoreConstant(CoreType.Text, "u", at))), Given(Number(5, at)));
             CoreExpression Given(CoreExpression value) => Part(CoreHandlePart.AddValue, CoreType.LibraryValues, at, Part(CoreHandlePart.NewValues, CoreType.LibraryValues, at), value);
             CoreExpression Answer(CoreExpression? most = null, bool rows = true) =>
                 new CoreHandleCall(CoreHandleAction.Ask, null, limited, Part(CoreHandlePart.NewValues, CoreType.LibraryValues, at), most, CoreType.LibraryAnswer, at) { GivesRows = rows };

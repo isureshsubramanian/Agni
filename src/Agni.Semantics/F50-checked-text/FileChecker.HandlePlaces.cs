@@ -6,26 +6,6 @@ namespace Agni.Semantics;
 
 internal sealed partial class FileChecker
 {
-    private bool ReportOldDatabaseTypeMade(SyntaxToken token, SyntaxNode[] arguments)
-    {
-        if (token.Kind != TokenKind.TypeName || !IsDatabaseTypeName(TextOf(token)))
-        {
-            return false;
-        }
-
-        if (HandleLibrary.LegacyDatabase is { } library)
-        {
-            ReportHandleTypeMade(token, arguments, library);
-        }
-        else
-        {
-            CheckArgumentsQuietly(arguments);
-            ReportLibraryMissing(token.Span);
-        }
-
-        return true;
-    }
-
     private AgniType ReportHandleTypeMade(SyntaxToken token, SyntaxNode[] arguments, HandleLibrary library)
     {
         CheckArgumentsQuietly(arguments);
@@ -37,6 +17,23 @@ internal sealed partial class FileChecker
                 ? $"{Capitalised(WithArticle(library.Handle))} is not made by hand. Open it with 'await {OpenNameOf(library)}()'."
                 : $"{Capitalised(WithArticle(library.Error))} is made only by Agni, when {An(declared.Subject)} function fails. For a failure of your own, declare a record or a choice.");
         return AgniType.Error;
+    }
+
+    private bool ReportHandleErrorChanged(SyntaxNode place)
+    {
+        for (SyntaxNode at = TreeReader.Unwrap(place); at.Kind == SyntaxKind.FieldAccessExpression && TreeReader.FirstExpression(at) is { } target; at = TreeReader.Unwrap(target))
+        {
+            if (TypeOfRecorded(target) is { IsHandleError: true, Library: { } library } error)
+            {
+                Report(
+                    DiagnosticCodes.DatabaseUsedAsValue,
+                    place.Span,
+                    $"{Capitalised(WithArticle(error))} is made only by Agni, when {An(library.Declaration.Subject)} function fails, so its fields cannot be changed. For a failure of your own, declare a record or a choice.");
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private bool ReportHandlePrinting(SyntaxNode value, AgniType type)
@@ -175,6 +172,8 @@ internal sealed partial class FileChecker
                 node.Span,
                 insideForeign
                     ? $"{Capitalised(WithArticle(handle))} cannot be given to .NET code. Use it only with Agni's own {SubjectOf(handle)} functions."
+                    : IsSequenceParameter(outer)
+                    ? $"A sequence keeps its parameters until it is read, so it cannot take {WithArticle(handle)}. Read first, and give the sequence what was read."
                     : $"{Capitalised(WithArticle(handle))} can only be a parameter, a local value or the success part of a Result, as in '{ResultTextOf(handle)}'. Give it to the functions that need it as a parameter.");
         }
 
@@ -191,9 +190,20 @@ internal sealed partial class FileChecker
         ? $"Result<{TypeNameOf(library, library.Declaration.HandleName)}, {TypeNameOf(library, library.Declaration.ErrorName)}>"
         : $"Result<{handle}, Text>";
 
+    private bool IsSequenceParameter(List<SyntaxNode> outer) =>
+        outer.Any(static node => node.Kind == SyntaxKind.Parameter)
+        && outer.LastOrDefault(static node => node.ChildNode(SyntaxKind.ReturnType) is not null)?.ChildNode(SyntaxKind.ReturnType) is { } arrow
+        && arrow.DescendantNodesAndSelf().Any(node => node.Kind == SyntaxKind.TypeReference
+            && TreeReader.NameToken(node) is { IsMissing: false } name && TextOf(name) == "Seq");
+
     private bool IsHandlePlace(SyntaxNode reference, List<SyntaxNode> outer)
     {
         if (TreeReader.Has(reference, TokenKind.Question) || outer.Count == 0)
+        {
+            return false;
+        }
+
+        if (IsSequenceParameter(outer))
         {
             return false;
         }

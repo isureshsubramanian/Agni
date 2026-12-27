@@ -58,8 +58,6 @@ public sealed record CoreHandleCall(CoreHandleAction Action, CheckedCommand? Com
 
     public bool UsesOpeningSettings { get; init; }
 
-    public IReadOnlyList<string> OpeningSettingNames { get; init; } = [];
-
     public bool GivesRows { get; init; }
 
     public IReadOnlyList<CoreExpression> Parts => [.. new[] { Database, Values, Most }.OfType<CoreExpression>()];

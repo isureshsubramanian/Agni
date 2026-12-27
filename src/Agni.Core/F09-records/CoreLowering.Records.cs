@@ -217,7 +217,7 @@ public static partial class CoreLowering
             return ForeignErrorText(made, value, at);
         }
 
-        if (type.Origin == CoreDataOrigin.DatabaseError)
+        if (type.Origin == CoreDataOrigin.LibraryError)
         {
             return new CoreGetField(value, made.Name, CoreBuiltInData.LibraryErrorMessage, CoreType.Text, at);
         }

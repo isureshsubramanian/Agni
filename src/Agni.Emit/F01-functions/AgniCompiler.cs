@@ -410,7 +410,6 @@ public static class AgniCompiler
     internal static async Task<IReadOnlyList<string>> CopyHandleLibrariesAsync(CoreProgram program, PackageLibrarySet libraries, string folder, CancellationToken cancellationToken)
     {
         string[] files = [.. program.HandleLibraries
-            .Where(static name => name != HandleLibrary.DatabasePackage)
             .Union(CombinedDatabaseLibraries(DirectDatabaseLibraries(program), libraries), StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .Select(static name => name + ".dll")];
@@ -432,28 +431,14 @@ public static class AgniCompiler
     private static string[] DirectDatabaseLibraries(CoreProgram program)
     {
         HashSet<string> used = new(program.HandleLibraries.Intersect(HandleLibrary.DatabaseLibraries, StringComparer.Ordinal), StringComparer.Ordinal);
-        bool legacy = program.HandleLibraries.Contains(HandleLibrary.DatabasePackage, StringComparer.Ordinal);
-        if (used.Count == 0 && !legacy)
+        if (used.Count == 0)
         {
             return [];
         }
 
         used.Add(HandleLibrary.SqlPackage);
-        if (legacy && program.Database?.Values.GetValueOrDefault("kind") is { } kind)
-        {
-            used.Add(DatabaseProvider(kind));
-        }
-
         return [.. used.Order(StringComparer.Ordinal)];
     }
-
-    internal static string DatabaseProvider(string kind) => kind switch
-    {
-        "sqlite" => "Agni.Sqlite",
-        "postgresql" => "Agni.Postgres",
-        "sqlserver" => "Agni.SqlServer",
-        _ => throw new ArgumentOutOfRangeException(nameof(kind)),
-    };
 
     private static CompileResult Refused(IReadOnlyList<Diagnostic> diagnostics, IReadOnlyList<string>? problems = null) =>
         new(diagnostics, problems ?? [], files: null, runtimeLibraryPath: null);

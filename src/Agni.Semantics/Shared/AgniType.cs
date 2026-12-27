@@ -69,8 +69,6 @@ public sealed class AgniType
 
     public static AgniType Byte { get; } = new(TypeKind.Byte, "Byte");
 
-    public static AgniType Database { get; } = new(TypeKind.Handle, DatabaseTypes.DatabaseName);
-
     public DataTypeSymbol? Data { get; private set; }
 
     public InterfaceSymbol? Interface { get; private set; }
@@ -145,7 +143,7 @@ public sealed class AgniType
             Parameters = arguments,
         };
 
-    public HandleLibrary? Library { get; private init; }
+    public HandleLibrary? Library { get; internal set; }
 
     public bool IsHandleError { get; internal set; }
 

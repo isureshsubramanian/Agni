@@ -64,9 +64,9 @@ public sealed class AgniMap<TKey, TValue> : ISharedValue, TextBoundary.ICollecti
 
     public bool IsShared => _shared;
 
-    public AgniMap<TKey, TValue> Add(TKey key, TValue value) => Add(key, value, default);
+    public AgniMap<TKey, TValue> Add(TKey key, TValue value) => AddAt(key, value, default);
 
-    public AgniMap<TKey, TValue> Add(TKey key, TValue value, SourceLocation location)
+    public AgniMap<TKey, TValue> AddAt(TKey key, TValue value, SourceLocation location)
     {
         Put(key, value, location);
         return this;

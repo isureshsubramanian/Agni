@@ -225,7 +225,7 @@ async fn main() {
 
 ## Database access
 
-Use `Agni.Sql` for `sql.Database`, checked `sql"..."` commands and `sql.transaction`. Import a database-specific package in the file that opens the connection.
+Use `Agni.Sql` for `sql.Database`, checked `sql"..."` commands and `sql.transaction`. Import a database-specific package in the file that opens the connection. Older programs can use the [migration fix](DATABASE.md#moving-from-the-old-form).
 The [database guide](DATABASE.md#set-up-a-project) lists the packages and explains how a person approves commands.
 
 ## JSON

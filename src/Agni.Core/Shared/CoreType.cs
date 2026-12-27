@@ -73,15 +73,13 @@ public sealed record CoreType
 
     public static CoreType Captures { get; } = new(CoreTypeKind.Captures, "$captures");
 
-    public static CoreType Database { get; } = new(CoreTypeKind.Handle, "Database");
-
     public static CoreType Handle(string name) => new(CoreTypeKind.Handle, name);
 
-    public static CoreType LibraryOpening { get; } = new(CoreTypeKind.LibraryOpening, "$database opening");
+    public static CoreType LibraryOpening { get; } = new(CoreTypeKind.LibraryOpening, "$library opening");
 
-    public static CoreType LibraryAnswer { get; } = new(CoreTypeKind.LibraryAnswer, "$database answer");
+    public static CoreType LibraryAnswer { get; } = new(CoreTypeKind.LibraryAnswer, "$library answer");
 
-    public static CoreType LibraryValues { get; } = new(CoreTypeKind.LibraryValues, "$database values");
+    public static CoreType LibraryValues { get; } = new(CoreTypeKind.LibraryValues, "$library values");
 
     public static CoreType JsonInput { get; } = new(CoreTypeKind.JsonInput, "$json input");
 

@@ -71,9 +71,7 @@ public static partial class CoreLowering
     {
         IEnumerable<string> libraries = HandleLibrary.UsedBy(file.Tree)
             .Concat(file.HandleCalls.Values.Select(static call => call.RuntimePackage))
-            .Concat(file.HandleCalls.Values.Where(static call => call.IsOpening && !call.Library.IsLegacy).Select(static call => call.Library.Package));
-        bool legacyBlock = file.Tree.Root.DescendantNodesAndSelf().Any(node =>
-            node.Kind == SyntaxKind.LibraryBlockExpression && ReferenceEquals(file.TypeOf(new LibraryBlockSyntax(node).Database), AgniType.Database));
-        return [.. (legacyBlock ? libraries.Append(HandleLibrary.DatabasePackage) : libraries).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+            .Concat(file.HandleCalls.Values.Select(static call => call.Library.Package));
+        return [.. libraries.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
 }

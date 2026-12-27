@@ -171,7 +171,7 @@ internal static class DataTypes
                 data.Add(made.Name, [.. made.Fields.Select(f => new NamedParameter(f.Name, FieldType(CodeGenerator.ClrTypeOf(f.Type))))]);
             }
 
-            data.IsLibraryError = type.Origin == CoreDataOrigin.DatabaseError;
+            data.IsLibraryError = type.Origin == CoreDataOrigin.LibraryError;
             defined.Add(name, data);
         }
 

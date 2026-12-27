@@ -11,27 +11,18 @@ internal sealed partial class FileChecker
     private HandleLibrary[] HandleLibraries => _handleLibraries ??=
         [.. PackageUses.CollectWritten(_tree).Select(static use => use.Name).OfType<string>().Distinct(StringComparer.Ordinal).Select(HandleLibrary.Find).OfType<HandleLibrary>()];
 
-    private IEnumerable<HandleLibrary> UsableHandleLibraries =>
-        HandleLibraries.Append(HandleLibrary.LegacyDatabase).OfType<HandleLibrary>().Distinct();
-
-    private static bool IsDatabaseTypeName(string name) => name is DatabaseTypes.DatabaseName or DatabaseTypes.ErrorName;
-
     private static string An(string noun) => ("aeiou".Contains(noun[0], StringComparison.OrdinalIgnoreCase) ? "an " : "a ") + noun;
 
     private static string ExampleOf(HandleFunction function) => function.Example ?? function.Name + "(...)";
 
     private string OpenNameOf(HandleLibrary library) =>
-        library.IsLegacy ? DatabaseTypes.OpenName
-        : library.Open is not null ? $"{library.Declaration.ModuleName}.{library.Declaration.OpenName}"
+        library.Open is not null ? $"{library.Declaration.ModuleName}.{library.Declaration.OpenName}"
         : SettingsOf(library) is { } settings && OpeningLibrary.ForSettings(library, settings) is { } opening
             ? $"{opening.Declaration.ModuleName}.{opening.Declaration.OpenName}" : "the configured provider's open function";
 
-    private static string TypeNameOf(HandleLibrary library, string name) => library.IsLegacy ? name : $"{library.Declaration.ModuleName}.{name}";
+    private static string TypeNameOf(HandleLibrary library, string name) => $"{library.Declaration.ModuleName}.{name}";
 
     private static string SubjectOf(AgniType handle) => HandleLibrary.Of(handle)?.Declaration.Subject ?? "library";
-
-    private void ReportLibraryMissing(TextSpan at) =>
-        Report(DiagnosticCodes.UnknownName, at, $"The library {HandleLibrary.DatabasePackage} is not beside the compiler, so nothing of it can be used or checked. Install Agni again.");
 
     private readonly HashSet<string> _reportedLibraryModules = new(StringComparer.Ordinal);
 
@@ -114,7 +105,7 @@ internal sealed partial class FileChecker
         SyntaxToken[] tokens = [.. node.ChildTokens()];
         return tokens is [var module, { Kind: TokenKind.Dot }, { IsMissing: false } name, ..]
             ? HandleLibraryNamed(module) is { } library && TextOf(name) == library.Declaration.HandleName ? library.Handle : null
-            : TreeReader.NameToken(node) is { IsMissing: false } plain && TextOf(plain) == DatabaseTypes.DatabaseName ? AgniType.Database : null;
+            : null;
     }
 
     private AgniType? CheckLibraryCall(SyntaxNode call, SyntaxNode callee, SyntaxNode receiver, SyntaxToken nameToken, SyntaxNode[] arguments)
@@ -122,6 +113,13 @@ internal sealed partial class FileChecker
         if (receiver.Kind != SyntaxKind.NameExpression || !AvailableModule(receiver.FirstToken))
         {
             return null;
+        }
+
+        if (TextOf(receiver) == "database" && TextOf(nameToken) == "open")
+        {
+            CheckArgumentsQuietly(arguments);
+            NoteOldOpening(callee.Span);
+            return AgniType.Error;
         }
 
         if (OpeningLibrary.Named(TextOf(receiver)) is { } opening)
@@ -189,22 +187,15 @@ internal sealed partial class FileChecker
                 && settings.Values.GetValueOrDefault(required.Name) is { } configured && configured != required.Value)
             {
                 Report(DiagnosticCodes.ProjectDatabaseKindInvalid, call.Span,
-                    $"'{opening.Declaration.ModuleName}.{opening.Declaration.OpenName}()' requires {required.Name} = \"{required.Value}\", but agni.toml sets {required.Name} = \"{configured}\".");
+                    $"'{opening.Declaration.ModuleName}.{opening.Declaration.OpenName}()' requires {required.Name} = \"{required.Value}\", which differs from the project setting.");
             }
 
             _handleCalls[call] = new HandleCall(owner, null, null, []) { OpeningPackage = opening.Package, OpeningSetting = required };
         }
-        else if (ReferenceEquals(function, DatabaseFunctions.Open) && HandleLibrary.LegacyDatabase is null)
-        {
-            ReportLibraryMissing(call.Span);
-        }
         else if (HandleLibrary.Owner(function) is { } library && ReferenceEquals(library.Open, function))
         {
             HasSection(library, call.Span);
-            _handleCalls[call] = new HandleCall(library, null, null, [])
-            {
-                OpeningPackage = library.IsLegacy ? HandleLibrary.DatabasePackage : library.Package,
-            };
+            _handleCalls[call] = new HandleCall(library, null, null, []);
         }
     }
 
@@ -223,17 +214,7 @@ internal sealed partial class FileChecker
 
     private HandleLibrary? BlockLibrary(LibraryBlockSyntax block)
     {
-        if (block.Module is not { } module)
-        {
-            if (HandleLibrary.LegacyDatabase is not { } old)
-            {
-                ReportLibraryMissing(block.Keyword.Span);
-                return null;
-            }
-
-            return old;
-        }
-
+        SyntaxToken module = block.Module;
         if (HandleLibraryNamed(module) is not { } library)
         {
             if (KnownHandleModule(module) is { } missing && TextOf(block.Keyword) == missing.Declaration.BlockName)

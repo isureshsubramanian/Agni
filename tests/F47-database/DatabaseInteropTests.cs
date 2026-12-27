@@ -117,7 +117,7 @@ internal static class DatabaseInteropTests
         Check.Equal(1, diagnostics.Length, DiagnosticText.Format(diagnostics));
         Check.Equal(code.Code, diagnostics[0].Code, diagnostics[0].Message);
         Check.Equal(Severity.Error, diagnostics[0].Severity);
-        Check.Equal("Use open_database() and db to access the database.", diagnostics[0].Message);
+        Check.Equal("Use Agni.Sql and an Agni database provider to access the database.", diagnostics[0].Message);
     }
 }
 

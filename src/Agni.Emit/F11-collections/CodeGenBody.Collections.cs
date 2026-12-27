@@ -149,8 +149,8 @@ internal sealed partial class CodeGenBody
                 _method.LoadInt(isMap ? primitive.Arguments.Count / 2 : primitive.Arguments.Count);
                 _method.NewObject(runtime.Method(owner, ".ctor", ClrType.AgniInt));
                 MethodTarget add = isMap
-                    ? runtime.Method(owner, "Add", key, item, _context.Library.SourceLocation)
-                    : runtime.Method(owner, "Add", item, _context.Library.SourceLocation);
+                    ? runtime.Method(owner, "AddAt", key, item, _context.Library.SourceLocation)
+                    : runtime.Method(owner, "AddAt", item, _context.Library.SourceLocation);
                 int step = isMap ? 2 : 1;
                 for (int i = 0; i < primitive.Arguments.Count; i += step)
                 {

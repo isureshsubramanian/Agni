@@ -119,7 +119,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
                 if (IsLibraryError(type, program))
                 {
-                    return "a DbError comes only from a database, so it is not generated";
+                    return "a library error comes only from its library, so it is not generated";
                 }
 
                 if (data.Origin == CoreDataOrigin.Json)
@@ -144,15 +144,14 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
                 return data.Cases.Where(c => withErrors || !JsonNeeds.Of(program).NeedsError(c)).SelectMany(c => c.Fields).Select(f => Unsupported(f.Type, program, seen, withErrors)).FirstOrDefault(r => r is not null);
             case CoreTypeKind.Handle:
-                return "a Database comes only from open_database(), so it is not generated";
+                return "a library handle comes only from its library, so it is not generated";
             default:
                 return "the type " + type.Name + " is not generated yet";
         }
     }
 
     internal static bool IsLibraryError(CoreType type, CoreProgram program) =>
-        type.IsData && string.Equals(type.Name, Semantics.DatabaseTypes.ErrorName, StringComparison.Ordinal)
-        && program.FindDataType(type.Name) is { Span.Length: 0 };
+        type.IsData && program.FindDataType(type.Name) is { Origin: CoreDataOrigin.LibraryError };
 
     private static IEnumerable<CoreType> Choices(CoreType type, CoreProgram program, HashSet<string> seen, bool withErrors) =>
         InputShapes.ConcreteTypes(type, program).Where(candidate =>

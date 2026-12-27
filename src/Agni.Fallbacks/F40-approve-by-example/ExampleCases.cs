@@ -307,7 +307,7 @@ public static class ExampleCases
     private static string? ResultUnsupported(CoreType type, CoreProgram program) =>
         type.IsData && program.FindDataType(type.Name) is { Origin: CoreDataOrigin.ForeignError }
             ? "a ForeignError comes only from .NET, so it is not shown in examples"
-            : ValueMaker.IsLibraryError(type, program) ? "a DbError comes only from a database, so it is not shown in examples"
+            : ValueMaker.IsLibraryError(type, program) ? "a library error comes only from its library, so it is not shown in examples"
             : null;
 
     internal static async Task<bool> MeetsAsync(CoreProgram program, (CoreFunction Helper, bool Inherited)[] requires, object[] values, CoreRunLimits limits, WrongVersionRun? run, CancellationToken cancellationToken)

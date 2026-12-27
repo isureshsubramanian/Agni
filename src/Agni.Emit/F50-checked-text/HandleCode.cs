@@ -35,18 +35,15 @@ internal sealed partial class CodeGenBody
         switch (call.Action)
         {
             case CoreHandleAction.Open:
-                if (call.Package is null || call.UsesOpeningSettings)
+                _method.LoadText(call.Package ?? throw new InvalidOperationException("The library opening has no package."));
+                if (call.UsesOpeningSettings)
                 {
                     Agni.Semantics.LibrarySettings settings = _context.Program.Database
                         ?? throw new InvalidOperationException("The program opens a library, but it carries no settings for it.");
-                    _method.LoadText(call.Package is null or Agni.Semantics.HandleLibrary.DatabasePackage
-                        ? AgniCompiler.DatabaseProvider(settings.Values["kind"])
-                        : call.Package);
-                    LoadTexts([.. call.OpeningSettingNames.Select(key => settings.Values[key]), settings.Saved ?? string.Empty]);
+                    LoadTexts([settings.Saved ?? string.Empty]);
                 }
                 else
                 {
-                    _method.LoadText(call.Package);
                     LoadTexts([]);
                 }
 

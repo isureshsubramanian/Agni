@@ -66,14 +66,13 @@ internal static class SdkBuildTests
 
     private static async Task PublishDatabaseAsync(CancellationToken cancellationToken)
     {
-        foreach (string? opening in new[] { null, "open_database()", "sqlite.open()" })
+        foreach (string? opening in new[] { null, "sqlite.open()" })
         {
             using var kit = new SdkFixture();
             bool database = opening is not null;
             string source = opening switch
             {
                 null => "fn main() { print(\"plain\") }",
-                "open_database()" => "async fn main() { let found = await open_database() }",
                 _ => "use package \"Agni.Sql\"\nuse package \"Agni.Sqlite\"\nuse package \"Agni.Postgres\"\nasync fn main() { let found = await sqlite.open() }",
             };
             source += "\n" + new string('/', 2) + " Returns one.\npub fn one() -> Int { return 1 }\n";

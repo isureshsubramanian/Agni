@@ -72,7 +72,7 @@ public sealed partial class AgniDatabase
     }
 
     private DbCommand Prepare(DbConnection connection, DbTransaction? transaction, string sent) =>
-        SqlEngine.Prepare(connection, transaction, sent, seconds);
+        SqlEngine.Prepare(connection, transaction, sent, Engine.DriverSeconds(seconds));
 
     private void AddValues(DbParameterCollection parameters, IReadOnlyList<object?> values) =>
         SqlEngine.AddValues(session.Driver, parameters, values);

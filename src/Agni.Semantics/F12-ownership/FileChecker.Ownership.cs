@@ -340,7 +340,7 @@ internal sealed partial class FileChecker
             return;
         }
 
-        if (ReportSequenceLoopChange(root, symbol) || GoesThroughKeeper(value))
+        if (ReportHandleErrorChanged(value) || ReportSequenceLoopChange(root, symbol) || GoesThroughKeeper(value))
         {
             return;
         }

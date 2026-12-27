@@ -6,6 +6,7 @@ using Agni.Sqlite;
 using Agni.Postgres;
 using Agni.SqlServer;
 using Agni.Runtime;
+using Agni.Semantics;
 using Agni.TestRunner;
 using Agni.Tests.Database;
 
@@ -95,13 +96,15 @@ internal static class DatabaseRuntimeTests
     {
         const string Source = """
             async fn connect() -> Text {
-                return match await open_database() {
+                return match await PROVIDER.open() {
                     Ok(_) => "opened"
                     Err(problem) => "{problem.kind}: {problem}"
                 }
             }
             """;
-        var program = DatabaseCallKit.Lower(Source) with { Database = DatabaseCallKit.SavedFor(new DatabaseDescription(engine, true, [])) };
+        string module = provider["Agni.".Length..].ToLowerInvariant();
+        LibrarySettings settings = DatabaseCallKit.SavedFor(new DatabaseDescription(engine, true, []));
+        var program = DatabaseCallKit.Lower($"use package \"{provider}\"\n" + Source.Replace("PROVIDER", module, StringComparison.Ordinal), settings);
         using DatabaseCallKit kit = await DatabaseCallKit.CompileAsync("driver_missing", program, cancellationToken, provider: provider).ConfigureAwait(false);
         string? previous = Environment.GetEnvironmentVariable("DATABASE_URL");
         try
@@ -153,6 +156,20 @@ internal static class DatabaseRuntimeTests
             Check.Contains("rollback to savepoint", read[^1]);
             Check.Equal(3L, (long)provider.Commands.ElementAt(1).Values[0]!);
             Check.Equal("", (await bound.Undo().ConfigureAwait(false)).FailureKind);
+
+            LibraryCommand select = new("select id", "select id", "select", null, [], ["id:Int"]);
+            foreach ((string engine, string address, int expected) in new[]
+            {
+                ("postgresql", "postgresql://agni_test:test@localhost/agni_runtime_test", 2), ("sqlserver", "sqlserver://agni_test:test@localhost/agni_runtime_test", 7),
+            })
+            {
+                await AgniDatabase.EndTest(cancellationToken).ConfigureAwait(false);
+                PretendDatabase limited = Install(engine);
+                Environment.SetEnvironmentVariable("DATABASE_TEST_URL", address);
+                AgniDatabase opened = await Open(engine, testing: true, cancellationToken).ConfigureAwait(false);
+                Check.Equal("", (await opened.WithLimit(2).Read(select, new(), 1).ConfigureAwait(false)).FailureKind);
+                Check.Equal(expected, limited.Commands.Last(static command => command.Text == "select id").Timeout, engine + ": the driver's own limit");
+            }
         }
         finally
         {

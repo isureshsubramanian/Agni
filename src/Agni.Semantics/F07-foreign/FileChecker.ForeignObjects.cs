@@ -43,7 +43,7 @@ internal sealed partial class FileChecker
 
             string name = TextOf(token);
             if (declarations.Length != 1 || AgniType.FromName(name) is not null || LaterFeatureTypes.Contains(name)
-                || name == ForeignErrorName || IsDatabaseTypeName(name) || IsJsonTypeName(name) || declaredNames.Contains(name) || _foreignObjectNames.ContainsKey(name))
+                || name == ForeignErrorName || IsJsonTypeName(name) || declaredNames.Contains(name) || _foreignObjectNames.ContainsKey(name))
             {
                 Report(DiagnosticCodes.ForeignObjectDeclarationWrong, declarations[^1].Span,
                     "A foreign block may declare one opaque type, and its name must be unused in this file.");
@@ -276,9 +276,9 @@ internal sealed partial class FileChecker
             {
                 Report(DiagnosticCodes.ForeignObjectInClosure, expression.Span, $"An inline function cannot use the sequence '{sequence.Name}' from outside it. Collect it into a list first with '.to_list()', or give it to a named function.");
             }
-            else if (captures.FirstOrDefault(c => HoldsHandle(c.Type)) is { } database)
+            else if (captures.FirstOrDefault(c => HoldsHandle(c.Type)) is { } held && HandleIn(held.Type) is { } handle)
             {
-                Report(DiagnosticCodes.DatabaseMisplaced, expression.Span, $"An inline function cannot use the database '{database.Name}' from outside it. Write a named function that takes the Database as a parameter.");
+                Report(DiagnosticCodes.DatabaseMisplaced, expression.Span, $"An inline function cannot use the {SubjectOf(handle)} '{held.Name}' from outside it. Write a named function that takes the {handle.Name} as a parameter.");
             }
 
             foreach (Symbol captured in captures)

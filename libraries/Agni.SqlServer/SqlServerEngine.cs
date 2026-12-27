@@ -59,6 +59,8 @@ public sealed partial class SqlServerEngine : SqlEngine
         return number.DeclaringType!.IsInstanceOfType(exception) ? (int)number.Invoke(exception, null)! : null;
     }
 
+    protected override int ReserveSeconds => 5;
+
     private static string Server(int number, bool opening) => number switch
     {
         -2 => "TimeLimit",

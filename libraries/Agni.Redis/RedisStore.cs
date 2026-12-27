@@ -24,6 +24,7 @@ public sealed class RedisStore : LibraryHandle, IDisposable
     private readonly TimeSpan _idleLimit;
     private readonly Lock _poolLock = new();
     private readonly Dictionary<RedisConnection.Idle, Timer> _idle = [];
+    private CancellationTokenRegistration _interrupted;
     private bool _disposed;
 
     private RedisStore(RedisAddress address, Func<CancellationToken, ValueTask<Stream>>? connect,
@@ -49,13 +50,14 @@ public sealed class RedisStore : LibraryHandle, IDisposable
         }
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, Interrupt.Token);
-        stop.Token.ThrowIfCancellationRequested();
         RedisStore? store = null;
         try
         {
+            stop.Token.ThrowIfCancellationRequested();
             store = new RedisStore(RedisAddress.Parse(address), connect, commandLimit, waitLimit, idleLimit);
             RedisConnection probe = await store.ConnectAsync(stop.Token).ConfigureAwait(false);
             store.ReturnOrClose(probe, stop.Token);
+            store._interrupted = Interrupt.Token.UnsafeRegister(static state => ((RedisStore)state!).Dispose(), store);
             return new LibraryOpening(store, null);
         }
         catch (Exception error) when (RedisProblem.IsExpected(error))
@@ -128,6 +130,7 @@ public sealed class RedisStore : LibraryHandle, IDisposable
             _idle.Clear();
         }
 
+        _interrupted.Unregister();
         _closed.Cancel();
         _closed.Dispose();
     }

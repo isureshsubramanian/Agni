@@ -42,6 +42,8 @@ internal sealed class DatabaseCallKit : IDisposable
 
         """;
 
+    public const string Programs = "use package \"Agni.Sql\"\nuse package \"Agni.Postgres\"\n\n" + Types;
+
     public static LibrarySettings Settings { get; } = SettingsFor(DatabaseEngine.Postgres);
 
     public static LibrarySettings SettingsFor(DatabaseEngine engine, bool changes = true) =>
@@ -80,9 +82,9 @@ internal sealed class DatabaseCallKit : IDisposable
 
     public Assembly Program { get; }
 
-    public static CoreProgram Lower(string source)
+    public static CoreProgram Lower(string source, LibrarySettings? settings = null)
     {
-        CheckedFile file = Checker.Check(Parser.Parse(new SourceFile("shop.agni", source.StartsWith("use package", StringComparison.Ordinal) ? source : Types + source)), null, Settings);
+        CheckedFile file = Checker.Check(Parser.Parse(new SourceFile("shop.agni", source.StartsWith("use package", StringComparison.Ordinal) ? source : Programs + source)), null, settings ?? Settings);
         Check.True(!file.HasErrors, "the program checks without errors:\n" + DiagnosticText.Format(file.AllDiagnostics));
         return CoreLowering.Lower(file);
     }
