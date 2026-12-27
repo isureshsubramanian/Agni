@@ -24,7 +24,7 @@ internal sealed partial class Walker
         ForgetAllKeepers(path);
         path.Note(Limits.Database);
         var answer = new OpaqueSym(++opaque, call.Type);
-        if (call.Action is CoreHandleAction.Read or CoreHandleAction.ChangeRead && !promise && binders.Count == 0)
+        if (call.GivesRows && !promise && binders.Count == 0)
         {
             Term count = Term.Name(names.Fresh("rows"));
             names.Limited.TryAdd(count.Text, Limits.Database);
@@ -40,7 +40,7 @@ internal sealed partial class Walker
         return answer;
     }
 
-    private Sym DatabaseValue(CoreHandleValue value, Dictionary<int, Sym>? scope, PathState path, bool promise)
+    private Sym HandleValue(CoreHandleValue value, Dictionary<int, Sym>? scope, PathState path, bool promise)
     {
         var arguments = value.Arguments.Select(a => Eval(a, scope, path, promise)).ToList();
         return value.Part == CoreHandlePart.Count && arguments is [OpaqueSym answer] && rowCounts.TryGetValue(answer.Id, out Term? count)

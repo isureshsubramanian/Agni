@@ -5,7 +5,7 @@ namespace Agni.Obligations;
 
 public sealed class HandleUse
 {
-    public const string NotRun = "it uses a database, directly or through another function, and running it could change stored data";
+    public const string NotRun = "it uses a database, or another library that keeps data, directly or through another function, and running it could change stored data";
 
     private static readonly ConditionalWeakTable<CoreProgram, HandleUse> Known = new();
 

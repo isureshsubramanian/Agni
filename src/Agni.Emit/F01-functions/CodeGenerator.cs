@@ -220,7 +220,7 @@ public static class CodeGenerator
         CoreTypeKind.Function => DelegateOf(type),
         CoreTypeKind.Started => AsyncCode.StartedOf(type),
         CoreTypeKind.Captures => ClrType.ArrayOf(ClrType.FromPrimitive(System.Reflection.Metadata.PrimitiveTypeCode.Object)),
-        CoreTypeKind.Handle => HandleCode.Database,
+        CoreTypeKind.Handle => HandleCode.Handle,
         CoreTypeKind.LibraryOpening => HandleCode.Opening,
         CoreTypeKind.LibraryAnswer => HandleCode.Answer,
         CoreTypeKind.LibraryValues => HandleCode.Values,

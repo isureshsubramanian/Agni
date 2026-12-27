@@ -7,21 +7,13 @@ public enum CoreHandleAction
 {
     Open,
 
-    Read,
-
-    Change,
-
-    ChangeRead,
-
-    ChangeMany,
+    Ask,
 
     Begin,
 
     Save,
 
     Undo,
-
-    Named,
 }
 
 public enum CoreHandlePart
@@ -50,9 +42,7 @@ public enum CoreHandlePart
 
     Value,
 
-    ForUser,
-
-    WithLimit,
+    Choose,
 
     Fail,
 }
@@ -66,8 +56,13 @@ public sealed record CoreHandleCall(CoreHandleAction Action, SqlCommandText? Com
 
     public string? Function { get; init; }
 
+    public bool GivesRows { get; init; }
+
     public IReadOnlyList<CoreExpression> Parts => [.. new[] { Database, Values, Most }.OfType<CoreExpression>()];
 }
 
 public sealed record CoreHandleValue(CoreHandlePart Part, IReadOnlyList<CoreExpression> Arguments, CoreType Type, TextSpan Span)
-    : CoreExpression(Type, Span);
+    : CoreExpression(Type, Span)
+{
+    public string? Function { get; init; }
+}

@@ -160,9 +160,31 @@ public sealed partial class AgniDatabase : LibraryHandle
 
     public override Task EndTestAsync(CancellationToken cancellationToken) => EndTest(cancellationToken);
 
-    public override AgniDatabase ForUser(string user) => new(session, binding, user, seconds);
+    public AgniDatabase ForUser(string user) => new(session, binding, user, seconds);
 
-    public override AgniDatabase WithLimit(long seconds) => new(session, binding, user, (int)Math.Clamp(seconds, 1, 3_600));
+    public AgniDatabase WithLimit(long seconds) => new(session, binding, user, (int)Math.Clamp(seconds, 1, 3_600));
+
+    public override AgniDatabase Choose(string name, LibraryValues values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        return (name, values.Row) switch
+        {
+            ("for_user", [string user]) => ForUser(user),
+            ("with_limit", [long seconds]) => WithLimit(seconds),
+            _ => throw NotOffered(name),
+        };
+    }
+
+    protected override Task<LibraryAnswer> Answer(string name, LibraryCommand command, LibraryValues values, long most) => name switch
+    {
+        "read" or "read_one" => Read(command, values, most),
+        "change" => Change(command, values, most),
+        "change_read" => ChangeRead(command, values, most),
+        "change_many" => ChangeMany(command, values, most),
+        _ => throw NotOffered(name),
+    };
+
+    private static InvalidOperationException NotOffered(string name) => new($"The database library does not offer {name}.");
 
     public override AgniDatabase Fail(string kind, string message)
     {
@@ -170,16 +192,16 @@ public sealed partial class AgniDatabase : LibraryHandle
         return this;
     }
 
-    public override Task<LibraryAnswer> Read(LibraryCommand command, LibraryValues values, long most) =>
+    public Task<LibraryAnswer> Read(LibraryCommand command, LibraryValues values, long most) =>
         Run(command, values, most, reads: true, changes: false, many: false);
 
-    public override Task<LibraryAnswer> Change(LibraryCommand command, LibraryValues values, long most) =>
+    public Task<LibraryAnswer> Change(LibraryCommand command, LibraryValues values, long most) =>
         Run(command, values, most, reads: false, changes: true, many: false);
 
-    public override Task<LibraryAnswer> ChangeRead(LibraryCommand command, LibraryValues values, long most) =>
+    public Task<LibraryAnswer> ChangeRead(LibraryCommand command, LibraryValues values, long most) =>
         Run(command, values, most, reads: true, changes: true, many: false);
 
-    public override Task<LibraryAnswer> ChangeMany(LibraryCommand command, LibraryValues rows, long most) =>
+    public Task<LibraryAnswer> ChangeMany(LibraryCommand command, LibraryValues rows, long most) =>
         Run(command, rows, most, reads: false, changes: true, many: true);
 
     private string Engine => session.Driver.Engine;

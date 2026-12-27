@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Agni.CheckedText;
 using Agni.Diagnostics;
 using Agni.Syntax;
@@ -9,8 +8,6 @@ internal sealed partial class FileChecker
 {
     private const string DatabaseWord = "sql";
 
-    private static readonly ConditionalWeakTable<DatabaseDescription, string> SavedTexts = [];
-
     private string WordOf(SyntaxNode text) => TextOf(text.FirstToken).Split('"')[0];
 
     private ITextLibrary? LibraryFor(string word)
@@ -18,7 +15,7 @@ internal sealed partial class FileChecker
         IEnumerable<string> used = PackageUses.CollectWritten(_tree).Select(static use => use.Name).OfType<string>().Where(TextLibraries.IsTrusted);
         if (!TextLibraries.NeedsUse && word == DatabaseWord)
         {
-            used = used.Append("Agni.Database");
+            used = used.Append(HandleLibrary.DatabasePackage);
         }
 
         return used.Distinct().Select(TextLibraries.Find).FirstOrDefault(library => library?.Word == word);
@@ -40,7 +37,7 @@ internal sealed partial class FileChecker
 
         if (!library.StandsAlone)
         {
-            return ReportCommandOutsideCall(text);
+            return ReportCommandOutsideCall(text, library);
         }
 
         var question = new TextQuestion(text.FirstToken.Token.TextValue ?? string.Empty, string.Empty, [], null, new Dictionary<string, string>());
@@ -52,13 +49,4 @@ internal sealed partial class FileChecker
 
         return AgniType.Text;
     }
-
-    private static string SavedText(DatabaseDescription description) => SavedTexts.GetValue(description, static d => d.ToText());
-
-    private static string KindName(DatabaseEngine engine) => engine switch
-    {
-        DatabaseEngine.Sqlite => "sqlite",
-        DatabaseEngine.Postgres => "postgresql",
-        _ => "sqlserver",
-    };
 }

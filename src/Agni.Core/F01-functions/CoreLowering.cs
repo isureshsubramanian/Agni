@@ -70,7 +70,7 @@ public static partial class CoreLowering
     private static IReadOnlyList<string> UsedHandleLibraries(CheckedFile file)
     {
         IReadOnlyList<string> libraries = HandleLibrary.UsedBy(file.Tree);
-        bool database = file.HandleCalls.Values.Any(static call => call.Package is null or HandleLibrary.DatabasePackage)
+        bool database = file.HandleCalls.Values.Any(static call => call.Library.Package == HandleLibrary.DatabasePackage)
             || file.Tree.Root.DescendantNodesAndSelf().Any(node =>
                 node.Kind == SyntaxKind.LibraryBlockExpression && ReferenceEquals(file.TypeOf(new LibraryBlockSyntax(node).Database), AgniType.Database));
         return database ? [.. libraries, HandleLibrary.DatabasePackage] : libraries;

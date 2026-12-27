@@ -58,7 +58,7 @@ public sealed class CheckedFile
 
     public IReadOnlyList<CheckedTextUse> DatabaseCommands { get; init; } = [];
 
-    internal IReadOnlySet<FunctionSymbol> HandleUsers { get; init; } = new HashSet<FunctionSymbol>();
+    internal IReadOnlyDictionary<FunctionSymbol, HandleLibrary> HandleUsers { get; init; } = new Dictionary<FunctionSymbol, HandleLibrary>();
 
     public IReadOnlyDictionary<SyntaxNode, JsonCall> JsonCalls { get; init; } = new Dictionary<SyntaxNode, JsonCall>(ReferenceEqualityComparer.Instance);
 

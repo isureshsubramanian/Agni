@@ -21,6 +21,9 @@ internal static class TransactionKit
         "async fn work(db: Database) -> Result<Int, DbError> {\n    var total = 0\n"
         + string.Concat(lines.Select(line => "    " + line + "\n")) + "    return Ok(total)\n}\n";
 
+    public static string Draft(params string[] lines) =>
+        "use package \"Agni.Drafts\"\n\n" + Work(lines).Replace("db: Database", "d: drafts.Draft", StringComparison.Ordinal).Replace("DbError", "drafts.DraftError", StringComparison.Ordinal);
+
     public static string LibraryForm(string text) =>
         "use package \"Agni.Database\"\n\n" + text.Replace("await transaction ", "await database.transaction ", StringComparison.Ordinal)
             .Replace("db: Database", "db: database.Database", StringComparison.Ordinal).Replace("DbError", "database.DbError", StringComparison.Ordinal)
@@ -195,7 +198,7 @@ internal static class TransactionKit
 
         private Answer Database(CoreHandleCall call, FakeDatabase database)
         {
-            string step = call.Action == CoreHandleAction.Change ? call.Command!.Written.Split(' ')[1] : $"{call.Action}";
+            string step = call.Function == "change" ? call.Command!.Written.Split(' ')[1] : $"{call.Action}";
             _events.Add($"{database.Name}.{step}");
             return new Answer(
                 failures.Contains(step) ? step + " failed" : null,

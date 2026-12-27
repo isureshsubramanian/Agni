@@ -1,3 +1,4 @@
+using Agni.CheckedText;
 using Agni.Diagnostics;
 using Agni.Syntax;
 
@@ -5,54 +6,69 @@ namespace Agni.Semantics;
 
 internal sealed partial class FileChecker
 {
-    private bool ReportDatabaseTypeMade(SyntaxToken token, SyntaxNode[] arguments)
+    private bool ReportOldDatabaseTypeMade(SyntaxToken token, SyntaxNode[] arguments)
     {
-        string name = TextOf(token);
-        if (token.Kind != TokenKind.TypeName || !IsDatabaseTypeName(name))
+        if (token.Kind != TokenKind.TypeName || !IsDatabaseTypeName(TextOf(token)))
         {
             return false;
         }
 
+        if (HandleLibrary.Find(HandleLibrary.DatabasePackage) is { } library)
+        {
+            ReportHandleTypeMade(token, arguments, library);
+        }
+        else
+        {
+            CheckArgumentsQuietly(arguments);
+            ReportLibraryMissing(token.Span);
+        }
+
+        return true;
+    }
+
+    private AgniType ReportHandleTypeMade(SyntaxToken token, SyntaxNode[] arguments, HandleLibrary library)
+    {
         CheckArgumentsQuietly(arguments);
+        IHandleLibrary declared = library.Declaration;
         Report(
             DiagnosticCodes.DatabaseUsedAsValue,
             token.Span,
-            name == DatabaseTypes.DatabaseName
-                ? "A Database is not made by hand. Open it with 'await open_database()'."
-                : "A DbError is made only by Agni, when a database function fails. For a failure of your own, declare a record or a choice.");
-        return true;
+            TextOf(token) == declared.HandleName
+                ? $"{Capitalised(WithArticle(library.Handle))} is not made by hand. Open it with 'await {OpenNameOf(library)}()'."
+                : $"{Capitalised(WithArticle(library.Error))} is made only by Agni, when {An(declared.Subject)} function fails. For a failure of your own, declare a record or a choice.");
+        return AgniType.Error;
     }
 
     private bool ReportHandlePrinting(SyntaxNode value, AgniType type)
     {
-        if (!HoldsHandle(type))
+        if (HandleIn(type) is not { } handle)
         {
             return false;
         }
 
-        Report(DiagnosticCodes.DatabaseUsedAsValue, value.Span, "A Database cannot be inserted into a text.");
+        Report(DiagnosticCodes.DatabaseUsedAsValue, value.Span, $"{Capitalised(WithArticle(handle))} cannot be inserted into a text.");
         return true;
     }
 
     private bool ReportHandleComparison(SyntaxToken op, AgniType left, AgniType right)
     {
         if (op.Kind is not (TokenKind.EqualEqual or TokenKind.BangEqual or TokenKind.Less or TokenKind.LessEqual or TokenKind.Greater or TokenKind.GreaterEqual)
-            || (!HoldsHandle(left) && !HoldsHandle(right)))
+            || (HandleIn(left) ?? HandleIn(right)) is not { } handle)
         {
             return false;
         }
 
-        Report(DiagnosticCodes.DatabaseUsedAsValue, op.Span, "A Database cannot be compared.");
+        Report(DiagnosticCodes.DatabaseUsedAsValue, op.Span, $"{Capitalised(WithArticle(handle))} cannot be compared.");
         return true;
     }
 
-    private static bool HoldsHandle(AgniType type) =>
-        type.Kind == TypeKind.Handle
-        || (type.Element is { } element && HoldsHandle(element))
-        || (type.Failure is { } failure && HoldsHandle(failure))
-        || (type.Key is { } key && HoldsHandle(key))
-        || type.Parameters.Any(HoldsHandle)
-        || (type.Data is { } data && data.Arguments.Any(HoldsHandle));
+    private static AgniType? HandleIn(AgniType? type) =>
+        type is null ? null
+        : type.Kind == TypeKind.Handle ? type
+        : HandleIn(type.Element) ?? HandleIn(type.Failure) ?? HandleIn(type.Key)
+            ?? type.Parameters.Concat(type.Data?.Arguments ?? []).Select(HandleIn).FirstOrDefault(static found => found is not null);
+
+    private static bool HoldsHandle(AgniType type) => HandleIn(type) is not null;
 
     private static bool IsHandleOrResult(AgniType type) =>
         type.Kind == TypeKind.Handle
@@ -80,22 +96,22 @@ internal sealed partial class FileChecker
             SyntaxNode? repeated = loop.Kind == SyntaxKind.WhileStatement ? loop : TreeReader.Block(loop);
             foreach (SyntaxNode node in repeated?.DescendantNodesAndSelf() ?? [])
             {
-                if (_handleCalls.TryGetValue(node, out HandleCall? call) && call.Kind is HandleCallKind.Read or HandleCallKind.ReadOne && warned.Add(node))
+                if (_handleCalls.TryGetValue(node, out HandleCall? call) && call.Function is { GivesRows: true, Changes: false } && warned.Add(node))
                 {
                     Warn(
                         DiagnosticCodes.DatabaseReadInLoop,
                         node.ChildNodes().First().Span,
-                        "This reads from the database again in every turn of the loop, which is slow. Read all the rows with one command before the loop, for example with 'in ($1)' and a list.");
+                        $"This reads from the {call.Library.Declaration.Subject} again in every turn of the loop, which is slow. {call.Library.Declaration.Advice.ReadInLoop ?? "Read all the rows once, before the loop."}");
                 }
             }
         }
     }
 
-    private HashSet<FunctionSymbol> _handleUsers = new(ReferenceEqualityComparer.Instance);
+    private Dictionary<FunctionSymbol, HandleLibrary> _handleUsers = new(ReferenceEqualityComparer.Instance);
 
-    private HashSet<FunctionSymbol> FindHandleUsers()
+    private Dictionary<FunctionSymbol, HandleLibrary> FindHandleUsers()
     {
-        var users = new HashSet<FunctionSymbol>(ReferenceEqualityComparer.Instance);
+        var users = new Dictionary<FunctionSymbol, HandleLibrary>(ReferenceEqualityComparer.Instance);
         var calls = new List<(FunctionSymbol Function, FunctionSymbol[] Called)>();
         foreach (FunctionSymbol function in _functions.Concat(_dataTypes.Values.SelectMany(static d => d.Members).Select(static m => m.Function)))
         {
@@ -112,9 +128,9 @@ internal sealed partial class FileChecker
             changed = false;
             foreach ((FunctionSymbol function, FunctionSymbol[] called) in calls)
             {
-                if (!users.Contains(function) && called.Any(c => users.Contains(c) || UsesHandle(c)))
+                if (!users.ContainsKey(function) && called.Select(c => users.GetValueOrDefault(c) ?? LibraryUsedBy(c)).FirstOrDefault(static l => l is not null) is { } library)
                 {
-                    users.Add(function);
+                    users.Add(function, library);
                     changed = true;
                 }
             }
@@ -123,24 +139,27 @@ internal sealed partial class FileChecker
         return users;
     }
 
-    private bool UsesHandle(FunctionSymbol function) =>
-        DatabaseFunctions.Contains(function) || _handleUsers.Contains(function)
-        || _fileScope.Modules?.FileOf(function)?.HandleUsers.Contains(function) == true;
+    private HandleLibrary? LibraryUsedBy(FunctionSymbol function) =>
+        HandleLibrary.Owner(function) ?? _handleUsers.GetValueOrDefault(function)
+        ?? _fileScope.Modules?.FileOf(function)?.HandleUsers.GetValueOrDefault(function);
+
+    private string? SubjectUsedAt(SyntaxNode node) =>
+        node.Kind == SyntaxKind.NameExpression && _types.TryGetValue(node, out AgniType? type) && HandleIn(type) is { } handle ? SubjectOf(handle)
+        : node.Kind == SyntaxKind.CallExpression && _symbols.GetValueOrDefault(node) is FunctionSymbol called ? LibraryUsedBy(called)?.Declaration.Subject
+        : null;
 
     private void CheckHandleInParallel()
     {
         foreach (SyntaxNode block in _tree.Root.DescendantNodesAndSelf().Where(static n => n.Kind is SyntaxKind.ParallelExpression or SyntaxKind.ParallelForExpression))
         {
             IEnumerable<SyntaxNode> tasks = block.Kind == SyntaxKind.ParallelExpression ? new ParallelSyntax(block).Items : [new ParallelForSyntax(block).Body];
-            SyntaxNode? use = tasks.SelectMany(static task => task.DescendantNodesAndSelf()).FirstOrDefault(node =>
-                (node.Kind == SyntaxKind.NameExpression && _types.TryGetValue(node, out AgniType? type) && HoldsHandle(type))
-                || (node.Kind == SyntaxKind.CallExpression && _symbols.GetValueOrDefault(node) is FunctionSymbol called && UsesHandle(called)));
-            if (use is not null)
+            SyntaxNode? use = tasks.SelectMany(static task => task.DescendantNodesAndSelf()).FirstOrDefault(node => SubjectUsedAt(node) is not null);
+            if (use is not null && SubjectUsedAt(use) is { } subject)
             {
                 Report(
                     DiagnosticCodes.DatabaseInParallel,
                     use.Span,
-                    "The database cannot be used inside parallel work. Read from the database first, then calculate in parallel.");
+                    $"The {subject} cannot be used inside parallel work. Read from the {subject} first, then calculate in parallel.");
             }
         }
     }
@@ -148,15 +167,15 @@ internal sealed partial class FileChecker
     private void CheckHandlePlaces(SyntaxNode node, List<SyntaxNode> outer, bool insideForeign)
     {
         insideForeign |= node.Kind == SyntaxKind.ForeignDeclaration;
-        if (node.Kind == SyntaxKind.TypeReference && IsHandleTypeReference(node)
+        if (node.Kind == SyntaxKind.TypeReference && HandleTypeReferenced(node) is { } handle
             && !_broken.Contains(node) && (insideForeign || !IsHandlePlace(node, outer)))
         {
             Report(
                 DiagnosticCodes.DatabaseMisplaced,
                 node.Span,
                 insideForeign
-                    ? "A Database cannot be given to .NET code. Use it only with Agni's own database functions."
-                    : "A Database can only be a parameter, a local value or the success part of a Result, as in 'Result<Database, DbError>'. Give it to the functions that need it as a parameter.");
+                    ? $"{Capitalised(WithArticle(handle))} cannot be given to .NET code. Use it only with Agni's own {SubjectOf(handle)} functions."
+                    : $"{Capitalised(WithArticle(handle))} can only be a parameter, a local value or the success part of a Result, as in '{ResultTextOf(handle)}'. Give it to the functions that need it as a parameter.");
         }
 
         outer.Add(node);
@@ -167,6 +186,10 @@ internal sealed partial class FileChecker
 
         outer.RemoveAt(outer.Count - 1);
     }
+
+    private string ResultTextOf(AgniType handle) => HandleLibrary.Of(handle) is { } library
+        ? $"Result<{TypeNameOf(library, library.Declaration.HandleName)}, {TypeNameOf(library, library.Declaration.ErrorName)}>"
+        : $"Result<{handle}, Text>";
 
     private bool IsHandlePlace(SyntaxNode reference, List<SyntaxNode> outer)
     {
@@ -194,12 +217,14 @@ internal sealed partial class FileChecker
 
         SyntaxNode? innermost = _tree.Root.DescendantNodesAndSelf().Where(Wrong)
             .FirstOrDefault(node => !node.DescendantNodesAndSelf().Any(inner => !ReferenceEquals(inner, node) && Wrong(inner)));
-        if (innermost is not null)
+        AgniType? held = innermost is null ? null
+            : HandleIn(_types.GetValueOrDefault(innermost)) ?? _typeArguments.GetValueOrDefault(innermost)?.Select(HandleIn).FirstOrDefault(static found => found is not null);
+        if (innermost is not null && held is not null)
         {
             Report(
                 DiagnosticCodes.DatabaseMisplaced,
                 innermost.Span,
-                "A Database can only be a parameter, a local value or the success part of a Result. It cannot be kept inside another value.");
+                $"{Capitalised(WithArticle(held))} can only be a parameter, a local value or the success part of a Result. It cannot be kept inside another value.");
         }
     }
 }

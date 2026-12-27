@@ -11,6 +11,27 @@ internal sealed partial class FileChecker
     private HandleLibrary[] HandleLibraries => _handleLibraries ??=
         [.. PackageUses.CollectWritten(_tree).Select(static use => use.Name).OfType<string>().Distinct(StringComparer.Ordinal).Select(HandleLibrary.Find).OfType<HandleLibrary>()];
 
+    private IEnumerable<HandleLibrary> UsableHandleLibraries =>
+        HandleLibraries.Append(HandleLibrary.Find(HandleLibrary.DatabasePackage)).OfType<HandleLibrary>().Distinct();
+
+    private static bool IsDatabaseTypeName(string name) => name is DatabaseTypes.DatabaseName or DatabaseTypes.ErrorName;
+
+    private static string An(string noun) => ("aeiou".Contains(noun[0], StringComparison.OrdinalIgnoreCase) ? "an " : "a ") + noun;
+
+    private static string ExampleOf(HandleFunction function) => function.Example ?? function.Name + "(...)";
+
+    private bool IsOldForm(HandleLibrary library) => library.Package == HandleLibrary.DatabasePackage && !HandleLibraries.Contains(library);
+
+    private string OpenNameOf(HandleLibrary library) =>
+        IsOldForm(library) ? DatabaseTypes.OpenName : $"{library.Declaration.ModuleName}.{library.Declaration.OpenName}";
+
+    private string TypeNameOf(HandleLibrary library, string name) => IsOldForm(library) ? name : $"{library.Declaration.ModuleName}.{name}";
+
+    private static string SubjectOf(AgniType handle) => HandleLibrary.Of(handle)?.Declaration.Subject ?? "library";
+
+    private void ReportLibraryMissing(TextSpan at) =>
+        Report(DiagnosticCodes.UnknownName, at, $"The library {HandleLibrary.DatabasePackage} is not beside the compiler, so nothing of it can be used or checked. Install Agni again.");
+
     private HandleLibrary? HandleLibraryNamed(SyntaxToken? module) =>
         module is { Kind: TokenKind.Name, IsMissing: false } && TextOf(module) is var name && _scope?.Lookup(name) is null
             ? HandleLibraries.FirstOrDefault(library => library.Declaration.ModuleName == name)
@@ -38,12 +59,12 @@ internal sealed partial class FileChecker
         return AgniType.Error;
     }
 
-    private bool IsHandleTypeReference(SyntaxNode node)
+    private AgniType? HandleTypeReferenced(SyntaxNode node)
     {
         SyntaxToken[] tokens = [.. node.ChildTokens()];
         return tokens is [var module, { Kind: TokenKind.Dot }, { IsMissing: false } name, ..]
-            ? HandleLibraryNamed(module) is { } library && TextOf(name) == library.Declaration.HandleName
-            : TreeReader.NameToken(node) is { IsMissing: false } plain && TextOf(plain) == DatabaseTypes.DatabaseName;
+            ? HandleLibraryNamed(module) is { } library && TextOf(name) == library.Declaration.HandleName ? library.Handle : null
+            : TreeReader.NameToken(node) is { IsMissing: false } plain && TextOf(plain) == DatabaseTypes.DatabaseName ? AgniType.Database : null;
     }
 
     private AgniType? CheckLibraryCall(SyntaxNode call, SyntaxNode callee, SyntaxNode receiver, SyntaxToken nameToken, SyntaxNode[] arguments)
@@ -51,6 +72,11 @@ internal sealed partial class FileChecker
         if (receiver.Kind != SyntaxKind.NameExpression || HandleLibraryNamed(receiver.FirstToken) is not { } library)
         {
             return null;
+        }
+
+        if (TextOf(nameToken) is var made && (made == library.Declaration.HandleName || made == library.Declaration.ErrorName))
+        {
+            return ReportHandleTypeMade(nameToken, arguments, library);
         }
 
         if (TextOf(nameToken) != library.Declaration.OpenName)
@@ -64,40 +90,30 @@ internal sealed partial class FileChecker
         return CheckNamedCall(call, library.Open, arguments, call.ChildNode(SyntaxKind.ArgumentList), nameToken);
     }
 
-    private AgniType CheckHandleCall(SyntaxNode call, SyntaxNode callee, SyntaxNode receiver, SyntaxToken nameToken, SyntaxNode[] arguments, HandleLibrary library)
+    private void NoteHandleOpened(SyntaxNode call, FunctionSymbol function)
     {
-        string name = TextOf(nameToken);
-        if (library.Functions.FirstOrDefault(f => f.Name == name) is not { } function)
+        if (ReferenceEquals(function, DatabaseFunctions.Open) && HandleLibrary.Find(HandleLibrary.DatabasePackage) is null)
         {
-            CheckArgumentsQuietly(arguments);
-            Report(DiagnosticCodes.UnknownName, nameToken.Span,
-                $"A {library.Handle} has no function '{name}'. It has {string.Join(", ", library.Functions.Select(static f => $"'{f.Name}'"))}.");
-            return AgniType.Error;
+            ReportLibraryMissing(call.Span);
         }
-
-        _symbols[callee] = function;
-        _symbols[call] = function;
-        if (InParallelTask)
+        else if (HandleLibrary.Owner(function) is { } library && ReferenceEquals(library.Open, function))
         {
-            CheckArgumentsQuietly(arguments);
-            return AgniType.Error;
+            HasSection(library, call.Span);
+            _handleCalls[call] = new HandleCall(library, null, null, []);
         }
-
-        CheckAwaitedCall(call, function);
-        CheckArguments(call, function, arguments, call.ChildNode(SyntaxKind.ArgumentList));
-        _handleCalls[call] = new HandleCall(HandleCallKind.Named, null, receiver, [.. arguments.Select(TreeReader.FirstExpression).OfType<SyntaxNode>()], null, null)
-        {
-            Package = library.Package,
-            Function = name,
-        };
-        return function.ReturnType;
     }
 
     private HandleLibrary? BlockLibrary(LibraryBlockSyntax block)
     {
         if (block.Module is not { } module)
         {
-            return HandleLibrary.Find(HandleLibrary.DatabasePackage);
+            if (HandleLibrary.Find(HandleLibrary.DatabasePackage) is not { } old)
+            {
+                ReportLibraryMissing(block.Keyword.Span);
+                return null;
+            }
+
+            return old;
         }
 
         if (HandleLibraryNamed(module) is not { } library)
