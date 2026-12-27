@@ -20,6 +20,45 @@ internal static class GeneratedCommandTests
         (string Label, Func<CancellationToken, Task> Check)[] cases =
         [
             ("saved failure reproduces", A_broken_function_is_caught_shown_and_saved_as_a_test_that_agni_test_repeats),
+            ("duplicate lookups distinguish twins", async token =>
+            {
+                using TestKit kit = TestKit.Open("generated-lookup-twins");
+                string intent = new string('/', 2) + " Finds the first occurrence of the requested item.\n";
+                const string simple = """
+                    pub fn find(items: List<Text>, wanted: Text) -> Int
+                        requires items.length == 5
+                    {
+                        var i = 0
+                        for item in items {
+                            if item == wanted { return i }
+                            i += 1
+                        }
+                        return -1
+                    }
+                    """;
+                await File.WriteAllTextAsync(Path.Combine(kit.Folder, "simple.agni"), intent + simple, token).ConfigureAwait(false);
+                string path = Path.Combine(kit.Folder, "fast.agni");
+                string correct = "refines simple\n\n" + intent + simple.Replace("    requires items.length == 5\n", string.Empty, StringComparison.Ordinal);
+                await File.WriteAllTextAsync(path, correct, token).ConfigureAwait(false);
+                ProcessResult matching = await kit.AgniAsync(token, "test", "fast.agni", "--generated").ConfigureAwait(false);
+                Check.Equal(0, matching.ExitCode, matching.Output + matching.Error);
+                Check.Contains("TESTED", matching.Output);
+
+                await File.WriteAllTextAsync(path, "refines simple\n\n" + intent + """
+                    pub fn find(items: List<Text>, wanted: Text) -> Int {
+                        var i = 0
+                        var found = -1
+                        for item in items {
+                            if item == wanted { found = i }
+                            i += 1
+                        }
+                        return found
+                    }
+                    """, token).ConfigureAwait(false);
+                ProcessResult different = await kit.AgniAsync(token, "test", "fast.agni", "--generated").ConfigureAwait(false);
+                Check.Equal(1, different.ExitCode, different.Output + different.Error);
+                Check.Contains("give different answers", different.Output);
+            }),
             ("transitive input names the missing use", Missing_input_use_is_reported),
             ("saved imported range", A_saved_set_with_an_imported_range_repeats),
             ("saved empty set", async token =>

@@ -323,6 +323,7 @@ public static partial class GeneratedTests
         bool[] collections = [.. function.Parameters.Select(p => ValueMaker.IsCollection(p.Type) && (requiresAny || p.RangeShape is not null || p.RangeType is not null))];
         var metLengths = new List<int?[]>();
         List<int?[]> explicitLengths = ExplicitLengths(program, function, requires, out int? exceededLimit);
+        RepeatTarget[] repeatTargets = RepeatTargets(program, function, explicitLengths);
         int?[][] largeTextPlans = [.. explicitLengths.Where(plan => plan.Where((length, i) =>
             length > MostOrdinaryLength && function.Parameters[i].Type.Kind == CoreTypeKind.Text).Any())];
         int[] textSlots = [.. Enumerable.Range(0, function.Parameters.Count).Where(i =>
@@ -363,6 +364,10 @@ public static partial class GeneratedTests
                 }
             }
 
+            int repeat = attempts / RepeatInterval;
+            RepeatTarget? target = !explicitLength && repeatTargets.Length > 0 && attempts % RepeatInterval == RepeatInterval - 1
+                ? repeatTargets[repeat % repeatTargets.Length] : null;
+
             Generated[] inputs;
             var rangeBudget = hasRangeMembers ? new RangeInputs.CollectionBudget(limits.StepBudget) : null;
             try
@@ -377,6 +382,11 @@ public static partial class GeneratedTests
                 }
 
                 return Skip(cannot.Message);
+            }
+
+            if (target is { } selected)
+            {
+                RepeatItems(inputs, selected, repeat / repeatTargets.Length, lengths);
             }
 
             if (rangeBudget is { Exhausted: true })

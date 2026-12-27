@@ -2,6 +2,8 @@ namespace Agni.Core;
 
 public static class CoreValues
 {
+    public static bool Equal(object? left, object? right) => CoreMachine.EqualValues(left, right);
+
     public static IReadOnlyList<KeyValuePair<object, object?>>? MapEntries(object? value) => CoreMachine.MapEntries(value);
 
     public static object MapOf(IReadOnlyList<KeyValuePair<object, object?>> entries)
@@ -21,6 +23,8 @@ public static class CoreValues
 
 internal sealed partial class CoreMachine
 {
+    internal static bool EqualValues(object? left, object? right) => Agni.Runtime.AgniOrder.Equal(left, right, EqualData);
+
     internal static IReadOnlyList<object?>? SetItems(object? value) => value is CoreSetValue set ? set.Items : null;
 
     internal static object MakeSet(IReadOnlyList<object?> items)
