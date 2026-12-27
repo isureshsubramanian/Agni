@@ -48,6 +48,18 @@ public abstract partial class SqlEngine
 
     protected abstract bool SameTarget(string address, string other);
 
+    protected const string TestMark = "agni_test_database";
+
+    protected abstract string FindTestMark { get; }
+
+    internal async Task<bool> IsTestDatabase(DbConnection connection, CancellationToken cancellationToken)
+    {
+        await using DbCommand look = connection.CreateCommand();
+        look.CommandText = FindTestMark;
+        await using DbDataReader found = await look.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        return await found.ReadAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     public virtual CancellationTokenRegistration Interrupt(DbConnection connection, int seconds, CancellationToken cancellationToken) => default;
 
     protected virtual string ParameterMarker(int number) => $"@p{number}";

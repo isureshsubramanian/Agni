@@ -25,6 +25,8 @@ public sealed partial class SqlServerEngine : SqlEngine
             ("Connect Retry Count", 0), ("Max Pool Size", 20));
     }
 
+    protected override string FindTestMark => $"select 1 from sys.tables where name = N'{TestMark}'";
+
     protected override bool SameTarget(string address, string other) =>
         SameNetworkTarget(address, other, 1433, StringComparison.OrdinalIgnoreCase);
 

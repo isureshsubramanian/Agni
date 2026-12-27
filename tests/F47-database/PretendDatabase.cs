@@ -13,6 +13,8 @@ internal sealed class PretendDatabase : DbProviderFactory
     internal ConcurrentQueue<string> Addresses { get; } = new();
     internal Func<Execution, int> Change { get; set; } = static _ => 1;
     internal Func<Execution, DbDataReader> Read { get; set; } = static _ => Rows(["id"], [1L]);
+    internal bool Marked { get; set; } = true;
+    internal ConcurrentQueue<string> Looks { get; } = new();
     internal Exception? OpenError { get; set; }
     internal Exception? SaveError { get; set; }
 
@@ -143,7 +145,16 @@ internal sealed class PretendDatabase : DbProviderFactory
             return changed;
         }
 
-        protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) => owner.Read(Record());
+        protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
+        {
+            if (!CommandText.Contains("agni_test_database", StringComparison.Ordinal))
+            {
+                return owner.Read(Record());
+            }
+
+            owner.Looks.Enqueue(CommandText);
+            return owner.Marked ? Rows(["found"], [1]) : Rows(["found"]);
+        }
 
         private Execution Record()
         {

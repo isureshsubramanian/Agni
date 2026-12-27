@@ -79,6 +79,9 @@ public sealed partial class SqliteEngine : SqlEngine
         return driver.ConnectionText(("Data Source", file), ("Mode", forReading ? "ReadOnly" : "ReadWrite"), ("Foreign Keys", true));
     }
 
+    protected override string FindTestMark =>
+        $"select 1 from main.sqlite_master where type = 'table' and name = '{TestMark}' collate nocase";
+
     protected override bool SameTarget(string address, string other)
     {
         StringComparison names = OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;

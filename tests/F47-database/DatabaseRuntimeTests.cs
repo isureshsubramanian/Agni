@@ -174,6 +174,7 @@ internal static class DatabaseRuntimeTests
                 PretendDatabase limited = Install(engine);
                 Environment.SetEnvironmentVariable("DATABASE_TEST_URL", address);
                 AgniDatabase opened = await Open(engine, testing: true, cancellationToken).ConfigureAwait(false);
+                Check.Equal(1, limited.Looks.Count, engine + ": the mark is looked for once");
                 Check.Equal("", (await opened.WithLimit(2).Read(select, new(), 1).ConfigureAwait(false)).FailureKind);
                 Check.Equal(expected, limited.Commands.Last(static command => command.Text == "select id").Timeout, engine + ": the driver's own limit");
             }
@@ -207,6 +208,14 @@ internal static class DatabaseRuntimeTests
                 Check.Equal(0, provider.Addresses.Count);
                 Environment.SetEnvironmentVariable("DATABASE_TEST_URL", "sqlite:test.db");
                 Check.Equal("StructureChanged", (await LibraryHandle.OpenLibrary("Agni.Sqlite", ["{}"], token).ConfigureAwait(false)).FailureKind);
+                provider.Marked = false;
+                provider.Events.Clear();
+                LibraryOpening unmarked = await LibraryHandle.OpenLibrary("Agni.Sqlite", [Description("sqlite")], token).ConfigureAwait(false);
+                Check.Equal("NoAddress", unmarked.FailureKind, "a database without the mark of a test database");
+                Check.Contains("create table agni_test_database (id int)", unmarked.FailureMessage);
+                Check.Equal("open close", string.Join(' ', provider.Events), "nothing starts in a database without the mark");
+                Check.Equal(0, provider.Commands.Count, "no command runs in a database without the mark");
+                provider.Marked = true;
                 LibraryOpening opened = await LibraryHandle.OpenLibrary("Agni.Sqlite", [Description("sqlite")], token).ConfigureAwait(false);
                 Check.True(!opened.Failed, opened.FailureMessage);
                 var database = (AgniDatabase)opened.Handle;
@@ -301,6 +310,7 @@ internal static class DatabaseRuntimeTests
             Environment.SetEnvironmentVariable("DATABASE_URL", "sqlite:runtime.db");
             AgniDatabase database = await Open("sqlite", testing: false, cancellationToken).ConfigureAwait(false);
             provider.Read = static _ => PretendDatabase.Rows(["id"], [1L]);
+            Check.Equal(0, provider.Looks.Count, "a program that is not a test needs no mark");
             LibraryCommand select = new("select id", "select id", "select", null, [], ["id:Int"]);
             Check.Equal(1L, (await database.Read(select, new(), 1).ConfigureAwait(false)).Count);
             DbConnectionStringBuilder builder = new() { ConnectionString = provider.Addresses.Last() };

@@ -247,7 +247,19 @@ into a field that is never empty.
 ## Tests and proofs
 
 Point `DATABASE_TEST_URL` at a separate test database with the required
-structure. `agni test` uses only that variable for its database address. Test
+structure. `agni test` uses only that variable for its database address, and only
+a database that a person marked as a test database, once:
+
+```sql
+create table agni_test_database (id int)
+```
+
+Without this table `agni test` runs nothing in the database (`NoAddress`). It
+protects a real database whose address was given by mistake, also when that address
+is written in another way. Never create the table in a real database, and drop it when a
+copy of a test database becomes a real one. Agni looks for the table and never
+creates it. An AI agent never creates it either: ask a person. On SQL Server the account of the
+tests needs `grant select on agni_test_database`. Test
 changes are undone, and number counters can still move on after a test. A test
 cannot show what happens when several users act at once.
 

@@ -73,6 +73,9 @@ public sealed partial class PostgresEngine : SqlEngine
         return driver.ConnectionText([.. parts]);
     }
 
+    protected override string FindTestMark =>
+        $"select 1 from pg_catalog.pg_class where relname = '{TestMark}' and relkind in ('r', 'p') and relpersistence <> 't'";
+
     protected override bool SameTarget(string address, string other) =>
         SameNetworkTarget(address, other, 5432, StringComparison.Ordinal);
 

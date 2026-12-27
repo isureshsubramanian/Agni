@@ -62,6 +62,12 @@ public sealed partial class AgniDatabase : LibraryHandle
             try
             {
                 DatabaseDriver driver = DatabaseDriver.For(engine);
+                if (testing && !await IsTestDatabase(driver, connection, clock.Token).ConfigureAwait(false))
+                {
+                    return new(null, new("NoAddress", "The database in DATABASE_TEST_URL has no table agni_test_database, so Agni runs no test in it. If it really is a test database, a person marks it once with: create table agni_test_database (id int). Never do this in a real database."
+                        + (engine.Kind == "sqlserver" ? " The account of the tests also needs the right to select from this table." : "")));
+                }
+
                 if (!await CheckStructure(driver, connection, saved, clock.Token).ConfigureAwait(false))
                 {
                     return new(null, StructureChanged());
@@ -118,6 +124,17 @@ public sealed partial class AgniDatabase : LibraryHandle
             }
 
             return true;
+        }
+
+        return driver.Engine.Run(Work, stop);
+    }
+
+    private static Task<bool> IsTestDatabase(DatabaseDriver driver, DbConnection connection, CancellationToken stop)
+    {
+        async Task<bool> Work(CancellationToken cancellationToken)
+        {
+            using var interrupt = driver.Interrupt(connection, 30, cancellationToken);
+            return await driver.Engine.IsTestDatabase(connection, cancellationToken).ConfigureAwait(false);
         }
 
         return driver.Engine.Run(Work, stop);
