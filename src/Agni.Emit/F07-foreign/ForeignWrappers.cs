@@ -37,7 +37,7 @@ internal static class ForeignWrappers
         Outcome<MethodTarget> failed = catalog.FindMethod(checks.Value, "Failed", [exception.Value, ClrType.AgniText, library.SourceLocation]);
         Outcome<MethodTarget> notAbsent = catalog.FindMethod(checks.Value, "NotAbsent", [ClrType.AgniText, ClrType.AgniText, library.SourceLocation]);
         Outcome<MethodTarget> toInt32 = catalog.FindMethod(checks.Value, "ToInt32", [ClrType.AgniInt, ClrType.AgniText, Int32, library.SourceLocation]);
-        Outcome<MethodTarget> errorKind = catalog.FindMethod(checks.Value, "ErrorKind", [exception.Value]);
+        Outcome<MethodTarget> errorKind = catalog.FindMethod(checks.Value, "CaughtKind", [exception.Value]);
         if (!failed.Succeeded || !notAbsent.Succeeded || !toInt32.Succeeded || !errorKind.Succeeded)
         {
             return Outcome.Failed<IReadOnlyDictionary<string, MethodWriter>>(

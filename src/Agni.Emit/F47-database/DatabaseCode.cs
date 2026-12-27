@@ -154,6 +154,12 @@ internal sealed partial class CodeGenBody
                     CoreDatabasePart.Count => "get_Count",
                     _ => throw new InvalidOperationException("The code generator does not know the database step " + value.Part + "."),
                 }));
+                if (value.Part == CoreDatabasePart.Opened && _guard is not null)
+                {
+                    _method.Emit(ILOpCode.Dup);
+                    CallGuard("Began", DatabaseCode.Database);
+                }
+
                 break;
         }
     }

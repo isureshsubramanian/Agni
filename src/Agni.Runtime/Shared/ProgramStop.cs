@@ -8,8 +8,15 @@ public static class ProgramStop
 
     public const string Prefix = "Agni stopped the program: ";
 
+    public const string CallPrefix = "Agni stopped this call: ";
+
     private static readonly AsyncLocal<Redirect?> s_redirect = new();
     private static int s_stopping;
+    private static volatile bool s_ownsProgram;
+
+    internal static bool ClosesProgram => s_ownsProgram || s_redirect.Value is not null;
+
+    internal static void OwnProgram() => s_ownsProgram = true;
 
     public static string Format(StopKind kind, SourceLocation location, string details)
     {
@@ -54,6 +61,13 @@ public static class ProgramStop
             redirect.Write(redirectedMessage);
             redirect.Exit(ExitCode);
             throw new InvalidOperationException("The exit action returned; a program stop must end the process.");
+        }
+
+        if (!s_ownsProgram && !AgniKeeper.VisitsUnguarded)
+        {
+            string report = Format(kind, location, details);
+            StopReport.TryAppend(report);
+            throw new AgniStopException(kind, location, string.Concat(CallPrefix, report.AsSpan(Prefix.Length).TrimEnd()));
         }
 
         if (Interlocked.CompareExchange(ref s_stopping, 1, 0) != 0)

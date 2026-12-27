@@ -12,6 +12,7 @@ public static class DatabaseTests
 
     public static void Start()
     {
+        ProgramStop.OwnProgram();
         AgniDatabase.ForTests = true;
         if (Interlocked.Exchange(ref s_started, 1) == 0)
         {

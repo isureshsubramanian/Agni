@@ -34,6 +34,12 @@ internal sealed partial class CodeGenBody
             _slots[local.Index] = _method.DeclareLocal(CodeGenerator.ClrTypeOf(local.Type), name);
         }
 
+        if (NeedsGuard())
+        {
+            WriteGuarded();
+            return;
+        }
+
         if (PrintsByRuntime())
         {
             WriteRuntimeText();
@@ -46,6 +52,11 @@ internal sealed partial class CodeGenBody
             return;
         }
 
+        WriteBody();
+    }
+
+    private void WriteBody()
+    {
         if (WalksDeepValues())
         {
             WriteStackHop();
@@ -61,7 +72,7 @@ internal sealed partial class CodeGenBody
         {
             if (_function.ReturnType.Kind == CoreTypeKind.Nothing)
             {
-                _method.Return();
+                WriteReturn();
             }
             else
             {
@@ -199,7 +210,7 @@ internal sealed partial class CodeGenBody
                     WriteOperand(jump.Value, IsQuietReturn(jump.Value));
                 }
 
-                _method.Return();
+                WriteReturn();
                 break;
             case CoreJumpKind.Break:
                 _method.Branch(ILOpCode.Br, _loops[jump.Loop!.Value].Break);

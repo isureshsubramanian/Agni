@@ -204,6 +204,8 @@ line on the error output and exits with code 70:
 Agni stopped the program: assert failed in n % 2 == 0 at stopped.agni:3:5
 ```
 
+When a C# app calls the Agni code, only that call ends: the app gets an `AgniStopException` it can catch, see [When C# makes a bad call](#when-c-makes-a-bad-call).
+
 The reasons are: `whole-number overflow`, `division by zero` (Int only), `shift count out of
 range`, `decimal does not fit in a whole number` (from `.round()`), `list index out of range`
 (from `xs[i]` and `xs[a..b]`), `text index out of range` (from `t[i]` and `t[a..b]`), `the text to look for is empty` (from `t.split(separator)` and `t.replace(part, ...)`), `assert failed` and
@@ -225,6 +227,28 @@ on one line in the standard layout, without comments, so write a clear one: `ass
 
 A program's output and error output are UTF-8 (no byte-order mark) with `\n` line ends, so the
 same program gives the same bytes on Windows, macOS and Linux.
+
+### When C# makes a bad call
+
+A stop in Agni code that a C# app called does not close the app. The app gets an `AgniStopException` (from `Agni.Runtime`) with the reason in `Kind`, the place in `Location` and a message that starts with `Agni stopped this call: `. From an `async fn` it arrives at the `await`.
+
+```csharp
+try
+{
+    System.Console.WriteLine(Pricing.orders.share(100, 0));
+}
+catch (Agni.Runtime.AgniStopException stop)
+{
+    System.Console.WriteLine(stop.Message);
+}
+```
+
+- Agni cleans up before the app gets the error. A keeper being visited is unlocked and gets back the values it had before that visit, the other items of a `parallel` block are waited for, and an open database transaction is undone.
+- Work that was finished before the stop stays: earlier `with` visits, a saved transaction, a written file, a sent message.
+- An app that does not catch it ends like with any other C# error, not with exit code 70.
+- Agni code has no way to catch it. When Agni calls .NET code that calls Agni again and that call stops, the error goes up to the C# app, also through a binding that gives a `Result` and when the .NET code wrapped it in another error.
+- A program started by its own `fn main()` still stops as a whole with exit code 70.
+- Build libraries again with this Agni version. One built with 1.5.2 or older cannot clean up: a stop inside a `with` still closes the app, and other items of a `parallel` block may still be running when the app gets the error.
 
 ## Text and decimal checks
 

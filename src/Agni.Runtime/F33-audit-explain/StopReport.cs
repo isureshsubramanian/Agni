@@ -22,6 +22,8 @@ public static class StopReport
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
+    private static readonly Lock s_writing = new();
+
     public static string? Target()
     {
         string? path = Environment.GetEnvironmentVariable(Variable);
@@ -63,9 +65,13 @@ public static class StopReport
         try
         {
             byte[] bytes = new UTF8Encoding(false).GetBytes(Line(DateTimeOffset.UtcNow, ProgramName(), stopMessage));
-            using var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
-            stream.Write(bytes, 0, bytes.Length);
-            stream.Flush(flushToDisk: true);
+            lock (s_writing)
+            {
+                using var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(flushToDisk: true);
+            }
+
             return null;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)

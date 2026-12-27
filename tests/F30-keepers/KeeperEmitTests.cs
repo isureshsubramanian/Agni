@@ -255,14 +255,14 @@ internal static class KeeperEmitTests
             if (member.Parent.Kind == HandleKind.TypeReference)
             {
                 string owner = reader.GetString(reader.GetTypeReference((TypeReferenceHandle)member.Parent).Name);
-                if (owner is "AgniKeeper" or "KeeperChecks")
+                if (owner is "AgniKeeper" or "AgniGuard" or "KeeperChecks")
                 {
                     calls.Add(owner + "." + reader.GetString(member.Name));
                 }
             }
         }
 
-        Check.SameItems(["AgniKeeper..ctor", "AgniKeeper.Enter", "AgniKeeper.Leave", "KeeperChecks.Made", "KeeperChecks.Visit"], calls.ToArray(), "the runtime calls of a visit");
+        Check.SameItems(["AgniGuard..ctor", "AgniGuard.Enter", "AgniGuard.Failed", "AgniGuard.Leave", "AgniGuard.PassOn", "AgniKeeper..ctor", "KeeperChecks.Made", "KeeperChecks.Visit"], calls.ToArray(), "the runtime calls of a visit");
         ProcessResult run = await kit.RunAsync(files, cancellationToken).ConfigureAwait(false);
         Check.Equal(0, run.ExitCode, "exit code. " + run.Error);
     }

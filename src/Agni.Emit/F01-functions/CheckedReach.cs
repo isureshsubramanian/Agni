@@ -157,7 +157,9 @@ internal static class CheckedReach
             || data.Cases.SelectMany(static c => c.Fields).Any(f => MayChangeAfterEntry(f.Type, program, seen));
     }
 
-    private sealed record Uses(HashSet<string> Calls, HashSet<string> Values, bool CallsValue, bool CallsInterface, List<CoreExpression> Sequences, List<CoreCall> NamedCalls);
+    private sealed record Uses(HashSet<string> Calls, HashSet<string> Values, bool CallsValue, bool CallsInterface, List<CoreExpression> Sequences, List<CoreCall> NamedCalls, bool NeedsGuard);
+
+    internal static bool NeedsGuard(CoreFunction function) => Collect(function).NeedsGuard;
 
     private static Uses Collect(CoreFunction function)
     {
@@ -165,6 +167,7 @@ internal static class CheckedReach
         var values = new HashSet<string>(StringComparer.Ordinal);
         bool callsValue = false;
         bool callsInterface = false;
+        bool needsGuard = false;
         foreach (CorePromise promise in function.Promises)
         {
             calls.Add(promise.Helper);
@@ -203,6 +206,7 @@ internal static class CheckedReach
                     break;
                 case CorePrimitive primitive:
                     callsValue |= primitive.Operation == CoreOperation.CallValue;
+                    needsGuard |= primitive.Operation is CoreOperation.KeeperEnter or CoreOperation.TaskStart;
                     parts = primitive.Arguments;
                     if (primitive.Operation == CoreOperation.SequenceToList)
                     {
@@ -227,6 +231,7 @@ internal static class CheckedReach
                     break;
                 case CoreDatabaseCall database:
                     parts = database.Parts;
+                    needsGuard |= database.Action == CoreDatabaseAction.Begin;
                     break;
                 case CoreDatabaseValue database:
                     parts = database.Arguments;
@@ -244,7 +249,7 @@ internal static class CheckedReach
             }
         }
 
-        return new Uses(calls, values, callsValue, callsInterface, sequences, namedCalls);
+        return new Uses(calls, values, callsValue, callsInterface, sequences, namedCalls, needsGuard);
     }
 
     private static void Statements(IEnumerable<CoreStatement> statements, List<CoreExpression> expressions, HashSet<string> calls, List<CoreExpression> sequences)

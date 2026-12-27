@@ -122,6 +122,16 @@ internal static class DatabaseCallTests
             return Ok(seen)
         }
 
+        async fn stop_in_block(n: Int) -> Result<Int, DbError> {
+            let db = await open_database()?
+            await transaction db {
+                let _ = await db.change(sql"update item set sold = true where 1 = 1", most: 5)?
+                let halves = 10 / n
+                let _ = await db.change(sql"update item set sold = false where 1 = 1", most: 5 + halves)?
+            }?
+            return Ok(1)
+        }
+
         async fn one_in_block() -> Result<Int, DbError> {
             let db = await open_database()?
             var seen = 0
@@ -198,6 +208,20 @@ internal static class DatabaseCallTests
             Check.Equal(step.Expected, (string?)await connected.CallAsync(step.Show, found).ConfigureAwait(false), "the result as text");
             Check.Equal(step.Events, string.Join(' ', pretend.Events), "what the database was asked to do");
         }))), cancellationToken).ConfigureAwait(false);
+        pretend.SaveError = null;
+        pretend.Events.Clear();
+        string stop = string.Empty;
+        try
+        {
+            await connected.CallAsync("stop_in_block", 0L).ConfigureAwait(false);
+        }
+        catch (Exception caught) when (caught.GetType().Name == nameof(AgniStopException))
+        {
+            stop = caught.Message;
+        }
+
+        Check.Contains("Agni stopped this call: division by zero in 10 / 0", stop);
+        Check.Equal("open begin rollback close", string.Join(' ', pretend.Events), "the transaction is undone before the caller gets the error");
     }
 
     [Test]

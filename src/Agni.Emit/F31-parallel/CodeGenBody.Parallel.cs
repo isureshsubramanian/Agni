@@ -48,6 +48,8 @@ internal sealed partial class CodeGenBody
         _method.LoadFunction(target, [.. made.TypeArguments.Select(CodeGenerator.ClrTypeOf)]);
         _method.NewObject(_context.Runtime.Method(work, ".ctor", ObjectType, ClrType.FromPrimitive(PrimitiveTypeCode.IntPtr)));
         _method.Call(AsyncCode.StartMethod(catalog, waits, result));
+        _method.Emit(ILOpCode.Dup);
+        CallGuard("Started", AsyncCode.TaskOf(catalog, ClrType.Void));
     }
 
     private void WriteDeepShare(CorePrimitive primitive)

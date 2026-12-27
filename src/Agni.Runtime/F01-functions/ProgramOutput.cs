@@ -16,6 +16,7 @@ public static class ProgramOutput
 
     public static void UseUtf8()
     {
+        ProgramStop.OwnProgram();
         Console.SetOut(Open(WindowsConsole.StandardOutput, static () => StandardOutput.WasOpenAtStart(1) ? standard = new StandardOutput(Console.OpenStandardOutput()) : Stream.Null));
         standardWriter = Console.Out;
         Console.SetError(Open(WindowsConsole.StandardError, static () => StandardOutput.WasOpenAtStart(2) ? Console.OpenStandardError() : Stream.Null));

@@ -49,5 +49,5 @@ subtotal 4499, discount 449, tax 334, total 4384
 in 3 instalments: [1462, 1461, 1461], adding up to 4384
 ```
 
-A C# caller that breaks a rule, for example a quantity of 0 or `instalments(100, 0)`, is stopped
-at the Agni entry with exit code 70.
+A C# caller that breaks a rule, for example a quantity of 0 or `instalments(100, 0)`, gets an
+`AgniStopException` it can catch; only that call fails.

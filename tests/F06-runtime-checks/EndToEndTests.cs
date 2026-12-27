@@ -120,6 +120,7 @@ internal static class EndToEndTests
             TypeBuilder type = module.DefineType("Program", TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed);
             MethodBuilder main = type.DefineMethod("Main", MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig, typeof(void), Type.EmptyTypes);
             ILGenerator il = main.GetILGenerator();
+            il.Emit(OpCodes.Call, typeof(ProgramOutput).GetMethod(nameof(ProgramOutput.UseUtf8))!);
             body(il);
             il.Emit(OpCodes.Ret);
             type.CreateType();
