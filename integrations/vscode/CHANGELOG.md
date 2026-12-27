@@ -1,5 +1,14 @@
 # What changed
 
+## 0.1.7
+
+- Now includes Agni 1.5.1, which fixes 32 mistakes. If you rely on "Proved", run **Verify Promises in This File** again.
+- Corrects cases where a function that changes a list or map could damage another one, for example when it is called inside `assert`.
+- **Verify Promises in This File** no longer crashes when a record, list or map holds a keeper.
+- Some programs that were accepted before are now refused, mostly with `AGNI3404`: they visit a keeper inside another visit, or might. Make the inner call before the `with` block.
+- **Run This File** works for a file that has both `refines` and its own `main`.
+- Formatting no longer deletes a comment before a last comma.
+
 ## 0.1.6
 
 - Now includes Agni 1.5.0.
