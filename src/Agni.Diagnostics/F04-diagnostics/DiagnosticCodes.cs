@@ -614,14 +614,15 @@ public static class DiagnosticCodes
         "'mut' missing at the call",
         "A function that changes a value in place says so with 'mut', and the call says so too, so a reader sees every "
         + "change where it happens: 'add_line(mut order, line)' for a 'mut' parameter, and 'mut order.add_line(line)' "
-        + "for a record's 'mut fn'. Write 'mut' in front of the value the call changes.");
+        + "for a record's 'mut fn'. Use a writable argument or receiver. If the value is worked out on the spot, "
+        + "store it in a fresh 'var' first.");
 
     public static readonly DiagnosticCodeInfo OwnedMissingAtCall = new(
         "AGNI2601",
         "'owned' missing at the call",
         "A function that takes a value over says so with 'owned', and the call says so too, as in 'archive(owned order)'. "
-        + "After the call the value belongs to the function and can no longer be used here. Write 'owned' in front of "
-        + "the value the call takes over.");
+        + "A name handed over to the function can no longer be used here. To pass a field or a 'mut' parameter, "
+        + "or to keep using the original, copy the value into a fresh 'var' first and pass that variable with 'owned'.");
 
     public static readonly DiagnosticCodeInfo MarkerDoesNotMatch = new(
         "AGNI2602",
@@ -629,7 +630,9 @@ public static class DiagnosticCodes
         "'mut' and 'owned' at a call repeat what the function says about that parameter: 'mut' where the parameter is "
         + "'mut', 'owned' where it is 'owned', and nothing where it is neither. 'mut' in front of a line is only for "
         + "calling a record's 'mut fn', as in 'mut order.add_line(line)'. Remove the word, or write the one the function "
-        + "asks for.");
+        + "asks for. Use a writable place for 'mut'. To pass a field or a 'mut' parameter to an 'owned' parameter, "
+        + "copy it into a fresh 'var' and pass that variable with 'owned'. If a call with an extra leading 'mut' "
+        + "gives back a value, bind that value or use 'let _ =' to discard it.");
 
     public static readonly DiagnosticCodeInfo NotAChangeablePlace = new(
         "AGNI2603",
@@ -643,14 +646,14 @@ public static class DiagnosticCodes
         "Used after it was handed over",
         "A value passed with 'owned' now belongs to the function that took it, so the name can no longer be used after "
         + "that line. The message names the line where it was handed over. Use the value before handing it over, or "
-        + "pass it without 'owned' if the function does not need to keep it.");
+        + "copy the value into a fresh 'var' before the call and pass that variable with 'owned'.");
 
     public static readonly DiagnosticCodeInfo TwoChangesAtOnce = new(
         "AGNI2605",
         "Two changes to one value at once",
         "One call cannot be given the same value, or a value and a field of it, twice to change with 'mut' (or to change "
-        + "and to take over with 'owned'), because the two changes would overlap. Pass the value once, or make two calls "
-        + "one after the other.");
+        + "and to take over with 'owned'), because the two changes would overlap. Give one call distinct, non-overlapping "
+        + "values, or change the function to take the value only once. If the calls are nested, separate them.");
 
     public static readonly DiagnosticCodeInfo ChangedAfterFrozen = new(
         "AGNI2606",
@@ -662,8 +665,8 @@ public static class DiagnosticCodes
         "AGNI2607",
         "'mut fn' belongs inside a record",
         "'mut fn' declares a record's own function that changes the record's fields. A function outside a record has "
-        + "no record of its own to change; to change a value it is given, mark that parameter 'mut' instead, as in "
-        + "'fn add_line(mut order: Order, line: Line)'.");
+        + "no record of its own to change. Remove 'mut' from the declaration. To change a value the function is given, "
+        + "mark that parameter 'mut' and repeat the marker at each call.");
 
     public static readonly DiagnosticCodeInfo FrozenWithoutEffect = new(
         "AGNI2608",
