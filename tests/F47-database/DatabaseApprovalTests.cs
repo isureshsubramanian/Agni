@@ -39,6 +39,8 @@ internal static class DatabaseApprovalTests
         ("two new commands", [], [new("app.agni", new Use("find", Find), new Use("save", Save, SqlUse.Change))], ["reads data", "changes data"]),
         ("hidden characters are shown", [], [new("app.agni", new Use("find", "select 1\n\u001b[2K\u202E\u200B"))], ["The command: select 1\\n\\u{1B}[2K\\u{202E}\\u{200B}"]),
         ("a file without commands", [], [new("app.agni")], []),
+        ("a command that runs its text value", [], [new("app.agni", new Use("search", "select cast(query_to_xml($1, true, false, '') as text) as x"))],
+            ["Caution: it uses query_to_xml, which runs its text value as a query"]),
     ];
 
     [Test(Smoke = true)]

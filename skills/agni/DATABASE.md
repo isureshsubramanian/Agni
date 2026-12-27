@@ -221,9 +221,24 @@ rows and database behavior through tests and database review.
   `update` and `delete` in changes. A person changes the structure, outside Agni.
 - `update` and `delete` without `where`. Write `where 1 = 1` if every row is meant.
 - Two commands in one text, `NOLOCK`, `READPAST` and `skip locked`.
+- A write to `agni_changes`, the change log Agni keeps. A program cannot
+  `insert`, `update` or `delete` there; let Agni record changes. Reading it is
+  allowed.
 - A `Database` in a parallel task, in a record or in a list. Read first, then
   calculate in parallel.
 - `[database]` in the `agni.toml` of a library: only programs use a database.
+
+## Functions that run their text value
+
+A few PostgreSQL functions take a text value and run it as a query: for example
+`query_to_xml`, `ts_stat`, and `dblink`. The value is still passed safely as a
+parameter, but whatever query it holds is run with the program's full read
+rights. So a command such as `select query_to_xml($1, true, false, '')` lets
+whoever supplies `$1` read anything the account can read, which a reader might
+not expect from the command's shape. Agni shows a caution beside such a command
+on the contract sheet and when it asks a person to approve it. Approve one only
+when you are sure the value passed to it is always safe; otherwise write a fixed
+command that names the exact tables and columns.
 
 Agni refuses `foreign` blocks and `use package` lines for known database
 libraries, including .NET binding signatures that take or return their types.
