@@ -57,12 +57,12 @@ public sealed class RedisStore : LibraryHandle, IDisposable
             store = new RedisStore(RedisAddress.Parse(address), connect, commandLimit, waitLimit, idleLimit);
             RedisConnection probe = await store.ConnectAsync(stop.Token).ConfigureAwait(false);
             store.ReturnOrClose(probe, stop.Token);
-            store._interrupted = Interrupt.Token.UnsafeRegister(static state => ((RedisStore)state!).Dispose(), store);
             return new LibraryOpening(store, null);
         }
         catch (Exception error) when (RedisProblem.IsExpected(error))
         {
             store?.Dispose();
+            await LeaveCancellationAsync(stop.Token).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             return new LibraryOpening(null, RedisProblem.From(error, stop.Token, opening: true));
         }
@@ -120,6 +120,17 @@ public sealed class RedisStore : LibraryHandle, IDisposable
             }
 
             _disposed = true;
+            CloseIdle();
+        }
+
+        _closed.Cancel();
+        _closed.Dispose();
+    }
+
+    private void CloseIdle()
+    {
+        lock (_poolLock)
+        {
             foreach (var (idle, timer) in _idle)
             {
                 timer.Dispose();
@@ -128,11 +139,25 @@ public sealed class RedisStore : LibraryHandle, IDisposable
             }
 
             _idle.Clear();
+            ForgetInterruptWhenEmpty();
         }
+    }
 
-        _interrupted.Unregister();
-        _closed.Cancel();
-        _closed.Dispose();
+    private void ForgetInterruptWhenEmpty()
+    {
+        if (_idle.Count == 0)
+        {
+            _interrupted.Unregister();
+            _interrupted = default;
+        }
+    }
+
+    private static async ValueTask LeaveCancellationAsync(CancellationToken stop)
+    {
+        if (stop.IsCancellationRequested)
+        {
+            await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+        }
     }
 
     private async Task<LibraryAnswer> UseAsync(Request request, CancellationToken cancellationToken)
@@ -188,6 +213,7 @@ public sealed class RedisStore : LibraryHandle, IDisposable
         }
         catch (Exception error) when (RedisProblem.IsExpected(error))
         {
+            await LeaveCancellationAsync(stop.Token).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             return new LibraryAnswer { Failure = RedisProblem.From(error, stop.Token) };
         }
@@ -270,6 +296,7 @@ public sealed class RedisStore : LibraryHandle, IDisposable
             {
                 _idle.Remove(idle);
                 timer.Dispose();
+                ForgetInterruptWhenEmpty();
                 return idle;
             }
 
@@ -297,6 +324,10 @@ public sealed class RedisStore : LibraryHandle, IDisposable
                     var timer = new Timer(_ => Expire(idle), null, _idleLimit, Timeout.InfiniteTimeSpan);
                     _idle.Add(idle, timer);
                     pooled = true;
+                    if (_idle.Count == 1)
+                    {
+                        _interrupted = Interrupt.Token.UnsafeRegister(static state => ((RedisStore)state!).CloseIdle(), this);
+                    }
                 }
             }
         }
@@ -319,6 +350,7 @@ public sealed class RedisStore : LibraryHandle, IDisposable
                 timer.Dispose();
                 idle.Connection.Dispose();
                 idle.Dispose();
+                ForgetInterruptWhenEmpty();
             }
         }
     }

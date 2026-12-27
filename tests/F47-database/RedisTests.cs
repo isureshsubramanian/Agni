@@ -338,6 +338,16 @@ internal static class RedisTests
             Check.True(held.All(static stream => stream.Closed), mode);
         }
 
+        WeakReference forgotten = await ForgetAsync(cancellationToken).ConfigureAwait(false);
+        for (int i = 0; i < 40 && forgotten.IsAlive; i++)
+        {
+            await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        Check.True(!forgotten.IsAlive, "a store that nobody uses leaves the memory after its connections close");
+
         foreach (string mode in new[] { "late byte", "idle EOF", "idle expiry" })
         {
             var old = new Script([Auth, Reply(Bulk("first"), "GET", Key)]);
@@ -360,6 +370,15 @@ internal static class RedisTests
             Check.Equal(2, server.Opened, mode);
             Check.True(old.Closed, mode);
         }
+    }
+
+    private static async Task<WeakReference> ForgetAsync(CancellationToken cancellationToken)
+    {
+        var used = new Script([Auth, Reply(Bulk("first"), "GET", Key)]);
+        RedisStore store = await new PretendServer(used).OpenAsync(cancellationToken, idleLimit: TimeSpan.FromMilliseconds(100)).ConfigureAwait(false);
+        Check.Equal("first", (await store.Get(Key, cancellationToken).ConfigureAwait(false)).TextAt(0, 0));
+        await used.Disconnected.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
+        return new WeakReference(store);
     }
 
     [Test]
