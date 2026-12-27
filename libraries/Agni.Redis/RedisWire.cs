@@ -9,7 +9,10 @@ internal sealed class RedisWire(Stream stream)
     internal static readonly UTF8Encoding Utf8 = new(false, true);
 
     private readonly byte[] _buffer = new byte[8192];
-    private readonly byte[] _line = new byte[512];
+    private const int MaxLineBytes = 512;
+    private const int MaxErrorBytes = 4096;
+
+    private byte[] _line = new byte[MaxLineBytes];
     private int _position;
     private int _end;
 
@@ -29,9 +32,14 @@ internal sealed class RedisWire(Stream stream)
             return null;
         }
 
-        if (size is < 0 or > MaxValueBytes)
+        if (size < 0)
         {
             throw RedisProblem.Protocol();
+        }
+
+        if (size > MaxValueBytes)
+        {
+            throw RedisProblem.Unreadable();
         }
 
         byte[] text = new byte[(int)size];
@@ -44,7 +52,7 @@ internal sealed class RedisWire(Stream stream)
         }
         catch (DecoderFallbackException)
         {
-            throw RedisProblem.Protocol();
+            throw RedisProblem.Unreadable();
         }
     }
 
@@ -61,20 +69,31 @@ internal sealed class RedisWire(Stream stream)
         EndReply();
     }
 
+    internal async Task StartBlockAsync(CancellationToken cancellationToken)
+    {
+        await WriteAsync(Frame("MULTI"u8.ToArray()), cancellationToken).ConfigureAwait(false);
+        await StatusAsync("OK"u8.ToArray(), cancellationToken).ConfigureAwait(false);
+    }
+
     internal async Task<AddReply> ReadAddAsync(CancellationToken cancellationToken)
     {
-        await QueueStatusAsync("OK"u8.ToArray(), cancellationToken).ConfigureAwait(false);
         await QueueStatusAsync("QUEUED"u8.ToArray(), cancellationToken).ConfigureAwait(false);
         await QueueStatusAsync("QUEUED"u8.ToArray(), cancellationToken).ConfigureAwait(false);
 
-        if (await LineAsync(cancellationToken).ConfigureAwait(false) != '*' || Number() != 2)
+        byte block = await LineAsync(cancellationToken).ConfigureAwait(false);
+        if (block == '-')
+        {
+            throw Error();
+        }
+
+        if (block != '*' || Number() != 2)
         {
             throw RedisProblem.Protocol();
         }
 
         byte set = await LineAsync(cancellationToken).ConfigureAwait(false);
-        bool setRefused = set == '-';
-        if (!setRefused && !(set == '+' && LineEquals("OK"u8)) && !(set == '$' && Number() == -1))
+        RedisProblem? setRefused = set == '-' ? Error() : null;
+        if (setRefused is null && !(set == '+' && LineEquals("OK"u8)) && !(set == '$' && Number() == -1))
         {
             throw RedisProblem.Protocol();
         }
@@ -82,17 +101,19 @@ internal sealed class RedisWire(Stream stream)
         byte incrementKind = await LineAsync(cancellationToken).ConfigureAwait(false);
         var result = incrementKind switch
         {
-            (byte)':' => new AddReply(Number(), setRefused, !setRefused),
-            (byte)'-' => new AddReply(0, true, !setRefused &&
-                (LineEquals("ERR value is not an integer or out of range"u8) ||
-                 LineEquals("ERR increment or decrement would overflow"u8))),
+            (byte)':' => new AddReply(Number(), setRefused is null ? null : RedisProblem.WithoutLifetime(), setRefused is null),
+            (byte)'-' when setRefused is null && LineEquals("ERR value is not an integer or out of range"u8) =>
+                new AddReply(0, new("Refused", "The stored value is not a whole number."), true),
+            (byte)'-' when setRefused is null && LineEquals("ERR increment or decrement would overflow"u8) =>
+                new AddReply(0, new("Refused", "The result would not fit an Int."), true),
+            (byte)'-' => new AddReply(0, setRefused ?? Error(), false),
             _ => throw RedisProblem.Protocol(),
         };
         EndReply();
         return result;
     }
 
-    internal readonly record struct AddReply(long Value, bool Refused, bool Reusable);
+    internal readonly record struct AddReply(long Value, RedisProblem? Problem, bool Reusable);
 
     private int LineLength { get; set; }
 
@@ -113,7 +134,6 @@ internal sealed class RedisWire(Stream stream)
     internal static ReadOnlyMemory<byte> AddBlock(byte[] key, long increment, long seconds)
     {
         using var block = new MemoryStream();
-        WriteFrame(block, ["MULTI"u8.ToArray()]);
         WriteFrame(block, ["SET"u8.ToArray(), key, "0"u8.ToArray(), "EX"u8.ToArray(), Decimal(seconds), "NX"u8.ToArray()]);
         WriteFrame(block, ["INCRBY"u8.ToArray(), key, Decimal(increment)]);
         WriteFrame(block, ["EXEC"u8.ToArray()]);
@@ -162,7 +182,7 @@ internal sealed class RedisWire(Stream stream)
         byte kind = await LineAsync(cancellationToken).ConfigureAwait(false);
         if (kind == '-')
         {
-            throw RedisProblem.Refused();
+            throw Error();
         }
 
         if (kind != '+' || !LineEquals(expected))
@@ -179,24 +199,34 @@ internal sealed class RedisWire(Stream stream)
         if (kind == '-')
         {
             EndReply();
-            ReadOnlySpan<byte> error = _line.AsSpan(0, LineLength);
-            if (error.StartsWith("NOPERM "u8))
-            {
-                throw new RedisProblem("NotAllowed", "Redis did not authorize the operation.");
-            }
-
-            if (error.StartsWith("WRONGPASS "u8) || error.StartsWith("NOAUTH "u8))
-            {
-                throw new RedisProblem("CannotConnect", "Redis sign-in failed.");
-            }
-
-            throw RedisProblem.Refused();
+            throw Error();
         }
 
         if (kind != expected)
         {
             throw RedisProblem.Protocol();
         }
+    }
+
+    private RedisProblem Error()
+    {
+        ReadOnlySpan<byte> line = _line.AsSpan(0, LineLength);
+        int space = line.IndexOf((byte)' ');
+        return Encoding.ASCII.GetString(space < 0 ? line : line[..space]) switch
+        {
+            "NOPERM" => new("NotAllowed", "The Redis user may not do this. Ask the administrator for the rights named in the Redis guide."),
+            "WRONGPASS" or "NOAUTH" => new("CannotConnect", "Redis sign-in failed."),
+            "DENIED" => new("CannotConnect", "Redis is in protected mode and accepts connections only from its own computer."),
+            "OOM" => new("Refused", "Redis has no memory left, so it refused the change."),
+            "READONLY" => new("Refused", "This Redis is a read-only copy. Use the address of the main Redis for changes."),
+            "LOADING" => new("Refused", "Redis is still loading its data. Try again."),
+            "MISCONF" => new("Refused", "Redis cannot save its data to disk, so it refuses changes."),
+            "MASTERDOWN" or "NOREPLICAS" => new("Refused", "Redis has lost contact with its other servers. Try again later."),
+            "BUSY" => new("Refused", "Redis is busy with a script. Try again."),
+            "WRONGTYPE" => new("Refused", "The stored value has a type that Agni does not use."),
+            "ERR" when line.SequenceEqual("ERR max number of clients reached"u8) => new("Refused", "Redis has too many connections. Try again later."),
+            _ => RedisProblem.Refused(),
+        };
     }
 
     private long Number()
@@ -228,9 +258,14 @@ internal sealed class RedisWire(Stream stream)
                 break;
             }
 
-            if (next == '\n' || length == _line.Length)
+            if (next == '\n' || length == (kind == '-' ? MaxErrorBytes : MaxLineBytes))
             {
                 throw RedisProblem.Protocol();
+            }
+
+            if (length == _line.Length)
+            {
+                Array.Resize(ref _line, MaxErrorBytes);
             }
 
             _line[length++] = next;
@@ -301,7 +336,7 @@ internal sealed class RedisWire(Stream stream)
             _position = 0;
             if (_end == 0)
             {
-                throw RedisProblem.Protocol();
+                throw RedisProblem.Lost();
             }
         }
     }

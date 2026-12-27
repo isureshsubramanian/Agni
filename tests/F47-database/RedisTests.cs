@@ -23,6 +23,7 @@ internal static class RedisTests
     private const string Address = "redis://u:p@127.0.0.1:6379";
     private const string Key = "key\r\nDEL next";
     private const string Value = "é\r\n*2\0";
+    private static readonly Step Multi = Reply("+OK\r\n", "MULTI");
     private static readonly Step Auth = Reply("+OK\r\n", "AUTH", "u", "p");
 
     [Test]
@@ -35,22 +36,27 @@ internal static class RedisTests
             ("set", "set", [Reply("+OK\r\n", "SET", Key, Value, "EX", "31536000")], null, ""),
             ("remove missing", "remove", [Reply(":0\r\n", "DEL", Key)], null, ""),
             ("remove existing", "remove", [Reply(":1\r\n", "DEL", Key)], null, ""),
-            ("add new", "add", [AddStep("*2\r\n+OK\r\n:1\r\n")], 1L, ""),
-            ("add existing", "add", [AddStep("*2\r\n$-1\r\n:42\r\n")], 42L, ""),
-            ("add null array", "add", [AddStep("*-1\r\n")], null, "ConnectionLost"),
-            ("add conditional null", "add", [AddStep("*2\r\n$-1\r\n:42\r\n")], 42L, ""),
-            ("add permission refusal", "add", [AddStep("*2\r\n-NOPERM private\r\n:42\r\n")], null, "Refused"),
-            ("add queue refusal", "add", [AddStep("-EXECABORT private\r\n", "+OK\r\n-NOPERM private\r\n+QUEUED\r\n")], null, "Refused"),
-            ("add lost commit reply", "add", [AddStep("") with { End = true }], null, "ConnectionLost"),
-            ("add unexpected nested reply", "add", [AddStep("*2\r\n*1\r\n+OK\r\n:1\r\n")], null, "ConnectionLost"),
-            ("add excess array length", "add", [AddStep("*99999999\r\n")], null, "ConnectionLost"),
-            ("noncanonical integer reply", "add", [AddStep("*2\r\n$-1\r\n:01\r\n")], null, "ConnectionLost"),
-            ("stored noninteger", "add", [AddStep("*2\r\n$-1\r\n-ERR value is not an integer or out of range\r\n")], null, "Refused"),
-            ("overflow", "add", [AddStep("*2\r\n$-1\r\n-ERR increment or decrement would overflow\r\n")], null, "Refused"),
-            ("error and invalid tail", "add", [AddStep("*2\r\n-NOPERM private\r\n+OK\r\n")], null, "ConnectionLost"),
-            ("extra after add", "add", [AddStep("*2\r\n+OK\r\n:42\r\n:0\r\n")], null, "ConnectionLost"),
-            ("extra beyond read buffer", "add", [AddStep("*2\r\n+OK\r\n:42\r\n:0\r\n")], null, "ConnectionLost"),
-            ("add minimum integer", "add", [AddStep("*2\r\n$-1\r\n:-9223372036854775808\r\n")], long.MinValue, ""),
+            ("add new", "add", [Multi, AddStep("*2\r\n+OK\r\n:1\r\n")], 1L, ""),
+            ("add existing", "add", [Multi, AddStep("*2\r\n$-1\r\n:42\r\n")], 42L, ""),
+            ("add null array", "add", [Multi, AddStep("*-1\r\n")], null, "ConnectionLost"),
+            ("add conditional null", "add", [Multi, AddStep("*2\r\n$-1\r\n:42\r\n")], 42L, ""),
+            ("add counted without its lifetime", "add", [Multi, AddStep("*2\r\n-NOPERM private\r\n:42\r\n")], null, "Other"),
+            ("add with both refused", "add", [Multi, AddStep("*2\r\n-NOPERM private\r\n-NOPERM private\r\n")], null, "NotAllowed"),
+            ("add queue refusal", "add", [Multi, AddStep("-EXECABORT private\r\n", "-NOPERM private\r\n+QUEUED\r\n")], null, "NotAllowed"),
+            ("add without the right to start a block", "add", [Reply("-NOPERM private\r\n", "MULTI")], null, "NotAllowed"),
+            ("add on a server without blocks", "add", [Reply("-ERR unknown command private\r\n", "MULTI")], null, "Refused"),
+            ("add refused at the end of the block", "add", [Multi, AddStep("-NOPERM private\r\n")], null, "NotAllowed"),
+            ("add with full memory at the end", "add", [Multi, AddStep("-OOM private\r\n")], null, "Refused"),
+            ("add lost commit reply", "add", [Multi, AddStep("") with { End = true }], null, "ConnectionLost"),
+            ("add unexpected nested reply", "add", [Multi, AddStep("*2\r\n*1\r\n+OK\r\n:1\r\n")], null, "ConnectionLost"),
+            ("add excess array length", "add", [Multi, AddStep("*99999999\r\n")], null, "ConnectionLost"),
+            ("noncanonical integer reply", "add", [Multi, AddStep("*2\r\n$-1\r\n:01\r\n")], null, "ConnectionLost"),
+            ("stored noninteger", "add", [Multi, AddStep("*2\r\n$-1\r\n-ERR value is not an integer or out of range\r\n")], null, "Refused"),
+            ("overflow", "add", [Multi, AddStep("*2\r\n$-1\r\n-ERR increment or decrement would overflow\r\n")], null, "Refused"),
+            ("error and invalid tail", "add", [Multi, AddStep("*2\r\n-NOPERM private\r\n+OK\r\n")], null, "ConnectionLost"),
+            ("extra after add", "add", [Multi, AddStep("*2\r\n+OK\r\n:42\r\n:0\r\n")], null, "ConnectionLost"),
+            ("extra beyond read buffer", "add", [Multi, AddStep("*2\r\n+OK\r\n:42\r\n:0\r\n")], null, "ConnectionLost"),
+            ("add minimum integer", "add", [Multi, AddStep("*2\r\n$-1\r\n:-9223372036854775808\r\n")], long.MinValue, ""),
         ];
 
         foreach (var row in cases)
@@ -80,6 +86,7 @@ internal static class RedisTests
             }
 
             Check.DoesNotContain("private", answer.FailureMessage);
+            Check.Equal(row.failure is "ConnectionLost", answer.FailureMessage.Contains("may or may not have been made", StringComparison.Ordinal), row.label);
             Check.Equal(0, session.Remaining, row.label);
             Check.Equal(1, server.Opened, row.label);
             store.Dispose();
@@ -121,7 +128,7 @@ internal static class RedisTests
         foreach (string get in new[] { Bulk("ann"), "$-1\r\n" })
         {
             var server = new PretendServer(new Script([Auth, Reply("+OK\r\n", "SET", "last", "ann", "EX", "3600"), Reply(get, "GET", "last"),
-                AddStep("*2\r\n+OK\r\n:1\r\n", key: "visits", seconds: "86400")]));
+                Multi, AddStep("*2\r\n+OK\r\n:1\r\n", key: "visits", seconds: "86400")]));
             using RedisStore store = await server.OpenAsync(cancellationToken).ConfigureAwait(false);
             object? result = await compiledCalls.CallAsync("visits", store, "ann").ConfigureAwait(false);
             Check.Equal("Ok(1)", (string?)await compiledCalls.CallAsync("show_visit", result).ConfigureAwait(false));
@@ -134,8 +141,8 @@ internal static class RedisTests
         using RedisStore bound = await new PretendServer(boundary).OpenAsync(cancellationToken).ConfigureAwait(false);
         LibraryAnswer maximum = await bound.Get(largestKey, cancellationToken).ConfigureAwait(false);
         Check.True(!maximum.Failed && maximum.TextAt(0, 0) == largestValue, "The largest permitted text and key must fit.");
-        var first = new Script([Auth, AddStep("") with { Response = null }]);
-        var second = new Script([Auth, AddStep("", increment: "-3") with { Response = null }]);
+        var first = new Script([Auth, Multi, AddStep("") with { Response = null }]);
+        var second = new Script([Auth, Multi, AddStep("", increment: "-3") with { Response = null }]);
         var concurrent = new PretendServer(first, second);
         using RedisStore left = await concurrent.OpenAsync(cancellationToken).ConfigureAwait(false);
         using RedisStore right = await concurrent.OpenAsync(cancellationToken).ConfigureAwait(false);
@@ -254,13 +261,14 @@ internal static class RedisTests
             ("wrong type", Bytes("+OK\r\n"), "ConnectionLost"),
             ("wrong length", Bytes("$-2\r\n"), "ConnectionLost"),
             ("length overflow", Bytes("$9999999999999999999999\r\n"), "ConnectionLost"),
-            ("large bulk", Bytes("$1048577\r\n"), "ConnectionLost"),
+            ("large bulk", Bytes("$1048577\r\n"), "BadValue"),
             ("endless line", Bytes("$" + new string('1', 513)), "ConnectionLost"),
             ("truncated bulk", Bytes("$2\r\na"), "ConnectionLost"),
             ("malformed framing", Bytes("$1\r\na\rX"), "ConnectionLost"),
-            ("invalid UTF-8", [(byte)'$', (byte)'1', 13, 10, 255, 13, 10], "ConnectionLost"),
+            ("invalid UTF-8", [(byte)'$', (byte)'1', 13, 10, 255, 13, 10], "BadValue"),
             ("unsolicited reply", Bytes("$-1\r\n$-1\r\n"), "ConnectionLost"),
             ("server error", Bytes("-ERR private\r\n"), "Refused"),
+            ("server still starting", Bytes("-LOADING private\r\n"), "Refused"),
         ];
         foreach (var row in replies)
         {
@@ -279,6 +287,8 @@ internal static class RedisTests
         foreach (var row in new[]
         {
             (response: "-WRONGPASS private\r\n", failure: "CannotConnect"),
+            (response: "-ERR max number of clients reached\r\n", failure: "CannotConnect"),
+            (response: "-DENIED private" + new string('x', 1000) + "\r\n", failure: "CannotConnect"),
             (response: "+OK\r\n+OK\r\n", failure: "ConnectionLost"),
             (response: ":1\r\n", failure: "ConnectionLost"),
         })
@@ -401,6 +411,7 @@ internal static class RedisTests
             if (tls)
             {
                 Check.Equal("NotEncrypted", opening.FailureKind, row);
+                Check.Contains("belongs to another host name", opening.FailureMessage);
             }
             else
             {
@@ -419,7 +430,7 @@ internal static class RedisTests
     {
         using TcpClient client = await listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
         await using NetworkStream stream = client.GetStream();
-        Step[] session = [Auth, Reply(Bulk(Value), "GET", Key), AddStep("*2\r\n+OK\r\n:1\r\n"), Reply(Bulk(Value), "GET", Key)];
+        Step[] session = [Auth, Reply(Bulk(Value), "GET", Key), Multi, AddStep("*2\r\n+OK\r\n:1\r\n"), Reply(Bulk(Value), "GET", Key)];
         foreach (Step step in session)
         {
             var received = new byte[step.Request.Length];
@@ -478,9 +489,9 @@ internal static class RedisTests
         throw new CheckFailedException("The canceled Redis calls completed without cancellation.");
     }
 
-    private static Step AddStep(string response, string queued = "+OK\r\n+QUEUED\r\n+QUEUED\r\n",
+    private static Step AddStep(string response, string queued = "+QUEUED\r\n+QUEUED\r\n",
         string increment = "1", string key = Key, string seconds = "1") =>
-        new([.. Frame("MULTI"), .. Frame("SET", key, "0", "EX", seconds, "NX"),
+        new([.. Frame("SET", key, "0", "EX", seconds, "NX"),
             .. Frame("INCRBY", key, increment), .. Frame("EXEC")], Bytes(queued + response));
 
     private static Step Reply(string response, params string[] request) => new(Frame(request), Bytes(response));

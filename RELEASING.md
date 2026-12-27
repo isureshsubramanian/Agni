@@ -6,7 +6,7 @@ Agni's NuGet packages share the same version:
 - `Agni.Runtime`: the library that compiled Agni programs and libraries use.
 - `Agni.Sdk`: lets `dotnet build` build `.agniproj` projects. It carries its own copy of the compiler.
 
-Agni bundles `Agni.Sql`, `Agni.Sqlite`, `Agni.Postgres` and `Agni.SqlServer`
+Agni bundles `Agni.Sql`, `Agni.Sqlite`, `Agni.Postgres`, `Agni.SqlServer` and `Agni.Redis`
 at the same version.
 
 The NuGet packages are published to nuget.org by one GitHub Actions workflow, `.github/workflows/release.yml`. It runs only when you start a release. Ordinary pushes, branches and pull requests never run it, and nothing else in the repository runs on GitHub.

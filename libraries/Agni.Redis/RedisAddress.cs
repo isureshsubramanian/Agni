@@ -62,6 +62,7 @@ internal sealed class RedisAddress(string host, int port, IPAddress? ip, bool tl
         await using CancellationTokenRegistration abort = cancellationToken.UnsafeRegister(
             static state => ((Socket)state!).Dispose(), transport);
         Stream? stream = null;
+        string? untrusted = null;
         try
         {
             if (ip is null)
@@ -84,13 +85,18 @@ internal sealed class RedisAddress(string host, int port, IPAddress? ip, bool tl
                     TargetHost = host,
                     EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
                     CertificateRevocationCheckMode = X509RevocationMode.Online,
+                    RemoteCertificateValidationCallback = (_, _, chain, errors) =>
+                    {
+                        untrusted = Untrusted(chain, errors);
+                        return errors == SslPolicyErrors.None;
+                    },
                 }, cancellationToken).ConfigureAwait(false);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
             return new RedisConnection(stream, network);
         }
-        catch
+        catch (Exception error)
         {
             transport.Dispose();
             if (stream is not null)
@@ -98,8 +104,36 @@ internal sealed class RedisAddress(string host, int port, IPAddress? ip, bool tl
                 await stream.DisposeAsync().ConfigureAwait(false);
             }
 
+            if (error is AuthenticationException && untrusted is { } reason)
+            {
+                throw new RedisProblem("NotEncrypted", reason);
+            }
+
             throw;
         }
+    }
+
+    private static string? Untrusted(X509Chain? chain, SslPolicyErrors errors)
+    {
+        X509ChainStatusFlags found = X509ChainStatusFlags.NoError;
+        foreach (X509ChainStatus status in chain?.ChainStatus ?? [])
+        {
+            found |= status.Status;
+        }
+
+        return errors switch
+        {
+            SslPolicyErrors.None => null,
+            _ when errors.HasFlag(SslPolicyErrors.RemoteCertificateNotAvailable) => "Redis sent no certificate.",
+            _ when errors.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch) => "The Redis certificate belongs to another host name.",
+            _ when found.HasFlag(X509ChainStatusFlags.Revoked) => "The Redis certificate was withdrawn by its issuer.",
+            _ when found.HasFlag(X509ChainStatusFlags.NotTimeValid) => "The Redis certificate is expired or not valid yet.",
+            _ when (found & (X509ChainStatusFlags.UntrustedRoot | X509ChainStatusFlags.PartialChain)) != 0 =>
+                "This computer does not trust the issuer of the Redis certificate.",
+            _ when (found & (X509ChainStatusFlags.RevocationStatusUnknown | X509ChainStatusFlags.OfflineRevocation)) != 0 =>
+                "Agni could not check whether the Redis certificate was withdrawn. Its issuer must offer a reachable withdrawal list (CRL or OCSP).",
+            _ => "The Redis certificate is not trusted.",
+        };
     }
 
     private static IPAddress? ParseHost(ref string host)

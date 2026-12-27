@@ -163,6 +163,7 @@ public sealed class RedisStore : LibraryHandle, IDisposable
     private async Task<LibraryAnswer> UseAsync(Request request, CancellationToken cancellationToken)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _closedToken, Interrupt.Token);
+        bool changing = false;
         try
         {
             stop.Token.ThrowIfCancellationRequested();
@@ -191,6 +192,13 @@ public sealed class RedisStore : LibraryHandle, IDisposable
                 bool reusable;
                 await using (stop.Token.UnsafeRegister(static state => ((RedisConnection)state!).Dispose(), connection))
                 {
+                    if (request.Kind == Operation.Add)
+                    {
+                        await connection.Wire.StartBlockAsync(stop.Token).ConfigureAwait(false);
+                    }
+
+                    stop.Token.ThrowIfCancellationRequested();
+                    changing = request.Kind != Operation.Get;
                     await connection.Wire.WriteAsync(frame, stop.Token).ConfigureAwait(false);
                     (answer, reusable) = await ReadAnswerAsync(connection.Wire, request.Kind, stop.Token).ConfigureAwait(false);
                 }
@@ -215,7 +223,8 @@ public sealed class RedisStore : LibraryHandle, IDisposable
         {
             await LeaveCancellationAsync(stop.Token).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            return new LibraryAnswer { Failure = RedisProblem.From(error, stop.Token) };
+            LibraryFailure failure = RedisProblem.From(error, stop.Token);
+            return new LibraryAnswer { Failure = changing ? RedisProblem.Uncertain(failure) : failure };
         }
     }
 
@@ -231,7 +240,7 @@ public sealed class RedisStore : LibraryHandle, IDisposable
                 return (new LibraryAnswer(), true);
             case Operation.Add:
                 RedisWire.AddReply reply = await wire.ReadAddAsync(cancellationToken).ConfigureAwait(false);
-                return (reply.Refused ? new LibraryAnswer { Failure = RedisProblem.Refused().Failure } : Scalar(reply.Value), reply.Reusable);
+                return (reply.Problem is { } problem ? new LibraryAnswer { Failure = problem.Failure } : Scalar(reply.Value), reply.Reusable);
             case Operation.Remove:
                 await wire.ReadRemoveAsync(cancellationToken).ConfigureAwait(false);
                 return (new LibraryAnswer(), true);

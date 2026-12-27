@@ -324,6 +324,13 @@ write-ahead logging, and PostgreSQL 18.7 ran in a container on the same machine.
 gives other numbers. SQL Server works too, but its licence does not allow publishing test results
 without Microsoft's written approval.
 
+## Using Redis
+
+`Agni.Redis` keeps texts and numbers in a Redis server for a limited time, for example a counter. It
+offers only `get`, `set`, `add` and `remove`, and every value you write needs a lifetime. The connection
+is encrypted and the certificate is checked, except for a Redis on the same computer. The calls, limits
+and server setup are in the [Redis guide](skills/agni/REDIS.md).
+
 ## Reading and writing JSON
 
 `from_json` reads a JSON text into a type you declare, and `to_json` writes a value as JSON:
