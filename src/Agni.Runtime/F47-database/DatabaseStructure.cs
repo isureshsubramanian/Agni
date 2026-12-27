@@ -15,7 +15,7 @@ public static partial class DatabaseStructure
 {
     private const int LiteNeedsNumber = 20;
 
-    public static async Task<(DatabaseShape? Shape, DatabaseFailure? Failure)> Describe(
+    public static async Task<(DatabaseShape? Shape, LibraryFailure? Failure)> Describe(
         DbConnection connection, string engine, string sent, bool isChange, int values, bool alreadyChecked, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
@@ -25,7 +25,7 @@ public static partial class DatabaseStructure
         if (Tokens(sent, engine).Any(static token => token.Value is ";" or "--" or "/\u002A")
             || (engine == "sqlite" && !IsSqliteCommand(sent, isChange)))
         {
-            return (null, new DatabaseFailure("NotAllowed", "Write one select, insert, update or delete command."));
+            return (null, new LibraryFailure("NotAllowed", "Write one select, insert, update or delete command."));
         }
 
         try
@@ -46,12 +46,12 @@ public static partial class DatabaseStructure
         {
             cancellationToken.ThrowIfCancellationRequested();
             return (null, engine == "sqlserver" && DatabaseErrors.Code(exception, "Number") == 262
-                ? new DatabaseFailure("NotAllowed", "The account in DATABASE_URL may not look at command plans, and Agni needs them to check commands. Ask a person to run 'grant showplan to' with the name of this account in the database. A program that only runs does not need this.")
-                : new DatabaseFailure("StructureChanged", $"The database does not accept this command. Check the names of its tables and columns, and what this account may use.{DatabaseErrors.CodeOf(exception)}"));
+                ? new LibraryFailure("NotAllowed", "The account in DATABASE_URL may not look at command plans, and Agni needs them to check commands. Ask a person to run 'grant showplan to' with the name of this account in the database. A program that only runs does not need this.")
+                : new LibraryFailure("StructureChanged", $"The database does not accept this command. Check the names of its tables and columns, and what this account may use.{DatabaseErrors.CodeOf(exception)}"));
         }
     }
 
-    public static async Task<(DatabaseShape? Shape, DatabaseFailure? Failure)> DescribeGuarded(
+    public static async Task<(DatabaseShape? Shape, LibraryFailure? Failure)> DescribeGuarded(
         DbConnection connection, string engine, string sent, bool isChange, int values, bool alreadyChecked, CancellationToken cancellationToken, int seconds = 30)
     {
         ArgumentNullException.ThrowIfNull(connection);
@@ -64,7 +64,7 @@ public static partial class DatabaseStructure
         }
         catch (OperationCanceledException) when (clock.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            return (null, new DatabaseFailure("TimeLimit",
+            return (null, new LibraryFailure("TimeLimit",
                 $"Agni could not check this command within {seconds} seconds. Simplify the command, or check it by hand."));
         }
     }
@@ -115,7 +115,7 @@ public static partial class DatabaseStructure
         return new DatabaseShape(values, columns);
     }
 
-    private static async Task<(DatabaseShape? Shape, DatabaseFailure? Failure)> Server(
+    private static async Task<(DatabaseShape? Shape, LibraryFailure? Failure)> Server(
         DbConnection connection, string sent, bool isChange, int count, bool alreadyChecked, CancellationToken stop)
     {
         string[] values = [.. Enumerable.Repeat("unknown", count)];
@@ -144,7 +144,7 @@ public static partial class DatabaseStructure
         string declared = string.Join(", ", values.Select(static (type, i) => $"@p{i + 1} {(type == "unknown" ? "bigint" : type)}"));
         if (!alreadyChecked && !await OnlyOneStatement(connection, sent, declared, isChange, stop).ConfigureAwait(false))
         {
-            return (null, new DatabaseFailure("NotAllowed", "Write one select, insert, update or delete command."));
+            return (null, new LibraryFailure("NotAllowed", "Write one select, insert, update or delete command."));
         }
 
         List<DatabaseColumn> columns = [];

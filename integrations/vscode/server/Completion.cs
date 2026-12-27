@@ -172,7 +172,7 @@ internal static class Completion
             }
         }
 
-        if (plain.Kind == TypeKind.Database)
+        if (plain.Kind == TypeKind.Handle)
         {
             foreach (FunctionSymbol method in DatabaseFunctions.Methods)
             {
@@ -310,7 +310,7 @@ internal static class Completion
                 return false;
             }
 
-            if (token.Kind is TokenKind.TextLiteral or TokenKind.SqlLiteral or TokenKind.TextStart or TokenKind.TextMiddle or TokenKind.TextEnd
+            if (token.Kind is TokenKind.TextLiteral or TokenKind.CheckedTextLiteral or TokenKind.TextStart or TokenKind.TextMiddle or TokenKind.TextEnd
                 && token.Span.Start < offset && offset < token.Span.End)
             {
                 return true;

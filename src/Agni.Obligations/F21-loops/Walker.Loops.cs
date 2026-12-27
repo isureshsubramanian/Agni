@@ -23,7 +23,7 @@ internal sealed partial class Walker
             end = AsTerm(Read(counter.End, null, path), path);
         }
 
-        List<(CoreLocal Local, Term Length)> gathered = DatabaseListsAtEntry(loop, path);
+        List<(CoreLocal Local, Term Length)> gathered = LibraryListsAtEntry(loop, path);
         CheckHintsAtEntry(loop, path);
         Havoc(loop, path);
         int loopFrom = path.Facts.Count;
@@ -38,7 +38,7 @@ internal sealed partial class Walker
                 path.Assume(Formula.Equal(prefix.Length, now));
             }
 
-            DatabaseListsInLoop(gathered, start, now, path);
+            LibraryListsInLoop(gathered, start, now, path);
         }
 
         LoopFacts(path, loopFrom);

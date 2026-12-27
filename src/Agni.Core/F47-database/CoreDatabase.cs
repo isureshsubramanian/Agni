@@ -3,7 +3,7 @@ using Agni.Semantics;
 
 namespace Agni.Core;
 
-public enum CoreDatabaseAction
+public enum CoreHandleAction
 {
     Open,
 
@@ -24,7 +24,7 @@ public enum CoreDatabaseAction
     Named,
 }
 
-public enum CoreDatabasePart
+public enum CoreHandlePart
 {
     NewValues,
 
@@ -57,10 +57,10 @@ public enum CoreDatabasePart
     Fail,
 }
 
-public sealed record CoreDatabaseCall(CoreDatabaseAction Action, SqlCommandText? Command, CoreExpression? Database, CoreExpression? Values, CoreExpression? Most, CoreType Type, TextSpan Span)
+public sealed record CoreHandleCall(CoreHandleAction Action, SqlCommandText? Command, CoreExpression? Database, CoreExpression? Values, CoreExpression? Most, CoreType Type, TextSpan Span)
     : CoreExpression(Type, Span)
 {
-    public IReadOnlyList<DatabaseField> Fields { get; init; } = [];
+    public IReadOnlyList<HandleField> Fields { get; init; } = [];
 
     public string? Package { get; init; }
 
@@ -69,5 +69,5 @@ public sealed record CoreDatabaseCall(CoreDatabaseAction Action, SqlCommandText?
     public IReadOnlyList<CoreExpression> Parts => [.. new[] { Database, Values, Most }.OfType<CoreExpression>()];
 }
 
-public sealed record CoreDatabaseValue(CoreDatabasePart Part, IReadOnlyList<CoreExpression> Arguments, CoreType Type, TextSpan Span)
+public sealed record CoreHandleValue(CoreHandlePart Part, IReadOnlyList<CoreExpression> Arguments, CoreType Type, TextSpan Span)
     : CoreExpression(Type, Span);

@@ -93,10 +93,10 @@ public static class CoreForeignTargets
             case CoreAwait awaited:
                 Expression(awaited.Call, found, seen);
                 break;
-            case CoreDatabaseCall database:
+            case CoreHandleCall database:
                 All(database.Parts, found, seen);
                 break;
-            case CoreDatabaseValue database:
+            case CoreHandleValue database:
                 All(database.Arguments, found, seen);
                 break;
             case CorePrimitive primitive:

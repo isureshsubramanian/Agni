@@ -40,9 +40,9 @@ internal static class DatabaseSourceTests
             string source = "fn main() {\n    let x = " + text + "\n}\n";
             SyntaxTree tree = Parser.Parse(new SourceFile("test.agni", source));
             Check.Equal(0, tree.Diagnostics.Count, text + " has no syntax error");
-            SyntaxToken? token = tree.Root.DescendantTokens().FirstOrDefault(static t => t.Kind == TokenKind.SqlLiteral);
+            SyntaxToken? token = tree.Root.DescendantTokens().FirstOrDefault(static t => t.Kind == TokenKind.CheckedTextLiteral);
             Check.Equal(value, token?.Token.TextValue, text);
-            Check.Equal(value is not null, tree.Root.DescendantNodesAndSelf().Any(static n => n.Kind == SyntaxKind.SqlExpression), text + " makes a command node");
+            Check.Equal(value is not null, tree.Root.DescendantNodesAndSelf().Any(static n => n.Kind == SyntaxKind.CheckedTextExpression), text + " makes a command node");
             Check.Equal(source, Formatter.Format(tree), text + " is kept by the formatter");
         }
 
@@ -76,10 +76,10 @@ internal static class DatabaseSourceTests
             {
                 CheckedFile file = CheckWith(Function(body), Describing);
                 Check.True(!file.AllDiagnostics.Any(), label + ": expected no diagnostics but got:\n" + DiagnosticText.Format(file.AllDiagnostics));
-                DatabaseCall call = file.DatabaseCalls.Values.Single(static c => c.Kind != DatabaseCallKind.WithLimit);
-                DatabaseCommandUse use = file.DatabaseCommands.Single();
+                HandleCall call = file.HandleCalls.Values.Single(static c => c.Kind != HandleCallKind.WithLimit);
+                CheckedTextUse use = file.DatabaseCommands.Single();
                 Check.Equal(expected, $"{call.Kind}|{call.Values.Count}|{call.Row}|{string.Join(",", use.Values)}|{string.Join(",", (use.Fields ?? []).Select(static f => f.Name + " " + f.Type))}", label);
-                Check.Equal(call.Kind == DatabaseCallKind.ReadOne, call.Most is null, label + ": most");
+                Check.Equal(call.Kind == HandleCallKind.ReadOne, call.Most is null, label + ": most");
             });
         }
 
@@ -90,7 +90,7 @@ internal static class DatabaseSourceTests
             + "async fn main() {\n    match await open_database() {\n        Ok(db) => {\n            let found: Result<List<Item>, DbError> = await find(db)\n            print(\"{found}\")\n        }\n        Err(problem) => print(\"no connection: {problem} {problem.kind} {problem.message}\")\n    }\n}\n",
             Describing);
         Check.True(!program.AllDiagnostics.Any(), "a whole program:\n" + DiagnosticText.Format(program.AllDiagnostics));
-        Check.Equal("ForUser,Open,Read,WithLimit", string.Join(",", program.DatabaseCalls.Values.Select(static c => c.Kind.ToString()).Order(StringComparer.Ordinal)), "all kinds of calls are noted");
+        Check.Equal("ForUser,Open,Read,WithLimit", string.Join(",", program.HandleCalls.Values.Select(static c => c.Kind.ToString()).Order(StringComparer.Ordinal)), "all kinds of calls are noted");
         return Task.CompletedTask;
     }
 

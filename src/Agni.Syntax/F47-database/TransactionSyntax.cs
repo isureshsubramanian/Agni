@@ -1,8 +1,8 @@
 namespace Agni.Syntax;
 
-public readonly record struct TransactionSyntax
+public readonly record struct LibraryBlockSyntax
 {
-    public TransactionSyntax(SyntaxNode node) => Node = SyntaxFacts.Expect(node, SyntaxKind.TransactionExpression);
+    public LibraryBlockSyntax(SyntaxNode node) => Node = SyntaxFacts.Expect(node, SyntaxKind.LibraryBlockExpression);
 
     public SyntaxNode Node { get; }
 

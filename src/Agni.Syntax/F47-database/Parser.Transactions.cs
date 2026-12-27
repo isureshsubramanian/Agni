@@ -17,13 +17,13 @@ public sealed partial class Parser
         SyntaxToken dot = Take();
         SyntaxToken word = Take();
         var handle = new SyntaxNode(SyntaxKind.NameExpression, [Take()]);
-        return new SyntaxNode(SyntaxKind.TransactionExpression, [module, dot, word, handle, ParseBlock()]);
+        return new SyntaxNode(SyntaxKind.LibraryBlockExpression, [module, dot, word, handle, ParseBlock()]);
     }
 
     private SyntaxNode ParseTransaction()
     {
         SyntaxToken word = Take();
         var database = new SyntaxNode(SyntaxKind.NameExpression, [Take()]);
-        return new SyntaxNode(SyntaxKind.TransactionExpression, [word, database, ParseBlock()]);
+        return new SyntaxNode(SyntaxKind.LibraryBlockExpression, [word, database, ParseBlock()]);
     }
 }

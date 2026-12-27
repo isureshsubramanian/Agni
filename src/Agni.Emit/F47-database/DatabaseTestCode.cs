@@ -1,6 +1,6 @@
 namespace Agni.Emit;
 
-internal static class DatabaseTestCode
+internal static class HandleTestCode
 {
     public static Outcome<MethodTarget> FindStart(ReferenceCatalog catalog)
     {

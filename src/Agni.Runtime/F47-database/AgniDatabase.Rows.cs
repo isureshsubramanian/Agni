@@ -4,7 +4,7 @@ namespace Agni.Runtime;
 
 public sealed partial class AgniDatabase
 {
-    private async Task<DatabaseAnswer> ReadRows(DbCommand command, IReadOnlyList<string> columns, long most, bool changes, CancellationToken stop)
+    private async Task<LibraryAnswer> ReadRows(DbCommand command, IReadOnlyList<string> columns, long most, bool changes, CancellationToken stop)
     {
         await using DbDataReader reader = await command.ExecuteReaderAsync(stop).ConfigureAwait(false);
         var fields = new (string Name, string Type, bool Optional, int Place)[columns.Count];

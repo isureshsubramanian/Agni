@@ -3,14 +3,14 @@ using System.Diagnostics;
 
 namespace Agni.Runtime;
 
-public sealed class DatabaseFailure(string kind, string message)
+public sealed class LibraryFailure(string kind, string message)
 {
     public string Kind { get; } = kind;
 
     public string Message { get; } = message;
 }
 
-public sealed class DatabaseCommand(string written, string sent, string verb, string? insertTable, string[] insertColumns, string[] columns)
+public sealed class LibraryCommand(string written, string sent, string verb, string? insertTable, string[] insertColumns, string[] columns)
 {
     public string Written { get; } = written;
 
@@ -25,7 +25,7 @@ public sealed class DatabaseCommand(string written, string sent, string verb, st
     public IReadOnlyList<string> Columns { get; } = columns;
 }
 
-public sealed class DatabaseValues
+public sealed class LibraryValues
 {
     private readonly List<object?[]> _rows = [];
     private readonly List<object?> _row = [];
@@ -34,37 +34,37 @@ public sealed class DatabaseValues
 
     public IReadOnlyList<object?> Row => _row;
 
-    public DatabaseValues AddInt(long value) => Add(value);
+    public LibraryValues AddInt(long value) => Add(value);
 
-    public DatabaseValues AddFloat(double value) => Add(value);
+    public LibraryValues AddFloat(double value) => Add(value);
 
-    public DatabaseValues AddBool(bool value) => Add(value);
+    public LibraryValues AddBool(bool value) => Add(value);
 
-    public DatabaseValues AddText(string value) => Add(value);
+    public LibraryValues AddText(string value) => Add(value);
 
-    public DatabaseValues AddNone() => Add(null);
+    public LibraryValues AddNone() => Add(null);
 
-    public DatabaseValues AddInts(long[] values) => Add(values);
+    public LibraryValues AddInts(long[] values) => Add(values);
 
-    public DatabaseValues AddTexts(string[] values) => Add(values);
+    public LibraryValues AddTexts(string[] values) => Add(values);
 
-    public DatabaseValues EndRow()
+    public LibraryValues EndRow()
     {
         _rows.Add([.. _row]);
         _row.Clear();
         return this;
     }
 
-    private DatabaseValues Add(object? value)
+    private LibraryValues Add(object? value)
     {
         _row.Add(value);
         return this;
     }
 }
 
-public sealed class DatabaseAnswer
+public sealed class LibraryAnswer
 {
-    public DatabaseFailure? Failure { get; init; }
+    public LibraryFailure? Failure { get; init; }
 
     public bool Failed => Failure is not null;
 
@@ -89,7 +89,7 @@ public sealed class DatabaseAnswer
     public string TextAt(long row, long field) => (string)Rows[(int)row][field]!;
 }
 
-public sealed class DatabaseOpening(LibraryHandle? database, DatabaseFailure? failure)
+public sealed class LibraryOpening(LibraryHandle? database, LibraryFailure? failure)
 {
     public bool Failed => failure is not null;
 
@@ -119,7 +119,7 @@ public sealed partial class AgniDatabase : LibraryHandle
 
     public static bool ForTests { get; set; }
 
-    public static async Task<DatabaseOpening> Open(string engine, string description)
+    public static async Task<LibraryOpening> Open(string engine, string description)
     {
         await Opening.WaitAsync().ConfigureAwait(false);
         try
@@ -150,7 +150,7 @@ public sealed partial class AgniDatabase : LibraryHandle
             }
 
             using var clock = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            (DbConnection? connection, DatabaseFailure? failure) = await ConnectForOpen(engine, address, clock.Token).ConfigureAwait(false);
+            (DbConnection? connection, LibraryFailure? failure) = await ConnectForOpen(engine, address, clock.Token).ConfigureAwait(false);
             if (connection is null)
             {
                 return new(null, failure);
@@ -198,7 +198,7 @@ public sealed partial class AgniDatabase : LibraryHandle
         }
     }
 
-    private static Task<(DbConnection? Connection, DatabaseFailure? Failure)> ConnectForOpen(string engine, string address, CancellationToken stop) =>
+    private static Task<(DbConnection? Connection, LibraryFailure? Failure)> ConnectForOpen(string engine, string address, CancellationToken stop) =>
         engine == "sqlite" ? Task.Run(() => DatabaseDriver.Connect(engine, address, stop)) : DatabaseDriver.Connect(engine, address, stop);
 
     private static Task<bool> CheckStructure(DatabaseDriver driver, DbConnection connection, SavedDatabase saved, CancellationToken stop)
@@ -213,7 +213,7 @@ public sealed partial class AgniDatabase : LibraryHandle
             using var interrupt = driver.Interrupt(connection, 30, stop);
             foreach (SavedCommand command in saved.Commands)
             {
-                (DatabaseShape? shape, DatabaseFailure? problem) = await DatabaseStructure.Describe(
+                (DatabaseShape? shape, LibraryFailure? problem) = await DatabaseStructure.Describe(
                     connection, driver.Engine, command.Sent, command.IsChange, command.Values.Length, alreadyChecked: true, stop).ConfigureAwait(false);
                 if (problem is not null || shape is null || !command.Matches(shape))
                 {
@@ -266,27 +266,27 @@ public sealed partial class AgniDatabase : LibraryHandle
         return this;
     }
 
-    public override Task<DatabaseAnswer> Read(DatabaseCommand command, DatabaseValues values, long most) =>
+    public override Task<LibraryAnswer> Read(LibraryCommand command, LibraryValues values, long most) =>
         Run(command, values, most, reads: true, changes: false, many: false);
 
-    public override Task<DatabaseAnswer> Change(DatabaseCommand command, DatabaseValues values, long most) =>
+    public override Task<LibraryAnswer> Change(LibraryCommand command, LibraryValues values, long most) =>
         Run(command, values, most, reads: false, changes: true, many: false);
 
-    public override Task<DatabaseAnswer> ChangeRead(DatabaseCommand command, DatabaseValues values, long most) =>
+    public override Task<LibraryAnswer> ChangeRead(LibraryCommand command, LibraryValues values, long most) =>
         Run(command, values, most, reads: true, changes: true, many: false);
 
-    public override Task<DatabaseAnswer> ChangeMany(DatabaseCommand command, DatabaseValues rows, long most) =>
+    public override Task<LibraryAnswer> ChangeMany(LibraryCommand command, LibraryValues rows, long most) =>
         Run(command, rows, most, reads: false, changes: true, many: true);
 
     private string Engine => session.Driver.Engine;
 
-    private static DatabaseFailure StructureChanged() => new("StructureChanged", "The database structure changed. Run agni database check again.");
+    private static LibraryFailure StructureChanged() => new("StructureChanged", "The database structure changed. Run agni database check again.");
 
-    private static DatabaseFailure NotAllowed() => new("NotAllowed", "Start a new transaction on the open database.");
+    private static LibraryFailure NotAllowed() => new("NotAllowed", "Start a new transaction on the open database.");
 
-    private static DatabaseAnswer Failure(DatabaseFailure failure) => new() { Failure = failure };
+    private static LibraryAnswer Failure(LibraryFailure failure) => new() { Failure = failure };
 
-    private async Task<T> Timed<T>(Func<CancellationToken, Task<T>> work, Func<DatabaseFailure, T> failure)
+    private async Task<T> Timed<T>(Func<CancellationToken, Task<T>> work, Func<LibraryFailure, T> failure)
     {
         TimeSpan limit = TimeSpan.FromSeconds(seconds);
         if (binding is { } bound)

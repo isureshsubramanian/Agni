@@ -226,7 +226,7 @@ public static class CollectionTypes
         Find(type, static t => t.ForeignClrValueType is not null, new HashSet<AgniType>(ReferenceEqualityComparer.Instance), includeSequenceItems: true) is not null;
 
     internal static bool CanPassAsForeignObject(AgniType type) =>
-        Find(type, static t => t.Kind is TypeKind.ForeignObject or TypeKind.Database or TypeKind.TypeParameter or TypeKind.Function or TypeKind.Seq or TypeKind.Interface
+        Find(type, static t => t.Kind is TypeKind.ForeignObject or TypeKind.Handle or TypeKind.TypeParameter or TypeKind.Function or TypeKind.Seq or TypeKind.Interface
             || t.Data is { IsKeeper: true }, new HashSet<AgniType>(ReferenceEqualityComparer.Instance), includeSequenceItems: true) is null;
 
     internal static bool ContainsGenericForeignObject(AgniType type) =>
@@ -239,7 +239,7 @@ public static class CollectionTypes
     }
 
     internal static bool ProvidesEquality(AgniType type) =>
-        Find(type, static t => t.Kind is TypeKind.Nothing or TypeKind.Seq or TypeKind.Function or TypeKind.Interface or TypeKind.ForeignObject or TypeKind.Database
+        Find(type, static t => t.Kind is TypeKind.Nothing or TypeKind.Seq or TypeKind.Function or TypeKind.Interface or TypeKind.ForeignObject or TypeKind.Handle
             || t.Data is { IsKeeper: true }
             || t.Kind == TypeKind.TypeParameter && t.Limit != TypeParameterLimit.Equal && t.Limit != TypeParameterLimit.Ordered,
             new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) is null;

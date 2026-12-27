@@ -259,9 +259,9 @@ public static partial class GeneratedTests
         string? twinSource = simple is null ? null : program.SourceAt(function.Span).Path;
         GeneratedFunctionReport Skip(string reason) => new(name, GeneratedOutcome.NotTested, promises, 0, 0, reason) { TwinSource = twinSource };
 
-        if (reach.UsesDatabase(function.Name))
+        if (reach.UsesHandle(function.Name))
         {
-            return Skip(DatabaseUse.NotRun);
+            return Skip(HandleUse.NotRun);
         }
 
         if (simple is not null && (TwinReplay.Unsupported(simple, reach) is { } ||

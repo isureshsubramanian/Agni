@@ -81,7 +81,7 @@ public static class BoundedVerifier
         var tallies = new Dictionary<string, BoundedTally>(StringComparer.Ordinal);
         var trusts = new List<ProofTrust>();
         ParallelTasks tasks = ParallelTasks.Of(program, cancellationToken);
-        DatabaseUse databases = DatabaseUse.Of(program);
+        HandleUse databases = HandleUse.Of(program);
         foreach (CoreFunction function in tasks.WalkOrder(program.Functions))
         {
             if (CoreWalk.IsPromiseHelper(function.Name) || CoreDataNames.IsHelper(function.Name) || tasks.SkipsWalk(function.Name, summaries))
@@ -208,7 +208,7 @@ public static class BoundedVerifier
         ArgumentNullException.ThrowIfNull(bounded);
         var promises = new List<PromiseVerdict>();
         var facts = new ProgramFacts(program);
-        DatabaseUse databases = DatabaseUse.Of(program);
+        HandleUse databases = HandleUse.Of(program);
         foreach (PromiseVerdict before in plain.Promises)
         {
             PromiseVerdict? found = bounded.Report.Promises.FirstOrDefault(p => string.Equals(p.Function, before.Function, StringComparison.Ordinal)

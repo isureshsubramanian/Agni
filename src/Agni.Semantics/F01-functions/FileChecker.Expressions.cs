@@ -65,7 +65,7 @@ internal sealed partial class FileChecker
             case SyntaxKind.TextExpression:
                 CheckTextHoles(expression);
                 return AgniType.Text;
-            case SyntaxKind.SqlExpression:
+            case SyntaxKind.CheckedTextExpression:
                 return CheckTextAlone(expression);
             case SyntaxKind.NameExpression:
                 return CheckName(expression, expected);
@@ -77,7 +77,7 @@ internal sealed partial class FileChecker
                 NoteWantedRows(expression, expected);
                 return CheckUnary(expression, expected);
             case SyntaxKind.CallExpression:
-                return CheckedInTransaction(expression, CheckCall(expression, expected));
+                return CheckedInBlock(expression, CheckCall(expression, expected));
             case SyntaxKind.IfExpression:
                 return CheckIfValue(expression, expected);
             case SyntaxKind.ListExpression:
@@ -106,8 +106,8 @@ internal sealed partial class FileChecker
                 return CheckParallelFor(expression);
             case SyntaxKind.WithExpression:
                 return CheckWithValue(expression, expected);
-            case SyntaxKind.TransactionExpression:
-                return CheckTransaction(expression);
+            case SyntaxKind.LibraryBlockExpression:
+                return CheckLibraryBlock(expression);
             default:
                 return AgniType.Error;
         }
@@ -132,7 +132,7 @@ internal sealed partial class FileChecker
             }
 
             AgniType type = CheckValue(inserted);
-            if (ReportDatabasePrinting(inserted, type) || ReportForeignObjectPrinting(inserted, type) || ReportSequencePrinting(inserted, type) || ReportKeeperPrinted(inserted, type))
+            if (ReportHandlePrinting(inserted, type) || ReportForeignObjectPrinting(inserted, type) || ReportSequencePrinting(inserted, type) || ReportKeeperPrinted(inserted, type))
             {
                 continue;
             }
@@ -323,7 +323,7 @@ internal sealed partial class FileChecker
 
         if (op.Kind == TokenKind.AwaitKeyword)
         {
-            return CheckAwaitOrTransaction(expression, op, operand);
+            return CheckAwaitOrBlock(expression, op, operand);
         }
 
         AgniType type = CheckValue(operand).Plain;
@@ -380,7 +380,7 @@ internal sealed partial class FileChecker
 
         AgniType leftType = CheckValue(left).Plain;
         AgniType rightType = (op.Kind is TokenKind.EqualEqual or TokenKind.BangEqual ? CheckValue(right, leftType) : CheckValue(right)).Plain;
-        if (ReportDatabaseComparison(op, leftType, rightType))
+        if (ReportHandleComparison(op, leftType, rightType))
         {
             return AgniType.Error;
         }
@@ -908,7 +908,7 @@ internal sealed partial class FileChecker
     {
         foreach (SyntaxNode argument in arguments)
         {
-            if (TreeReader.FirstExpression(argument) is { } value && TreeReader.Unwrap(value).Kind != SyntaxKind.SqlExpression)
+            if (TreeReader.FirstExpression(argument) is { } value && TreeReader.Unwrap(value).Kind != SyntaxKind.CheckedTextExpression)
             {
                 CheckValue(value, AgniType.Error);
             }
@@ -1133,7 +1133,7 @@ internal sealed partial class FileChecker
             return refused;
         }
 
-        if (known.Kind == TypeKind.Database)
+        if (known.Kind == TypeKind.Handle)
         {
             return known.Library is { } library
                 ? CheckHandleCall(call, callee, receiver, nameToken, arguments, library)

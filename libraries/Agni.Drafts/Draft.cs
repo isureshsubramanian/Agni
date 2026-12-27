@@ -4,16 +4,16 @@ namespace Agni.Drafts;
 
 public sealed class LibraryStart : ILibraryStart
 {
-    public Task<DatabaseOpening> Open() => Task.FromResult(new DatabaseOpening(new Draft([], null), null));
+    public Task<LibraryOpening> Open() => Task.FromResult(new LibraryOpening(new Draft([], null), null));
 }
 
 internal sealed class Draft(List<string> lines, Draft? outer) : LibraryHandle
 {
     private bool _closed;
 
-    public override bool InTransaction => outer is not null;
+    public override bool InBlock => outer is not null;
 
-    public override async Task<DatabaseAnswer> Ask(string name, DatabaseValues values)
+    public override async Task<LibraryAnswer> Ask(string name, LibraryValues values)
     {
         ArgumentNullException.ThrowIfNull(values);
         await Task.Delay(1).ConfigureAwait(false);
@@ -40,9 +40,9 @@ internal sealed class Draft(List<string> lines, Draft? outer) : LibraryHandle
         }
     }
 
-    public override Task<DatabaseOpening> Begin() => Task.FromResult(new DatabaseOpening(new Draft([.. lines], this), null));
+    public override Task<LibraryOpening> Begin() => Task.FromResult(new LibraryOpening(new Draft([.. lines], this), null));
 
-    public override Task<DatabaseAnswer> Save()
+    public override Task<LibraryAnswer> Save()
     {
         if (outer is null || _closed)
         {
@@ -56,10 +56,10 @@ internal sealed class Draft(List<string> lines, Draft? outer) : LibraryHandle
         }
 
         outer.Take(lines);
-        return Task.FromResult(new DatabaseAnswer());
+        return Task.FromResult(new LibraryAnswer());
     }
 
-    public override Task<DatabaseAnswer> Undo()
+    public override Task<LibraryAnswer> Undo()
     {
         if (!_closed && outer is not null)
         {
@@ -67,12 +67,12 @@ internal sealed class Draft(List<string> lines, Draft? outer) : LibraryHandle
         }
 
         _closed = true;
-        return Task.FromResult(new DatabaseAnswer());
+        return Task.FromResult(new LibraryAnswer());
     }
 
-    private static DatabaseAnswer Given(object value) => new() { Rows = [[value]] };
+    private static LibraryAnswer Given(object value) => new() { Rows = [[value]] };
 
-    private static DatabaseAnswer Failed(string kind, string message) => new() { Failure = new DatabaseFailure(kind, message) };
+    private static LibraryAnswer Failed(string kind, string message) => new() { Failure = new LibraryFailure(kind, message) };
 
     private void Take(List<string> kept)
     {

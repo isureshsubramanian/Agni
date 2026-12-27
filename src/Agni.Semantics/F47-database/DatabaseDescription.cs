@@ -7,7 +7,7 @@ public sealed record DescribedCommand(string Written, SqlUse Use, IReadOnlyList<
     public string Sent { get; init; } = string.Empty;
 }
 
-public sealed record DatabaseField(string Name, string Type);
+public sealed record HandleField(string Name, string Type);
 
 public sealed partial record DatabaseDescription(DatabaseEngine Engine, bool HasChangeRecord, IReadOnlyList<DescribedCommand> Commands)
 {

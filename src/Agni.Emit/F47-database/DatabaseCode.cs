@@ -3,21 +3,21 @@ using Agni.Core;
 
 namespace Agni.Emit;
 
-internal static class DatabaseCode
+internal static class HandleCode
 {
     public static ClrType Database { get; } = Named("LibraryHandle");
 
     public static ClrType OwnDatabase { get; } = Named("AgniDatabase");
 
-    public static ClrType Opening { get; } = Named("DatabaseOpening");
+    public static ClrType Opening { get; } = Named("LibraryOpening");
 
-    public static ClrType Answer { get; } = Named("DatabaseAnswer");
+    public static ClrType Answer { get; } = Named("LibraryAnswer");
 
-    public static ClrType Values { get; } = Named("DatabaseValues");
+    public static ClrType Values { get; } = Named("LibraryValues");
 
-    public static ClrType Command { get; } = Named("DatabaseCommand");
+    public static ClrType Command { get; } = Named("LibraryCommand");
 
-    public static ClrType Lists { get; } = Named("DatabaseLists");
+    public static ClrType Lists { get; } = Named("LibraryLists");
 
     public static ClrType Texts { get; } = ClrType.ArrayOf(ClrType.AgniText);
 
@@ -29,46 +29,46 @@ internal static class DatabaseCode
 
 internal sealed partial class CodeGenBody
 {
-    private void WriteDatabaseCall(CoreDatabaseCall call)
+    private void WriteHandleCall(CoreHandleCall call)
     {
         RuntimeData runtime = _context.Runtime;
         switch (call.Action)
         {
-            case CoreDatabaseAction.Open when call.Package is { } package:
+            case CoreHandleAction.Open when call.Package is { } package:
                 _method.LoadText(package);
-                _method.Call(runtime.Method(DatabaseCode.Database, "OpenLibrary", ClrType.AgniText));
+                _method.Call(runtime.Method(HandleCode.Database, "OpenLibrary", ClrType.AgniText));
                 break;
-            case CoreDatabaseAction.Named:
+            case CoreHandleAction.Named:
                 WriteExpression(Needed(call.Database, call));
                 _method.LoadText(call.Function ?? throw new InvalidOperationException("The library call has no function name."));
                 WriteExpression(Needed(call.Values, call));
-                _method.Call(runtime.Method(DatabaseCode.Database, "Ask", ClrType.AgniText, DatabaseCode.Values));
+                _method.Call(runtime.Method(HandleCode.Database, "Ask", ClrType.AgniText, HandleCode.Values));
                 break;
-            case CoreDatabaseAction.Open:
+            case CoreHandleAction.Open:
                 Agni.Semantics.DatabaseSettings settings = _context.Program.Database
                     ?? throw new InvalidOperationException("The program opens a database, but it carries no database settings.");
-                _method.LoadText(CoreDatabaseNames.Engine(settings.Engine));
+                _method.LoadText(CoreHandleNames.Engine(settings.Engine));
                 _method.LoadText(settings.Description?.ToText() ?? string.Empty);
-                _method.Call(runtime.Method(DatabaseCode.OwnDatabase, "Open", ClrType.AgniText, ClrType.AgniText));
+                _method.Call(runtime.Method(HandleCode.OwnDatabase, "Open", ClrType.AgniText, ClrType.AgniText));
                 break;
-            case CoreDatabaseAction.Begin or CoreDatabaseAction.Save or CoreDatabaseAction.Undo:
+            case CoreHandleAction.Begin or CoreHandleAction.Save or CoreHandleAction.Undo:
                 WriteExpression(Needed(call.Database, call));
-                _method.Call(runtime.Method(DatabaseCode.Database, call.Action.ToString()));
+                _method.Call(runtime.Method(HandleCode.Database, call.Action.ToString()));
                 break;
             default:
                 WriteExpression(Needed(call.Database, call));
                 WriteCommand(call);
                 WriteExpression(Needed(call.Values, call));
                 WriteExpression(Needed(call.Most, call));
-                _method.Call(runtime.Method(DatabaseCode.Database, call.Action.ToString(), DatabaseCode.Command, DatabaseCode.Values, ClrType.AgniInt));
+                _method.Call(runtime.Method(HandleCode.Database, call.Action.ToString(), HandleCode.Command, HandleCode.Values, ClrType.AgniInt));
                 break;
         }
     }
 
-    private static CoreExpression Needed(CoreExpression? part, CoreDatabaseCall call) =>
+    private static CoreExpression Needed(CoreExpression? part, CoreHandleCall call) =>
         part ?? throw new InvalidOperationException("The database call " + call.Action + " is missing one of its parts.");
 
-    private void WriteCommand(CoreDatabaseCall call)
+    private void WriteCommand(CoreHandleCall call)
     {
         Agni.Semantics.SqlCommandText command = call.Command ?? throw new InvalidOperationException("The database call " + call.Action + " has no command.");
         _method.LoadText(command.Written);
@@ -86,14 +86,14 @@ internal sealed partial class CodeGenBody
         LoadTexts(command.InsertColumns);
         LoadTexts([.. call.Fields.Select(static field => field.Name + ":" + field.Type)]);
         _method.NewObject(_context.Runtime.Method(
-            DatabaseCode.Command,
+            HandleCode.Command,
             ".ctor",
             ClrType.AgniText,
             ClrType.AgniText,
             ClrType.AgniText,
             ClrType.AgniText,
-            DatabaseCode.Texts,
-            DatabaseCode.Texts));
+            HandleCode.Texts,
+            HandleCode.Texts));
     }
 
     private void LoadTexts(IReadOnlyList<string> texts)
@@ -109,12 +109,12 @@ internal sealed partial class CodeGenBody
         }
     }
 
-    private void WriteDatabaseValue(CoreDatabaseValue value)
+    private void WriteHandleValue(CoreHandleValue value)
     {
         RuntimeData runtime = _context.Runtime;
-        if (value.Part == CoreDatabasePart.NewValues)
+        if (value.Part == CoreHandlePart.NewValues)
         {
-            _method.NewObject(runtime.Method(DatabaseCode.Values, ".ctor"));
+            _method.NewObject(runtime.Method(HandleCode.Values, ".ctor"));
             return;
         }
 
@@ -126,50 +126,50 @@ internal sealed partial class CodeGenBody
         ClrType owner = CodeGenerator.ClrTypeOf(value.Arguments[0].Type);
         switch (value.Part)
         {
-            case CoreDatabasePart.AddValue when value.Arguments.Count == 1:
+            case CoreHandlePart.AddValue when value.Arguments.Count == 1:
                 _method.Call(runtime.Method(owner, "AddNone"));
                 break;
-            case CoreDatabasePart.AddValue:
+            case CoreHandlePart.AddValue:
                 CoreType added = value.Arguments[1].Type;
                 _method.Call(runtime.Method(owner, "Add" + ValueName(added), CodeGenerator.ClrTypeOf(added)));
                 break;
-            case CoreDatabasePart.AddList:
+            case CoreHandlePart.AddList:
                 CoreType list = value.Arguments[1].Type;
                 ClrType item = CodeGenerator.ClrTypeOf(list.Arguments[0]);
                 string plural = ValueName(list.Arguments[0]) + "s";
-                _method.Call(runtime.Method(DatabaseCode.Lists, plural, CodeGenerator.ClrTypeOf(list)));
+                _method.Call(runtime.Method(HandleCode.Lists, plural, CodeGenerator.ClrTypeOf(list)));
                 _method.Call(runtime.Method(owner, "Add" + plural, ClrType.ArrayOf(item)));
                 break;
-            case CoreDatabasePart.EndRow:
+            case CoreHandlePart.EndRow:
                 _method.Call(runtime.Method(owner, "EndRow"));
                 break;
-            case CoreDatabasePart.IsNone:
+            case CoreHandlePart.IsNone:
                 _method.Call(runtime.Method(owner, "NoneAt", ClrType.AgniInt, ClrType.AgniInt));
                 break;
-            case CoreDatabasePart.Value:
+            case CoreHandlePart.Value:
                 _method.Call(runtime.Method(owner, ValueName(value.Type) + "At", ClrType.AgniInt, ClrType.AgniInt));
                 break;
-            case CoreDatabasePart.ForUser or CoreDatabasePart.WithLimit:
+            case CoreHandlePart.ForUser or CoreHandlePart.WithLimit:
                 _method.Call(runtime.Method(owner, value.Part.ToString(), CodeGenerator.ClrTypeOf(value.Arguments[1].Type)));
                 break;
-            case CoreDatabasePart.Fail:
+            case CoreHandlePart.Fail:
                 _method.Call(runtime.Method(owner, "Fail", ClrType.AgniText, ClrType.AgniText));
                 break;
             default:
                 _method.Call(runtime.Method(owner, value.Part switch
                 {
-                    CoreDatabasePart.Failed => "get_Failed",
-                    CoreDatabasePart.FailureKind => "get_FailureKind",
-                    CoreDatabasePart.FailureMessage => "get_FailureMessage",
-                    CoreDatabasePart.Opened => "get_Database",
-                    CoreDatabasePart.Changed => "get_Changed",
-                    CoreDatabasePart.Count => "get_Count",
+                    CoreHandlePart.Failed => "get_Failed",
+                    CoreHandlePart.FailureKind => "get_FailureKind",
+                    CoreHandlePart.FailureMessage => "get_FailureMessage",
+                    CoreHandlePart.Opened => "get_Database",
+                    CoreHandlePart.Changed => "get_Changed",
+                    CoreHandlePart.Count => "get_Count",
                     _ => throw new InvalidOperationException("The code generator does not know the database step " + value.Part + "."),
                 }));
-                if (value.Part == CoreDatabasePart.Opened && _guard is not null)
+                if (value.Part == CoreHandlePart.Opened && _guard is not null)
                 {
                     _method.Emit(ILOpCode.Dup);
-                    CallGuard("Began", DatabaseCode.Database);
+                    CallGuard("Began", HandleCode.Database);
                 }
 
                 break;

@@ -1,6 +1,6 @@
 namespace Agni.Runtime;
 
-public static class DatabaseLists
+public static class LibraryLists
 {
     public static long[] Ints(AgniList<long> list) => Copy(list);
 

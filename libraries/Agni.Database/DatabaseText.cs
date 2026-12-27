@@ -62,7 +62,7 @@ public sealed class DatabaseText : ITextLibrary
         {
             problems.Add(Whole(question, "new", "This command is new or changed, and it was not checked against the database yet. Run {check}."));
         }
-        else if (DatabaseFit.Problem(described, EngineOf(question), question.Values, question.Fields?.Select(static f => new DatabaseField(f.Name, f.Type)).ToArray()) is { } problem)
+        else if (DatabaseFit.Problem(described, EngineOf(question), question.Values, question.Fields?.Select(static f => new HandleField(f.Name, f.Type)).ToArray()) is { } problem)
         {
             problems.Add(Whole(question, "fit", problem));
         }

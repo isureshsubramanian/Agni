@@ -403,7 +403,7 @@ internal sealed partial class Walker
             changedByLoop.Add(loop, changed);
         }
 
-        bool rows = DatabaseUse.ReadsRows(loop);
+        bool rows = HandleUse.ReadsRows(loop);
         bool unexplained = !rows && changed.Count > 0 && !loop.Promises.Any(static p => p.IsInvariant);
         bool outer = names.InLoop;
         names.InLoop = outer || unexplained;

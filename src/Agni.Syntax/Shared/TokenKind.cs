@@ -106,5 +106,5 @@ public enum TokenKind
     OpenBrace,
     CloseBrace,
 
-    SqlLiteral,
+    CheckedTextLiteral,
 }

@@ -6,19 +6,19 @@ namespace Agni.Core;
 
 internal sealed partial class FunctionLowerer
 {
-    private CoreDatabaseValue LowerDatabaseChoice(SyntaxNode node, DatabaseCall call, List<CoreStatement> into)
+    private CoreHandleValue LowerHandleChoice(SyntaxNode node, HandleCall call, List<CoreStatement> into)
     {
-        CoreDatabasePart part = call.Kind switch
+        CoreHandlePart part = call.Kind switch
         {
-            DatabaseCallKind.ForUser => CoreDatabasePart.ForUser,
-            DatabaseCallKind.WithLimit => CoreDatabasePart.WithLimit,
+            HandleCallKind.ForUser => CoreHandlePart.ForUser,
+            HandleCallKind.WithLimit => CoreHandlePart.WithLimit,
             _ => throw Unexpected(node, "asks the database without 'await'"),
         };
         CoreExpression database = Kept(DatabaseOf(node, call), into);
-        return new CoreDatabaseValue(part, [database, LowerValue(call.Values.Single(), into)], CoreType.Database, node.Span);
+        return new CoreHandleValue(part, [database, LowerValue(call.Values.Single(), into)], CoreType.Database, node.Span);
     }
 
-    private CoreRead LowerDatabaseCall(SyntaxNode expression, SyntaxNode node, DatabaseCall call, List<CoreStatement> into)
+    private CoreRead LowerHandleCall(SyntaxNode expression, SyntaxNode node, HandleCall call, List<CoreStatement> into)
     {
         TextSpan at = node.Span;
         AgniType result = _file.TypeOf(node) is { IsError: false } known ? known : _file.TypeOf(expression);
@@ -27,27 +27,27 @@ internal sealed partial class FunctionLowerer
             throw Unexpected(node, "is a database call without a result type");
         }
 
-        if (call.Kind == DatabaseCallKind.Open)
+        if (call.Kind == HandleCallKind.Open)
         {
-            CoreRead opening = WaitFor(new CoreDatabaseCall(CoreDatabaseAction.Open, null, null, null, null, CoreType.DatabaseOpening, at) { Package = call.Package }, expression.Span, into);
-            return Answered(result, opening, [], Part(CoreDatabasePart.Opened, Names.TypeOf(result.Element!), at, opening), at, into);
+            CoreRead opening = WaitFor(new CoreHandleCall(CoreHandleAction.Open, null, null, null, null, CoreType.LibraryOpening, at) { Package = call.Package }, expression.Span, into);
+            return Answered(result, opening, [], Part(CoreHandlePart.Opened, Names.TypeOf(result.Element!), at, opening), at, into);
         }
 
-        if (call.Kind == DatabaseCallKind.Named)
+        if (call.Kind == HandleCallKind.Named)
         {
             return LowerNamedCall(expression, node, call, result, into);
         }
 
-        CoreDatabaseAction action = call.Kind switch
+        CoreHandleAction action = call.Kind switch
         {
-            DatabaseCallKind.Read or DatabaseCallKind.ReadOne => CoreDatabaseAction.Read,
-            DatabaseCallKind.Change => CoreDatabaseAction.Change,
-            DatabaseCallKind.ChangeRead => CoreDatabaseAction.ChangeRead,
-            DatabaseCallKind.ChangeMany => CoreDatabaseAction.ChangeMany,
+            HandleCallKind.Read or HandleCallKind.ReadOne => CoreHandleAction.Read,
+            HandleCallKind.Change => CoreHandleAction.Change,
+            HandleCallKind.ChangeRead => CoreHandleAction.ChangeRead,
+            HandleCallKind.ChangeMany => CoreHandleAction.ChangeMany,
             _ => throw Unexpected(node, "does not wait, so it takes no 'await'"),
         };
         CoreExpression database = Kept(DatabaseOf(node, call), into);
-        if (call.Kind == DatabaseCallKind.ChangeRead && _transaction is null && HasRowRules(node, call))
+        if (call.Kind == HandleCallKind.ChangeRead && _block is null && HasRowRules(node, call))
         {
             return LowerCheckedChange(expression, node, call, result, database, into);
         }
@@ -55,7 +55,7 @@ internal sealed partial class FunctionLowerer
         return LowerCommand(expression, node, call, action, result, database, into);
     }
 
-    private CoreRead LowerNamedCall(SyntaxNode expression, SyntaxNode node, DatabaseCall call, AgniType result, List<CoreStatement> into)
+    private CoreRead LowerNamedCall(SyntaxNode expression, SyntaxNode node, HandleCall call, AgniType result, List<CoreStatement> into)
     {
         TextSpan at = node.Span;
         CoreExpression handle = Kept(DatabaseOf(node, call), into);
@@ -66,19 +66,19 @@ internal sealed partial class FunctionLowerer
         }
 
         CoreRead answer = WaitFor(
-            new CoreDatabaseCall(CoreDatabaseAction.Named, null, handle, values, null, CoreType.DatabaseAnswer, at) { Package = call.Package, Function = call.Function },
+            new CoreHandleCall(CoreHandleAction.Named, null, handle, values, null, CoreType.LibraryAnswer, at) { Package = call.Package, Function = call.Function },
             expression.Span,
             into);
         var first = new CoreConstant(CoreType.IntType, 0L, at);
-        return Answered(result, answer, [], Part(CoreDatabasePart.Value, Names.TypeOf(result.Element!), at, answer, first, first), at, into);
+        return Answered(result, answer, [], Part(CoreHandlePart.Value, Names.TypeOf(result.Element!), at, answer, first, first), at, into);
     }
 
-    private CoreRead LowerCommand(SyntaxNode expression, SyntaxNode node, DatabaseCall call, CoreDatabaseAction action, AgniType result, CoreExpression database, List<CoreStatement> into)
+    private CoreRead LowerCommand(SyntaxNode expression, SyntaxNode node, HandleCall call, CoreHandleAction action, AgniType result, CoreExpression database, List<CoreStatement> into)
     {
         TextSpan at = node.Span;
         CoreRead values;
         CoreExpression most;
-        if (action == CoreDatabaseAction.ChangeMany)
+        if (action == CoreHandleAction.ChangeMany)
         {
             CoreExpression items = Kept(call.Values.Single(), into);
             most = MostOf(node, call, into);
@@ -93,48 +93,48 @@ internal sealed partial class FunctionLowerer
                 AddValue(value, values, into);
             }
 
-            most = call.Kind == DatabaseCallKind.ReadOne ? new CoreConstant(CoreType.IntType, 1L, at) : MostOf(node, call, into);
+            most = call.Kind == HandleCallKind.ReadOne ? new CoreConstant(CoreType.IntType, 1L, at) : MostOf(node, call, into);
         }
 
         SqlCommandText command = call.Command ?? throw Unexpected(node, "has no command");
         CoreRead answer = WaitFor(
-            new CoreDatabaseCall(action, command, database, values, most, CoreType.DatabaseAnswer, at) { Fields = FieldsOf(call) },
+            new CoreHandleCall(action, command, database, values, most, CoreType.LibraryAnswer, at) { Fields = FieldsOf(call) },
             expression.Span,
             into);
-        return action is CoreDatabaseAction.Read or CoreDatabaseAction.ChangeRead
+        return action is CoreHandleAction.Read or CoreHandleAction.ChangeRead
             ? LowerRows(node, call, result, answer, database, into)
-            : Answered(result, answer, [], Part(CoreDatabasePart.Changed, CoreType.IntType, at, answer), at, into);
+            : Answered(result, answer, [], Part(CoreHandlePart.Changed, CoreType.IntType, at, answer), at, into);
     }
 
-    private static bool HasRowRules(SyntaxNode node, DatabaseCall call) =>
+    private static bool HasRowRules(SyntaxNode node, HandleCall call) =>
         call.Row?.Data?.Cases is [var made]
             ? made.Fields.Any(static field => (field.Type.Kind == TypeKind.Option ? field.Type.Element! : field.Type).Range is not null)
             : throw Unexpected(node, "has rows that are not a record");
 
-    private CoreRead LowerCheckedChange(SyntaxNode expression, SyntaxNode node, DatabaseCall call, AgniType resultType, CoreExpression database, List<CoreStatement> into)
+    private CoreRead LowerCheckedChange(SyntaxNode expression, SyntaxNode node, HandleCall call, AgniType resultType, CoreExpression database, List<CoreStatement> into)
     {
         TextSpan at = node.Span;
         CoreLocal given = Temporary(Names.TypeOf(resultType), at);
-        CoreRead opening = WaitFor(new CoreDatabaseCall(CoreDatabaseAction.Begin, null, database, null, null, CoreType.DatabaseOpening, at), expression.Span, into);
+        CoreRead opening = WaitFor(new CoreHandleCall(CoreHandleAction.Begin, null, database, null, null, CoreType.LibraryOpening, at), expression.Span, into);
         var steps = new List<CoreStatement>();
-        CoreRead inside = Hold(Part(CoreDatabasePart.Opened, CoreType.Database, at, opening), at, steps);
-        CoreRead rows = LowerCommand(expression, node, call, CoreDatabaseAction.ChangeRead, resultType, inside, steps);
+        CoreRead inside = Hold(Part(CoreHandlePart.Opened, CoreType.Database, at, opening), at, steps);
+        CoreRead rows = LowerCommand(expression, node, call, CoreHandleAction.ChangeRead, resultType, inside, steps);
         steps.Add(Set(given, rows, at));
         var save = new List<CoreStatement>();
-        CoreRead saved = WaitFor(new CoreDatabaseCall(CoreDatabaseAction.Save, null, inside, null, null, CoreType.DatabaseAnswer, at), expression.Span, save);
+        CoreRead saved = WaitFor(new CoreHandleCall(CoreHandleAction.Save, null, inside, null, null, CoreType.LibraryAnswer, at), expression.Span, save);
         FinishAnswer(given, saved, [], at, save);
         steps.Add(new CoreIf(
             new CoreIsCase(new CoreRead(given, at), BuiltInTypes.Ok, at),
             save,
-            [new CoreDo(new CoreAwait(new CoreDatabaseCall(CoreDatabaseAction.Undo, null, inside, null, null, CoreType.DatabaseAnswer, at), expression.Span), at)],
+            [new CoreDo(new CoreAwait(new CoreHandleCall(CoreHandleAction.Undo, null, inside, null, null, CoreType.LibraryAnswer, at), expression.Span), at)],
             at));
         FinishAnswer(given, opening, steps, at, into);
         return new CoreRead(given, at);
     }
 
-    private static SyntaxNode DatabaseOf(SyntaxNode node, DatabaseCall call) => call.Database ?? throw Unexpected(node, "names no database");
+    private static SyntaxNode DatabaseOf(SyntaxNode node, HandleCall call) => call.Database ?? throw Unexpected(node, "names no database");
 
-    private CoreExpression MostOf(SyntaxNode node, DatabaseCall call, List<CoreStatement> into) =>
+    private CoreExpression MostOf(SyntaxNode node, HandleCall call, List<CoreStatement> into) =>
         Kept(call.Most ?? throw Unexpected(node, "has no 'most:'"), into);
 
     private CoreExpression Kept(SyntaxNode node, List<CoreStatement> into)
@@ -143,14 +143,14 @@ internal sealed partial class FunctionLowerer
         return value is CoreConstant ? value : Hold(value, node.Span, into);
     }
 
-    private CoreRead WaitFor(CoreDatabaseCall call, TextSpan span, List<CoreStatement> into)
+    private CoreRead WaitFor(CoreHandleCall call, TextSpan span, List<CoreStatement> into)
     {
         CoreLocal answer = Temporary(call.Type, span);
         into.Add(Set(answer, new CoreAwait(call, span), span));
         return new CoreRead(answer, span);
     }
 
-    private static CoreDatabaseValue Part(CoreDatabasePart part, CoreType type, TextSpan at, params CoreExpression[] arguments) =>
+    private static CoreHandleValue Part(CoreHandlePart part, CoreType type, TextSpan at, params CoreExpression[] arguments) =>
         new(part, arguments, type, at);
 
     private static CoreConstruct DatabaseFailed(CoreType result, CoreExpression kind, CoreExpression message, TextSpan at) =>
@@ -167,15 +167,15 @@ internal sealed partial class FunctionLowerer
 
     private static void FinishAnswer(CoreLocal given, CoreRead answer, List<CoreStatement> steps, TextSpan at, List<CoreStatement> into) =>
         into.Add(new CoreIf(
-            Part(CoreDatabasePart.Failed, CoreType.Bool, at, answer),
-            [Set(given, DatabaseFailed(given.Type, Part(CoreDatabasePart.FailureKind, CoreType.Text, at, answer), Part(CoreDatabasePart.FailureMessage, CoreType.Text, at, answer), at), at)],
+            Part(CoreHandlePart.Failed, CoreType.Bool, at, answer),
+            [Set(given, DatabaseFailed(given.Type, Part(CoreHandlePart.FailureKind, CoreType.Text, at, answer), Part(CoreHandlePart.FailureMessage, CoreType.Text, at, answer), at), at)],
             steps,
             at));
 
     private CoreRead NewValues(TextSpan at, List<CoreStatement> into)
     {
-        CoreLocal values = Temporary(CoreType.DatabaseValues, at);
-        into.Add(Set(values, Part(CoreDatabasePart.NewValues, CoreType.DatabaseValues, at), at));
+        CoreLocal values = Temporary(CoreType.LibraryValues, at);
+        into.Add(Set(values, Part(CoreHandlePart.NewValues, CoreType.LibraryValues, at), at));
         return new CoreRead(values, at);
     }
 
@@ -194,7 +194,7 @@ internal sealed partial class FunctionLowerer
                 into.Add(AddTo(values, at, value));
                 break;
             case CoreTypeKind.List when value.Type.Arguments[0].Kind is CoreTypeKind.IntType or CoreTypeKind.Text:
-                into.Add(new CoreDo(Part(CoreDatabasePart.AddList, CoreType.DatabaseValues, at, values, value), at));
+                into.Add(new CoreDo(Part(CoreHandlePart.AddList, CoreType.LibraryValues, at, values, value), at));
                 break;
             case CoreTypeKind.Choice when CoreBuiltInData.IsOption(value.Type) && value.Type.Arguments[0].Kind is CoreTypeKind.IntType or CoreTypeKind.FloatType or CoreTypeKind.Bool or CoreTypeKind.Text:
                 into.Add(new CoreIf(
@@ -209,9 +209,9 @@ internal sealed partial class FunctionLowerer
     }
 
     private static CoreDo AddTo(CoreRead values, TextSpan at, params CoreExpression[] value) =>
-        new(Part(CoreDatabasePart.AddValue, CoreType.DatabaseValues, at, [values, .. value]), at);
+        new(Part(CoreHandlePart.AddValue, CoreType.LibraryValues, at, [values, .. value]), at);
 
-    private void AddRows(SyntaxNode node, DatabaseCall call, CoreExpression items, CoreRead values, List<CoreStatement> into)
+    private void AddRows(SyntaxNode node, HandleCall call, CoreExpression items, CoreRead values, List<CoreStatement> into)
     {
         TextSpan at = node.Span;
         (CoreType row, CaseSymbol made) = RowOf(node, call);
@@ -229,15 +229,15 @@ internal sealed partial class FunctionLowerer
             AddValue(new CoreGetField(new CoreRead(item, at), made.Name, i, Names.TypeOf(made.Fields[i].Type), at), node, values, body);
         }
 
-        body.Add(new CoreDo(Part(CoreDatabasePart.EndRow, CoreType.DatabaseValues, at, values), at));
+        body.Add(new CoreDo(Part(CoreHandlePart.EndRow, CoreType.LibraryValues, at, values), at));
         into.Add(CountedLoop(index, count, body, at));
     }
 
-    private CoreRead LowerRows(SyntaxNode node, DatabaseCall call, AgniType resultType, CoreRead answer, CoreExpression database, List<CoreStatement> into)
+    private CoreRead LowerRows(SyntaxNode node, HandleCall call, AgniType resultType, CoreRead answer, CoreExpression database, List<CoreStatement> into)
     {
         TextSpan at = node.Span;
         (CoreType row, CaseSymbol made) = RowOf(node, call);
-        bool single = call.Kind == DatabaseCallKind.ReadOne;
+        bool single = call.Kind == HandleCallKind.ReadOne;
         CoreType kept = Names.TypeOf(resultType.Element!);
         CoreLocal rows = Temporary(kept, at);
         CoreLocal index = Temporary(CoreType.IntType, at);
@@ -248,7 +248,7 @@ internal sealed partial class FunctionLowerer
             Set(rows, single ? new CoreConstruct(kept, BuiltInTypes.None, [], at) : new CorePrimitive(CoreOperation.ListMake, [], kept, at), at),
             Set(problem, new CoreConstant(CoreType.Text, string.Empty, at), at),
             Set(index, new CoreConstant(CoreType.IntType, 0L, at), at),
-            Set(count, Part(CoreDatabasePart.Count, CoreType.IntType, at, answer), at),
+            Set(count, Part(CoreHandlePart.Count, CoreType.IntType, at, answer), at),
         };
         var place = new RowPlace(answer, index, problem, _nextLoop, at);
         var body = new List<CoreStatement>();
@@ -269,10 +269,10 @@ internal sealed partial class FunctionLowerer
             new CorePrimitive(CoreOperation.Equal, [new CoreRead(problem, at), new CoreConstant(CoreType.Text, string.Empty, at)], CoreType.Bool, at),
             [Set(given, new CoreConstruct(result, BuiltInTypes.Ok, [new CoreRead(rows, at)], at), at)],
             [
-                .. _transaction is null
+                .. _block is null
                     ? Array.Empty<CoreStatement>()
-                    : [new CoreDo(Part(CoreDatabasePart.Fail, CoreType.Database, at, database, new CoreConstant(CoreType.Text, CoreDatabaseNames.BadRow, at), new CoreRead(problem, at)), at)],
-                Set(given, DatabaseFailed(result, new CoreConstant(CoreType.Text, CoreDatabaseNames.BadRow, at), new CoreRead(problem, at), at), at),
+                    : [new CoreDo(Part(CoreHandlePart.Fail, CoreType.Database, at, database, new CoreConstant(CoreType.Text, CoreHandleNames.BadRow, at), new CoreRead(problem, at)), at)],
+                Set(given, DatabaseFailed(result, new CoreConstant(CoreType.Text, CoreHandleNames.BadRow, at), new CoreRead(problem, at), at), at),
             ],
             at));
         FinishAnswer(given, answer, steps, at, into);
@@ -288,7 +288,7 @@ internal sealed partial class FunctionLowerer
         CoreExpression[] spot = [place.Answer, new CoreRead(place.Index, at), new CoreConstant(CoreType.IntType, (long)position, at)];
         List<CoreStatement> steps = optional ? [] : into;
         CoreLocal value = Temporary(type, at);
-        steps.Add(Set(value, Part(CoreDatabasePart.Value, type, at, spot), at));
+        steps.Add(Set(value, Part(CoreHandlePart.Value, type, at, spot), at));
         foreach (RangeTypeSymbol rule in written.Range?.Chain ?? [])
         {
             steps.Add(new CoreIf(
@@ -307,7 +307,7 @@ internal sealed partial class FunctionLowerer
         CoreLocal maybe = Temporary(option, at);
         steps.Add(Set(maybe, new CoreConstruct(option, BuiltInTypes.Some, [new CoreRead(value, at)], at), at));
         into.Add(new CoreIf(
-            Part(CoreDatabasePart.IsNone, CoreType.Bool, at, spot),
+            Part(CoreHandlePart.IsNone, CoreType.Bool, at, spot),
             [Set(maybe, new CoreConstruct(option, BuiltInTypes.None, [], at), at)],
             steps,
             at));
@@ -329,16 +329,16 @@ internal sealed partial class FunctionLowerer
             at);
     }
 
-    private (CoreType Type, CaseSymbol Made) RowOf(SyntaxNode node, DatabaseCall call) =>
+    private (CoreType Type, CaseSymbol Made) RowOf(SyntaxNode node, HandleCall call) =>
         call.Row is { Kind: TypeKind.Record, Data.Cases: [var made] } row
             ? (Names.TypeOf(row), made)
             : throw Unexpected(node, "has rows that are not a record");
 
-    private IReadOnlyList<DatabaseField> FieldsOf(DatabaseCall call) =>
+    private IReadOnlyList<HandleField> FieldsOf(HandleCall call) =>
         call.Row?.Data?.Cases is [var made]
             ? [.. made.Fields.Select(field => field.Type.Kind == TypeKind.Option
-                ? new DatabaseField(field.Name, Names.TypeOf(field.Type.Element!).Name + "?")
-                : new DatabaseField(field.Name, Names.TypeOf(field.Type).Name))]
+                ? new HandleField(field.Name, Names.TypeOf(field.Type.Element!).Name + "?")
+                : new HandleField(field.Name, Names.TypeOf(field.Type).Name))]
             : [];
 
     private sealed record RowPlace(CoreRead Answer, CoreLocal Index, CoreLocal Problem, int Loop, TextSpan At);

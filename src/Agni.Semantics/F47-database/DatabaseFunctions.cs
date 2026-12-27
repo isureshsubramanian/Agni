@@ -33,18 +33,18 @@ public static class DatabaseFunctions
 
     public static bool Contains(Symbol? function) => ReferenceEquals(function, Open) || HandleLibrary.IsHandleFunction(function);
 
-    public static DatabaseCallKind KindOf(FunctionSymbol function)
+    public static HandleCallKind KindOf(FunctionSymbol function)
     {
         ArgumentNullException.ThrowIfNull(function);
-        return ReferenceEquals(function, Open) ? DatabaseCallKind.Open : Library!.DeclarationOf(function) switch
+        return ReferenceEquals(function, Open) ? HandleCallKind.Open : Library!.DeclarationOf(function) switch
         {
-            { Answer: HandleAnswer.Rows, Changes: false } => DatabaseCallKind.Read,
-            { Answer: HandleAnswer.Rows } => DatabaseCallKind.ChangeRead,
-            { Answer: HandleAnswer.Row } => DatabaseCallKind.ReadOne,
-            { Answer: HandleAnswer.Count, Many: true } => DatabaseCallKind.ChangeMany,
-            { Answer: HandleAnswer.Count } => DatabaseCallKind.Change,
-            { Name: "for_user" } => DatabaseCallKind.ForUser,
-            { Name: "with_limit" } => DatabaseCallKind.WithLimit,
+            { Answer: HandleAnswer.Rows, Changes: false } => HandleCallKind.Read,
+            { Answer: HandleAnswer.Rows } => HandleCallKind.ChangeRead,
+            { Answer: HandleAnswer.Row } => HandleCallKind.ReadOne,
+            { Answer: HandleAnswer.Count, Many: true } => HandleCallKind.ChangeMany,
+            { Answer: HandleAnswer.Count } => HandleCallKind.Change,
+            { Name: "for_user" } => HandleCallKind.ForUser,
+            { Name: "with_limit" } => HandleCallKind.WithLimit,
             _ => throw new ArgumentOutOfRangeException(nameof(function), "This is not a database function."),
         };
     }

@@ -180,11 +180,11 @@ internal static class TransactionKit
                     return Call(call.Function, [.. call.Arguments.Select(argument => Evaluate(argument, frame))]);
                 case CoreAwait awaited:
                     return Evaluate(awaited.Call, frame);
-                case CoreDatabaseCall call:
+                case CoreHandleCall call:
                     return Database(call, (FakeDatabase)Evaluate(call.Database!, frame)!);
-                case CoreDatabaseValue { Part: CoreDatabasePart.NewValues }:
+                case CoreHandleValue { Part: CoreHandlePart.NewValues }:
                     return null;
-                case CoreDatabaseValue value:
+                case CoreHandleValue value:
                     return Part(value.Part, (Answer)Evaluate(value.Arguments[0], frame)!);
                 case CorePrimitive primitive:
                     return Apply(primitive, [.. primitive.Arguments.Select(argument => Evaluate(argument, frame))]);
@@ -193,21 +193,21 @@ internal static class TransactionKit
             }
         }
 
-        private Answer Database(CoreDatabaseCall call, FakeDatabase database)
+        private Answer Database(CoreHandleCall call, FakeDatabase database)
         {
-            string step = call.Action == CoreDatabaseAction.Change ? call.Command!.Written.Split(' ')[1] : $"{call.Action}";
+            string step = call.Action == CoreHandleAction.Change ? call.Command!.Written.Split(' ')[1] : $"{call.Action}";
             _events.Add($"{database.Name}.{step}");
             return new Answer(
                 failures.Contains(step) ? step + " failed" : null,
-                call.Action == CoreDatabaseAction.Begin ? new FakeDatabase("inside") : null);
+                call.Action == CoreHandleAction.Begin ? new FakeDatabase("inside") : null);
         }
 
-        private static object? Part(CoreDatabasePart part, Answer answer) => part switch
+        private static object? Part(CoreHandlePart part, Answer answer) => part switch
         {
-            CoreDatabasePart.Failed => answer.Failure is not null,
-            CoreDatabasePart.FailureKind or CoreDatabasePart.FailureMessage => answer.Failure ?? throw new CheckFailedException("a failure was read from a success"),
-            CoreDatabasePart.Opened => answer.Database ?? throw new CheckFailedException("no database was opened"),
-            CoreDatabasePart.Changed => 1L,
+            CoreHandlePart.Failed => answer.Failure is not null,
+            CoreHandlePart.FailureKind or CoreHandlePart.FailureMessage => answer.Failure ?? throw new CheckFailedException("a failure was read from a success"),
+            CoreHandlePart.Opened => answer.Database ?? throw new CheckFailedException("no database was opened"),
+            CoreHandlePart.Changed => 1L,
             _ => throw new CheckFailedException($"unexpected part {part}"),
         };
 

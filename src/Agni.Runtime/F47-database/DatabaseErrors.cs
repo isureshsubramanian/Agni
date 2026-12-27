@@ -5,14 +5,14 @@ using System.Security.Authentication;
 
 namespace Agni.Runtime;
 
-internal sealed class DatabaseProblem(DatabaseFailure failure) : Exception(failure.Message)
+internal sealed class DatabaseProblem(LibraryFailure failure) : Exception(failure.Message)
 {
-    internal DatabaseFailure Failure { get; } = failure;
+    internal LibraryFailure Failure { get; } = failure;
 }
 
 internal static class DatabaseErrors
 {
-    internal static DatabaseProblem Stop(string kind, string message) => new(new DatabaseFailure(kind, message));
+    internal static DatabaseProblem Stop(string kind, string message) => new(new LibraryFailure(kind, message));
 
     internal static bool Known(Exception error) => error is DatabaseProblem or DbException or OperationCanceledException
         or TimeoutException or IOException or SocketException or AuthenticationException or InvalidOperationException
@@ -20,7 +20,7 @@ internal static class DatabaseErrors
         or TypeInitializationException or DllNotFoundException or EntryPointNotFoundException
         || error is TargetInvocationException { InnerException: { } inner } && Known(inner);
 
-    internal static DatabaseFailure From(Exception error, CancellationToken stop, bool opening = false)
+    internal static LibraryFailure From(Exception error, CancellationToken stop, bool opening = false)
     {
         if (error is TargetInvocationException { InnerException: { } cause })
         {

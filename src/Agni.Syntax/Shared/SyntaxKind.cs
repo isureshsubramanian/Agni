@@ -97,7 +97,7 @@ public enum SyntaxKind
     InterfaceMember,
     ProvidedInterfaces,
 
-    SqlExpression,
-    TransactionExpression,
+    CheckedTextExpression,
+    LibraryBlockExpression,
     JsonMark,
 }

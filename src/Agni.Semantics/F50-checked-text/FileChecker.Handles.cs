@@ -85,7 +85,7 @@ internal sealed partial class FileChecker
 
         CheckAwaitedCall(call, function);
         CheckArguments(call, function, arguments, call.ChildNode(SyntaxKind.ArgumentList));
-        _databaseCalls[call] = new DatabaseCall(DatabaseCallKind.Named, null, receiver, [.. arguments.Select(TreeReader.FirstExpression).OfType<SyntaxNode>()], null, null)
+        _handleCalls[call] = new HandleCall(HandleCallKind.Named, null, receiver, [.. arguments.Select(TreeReader.FirstExpression).OfType<SyntaxNode>()], null, null)
         {
             Package = library.Package,
             Function = name,
@@ -93,7 +93,7 @@ internal sealed partial class FileChecker
         return function.ReturnType;
     }
 
-    private HandleLibrary? BlockLibrary(TransactionSyntax block)
+    private HandleLibrary? BlockLibrary(LibraryBlockSyntax block)
     {
         if (block.Module is not { } module)
         {

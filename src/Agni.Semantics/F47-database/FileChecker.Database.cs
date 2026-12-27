@@ -10,8 +10,8 @@ internal sealed partial class FileChecker
     private const ulong ManyRows = 100_000;
     private const ulong LongestLimit = 3_600;
 
-    private readonly Dictionary<SyntaxNode, DatabaseCall> _databaseCalls = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<SyntaxNode, DatabaseCommandUse> _databaseCommands = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SyntaxNode, HandleCall> _handleCalls = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SyntaxNode, CheckedTextUse> _databaseCommands = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SyntaxNode, AgniType> _wantedRows = new(ReferenceEqualityComparer.Instance);
     private bool _databaseSectionReported;
     private bool _databaseDescriptionReported;
@@ -61,11 +61,11 @@ internal sealed partial class FileChecker
         if (ReferenceEquals(function, DatabaseFunctions.Open))
         {
             HasDatabaseSection(call.Span);
-            _databaseCalls[call] = new DatabaseCall(DatabaseCallKind.Open, null, null, [], null, null);
+            _handleCalls[call] = new HandleCall(HandleCallKind.Open, null, null, [], null, null);
         }
         else if (HandleLibraries.FirstOrDefault(library => ReferenceEquals(library.Open, function)) is { } opened)
         {
-            _databaseCalls[call] = new DatabaseCall(DatabaseCallKind.Open, null, null, [], null, null) { Package = opened.Package };
+            _handleCalls[call] = new HandleCall(HandleCallKind.Open, null, null, [], null, null) { Package = opened.Package };
         }
     }
 
@@ -119,17 +119,17 @@ internal sealed partial class FileChecker
         }
 
         CheckAwaitedCall(call, method);
-        DatabaseCallKind kind = DatabaseFunctions.KindOf(method);
-        return kind is DatabaseCallKind.ForUser or DatabaseCallKind.WithLimit
+        HandleCallKind kind = DatabaseFunctions.KindOf(method);
+        return kind is HandleCallKind.ForUser or HandleCallKind.WithLimit
             ? CheckDatabaseCopy(call, receiver, method, kind, arguments)
             : CheckDatabaseCommand(call, receiver, nameToken, method, kind, arguments, _wantedRows.GetValueOrDefault(call) ?? expected);
     }
 
-    private AgniType CheckDatabaseCopy(SyntaxNode call, SyntaxNode receiver, FunctionSymbol method, DatabaseCallKind kind, SyntaxNode[] arguments)
+    private AgniType CheckDatabaseCopy(SyntaxNode call, SyntaxNode receiver, FunctionSymbol method, HandleCallKind kind, SyntaxNode[] arguments)
     {
         CheckArguments(call, method, arguments, call.ChildNode(SyntaxKind.ArgumentList));
         SyntaxNode[] values = [.. arguments.Select(TreeReader.FirstExpression).OfType<SyntaxNode>()];
-        if (kind == DatabaseCallKind.WithLimit && values is [{ } seconds] && WrittenNumber(seconds) is { } written)
+        if (kind == HandleCallKind.WithLimit && values is [{ } seconds] && WrittenNumber(seconds) is { } written)
         {
             if (written.Negative || written.Value == 0)
             {
@@ -141,15 +141,15 @@ internal sealed partial class FileChecker
             }
         }
 
-        _databaseCalls[call] = new DatabaseCall(kind, null, receiver, values, null, null);
+        _handleCalls[call] = new HandleCall(kind, null, receiver, values, null, null);
         return AgniType.Database;
     }
 
-    private AgniType CheckDatabaseCommand(SyntaxNode call, SyntaxNode receiver, SyntaxToken nameToken, FunctionSymbol method, DatabaseCallKind kind, SyntaxNode[] arguments, AgniType? expected)
+    private AgniType CheckDatabaseCommand(SyntaxNode call, SyntaxNode receiver, SyntaxToken nameToken, FunctionSymbol method, HandleCallKind kind, SyntaxNode[] arguments, AgniType? expected)
     {
         bool hasSection = HasDatabaseSection(nameToken.Span);
-        bool changes = kind is DatabaseCallKind.Change or DatabaseCallKind.ChangeRead or DatabaseCallKind.ChangeMany;
-        bool many = kind == DatabaseCallKind.ChangeMany;
+        bool changes = kind is HandleCallKind.Change or HandleCallKind.ChangeRead or HandleCallKind.ChangeMany;
+        bool many = kind == HandleCallKind.ChangeMany;
         if (changes && Database is { Changes: false })
         {
             Report(
@@ -173,19 +173,19 @@ internal sealed partial class FileChecker
 
         SyntaxNode? most = CheckMost(nameToken, method, kind, arguments);
         AgniType? row = null;
-        IReadOnlyList<DatabaseField> fields = [];
+        IReadOnlyList<HandleField> fields = [];
         AgniType answer = method.ReturnType;
         if (many)
         {
             (row, fields) = CheckManyRows(call, values, types);
         }
-        else if (kind != DatabaseCallKind.Change)
+        else if (kind != HandleCallKind.Change)
         {
             row = WantedRow(call, method, kind, expected);
             answer = AgniType.Error;
             if (row is not null && RowFields(call, row, "A row goes into") is { } found)
             {
-                answer = BuiltInTypes.ResultOf(kind == DatabaseCallKind.ReadOne ? BuiltInTypes.OptionOf(row) : CollectionTypes.ListOf(row), BuiltInTypes.DatabaseError);
+                answer = BuiltInTypes.ResultOf(kind == HandleCallKind.ReadOne ? BuiltInTypes.OptionOf(row) : CollectionTypes.ListOf(row), BuiltInTypes.DatabaseError);
                 fields = found;
             }
         }
@@ -237,7 +237,7 @@ internal sealed partial class FileChecker
             return answer;
         }
 
-        _databaseCalls[call] = new DatabaseCall(kind, text, receiver, values, most, row) { Fields = fields };
+        _handleCalls[call] = new HandleCall(kind, text, receiver, values, most, row) { Fields = fields };
         int given = many ? fields.Count : values.Count;
         if (given != text.Values && (!many || given > 0))
         {
@@ -245,13 +245,13 @@ internal sealed partial class FileChecker
             return answer;
         }
 
-        if (sent is null || kind != DatabaseCallKind.Change && fields.Count == 0)
+        if (sent is null || kind != HandleCallKind.Change && fields.Count == 0)
         {
             return answer;
         }
 
-        IReadOnlyList<DatabaseField>? columns = many || kind == DatabaseCallKind.Change ? null : fields;
-        _databaseCommands[call] = new DatabaseCommandUse(written, use, command.Span, sent, columns);
+        IReadOnlyList<HandleField>? columns = many || kind == HandleCallKind.Change ? null : fields;
+        _databaseCommands[call] = new CheckedTextUse(written, use, command.Span, sent, columns);
         CheckAgainstDescription(command, library, question with { Values = sent, Fields = columns?.Select(static f => new TextField(f.Name, f.Type)).ToArray() });
         return answer;
     }
@@ -270,7 +270,7 @@ internal sealed partial class FileChecker
 
         CheckPlainArgument(arguments[0], first);
         SyntaxNode command = TreeReader.Unwrap(first);
-        if (command.Kind == SyntaxKind.SqlExpression)
+        if (command.Kind == SyntaxKind.CheckedTextExpression)
         {
             return IsBroken(command) ? null : command;
         }
@@ -295,10 +295,10 @@ internal sealed partial class FileChecker
         return null;
     }
 
-    private SyntaxNode? CheckMost(SyntaxToken nameToken, FunctionSymbol method, DatabaseCallKind kind, SyntaxNode[] arguments)
+    private SyntaxNode? CheckMost(SyntaxToken nameToken, FunctionSymbol method, HandleCallKind kind, SyntaxNode[] arguments)
     {
         SyntaxNode[] written = [.. arguments.Where(IsLabelledMost)];
-        if (kind == DatabaseCallKind.ReadOne)
+        if (kind == HandleCallKind.ReadOne)
         {
             CheckArgumentsQuietly(written);
             if (written.Length > 0)
@@ -309,7 +309,7 @@ internal sealed partial class FileChecker
             return null;
         }
 
-        bool reads = kind == DatabaseCallKind.Read;
+        bool reads = kind == HandleCallKind.Read;
         if (written.Length == 0)
         {
             Report(
@@ -383,14 +383,14 @@ internal sealed partial class FileChecker
         }
     }
 
-    private AgniType? WantedRow(SyntaxNode call, FunctionSymbol method, DatabaseCallKind kind, AgniType? expected)
+    private AgniType? WantedRow(SyntaxNode call, FunctionSymbol method, HandleCallKind kind, AgniType? expected)
     {
         if (expected is { IsError: true })
         {
             return null;
         }
 
-        bool one = kind == DatabaseCallKind.ReadOne;
+        bool one = kind == HandleCallKind.ReadOne;
         AgniType? inside = expected is { Kind: TypeKind.Result } ? expected.Element : expected;
         AgniType? row = one
             ? inside is { Kind: TypeKind.Option } ? inside.Element : inside
@@ -410,7 +410,7 @@ internal sealed partial class FileChecker
         return null;
     }
 
-    private DatabaseField[]? RowFields(SyntaxNode at, AgniType row, string use)
+    private HandleField[]? RowFields(SyntaxNode at, AgniType row, string use)
     {
         if (row.IsError)
         {
@@ -423,7 +423,7 @@ internal sealed partial class FileChecker
             return null;
         }
 
-        var fields = new List<DatabaseField>();
+        var fields = new List<HandleField>();
         foreach (FieldSymbol field in data.Cases[0].Fields)
         {
             if (field.Type.IsError)
@@ -440,7 +440,7 @@ internal sealed partial class FileChecker
                 return null;
             }
 
-            fields.Add(new DatabaseField(field.Name, name));
+            fields.Add(new HandleField(field.Name, name));
         }
 
         if (fields.Count == 0)
@@ -452,7 +452,7 @@ internal sealed partial class FileChecker
         return [.. fields];
     }
 
-    private (AgniType? Row, IReadOnlyList<DatabaseField> Fields) CheckManyRows(SyntaxNode call, List<SyntaxNode> values, List<AgniType> types)
+    private (AgniType? Row, IReadOnlyList<HandleField> Fields) CheckManyRows(SyntaxNode call, List<SyntaxNode> values, List<AgniType> types)
     {
         if (values.Count != 1)
         {

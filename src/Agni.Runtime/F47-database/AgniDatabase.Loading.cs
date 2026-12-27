@@ -6,7 +6,7 @@ namespace Agni.Runtime;
 
 public sealed partial class AgniDatabase
 {
-    private async Task<long> Many(DbConnection connection, DbTransaction transaction, DatabaseCommand command,
+    private async Task<long> Many(DbConnection connection, DbTransaction transaction, LibraryCommand command,
         IReadOnlyList<object?[]> rows, long most, CancellationToken stop)
     {
         if (Engine != "sqlite" && command.InsertTable is { } table && CanLoad(rows, command.InsertColumns.Count))

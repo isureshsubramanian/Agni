@@ -6,7 +6,7 @@ namespace Agni.Runtime;
 
 public sealed partial class AgniDatabase
 {
-    private async Task<DatabaseAnswer> Run(DatabaseCommand command, DatabaseValues values, long most, bool reads, bool changes, bool many)
+    private async Task<LibraryAnswer> Run(LibraryCommand command, LibraryValues values, long most, bool reads, bool changes, bool many)
     {
         return await Timed(async stop =>
         {
@@ -23,7 +23,7 @@ public sealed partial class AgniDatabase
                 }
                 catch (OperationCanceledException error)
                 {
-                    DatabaseFailure failure = DatabaseErrors.From(error, stop);
+                    LibraryFailure failure = DatabaseErrors.From(error, stop);
                     bound.Lease.MarkFailed(failure);
                     return Failure(failure);
                 }
@@ -53,13 +53,13 @@ public sealed partial class AgniDatabase
             await lease.Gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
             try
             {
-                DatabaseAnswer result = await Step(lease, command, values, most, reads, changes, many, stop).ConfigureAwait(false);
+                LibraryAnswer result = await Step(lease, command, values, most, reads, changes, many, stop).ConfigureAwait(false);
                 if (result.Failed)
                 {
                     return result;
                 }
 
-                DatabaseAnswer saved = await lease.Finish(save: true, stop).ConfigureAwait(false);
+                LibraryAnswer saved = await lease.Finish(save: true, stop).ConfigureAwait(false);
                 return saved.Failed ? saved : result;
             }
             finally
@@ -79,7 +79,7 @@ public sealed partial class AgniDatabase
         }, Failure).ConfigureAwait(false);
     }
 
-    private async Task<DatabaseAnswer> ReadAlone(DatabaseCommand command, DatabaseValues values, long most, CancellationToken stop)
+    private async Task<LibraryAnswer> ReadAlone(LibraryCommand command, LibraryValues values, long most, CancellationToken stop)
     {
         await session.Readers.WaitAsync(stop).ConfigureAwait(false);
         try
@@ -94,25 +94,25 @@ public sealed partial class AgniDatabase
         }
     }
 
-    public override bool InTransaction => binding is not null;
+    public override bool InBlock => binding is not null;
 
-    public override Task<DatabaseOpening> Begin() => Timed(async stop =>
+    public override Task<LibraryOpening> Begin() => Timed(async stop =>
     {
         if (binding is not null || session.Ended)
         {
-            return new DatabaseOpening(null, NotAllowed());
+            return new LibraryOpening(null, NotAllowed());
         }
 
         long started = Stopwatch.GetTimestamp();
         Lease lease = await Take("agni_work", stop).ConfigureAwait(false);
-        return new DatabaseOpening(new AgniDatabase(session, new Binding(lease, started, TimeSpan.FromSeconds(seconds)), user, seconds), null);
-    }, static failure => new DatabaseOpening(null, failure));
+        return new LibraryOpening(new AgniDatabase(session, new Binding(lease, started, TimeSpan.FromSeconds(seconds)), user, seconds), null);
+    }, static failure => new LibraryOpening(null, failure));
 
-    public override Task<DatabaseAnswer> Save() => FinishBound(save: true);
+    public override Task<LibraryAnswer> Save() => FinishBound(save: true);
 
-    public override Task<DatabaseAnswer> Undo() => FinishBound(save: false);
+    public override Task<LibraryAnswer> Undo() => FinishBound(save: false);
 
-    private Task<DatabaseAnswer> FinishBound(bool save) => Timed(async stop =>
+    private Task<LibraryAnswer> FinishBound(bool save) => Timed(async stop =>
     {
         if (binding is not { } bound)
         {
@@ -201,7 +201,7 @@ public sealed partial class AgniDatabase
         }
     }
 
-    private async Task<DatabaseAnswer> Step(Lease lease, DatabaseCommand command, DatabaseValues values, long most, bool reads, bool changes, bool many, CancellationToken stop)
+    private async Task<LibraryAnswer> Step(Lease lease, LibraryCommand command, LibraryValues values, long most, bool reads, bool changes, bool many, CancellationToken stop)
     {
         if (lease.Closed || session.Ended)
         {
@@ -213,7 +213,7 @@ public sealed partial class AgniDatabase
             return Failure(failed);
         }
 
-        DatabaseAnswer answer;
+        LibraryAnswer answer;
         try
         {
             using var interrupt = session.Driver.Interrupt(lease.Connection, seconds, stop);
@@ -231,7 +231,7 @@ public sealed partial class AgniDatabase
         }
         catch (Exception error) when (DatabaseErrors.Known(error))
         {
-            DatabaseFailure failure = DatabaseErrors.From(error, stop);
+            LibraryFailure failure = DatabaseErrors.From(error, stop);
             if (failure.Kind == "Other" && lease.Connection.State is ConnectionState.Closed or ConnectionState.Broken)
             {
                 failure = new("ConnectionLost", "The database connection was lost. Reconnect and try again.");
@@ -363,14 +363,14 @@ public sealed partial class AgniDatabase
     private sealed class Lease(Session session, DbConnection connection, DbTransaction transaction, string mark, int seconds)
     {
         private volatile bool closed;
-        private DatabaseFailure? failed;
+        private LibraryFailure? failed;
         internal DbConnection Connection { get; } = connection;
         internal DbTransaction Transaction { get; } = transaction;
         internal SemaphoreSlim Gate { get; } = new(1);
-        internal DatabaseFailure? Failed => Volatile.Read(ref failed);
+        internal LibraryFailure? Failed => Volatile.Read(ref failed);
         internal bool Closed => closed;
 
-        internal void MarkFailed(DatabaseFailure failure) => Interlocked.CompareExchange(ref failed, failure, null);
+        internal void MarkFailed(LibraryFailure failure) => Interlocked.CompareExchange(ref failed, failure, null);
 
         internal async Task Abandon()
         {
@@ -385,7 +385,7 @@ public sealed partial class AgniDatabase
             }
         }
 
-        internal async Task<DatabaseAnswer> Finish(bool save, CancellationToken stop)
+        internal async Task<LibraryAnswer> Finish(bool save, CancellationToken stop)
         {
             if (closed)
             {
@@ -418,7 +418,7 @@ public sealed partial class AgniDatabase
             }
             catch (Exception error) when (DatabaseErrors.Known(error))
             {
-                DatabaseFailure failure = DatabaseErrors.From(error, stop);
+                LibraryFailure failure = DatabaseErrors.From(error, stop);
                 if (!commit)
                 {
                     return Failure(Failed ?? failure);

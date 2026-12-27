@@ -42,11 +42,11 @@ internal static class TransactionTests
                 SyntaxTree tree = Parser.Parse(new SourceFile("transaction.agni", row.Source));
                 Check.True(tree.Diagnostics.Count == 0, "no diagnostics: " + DiagnosticText.Format(tree.Diagnostics));
                 Check.Equal(row.Source, tree.Rebuild(), "the tree keeps every character");
-                SyntaxNode[] found = [.. tree.Root.DescendantNodesAndSelf().Where(node => node.Kind == SyntaxKind.TransactionExpression)];
+                SyntaxNode[] found = [.. tree.Root.DescendantNodesAndSelf().Where(node => node.Kind == SyntaxKind.LibraryBlockExpression)];
                 Check.Equal(row.Blocks, found.Length, "transactions");
                 foreach (SyntaxNode node in found)
                 {
-                    Check.Equal("db", tree.TextOf(new TransactionSyntax(node).Database), "database");
+                    Check.Equal("db", tree.TextOf(new LibraryBlockSyntax(node).Database), "database");
                 }
 
                 FormatResult formatted = Formatter.FormatText(row.Source);

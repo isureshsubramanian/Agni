@@ -23,9 +23,9 @@ internal sealed partial class FileChecker
         return true;
     }
 
-    private bool ReportDatabasePrinting(SyntaxNode value, AgniType type)
+    private bool ReportHandlePrinting(SyntaxNode value, AgniType type)
     {
-        if (!HoldsDatabase(type))
+        if (!HoldsHandle(type))
         {
             return false;
         }
@@ -34,10 +34,10 @@ internal sealed partial class FileChecker
         return true;
     }
 
-    private bool ReportDatabaseComparison(SyntaxToken op, AgniType left, AgniType right)
+    private bool ReportHandleComparison(SyntaxToken op, AgniType left, AgniType right)
     {
         if (op.Kind is not (TokenKind.EqualEqual or TokenKind.BangEqual or TokenKind.Less or TokenKind.LessEqual or TokenKind.Greater or TokenKind.GreaterEqual)
-            || (!HoldsDatabase(left) && !HoldsDatabase(right)))
+            || (!HoldsHandle(left) && !HoldsHandle(right)))
         {
             return false;
         }
@@ -46,29 +46,29 @@ internal sealed partial class FileChecker
         return true;
     }
 
-    private static bool HoldsDatabase(AgniType type) =>
-        type.Kind == TypeKind.Database
-        || (type.Element is { } element && HoldsDatabase(element))
-        || (type.Failure is { } failure && HoldsDatabase(failure))
-        || (type.Key is { } key && HoldsDatabase(key))
-        || type.Parameters.Any(HoldsDatabase)
-        || (type.Data is { } data && data.Arguments.Any(HoldsDatabase));
+    private static bool HoldsHandle(AgniType type) =>
+        type.Kind == TypeKind.Handle
+        || (type.Element is { } element && HoldsHandle(element))
+        || (type.Failure is { } failure && HoldsHandle(failure))
+        || (type.Key is { } key && HoldsHandle(key))
+        || type.Parameters.Any(HoldsHandle)
+        || (type.Data is { } data && data.Arguments.Any(HoldsHandle));
 
-    private static bool IsDatabaseOrResult(AgniType type) =>
-        type.Kind == TypeKind.Database
-        || (type is { Kind: TypeKind.Result, Element.Kind: TypeKind.Database, Failure: { } failure } && !HoldsDatabase(failure));
+    private static bool IsHandleOrResult(AgniType type) =>
+        type.Kind == TypeKind.Handle
+        || (type is { Kind: TypeKind.Result, Element.Kind: TypeKind.Handle, Failure: { } failure } && !HoldsHandle(failure));
 
-    private void CheckDatabaseRules()
+    private void CheckHandleRules()
     {
         int before = _diagnostics.Count;
-        CheckDatabaseTypePlaces(_tree.Root, [], insideForeign: false);
+        CheckHandlePlaces(_tree.Root, [], insideForeign: false);
         if (_diagnostics.Count == before)
         {
-            CheckDatabaseHolders();
+            CheckHandleHolders();
         }
 
-        _databaseUsers = FindDatabaseUsers();
-        CheckDatabaseInParallel();
+        _handleUsers = FindHandleUsers();
+        CheckHandleInParallel();
         WarnReadsInLoops();
     }
 
@@ -80,7 +80,7 @@ internal sealed partial class FileChecker
             SyntaxNode? repeated = loop.Kind == SyntaxKind.WhileStatement ? loop : TreeReader.Block(loop);
             foreach (SyntaxNode node in repeated?.DescendantNodesAndSelf() ?? [])
             {
-                if (_databaseCalls.TryGetValue(node, out DatabaseCall? call) && call.Kind is DatabaseCallKind.Read or DatabaseCallKind.ReadOne && warned.Add(node))
+                if (_handleCalls.TryGetValue(node, out HandleCall? call) && call.Kind is HandleCallKind.Read or HandleCallKind.ReadOne && warned.Add(node))
                 {
                     Warn(
                         DiagnosticCodes.DatabaseReadInLoop,
@@ -91,9 +91,9 @@ internal sealed partial class FileChecker
         }
     }
 
-    private HashSet<FunctionSymbol> _databaseUsers = new(ReferenceEqualityComparer.Instance);
+    private HashSet<FunctionSymbol> _handleUsers = new(ReferenceEqualityComparer.Instance);
 
-    private HashSet<FunctionSymbol> FindDatabaseUsers()
+    private HashSet<FunctionSymbol> FindHandleUsers()
     {
         var users = new HashSet<FunctionSymbol>(ReferenceEqualityComparer.Instance);
         var calls = new List<(FunctionSymbol Function, FunctionSymbol[] Called)>();
@@ -112,7 +112,7 @@ internal sealed partial class FileChecker
             changed = false;
             foreach ((FunctionSymbol function, FunctionSymbol[] called) in calls)
             {
-                if (!users.Contains(function) && called.Any(c => users.Contains(c) || UsesDatabase(c)))
+                if (!users.Contains(function) && called.Any(c => users.Contains(c) || UsesHandle(c)))
                 {
                     users.Add(function);
                     changed = true;
@@ -123,18 +123,18 @@ internal sealed partial class FileChecker
         return users;
     }
 
-    private bool UsesDatabase(FunctionSymbol function) =>
-        DatabaseFunctions.Contains(function) || _databaseUsers.Contains(function)
-        || _fileScope.Modules?.FileOf(function)?.DatabaseUsers.Contains(function) == true;
+    private bool UsesHandle(FunctionSymbol function) =>
+        DatabaseFunctions.Contains(function) || _handleUsers.Contains(function)
+        || _fileScope.Modules?.FileOf(function)?.HandleUsers.Contains(function) == true;
 
-    private void CheckDatabaseInParallel()
+    private void CheckHandleInParallel()
     {
         foreach (SyntaxNode block in _tree.Root.DescendantNodesAndSelf().Where(static n => n.Kind is SyntaxKind.ParallelExpression or SyntaxKind.ParallelForExpression))
         {
             IEnumerable<SyntaxNode> tasks = block.Kind == SyntaxKind.ParallelExpression ? new ParallelSyntax(block).Items : [new ParallelForSyntax(block).Body];
             SyntaxNode? use = tasks.SelectMany(static task => task.DescendantNodesAndSelf()).FirstOrDefault(node =>
-                (node.Kind == SyntaxKind.NameExpression && _types.TryGetValue(node, out AgniType? type) && HoldsDatabase(type))
-                || (node.Kind == SyntaxKind.CallExpression && _symbols.GetValueOrDefault(node) is FunctionSymbol called && UsesDatabase(called)));
+                (node.Kind == SyntaxKind.NameExpression && _types.TryGetValue(node, out AgniType? type) && HoldsHandle(type))
+                || (node.Kind == SyntaxKind.CallExpression && _symbols.GetValueOrDefault(node) is FunctionSymbol called && UsesHandle(called)));
             if (use is not null)
             {
                 Report(
@@ -145,11 +145,11 @@ internal sealed partial class FileChecker
         }
     }
 
-    private void CheckDatabaseTypePlaces(SyntaxNode node, List<SyntaxNode> outer, bool insideForeign)
+    private void CheckHandlePlaces(SyntaxNode node, List<SyntaxNode> outer, bool insideForeign)
     {
         insideForeign |= node.Kind == SyntaxKind.ForeignDeclaration;
         if (node.Kind == SyntaxKind.TypeReference && IsHandleTypeReference(node)
-            && !_broken.Contains(node) && (insideForeign || !IsDatabasePlace(node, outer)))
+            && !_broken.Contains(node) && (insideForeign || !IsHandlePlace(node, outer)))
         {
             Report(
                 DiagnosticCodes.DatabaseMisplaced,
@@ -162,13 +162,13 @@ internal sealed partial class FileChecker
         outer.Add(node);
         foreach (SyntaxNode child in node.ChildNodes())
         {
-            CheckDatabaseTypePlaces(child, outer, insideForeign);
+            CheckHandlePlaces(child, outer, insideForeign);
         }
 
         outer.RemoveAt(outer.Count - 1);
     }
 
-    private bool IsDatabasePlace(SyntaxNode reference, List<SyntaxNode> outer)
+    private bool IsHandlePlace(SyntaxNode reference, List<SyntaxNode> outer)
     {
         if (TreeReader.Has(reference, TokenKind.Question) || outer.Count == 0)
         {
@@ -186,11 +186,11 @@ internal sealed partial class FileChecker
             && outer[^3].Kind is SyntaxKind.Parameter or SyntaxKind.TypeAnnotation or SyntaxKind.ReturnType;
     }
 
-    private void CheckDatabaseHolders()
+    private void CheckHandleHolders()
     {
         bool Wrong(SyntaxNode node) =>
-            (_types.TryGetValue(node, out AgniType? type) && HoldsDatabase(type) && !IsDatabaseOrResult(type))
-            || (_typeArguments.TryGetValue(node, out IReadOnlyList<AgniType>? given) && given.Any(HoldsDatabase));
+            (_types.TryGetValue(node, out AgniType? type) && HoldsHandle(type) && !IsHandleOrResult(type))
+            || (_typeArguments.TryGetValue(node, out IReadOnlyList<AgniType>? given) && given.Any(HoldsHandle));
 
         SyntaxNode? innermost = _tree.Root.DescendantNodesAndSelf().Where(Wrong)
             .FirstOrDefault(node => !node.DescendantNodesAndSelf().Any(inner => !ReferenceEquals(inner, node) && Wrong(inner)));

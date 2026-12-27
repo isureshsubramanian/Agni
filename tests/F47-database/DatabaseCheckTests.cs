@@ -71,7 +71,7 @@ internal static class DatabaseCheckTests
         {
             var factory = new MetadataFactory();
             await using DbConnection connection = factory.CreateConnection();
-            (DatabaseShape? shape, DatabaseFailure? failure) = await DatabaseStructure.Describe(connection, "sqlite", row.Sql, true, 0, alreadyChecked: false, stop).ConfigureAwait(false);
+            (DatabaseShape? shape, LibraryFailure? failure) = await DatabaseStructure.Describe(connection, "sqlite", row.Sql, true, 0, alreadyChecked: false, stop).ConfigureAwait(false);
             Check.Equal<string?>(null, failure?.Message);
             Check.Equal(row.Projection is null ? 0 : 1, shape!.Columns.Count);
             Check.Equal("explain " + row.Sql, factory.Statements[0]);
@@ -95,7 +95,7 @@ internal static class DatabaseCheckTests
         {
             var factory = new MetadataFactory { RefusesEmptyValues = read.Code };
             await using DbConnection connection = factory.CreateConnection();
-            (DatabaseShape? shape, DatabaseFailure? failure) = await DatabaseStructure.Describe(connection, "sqlite", read.Sql, false, 1, alreadyChecked: false, stop).ConfigureAwait(false);
+            (DatabaseShape? shape, LibraryFailure? failure) = await DatabaseStructure.Describe(connection, "sqlite", read.Sql, false, 1, alreadyChecked: false, stop).ConfigureAwait(false);
             Check.Equal(read.Accepted, failure is null);
             Check.Equal(read.Accepted ? 1 : 0, shape?.Columns.Count ?? 0);
             Check.Equal(read.Looks, factory.Statements.Count(text => text == read.Sql));
@@ -104,7 +104,7 @@ internal static class DatabaseCheckTests
         var blocking = new MetadataFactory { BlocksReader = true };
         DatabaseDriver.Use("sqlite", blocking);
         await using DbConnection slow = blocking.CreateConnection();
-        (DatabaseShape? overran, DatabaseFailure? limit) = await DatabaseStructure.DescribeGuarded(
+        (DatabaseShape? overran, LibraryFailure? limit) = await DatabaseStructure.DescribeGuarded(
             slow, "sqlite", "select id from item", false, 0, alreadyChecked: false, stop, seconds: 1).ConfigureAwait(false);
         Check.True(overran is null, "A describe that overruns its time must not return a shape.");
         Check.Equal("TimeLimit", limit?.Kind);

@@ -408,11 +408,11 @@ internal sealed partial class CodeGenBody
             case CoreFunctionValue made:
                 WriteFunctionValue(made);
                 break;
-            case CoreDatabaseCall database:
-                WriteDatabaseCall(database);
+            case CoreHandleCall database:
+                WriteHandleCall(database);
                 break;
-            case CoreDatabaseValue database:
-                WriteDatabaseValue(database);
+            case CoreHandleValue database:
+                WriteHandleValue(database);
                 break;
             case CoreAwait awaited:
                 WriteExpression(awaited.Call);

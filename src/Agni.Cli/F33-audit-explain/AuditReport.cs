@@ -950,8 +950,8 @@ internal static class AuditReport
             CoreGetField field => [field.Value],
             CoreForeignCall foreign => foreign.Arguments,
             CoreAwait awaited => [awaited.Call],
-            CoreDatabaseCall call => call.Parts,
-            CoreDatabaseValue value => value.Arguments,
+            CoreHandleCall call => call.Parts,
+            CoreHandleValue value => value.Arguments,
             CoreFunctionValue { Captures: { } captures } => [captures],
             _ => [],
         };
@@ -1063,13 +1063,13 @@ internal static class AuditReport
                 Arguments = [.. foreign.Arguments.Select(a => RewriteExpression(a, calleeName, replacementName, targetSpan))],
             },
             CoreAwait awaited => awaited with { Call = RewriteExpression(awaited.Call, calleeName, replacementName, targetSpan) },
-            CoreDatabaseCall call => call with
+            CoreHandleCall call => call with
             {
                 Database = call.Database is { } database ? RewriteExpression(database, calleeName, replacementName, targetSpan) : null,
                 Values = call.Values is { } values ? RewriteExpression(values, calleeName, replacementName, targetSpan) : null,
                 Most = call.Most is { } most ? RewriteExpression(most, calleeName, replacementName, targetSpan) : null,
             },
-            CoreDatabaseValue value => value with
+            CoreHandleValue value => value with
             {
                 Arguments = [.. value.Arguments.Select(a => RewriteExpression(a, calleeName, replacementName, targetSpan))],
             },

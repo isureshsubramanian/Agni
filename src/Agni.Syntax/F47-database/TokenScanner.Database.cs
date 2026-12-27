@@ -5,12 +5,12 @@ namespace Agni.Syntax;
 
 internal sealed partial class TokenScanner
 {
-    private void ScanDatabaseCommand()
+    private void ScanCheckedText()
     {
         int quote = _pos;
         _pos++;
         _textValue.Clear();
-        _kind = TokenKind.SqlLiteral;
+        _kind = TokenKind.CheckedTextLiteral;
         while (!AtLineEnd(_pos))
         {
             char c = _text[_pos];

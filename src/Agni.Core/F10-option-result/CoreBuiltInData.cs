@@ -100,8 +100,8 @@ public static partial class CoreBuiltInData
                     [new CoreCase(ForeignErrorName, 0, [new CoreField("method", CoreType.Text), new CoreField("kind", CoreType.Text)])],
                     nowhere)
                 { Origin = CoreDataOrigin.ForeignError };
-            case TypeKind.Record when IsDatabaseError(type):
-                return DescribeDatabaseError(type.Name);
+            case TypeKind.Record when IsLibraryError(type):
+                return DescribeLibraryError(type.Name);
             case TypeKind.Record when BuiltInTypes.IsJson(type):
                 return DescribeJson(type, names);
             default:

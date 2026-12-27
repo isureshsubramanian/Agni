@@ -106,7 +106,7 @@ internal sealed class DatabaseCallKit : IDisposable
 
     public static CoreProgram GivingValues(CoreProgram program) =>
         program with { Functions = [.. program.Functions.Select(static f => AskedAt(f) is >= 0 and var at && CallAt(f, at) is { Values: { } values }
-            ? f with { ReturnType = CoreType.DatabaseValues, IsAsync = false, Body = [.. f.Body.Take(at), new CoreJump(CoreJumpKind.Return, null, values, f.Span)] }
+            ? f with { ReturnType = CoreType.LibraryValues, IsAsync = false, Body = [.. f.Body.Take(at), new CoreJump(CoreJumpKind.Return, null, values, f.Span)] }
             : f)] };
 
     public async Task<object?> CallAsync(string function, params object?[] arguments)
@@ -130,9 +130,9 @@ internal sealed class DatabaseCallKit : IDisposable
     }
 
     private static int AskedAt(CoreFunction function) =>
-        function.Body.ToList().FindIndex(static s => s is CoreSet { Value: CoreAwait { Call: CoreDatabaseCall } });
+        function.Body.ToList().FindIndex(static s => s is CoreSet { Value: CoreAwait { Call: CoreHandleCall } });
 
-    private static CoreDatabaseCall CallAt(CoreFunction function, int at) => (CoreDatabaseCall)((CoreAwait)((CoreSet)function.Body[at]).Value).Call;
+    private static CoreHandleCall CallAt(CoreFunction function, int at) => (CoreHandleCall)((CoreAwait)((CoreSet)function.Body[at]).Value).Call;
 
     private static CoreFunction Answering(CoreFunction function)
     {

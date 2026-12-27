@@ -8,7 +8,7 @@ internal sealed partial class Walker
 {
     private readonly Dictionary<int, Term> rowCounts = [];
 
-    private OpaqueSym DatabaseCall(CoreDatabaseCall call, Dictionary<int, Sym>? scope, PathState path, bool promise)
+    private OpaqueSym HandleCall(CoreHandleCall call, Dictionary<int, Sym>? scope, PathState path, bool promise)
     {
         if (call.Database is { } database)
         {
@@ -24,7 +24,7 @@ internal sealed partial class Walker
         ForgetAllKeepers(path);
         path.Note(Limits.Database);
         var answer = new OpaqueSym(++opaque, call.Type);
-        if (call.Action is CoreDatabaseAction.Read or CoreDatabaseAction.ChangeRead && !promise && binders.Count == 0)
+        if (call.Action is CoreHandleAction.Read or CoreHandleAction.ChangeRead && !promise && binders.Count == 0)
         {
             Term count = Term.Name(names.Fresh("rows"));
             names.Limited.TryAdd(count.Text, Limits.Database);
@@ -40,17 +40,17 @@ internal sealed partial class Walker
         return answer;
     }
 
-    private Sym DatabaseValue(CoreDatabaseValue value, Dictionary<int, Sym>? scope, PathState path, bool promise)
+    private Sym DatabaseValue(CoreHandleValue value, Dictionary<int, Sym>? scope, PathState path, bool promise)
     {
         var arguments = value.Arguments.Select(a => Eval(a, scope, path, promise)).ToList();
-        return value.Part == CoreDatabasePart.Count && arguments is [OpaqueSym answer] && rowCounts.TryGetValue(answer.Id, out Term? count)
+        return value.Part == CoreHandlePart.Count && arguments is [OpaqueSym answer] && rowCounts.TryGetValue(answer.Id, out Term? count)
             ? new IntSym(count)
             : Limited(Limits.Database, value.Type, "stored", path);
     }
 
-    private List<(CoreLocal Local, Term Length)> DatabaseListsAtEntry(CoreLoop loop, PathState path)
+    private List<(CoreLocal Local, Term Length)> LibraryListsAtEntry(CoreLoop loop, PathState path)
     {
-        if (!DatabaseUse.ReadsRows(loop))
+        if (!HandleUse.ReadsRows(loop))
         {
             return [];
         }
@@ -74,7 +74,7 @@ internal sealed partial class Walker
         return found;
     }
 
-    private void DatabaseListsInLoop(List<(CoreLocal Local, Term Length)> gathered, Term start, Term now, PathState path)
+    private void LibraryListsInLoop(List<(CoreLocal Local, Term Length)> gathered, Term start, Term now, PathState path)
     {
         foreach ((CoreLocal local, Term before) in gathered)
         {

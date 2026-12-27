@@ -12,7 +12,7 @@ public enum CoreRunOutcome
 
     PackageCall,
 
-    DatabaseCall,
+    HandleCall,
 }
 
 public sealed record CoreRunResult(CoreRunOutcome Outcome, int? ExitCode, string? StopMessage, object? Value, long Steps)

@@ -10,7 +10,7 @@ internal sealed partial class FileChecker
     private SyntaxNode? _statementCall;
 
     private bool IsChangeable(Symbol symbol) =>
-        !IsTransactionDatabase(symbol)
+        !IsBlockHandle(symbol)
         && (symbol.IsAssignable
             || IsVisitedKeeper(symbol)
             || (symbol.Kind == SymbolKind.Field && _body?.Owner is not null && TreeReader.Has(_body.Declaration, TokenKind.MutKeyword)));

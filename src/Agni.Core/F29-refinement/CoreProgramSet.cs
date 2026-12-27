@@ -89,7 +89,7 @@ internal sealed class CoreNames(CheckedProgram? program, IReadOnlySet<AgniType>?
     private CoreType LowerType(AgniType type) => type.Kind switch
     {
         TypeKind.ForeignObject => CoreType.ForeignObject(type.Name),
-        TypeKind.Database => type.Library is null ? CoreType.Database : CoreType.Handle(type.Name),
+        TypeKind.Handle => type.Library is null ? CoreType.Database : CoreType.Handle(type.Name),
         TypeKind.Nothing => CoreType.Nothing,
         TypeKind.IntType => CoreType.IntType,
         TypeKind.FloatType => CoreType.FloatType,

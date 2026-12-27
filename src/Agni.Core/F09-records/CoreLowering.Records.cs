@@ -219,7 +219,7 @@ public static partial class CoreLowering
 
         if (type.Origin == CoreDataOrigin.DatabaseError)
         {
-            return new CoreGetField(value, made.Name, CoreBuiltInData.DatabaseErrorMessage, CoreType.Text, at);
+            return new CoreGetField(value, made.Name, CoreBuiltInData.LibraryErrorMessage, CoreType.Text, at);
         }
 
         bool positional = type.Origin is CoreDataOrigin.Option or CoreDataOrigin.Result;

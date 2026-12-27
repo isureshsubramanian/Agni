@@ -167,10 +167,10 @@ internal sealed partial class Replay
                 : result with { Reason = result.Reason + "; " + why };
         }
 
-        if (!result.Proved && result.Obligation.Test is null && reach.UsesDatabase(result.Obligation.Function))
+        if (!result.Proved && result.Obligation.Test is null && reach.UsesHandle(result.Obligation.Function))
         {
             return result.ReliesOnUnproved ? result
-                : result with { Reason = result.Reason + "; " + program.ShownName(result.Obligation.Function) + " was not run, because " + DatabaseUse.NotRun };
+                : result with { Reason = result.Reason + "; " + program.ShownName(result.Obligation.Function) + " was not run, because " + HandleUse.NotRun };
         }
 
         if (runMain && !result.Proved
@@ -687,7 +687,7 @@ internal sealed partial class Replay
 
     private async Task<((CoreRunOutcome Outcome, string Stop, string? TextIndexPromise) Done, string? NotRun)> RunTestAsync(CoreFunction test, CancellationToken cancellationToken)
     {
-        if (test.IsAsync && !reach.UsesDatabase(test))
+        if (test.IsAsync && !reach.UsesHandle(test))
         {
             return (default, "the test was not run, because running an async test to check it is not built yet");
         }

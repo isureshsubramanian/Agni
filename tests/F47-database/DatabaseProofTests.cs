@@ -85,14 +85,14 @@ internal static class DatabaseProofTests
             VerificationReport searched = await Counterexamples.VerifyAsync(each, runMain: true, cancellationToken).ConfigureAwait(false);
             foreach (string function in functions)
             {
-                Holds(DatabaseUse.NotRun, generated.Functions.Single(f => string.Equals(f.Name, function, StringComparison.Ordinal)).ToString()!, function + " in generated tests");
-                Holds(DatabaseUse.NotRun, examples.Single(f => string.Equals(f.Name, function, StringComparison.Ordinal)).Reason, function + " in examples");
+                Holds(HandleUse.NotRun, generated.Functions.Single(f => string.Equals(f.Name, function, StringComparison.Ordinal)).ToString()!, function + " in generated tests");
+                Holds(HandleUse.NotRun, examples.Single(f => string.Equals(f.Name, function, StringComparison.Ordinal)).Reason, function + " in examples");
                 PromiseVerdict limited = ProvedKit.Promise(bounded, function, "ensures result >= 0");
                 Check.True(!limited.Proved && limited.Counterexample is null, function + " has no verdict from bounded checking");
                 Holds(Limits.DatabaseNotFollowed, limited.Reason, function + " in bounded checking");
                 PromiseVerdict open = ProvedKit.Promise(searched, function, "ensures result >= 0");
                 Check.True(!open.Proved && open.Counterexample is null, function + " has no counterexample");
-                Holds(DatabaseUse.NotRun, open.Reason, function + " in the counterexample search");
+                Holds(HandleUse.NotRun, open.Reason, function + " in the counterexample search");
             }
         }
     }

@@ -5,41 +5,41 @@ namespace Agni.Semantics;
 
 internal sealed partial class FileChecker
 {
-    private readonly HashSet<SyntaxNode> _awaitedTransactions = new(ReferenceEqualityComparer.Instance);
-    private readonly Stack<OpenTransaction> _transactions = new();
+    private readonly HashSet<SyntaxNode> _awaitedBlocks = new(ReferenceEqualityComparer.Instance);
+    private readonly Stack<OpenBlock> _blocks = new();
 
 
-    private bool InTransaction =>
-        _transactions.TryPeek(out OpenTransaction? open) && open.InlineDepth == _inlineFunctions.Count && open.TaskDepth == _parallelTasks.Count;
+    private bool InBlock =>
+        _blocks.TryPeek(out OpenBlock? open) && open.InlineDepth == _inlineFunctions.Count && open.TaskDepth == _parallelTasks.Count;
 
-    private AgniType? PassOnType => InTransaction ? _transactions.Peek().Result : _body is { IsTest: false } body ? body.ReturnType : null;
+    private AgniType? PassOnType => InBlock ? _blocks.Peek().Result : _body is { IsTest: false } body ? body.ReturnType : null;
 
-    private bool IsTransactionDatabase(Symbol symbol) => _transactions.Any(open => ReferenceEquals(open.Database, symbol));
+    private bool IsBlockHandle(Symbol symbol) => _blocks.Any(open => ReferenceEquals(open.Database, symbol));
 
-    private AgniType CheckAwaitOrTransaction(SyntaxNode expression, SyntaxToken op, SyntaxNode operand)
+    private AgniType CheckAwaitOrBlock(SyntaxNode expression, SyntaxToken op, SyntaxNode operand)
     {
         SyntaxNode target = TreeReader.Unwrap(operand);
-        if (target.Kind == SyntaxKind.TransactionExpression)
+        if (target.Kind == SyntaxKind.LibraryBlockExpression)
         {
-            _awaitedTransactions.Add(target);
+            _awaitedBlocks.Add(target);
             return _body is { IsSequence: true } || InParallelTask
                 ? CheckAwait(expression, op, operand)
-                : CheckAwaitedTransaction(op, operand);
+                : CheckAwaitedBlock(op, operand);
         }
 
-        if (!InTransaction)
+        if (!InBlock)
         {
             return CheckAwait(expression, op, operand);
         }
 
         int reported = _diagnostics.Count;
         AgniType type = CheckAwait(expression, op, operand);
-        if (_diagnostics.Count > reported || _transactions.Peek().Database is null || IsCallInTransaction(target, _transactions.Peek()))
+        if (_diagnostics.Count > reported || _blocks.Peek().Database is null || IsCallInBlock(target, _blocks.Peek()))
         {
             return type;
         }
 
-        string name = _transactions.Peek().Name;
+        string name = _blocks.Peek().Name;
         Report(
             DiagnosticCodes.TransactionWait,
             op.Span,
@@ -47,14 +47,14 @@ internal sealed partial class FileChecker
         return type;
     }
 
-    private bool IsCallInTransaction(SyntaxNode target, OpenTransaction open) =>
-        _databaseCalls.TryGetValue(target, out DatabaseCall? call)
-        && call is { Kind: not (DatabaseCallKind.Open or DatabaseCallKind.ForUser or DatabaseCallKind.WithLimit), Database: { } database }
+    private bool IsCallInBlock(SyntaxNode target, OpenBlock open) =>
+        _handleCalls.TryGetValue(target, out HandleCall? call)
+        && call is { Kind: not (HandleCallKind.Open or HandleCallKind.ForUser or HandleCallKind.WithLimit), Database: { } database }
         && TreeReader.Unwrap(database) is { Kind: SyntaxKind.NameExpression } name
         && _symbols.TryGetValue(name, out Symbol? symbol)
         && ReferenceEquals(symbol, open.Database);
 
-    private AgniType CheckAwaitedTransaction(SyntaxToken op, SyntaxNode operand)
+    private AgniType CheckAwaitedBlock(SyntaxToken op, SyntaxNode operand)
     {
         AgniType type = CheckValueOrNothing(operand);
         if (_inlineFunctions.Count > 0)
@@ -76,12 +76,12 @@ internal sealed partial class FileChecker
         return type;
     }
 
-    private AgniType CheckTransaction(SyntaxNode node)
+    private AgniType CheckLibraryBlock(SyntaxNode node)
     {
-        var syntax = new TransactionSyntax(node);
+        var syntax = new LibraryBlockSyntax(node);
         TextSpan word = syntax.Keyword.Span;
         int reported = _diagnostics.Count;
-        if (!_awaitedTransactions.Contains(node))
+        if (!_awaitedBlocks.Contains(node))
         {
             Report(
                 DiagnosticCodes.TransactionWithoutAwait,
@@ -91,14 +91,14 @@ internal sealed partial class FileChecker
         }
 
         HandleLibrary? library = BlockLibrary(syntax);
-        Symbol? database = library is null ? null : CheckTransactionDatabase(syntax.Database, library);
-        if (_transactions.Count > 0)
+        Symbol? database = library is null ? null : CheckBlockHandle(syntax.Database, library);
+        if (_blocks.Count > 0)
         {
             Report(
                 DiagnosticCodes.TransactionInsideTransaction,
                 word,
                 "A 'transaction' block cannot stand inside another one: everything in the outer block is already saved together. Remove this one and keep its lines, or move it after the outer block.",
-                [Related(_transactions.Peek().Word, "the outer block starts here")]);
+                [Related(_blocks.Peek().Word, "the outer block starts here")]);
         }
         else if (database is not null && library?.Package == HandleLibrary.DatabasePackage && Database is not { Changes: true })
         {
@@ -112,15 +112,15 @@ internal sealed partial class FileChecker
         bool headerFits = _diagnostics.Count == reported && database is not null;
         if (syntax.Body.Kind == SyntaxKind.Block && _body is { } body)
         {
-            _transactions.Push(new OpenTransaction(database, TextOf(syntax.Database), word, _inlineFunctions.Count, _parallelTasks.Count, body.LoopDepth, result));
+            _blocks.Push(new OpenBlock(database, TextOf(syntax.Database), word, _inlineFunctions.Count, _parallelTasks.Count, body.LoopDepth, result));
             CheckStatements(syntax.Body);
-            _transactions.Pop();
+            _blocks.Pop();
         }
 
         return headerFits ? result : AgniType.Error;
     }
 
-    private Symbol? CheckTransactionDatabase(SyntaxNode name, HandleLibrary library)
+    private Symbol? CheckBlockHandle(SyntaxNode name, HandleLibrary library)
     {
         AgniType type = CheckExpression(name);
         if (type.IsError || !_symbols.TryGetValue(name, out Symbol? symbol))
@@ -144,14 +144,14 @@ internal sealed partial class FileChecker
         return null;
     }
 
-    private bool ReportLeavingTransaction(SyntaxNode statement)
+    private bool ReportLeavingBlock(SyntaxNode statement)
     {
-        if (!InTransaction || _body is not { } body)
+        if (!InBlock || _body is not { } body)
         {
             return false;
         }
 
-        OpenTransaction open = _transactions.Peek();
+        OpenBlock open = _blocks.Peek();
         if (statement.Kind == SyntaxKind.ReturnStatement)
         {
             Report(
@@ -178,9 +178,9 @@ internal sealed partial class FileChecker
         return true;
     }
 
-    private AgniType PassOutOfTransaction(AgniType type, SyntaxToken mark)
+    private AgniType PassOutOfBlock(AgniType type, SyntaxToken mark)
     {
-        if (type.Kind == TypeKind.Result && (_transactions.Peek().Result.IsError || type.Failure == _transactions.Peek().Result.Failure))
+        if (type.Kind == TypeKind.Result && (_blocks.Peek().Result.IsError || type.Failure == _blocks.Peek().Result.Failure))
         {
             return type.Element!;
         }
@@ -191,13 +191,13 @@ internal sealed partial class FileChecker
         Report(
             DiagnosticCodes.TransactionFailureType,
             mark.Span,
-            $"Inside a 'transaction' block '?' leaves the block and undoes its changes, and it passes on only a {_transactions.Peek().Result.Failure}, but " + passed);
+            $"Inside a 'transaction' block '?' leaves the block and undoes its changes, and it passes on only a {_blocks.Peek().Result.Failure}, but " + passed);
         return type.Element!;
     }
 
-    private bool ReportTransactionDatabaseChanged(SyntaxNode place, Symbol symbol)
+    private bool ReportBlockHandleChanged(SyntaxNode place, Symbol symbol)
     {
-        if (!IsTransactionDatabase(symbol))
+        if (!IsBlockHandle(symbol))
         {
             return false;
         }
@@ -209,17 +209,17 @@ internal sealed partial class FileChecker
         return true;
     }
 
-    private AgniType CheckedInTransaction(SyntaxNode call, AgniType type)
+    private AgniType CheckedInBlock(SyntaxNode call, AgniType type)
     {
-        if (_transactions.Count == 0 || !_databaseCalls.TryGetValue(call, out DatabaseCall? made)
-            || made.Kind is not (DatabaseCallKind.ForUser or DatabaseCallKind.WithLimit))
+        if (_blocks.Count == 0 || !_handleCalls.TryGetValue(call, out HandleCall? made)
+            || made.Kind is not (HandleCallKind.ForUser or HandleCallKind.WithLimit))
         {
             return type;
         }
 
-        string example = made.Kind == DatabaseCallKind.ForUser ? "for_user(\"ann\")" : "with_limit(120)";
+        string example = made.Kind == HandleCallKind.ForUser ? "for_user(\"ann\")" : "with_limit(120)";
         string word = example[..example.IndexOf('(', StringComparison.Ordinal)];
-        string name = _transactions.Peek().Name;
+        string name = _blocks.Peek().Name;
         Report(
             DiagnosticCodes.TransactionDatabaseView,
             call.Span,
@@ -227,5 +227,5 @@ internal sealed partial class FileChecker
         return AgniType.Error;
     }
 
-    private sealed record OpenTransaction(Symbol? Database, string Name, TextSpan Word, int InlineDepth, int TaskDepth, int LoopDepth, AgniType Result);
+    private sealed record OpenBlock(Symbol? Database, string Name, TextSpan Word, int InlineDepth, int TaskDepth, int LoopDepth, AgniType Result);
 }

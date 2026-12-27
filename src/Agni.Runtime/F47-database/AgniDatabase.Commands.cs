@@ -7,8 +7,8 @@ public sealed partial class AgniDatabase
 {
     private string RecordSql => $"insert into agni_changes (at_ms, command, rows_changed, changed_by) values ({string.Join(", ", Enumerable.Range(1, 4).Select(session.Driver.Marker))})";
 
-    private async Task<DatabaseAnswer> Execute(DbConnection connection, DbTransaction? transaction, DatabaseCommand command,
-        DatabaseValues values, long most, bool reads, bool changes, bool many, CancellationToken stop)
+    private async Task<LibraryAnswer> Execute(DbConnection connection, DbTransaction? transaction, LibraryCommand command,
+        LibraryValues values, long most, bool reads, bool changes, bool many, CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
         if (most < 0)
@@ -16,7 +16,7 @@ public sealed partial class AgniDatabase
             return Failure(new("BadValue", "Use a nonnegative row limit."));
         }
 
-        DatabaseAnswer answer;
+        LibraryAnswer answer;
         if (many)
         {
             for (int i = 0; i < values.Rows.Count; i++)
@@ -116,11 +116,11 @@ public sealed partial class AgniDatabase
     private static long Changed(long count) => count >= 0 ? count
         : throw DatabaseErrors.Stop("Other", "The database could not count the changed rows. Check the command.");
 
-    private static DatabaseAnswer TooMany(bool changes) => Failure(new("TooManyRows", changes
+    private static LibraryAnswer TooMany(bool changes) => Failure(new("TooManyRows", changes
         ? "Too many rows would change. Narrow the command or raise the row limit."
         : "Too many rows matched. Narrow the command or raise the row limit."));
 
-    private DatabaseFailure? CheckValues(IReadOnlyList<object?> values)
+    private LibraryFailure? CheckValues(IReadOnlyList<object?> values)
     {
         for (int i = 0; i < values.Count; i++)
         {

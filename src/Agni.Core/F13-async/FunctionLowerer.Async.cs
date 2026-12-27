@@ -12,14 +12,14 @@ internal sealed partial class FunctionLowerer
             return parallel;
         }
 
-        if (_file.DatabaseCalls.TryGetValue(Unwrap(operand), out DatabaseCall? database))
+        if (_file.HandleCalls.TryGetValue(Unwrap(operand), out HandleCall? database))
         {
-            return LowerDatabaseCall(expression, Unwrap(operand), database, into);
+            return LowerHandleCall(expression, Unwrap(operand), database, into);
         }
 
-        if (Unwrap(operand) is { Kind: SyntaxKind.TransactionExpression } transaction)
+        if (Unwrap(operand) is { Kind: SyntaxKind.LibraryBlockExpression } transaction)
         {
-            return LowerTransaction(transaction, into);
+            return LowerBlockOf(transaction, into);
         }
 
         CoreExpression call = Compute(operand, into);

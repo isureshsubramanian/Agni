@@ -6,48 +6,48 @@ namespace Agni.Core;
 
 internal sealed partial class FunctionLowerer
 {
-    private OpenTransaction? _transaction;
+    private OpenBlock? _block;
 
-    private CoreType PassedOnType => _transaction is { } open ? open.Result.Type : _returnType;
+    private CoreType PassedOnType => _block is { } open ? open.Result.Type : _returnType;
 
     private IReadOnlyList<CoreStatement> PassOn(CoreExpression failure, TextSpan at) =>
-        _transaction is { } open
+        _block is { } open
             ? [Set(open.Result, failure, at), new CoreJump(CoreJumpKind.Break, open.Loop, null, at)]
             : [new CoreJump(CoreJumpKind.Return, null, failure, at)];
 
-    private CoreRead LowerTransaction(SyntaxNode node, List<CoreStatement> into)
+    private CoreRead LowerBlockOf(SyntaxNode node, List<CoreStatement> into)
     {
-        if (_transaction is not null)
+        if (_block is not null)
         {
             throw Unexpected(node, "opens a transaction inside another transaction");
         }
 
-        var syntax = new TransactionSyntax(node);
+        var syntax = new LibraryBlockSyntax(node);
         TextSpan at = syntax.Keyword.Span;
         TextSpan end = syntax.Body.LastToken.Span;
         Symbol symbol = _file.SymbolOf(syntax.Database) ?? throw Unexpected(node, "names no database");
         CoreLocal outside = LocalOf(syntax.Database);
         CoreLocal result = Temporary(TypeOf(node), at);
-        CoreRead opening = Hold(DatabaseWait(CoreDatabaseAction.Begin, outside, CoreType.DatabaseOpening, at), at, into);
+        CoreRead opening = Hold(DatabaseWait(CoreHandleAction.Begin, outside, CoreType.LibraryOpening, at), at, into);
 
         CoreLocal inside = Declare(symbol, CoreLocalKind.Let);
         var work = new List<CoreStatement>
         {
-            Set(inside, new CoreDatabaseValue(CoreDatabasePart.Opened, [opening], outside.Type, at), at),
+            Set(inside, new CoreHandleValue(CoreHandlePart.Opened, [opening], outside.Type, at), at),
             Set(result, new CoreConstruct(result.Type, BuiltInTypes.Ok, [], at), at),
         };
         work.AddRange(RunOnce(syntax.Body, result, at));
         _bySymbol[symbol] = outside;
 
         var save = new List<CoreStatement>();
-        CoreRead saved = Hold(DatabaseWait(CoreDatabaseAction.Save, inside, CoreType.DatabaseAnswer, end), end, save);
-        save.Add(new CoreIf(DatabaseFailed(saved, end), [Set(result, DatabaseFailure(result.Type, saved, end), end)], [], end));
+        CoreRead saved = Hold(DatabaseWait(CoreHandleAction.Save, inside, CoreType.LibraryAnswer, end), end, save);
+        save.Add(new CoreIf(DatabaseFailed(saved, end), [Set(result, LibraryFailure(result.Type, saved, end), end)], [], end));
         work.Add(new CoreIf(
             new CoreIsCase(new CoreRead(result, end), BuiltInTypes.Ok, end),
             save,
-            [new CoreDo(DatabaseWait(CoreDatabaseAction.Undo, inside, CoreType.DatabaseAnswer, end), end)],
+            [new CoreDo(DatabaseWait(CoreHandleAction.Undo, inside, CoreType.LibraryAnswer, end), end)],
             end));
-        into.Add(new CoreIf(DatabaseFailed(opening, at), [Set(result, DatabaseFailure(result.Type, opening, at), at)], work, at));
+        into.Add(new CoreIf(DatabaseFailed(opening, at), [Set(result, LibraryFailure(result.Type, opening, at), at)], work, at));
         return new CoreRead(result, node.Span);
     }
 
@@ -56,7 +56,7 @@ internal sealed partial class FunctionLowerer
         CoreLocal counter = Temporary(CoreType.IntType, at);
         CoreLocal rounds = Temporary(CoreType.IntType, at);
         int id = _nextLoop++;
-        _transaction = new OpenTransaction(result, id);
+        _block = new OpenBlock(result, id);
         _loops.Push(id);
         List<CoreStatement> block;
         try
@@ -66,7 +66,7 @@ internal sealed partial class FunctionLowerer
         finally
         {
             _loops.Pop();
-            _transaction = null;
+            _block = null;
         }
 
         var one = new CoreConstant(CoreType.IntType, 1L, at);
@@ -80,13 +80,13 @@ internal sealed partial class FunctionLowerer
         ];
     }
 
-    private static CoreAwait DatabaseWait(CoreDatabaseAction action, CoreLocal database, CoreType answer, TextSpan at) =>
-        new(new CoreDatabaseCall(action, null, new CoreRead(database, at), null, null, answer, at), at);
+    private static CoreAwait DatabaseWait(CoreHandleAction action, CoreLocal database, CoreType answer, TextSpan at) =>
+        new(new CoreHandleCall(action, null, new CoreRead(database, at), null, null, answer, at), at);
 
-    private static CoreDatabaseValue DatabaseFailed(CoreExpression answer, TextSpan at) =>
-        new(CoreDatabasePart.Failed, [answer], CoreType.Bool, at);
+    private static CoreHandleValue DatabaseFailed(CoreExpression answer, TextSpan at) =>
+        new(CoreHandlePart.Failed, [answer], CoreType.Bool, at);
 
-    private static CoreConstruct DatabaseFailure(CoreType result, CoreExpression answer, TextSpan at) =>
+    private static CoreConstruct LibraryFailure(CoreType result, CoreExpression answer, TextSpan at) =>
         new(
             result,
             BuiltInTypes.Err,
@@ -95,12 +95,12 @@ internal sealed partial class FunctionLowerer
                     result.Arguments[1],
                     result.Arguments[1].Name,
                     [
-                        new CoreDatabaseValue(CoreDatabasePart.FailureKind, [answer], CoreType.Text, at),
-                        new CoreDatabaseValue(CoreDatabasePart.FailureMessage, [answer], CoreType.Text, at),
+                        new CoreHandleValue(CoreHandlePart.FailureKind, [answer], CoreType.Text, at),
+                        new CoreHandleValue(CoreHandlePart.FailureMessage, [answer], CoreType.Text, at),
                     ],
                     at),
             ],
             at);
 
-    private sealed record OpenTransaction(CoreLocal Result, int Loop);
+    private sealed record OpenBlock(CoreLocal Result, int Loop);
 }

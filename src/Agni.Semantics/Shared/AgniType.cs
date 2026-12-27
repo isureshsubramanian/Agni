@@ -44,7 +44,7 @@ public enum TypeKind
 
     ForeignObject,
 
-    Database,
+    Handle,
 }
 
 public sealed class AgniType
@@ -69,7 +69,7 @@ public sealed class AgniType
 
     public static AgniType Byte { get; } = new(TypeKind.Byte, "Byte");
 
-    public static AgniType Database { get; } = new(TypeKind.Database, DatabaseTypes.DatabaseName);
+    public static AgniType Database { get; } = new(TypeKind.Handle, DatabaseTypes.DatabaseName);
 
     public DataTypeSymbol? Data { get; private set; }
 
@@ -149,7 +149,7 @@ public sealed class AgniType
 
     public bool IsHandleError { get; internal set; }
 
-    internal static AgniType ForHandle(string name, HandleLibrary library) => new(TypeKind.Database, name) { Library = library };
+    internal static AgniType ForHandle(string name, HandleLibrary library) => new(TypeKind.Handle, name) { Library = library };
 
     internal static AgniType ForInterface(string name) => new(TypeKind.Interface, name);
 

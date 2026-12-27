@@ -8,7 +8,7 @@ public sealed record DatabaseSettings(DatabaseEngine Engine, bool Changes, Datab
     public bool IsDescribing { get; init; }
 }
 
-public enum DatabaseCallKind
+public enum HandleCallKind
 {
     Open,
 
@@ -29,16 +29,16 @@ public enum DatabaseCallKind
     Named,
 }
 
-public sealed record DatabaseCall(DatabaseCallKind Kind, SqlCommandText? Command, SyntaxNode? Database, IReadOnlyList<SyntaxNode> Values, SyntaxNode? Most, AgniType? Row)
+public sealed record HandleCall(HandleCallKind Kind, SqlCommandText? Command, SyntaxNode? Database, IReadOnlyList<SyntaxNode> Values, SyntaxNode? Most, AgniType? Row)
 {
-    public IReadOnlyList<DatabaseField> Fields { get; init; } = [];
+    public IReadOnlyList<HandleField> Fields { get; init; } = [];
 
     public string? Package { get; init; }
 
     public string? Function { get; init; }
 }
 
-public sealed record DatabaseCommandUse(string Written, SqlUse Use, TextSpan Span, IReadOnlyList<string> Values, IReadOnlyList<DatabaseField>? Fields);
+public sealed record CheckedTextUse(string Written, SqlUse Use, TextSpan Span, IReadOnlyList<string> Values, IReadOnlyList<HandleField>? Fields);
 
 public static class DatabaseTypes
 {

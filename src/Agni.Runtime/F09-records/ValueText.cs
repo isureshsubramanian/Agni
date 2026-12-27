@@ -163,7 +163,7 @@ public static class ValueText
             return;
         }
 
-        if (shape.IsDatabaseError)
+        if (shape.IsLibraryError)
         {
             parts.Add(Literal((string?)shape.Fields[1](data) ?? string.Empty));
             return;
@@ -278,7 +278,7 @@ public static class ValueText
 
         public bool IsForeignError { get; init; }
 
-        public bool IsDatabaseError { get; init; }
+        public bool IsLibraryError { get; init; }
 
         public bool Writable { get; init; }
 
@@ -332,7 +332,7 @@ public static class ValueText
                 Writable = type.GetFields(BindingFlags.Instance | BindingFlags.Public).Any(static f => !f.IsInitOnly)
                     || type.GetProperties(BindingFlags.Instance | BindingFlags.Public).Any(static p => p.SetMethod is { IsPublic: true }),
                 IsForeignError = !isRuntime && name == "ForeignError" && names is ["method", "kind"],
-                IsDatabaseError = !isRuntime && name == "DbError" && names is ["kind", "message"],
+                IsLibraryError = !isRuntime && name == "DbError" && names is ["kind", "message"],
             };
         }
 

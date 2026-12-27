@@ -674,7 +674,7 @@ public static partial class Verifier
 
             foreach (CoreExpression expression in CoreWalk.Expressions(function.EntryChecks.Concat(function.Body)))
             {
-                if (expression is CoreForeignCall or CoreDatabaseCall or CoreDatabaseValue or CoreAwait or CoreFunctionValue or CoreInterfaceCall
+                if (expression is CoreForeignCall or CoreHandleCall or CoreHandleValue or CoreAwait or CoreFunctionValue or CoreInterfaceCall
                     or CorePrimitive { Operation: CoreOperation.CallValue or CoreOperation.Print })
                 {
                     return null;
@@ -1055,7 +1055,7 @@ public static partial class Verifier
 
             foreach (CoreExpression expression in CoreWalk.Expressions(current.Body))
             {
-                if (expression is CoreForeignCall or CoreDatabaseCall or CoreDatabaseValue or CoreFunctionValue or CoreInterfaceCall or CoreAwait
+                if (expression is CoreForeignCall or CoreHandleCall or CoreHandleValue or CoreFunctionValue or CoreInterfaceCall or CoreAwait
                     or CorePrimitive { Operation: CoreOperation.CallValue })
                 {
                     return false;

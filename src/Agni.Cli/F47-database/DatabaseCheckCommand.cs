@@ -43,7 +43,7 @@ internal static class DatabaseCheckCommand
                 var described = new Dictionary<(SqlUse, string), DescribedCommand>();
                 try
                 {
-                    (DbConnection? connection, DatabaseFailure? failure) = await DatabaseDriver.Connect(
+                    (DbConnection? connection, LibraryFailure? failure) = await DatabaseDriver.Connect(
                         engine, Environment.GetEnvironmentVariable("DATABASE_URL"), stop).ConfigureAwait(false);
                     await using (connection)
                     {
@@ -55,7 +55,7 @@ internal static class DatabaseCheckCommand
                         {
                             foreach (CheckedFile file in ProgramCommands.InFileOrder(program))
                             {
-                                foreach (DatabaseCommandUse use in file.DatabaseCommands)
+                                foreach (CheckedTextUse use in file.DatabaseCommands)
                                 {
                                     string? problem = await DescribeAsync(connection, engine, database.Engine, use, described, stop).ConfigureAwait(false);
                                     if (problem is not null)
@@ -161,7 +161,7 @@ internal static class DatabaseCheckCommand
         return code;
     }
 
-    private static async Task<string?> DescribeAsync(DbConnection connection, string engine, DatabaseEngine kind, DatabaseCommandUse use,
+    private static async Task<string?> DescribeAsync(DbConnection connection, string engine, DatabaseEngine kind, CheckedTextUse use,
         Dictionary<(SqlUse, string), DescribedCommand> described, CancellationToken stop)
     {
         (SqlUse, string) key = (use.Use, use.Written);
@@ -191,7 +191,7 @@ internal static class DatabaseCheckCommand
                 return "Check the values used in the SQL command.";
             }
 
-            (DatabaseShape? shape, DatabaseFailure? failure) = await DatabaseStructure.DescribeGuarded(
+            (DatabaseShape? shape, LibraryFailure? failure) = await DatabaseStructure.DescribeGuarded(
                 connection, engine, scalar.Sent, use.Use == SqlUse.Change, scalar.Values, alreadyChecked: false, stop).ConfigureAwait(false);
             if (shape is null)
             {
@@ -325,7 +325,7 @@ internal static class DatabaseCheckCommand
         }
     }
 
-    private static Diagnostic NotConnected(SourceFile file, DatabaseFailure? failure) =>
+    private static Diagnostic NotConnected(SourceFile file, LibraryFailure? failure) =>
         new(DiagnosticCodes.DatabaseCheckConnection.Code, Severity.Error,
             failure is null ? "The connection to the database was lost while checking. Run the command again."
                 : $"Agni could not open the database that DATABASE_URL names ({failure.Kind}). {failure.Message}",

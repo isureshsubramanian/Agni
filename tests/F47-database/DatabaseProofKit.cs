@@ -83,38 +83,38 @@ internal static class DatabaseProofKit
         private CoreExpression Stored(CoreCall call, List<CoreStatement> into)
         {
             TextSpan at = call.Span;
-            CoreExpression database = Part(CoreDatabasePart.Opened, CoreType.Database, at,
-                new CoreDatabaseCall(CoreDatabaseAction.Open, null, null, null, null, CoreType.DatabaseOpening, at));
-            CoreExpression limited = Part(CoreDatabasePart.WithLimit, CoreType.Database, at, Part(CoreDatabasePart.ForUser, CoreType.Database, at, database, new CoreConstant(CoreType.Text, "u", at)), Number(5, at));
-            CoreExpression Answer(CoreDatabaseAction action, CoreExpression? most = null) =>
-                new CoreDatabaseCall(action, null, limited, Part(CoreDatabasePart.NewValues, CoreType.DatabaseValues, at), most, CoreType.DatabaseAnswer, at);
+            CoreExpression database = Part(CoreHandlePart.Opened, CoreType.Database, at,
+                new CoreHandleCall(CoreHandleAction.Open, null, null, null, null, CoreType.LibraryOpening, at));
+            CoreExpression limited = Part(CoreHandlePart.WithLimit, CoreType.Database, at, Part(CoreHandlePart.ForUser, CoreType.Database, at, database, new CoreConstant(CoreType.Text, "u", at)), Number(5, at));
+            CoreExpression Answer(CoreHandleAction action, CoreExpression? most = null) =>
+                new CoreHandleCall(action, null, limited, Part(CoreHandlePart.NewValues, CoreType.LibraryValues, at), most, CoreType.LibraryAnswer, at);
             CoreExpression most = call.Arguments.Count == 0 ? Number(1, at) : Value(call.Arguments[0], into);
             return call.Function switch
             {
-                "stored" => Part(CoreDatabasePart.Value, CoreType.IntType, at, Answer(CoreDatabaseAction.Read, most), Number(0, at), Number(0, at)),
-                "stored_text" => Part(CoreDatabasePart.Value, CoreType.Text, at, Answer(CoreDatabaseAction.Read, most), Number(0, at), Number(0, at)),
-                "changed" => Part(CoreDatabasePart.Changed, CoreType.IntType, at, Answer(CoreDatabaseAction.Change)),
-                "changed_many" => Part(CoreDatabasePart.Changed, CoreType.IntType, at, Answer(CoreDatabaseAction.ChangeMany)),
-                "change_failed" => Part(CoreDatabasePart.Failed, CoreType.Bool, at, Answer(CoreDatabaseAction.Save)),
-                "is_none" => Part(CoreDatabasePart.IsNone, CoreType.Bool, at, Answer(CoreDatabaseAction.Read, most), Number(0, at), Number(0, at)),
-                "row_count" => Part(CoreDatabasePart.Count, CoreType.IntType, at, Answer(CoreDatabaseAction.Read, most)),
-                "rows" => Rows(Answer(CoreDatabaseAction.ChangeRead, most), call.Type, into),
-                _ => Rows(Answer(CoreDatabaseAction.Read), call.Type, into),
+                "stored" => Part(CoreHandlePart.Value, CoreType.IntType, at, Answer(CoreHandleAction.Read, most), Number(0, at), Number(0, at)),
+                "stored_text" => Part(CoreHandlePart.Value, CoreType.Text, at, Answer(CoreHandleAction.Read, most), Number(0, at), Number(0, at)),
+                "changed" => Part(CoreHandlePart.Changed, CoreType.IntType, at, Answer(CoreHandleAction.Change)),
+                "changed_many" => Part(CoreHandlePart.Changed, CoreType.IntType, at, Answer(CoreHandleAction.ChangeMany)),
+                "change_failed" => Part(CoreHandlePart.Failed, CoreType.Bool, at, Answer(CoreHandleAction.Save)),
+                "is_none" => Part(CoreHandlePart.IsNone, CoreType.Bool, at, Answer(CoreHandleAction.Read, most), Number(0, at), Number(0, at)),
+                "row_count" => Part(CoreHandlePart.Count, CoreType.IntType, at, Answer(CoreHandleAction.Read, most)),
+                "rows" => Rows(Answer(CoreHandleAction.ChangeRead, most), call.Type, into),
+                _ => Rows(Answer(CoreHandleAction.Read), call.Type, into),
             };
         }
 
         private CoreRead Rows(CoreExpression answer, CoreType list, List<CoreStatement> into)
         {
             TextSpan at = answer.Span;
-            CoreLocal kept = Local(CoreType.DatabaseAnswer, at);
+            CoreLocal kept = Local(CoreType.LibraryAnswer, at);
             CoreLocal found = Local(list, at);
             CoreLocal index = Local(CoreType.IntType, at);
             CoreLocal end = Local(CoreType.IntType, at);
             into.Add(new CoreSet(kept, answer, at));
             into.Add(new CoreSet(found, new CorePrimitive(CoreOperation.ListMake, [], list, at), at));
             into.Add(new CoreSet(index, Number(0, at), at));
-            into.Add(new CoreSet(end, Part(CoreDatabasePart.Count, CoreType.IntType, at, new CoreRead(kept, at)), at));
-            CoreExpression row = Part(CoreDatabasePart.Value, CoreType.IntType, at, new CoreRead(kept, at), new CoreRead(index, at), Number(0, at));
+            into.Add(new CoreSet(end, Part(CoreHandlePart.Count, CoreType.IntType, at, new CoreRead(kept, at)), at));
+            CoreExpression row = Part(CoreHandlePart.Value, CoreType.IntType, at, new CoreRead(kept, at), new CoreRead(index, at), Number(0, at));
             into.Add(new CoreLoop(
                 loop++,
                 [],
@@ -138,6 +138,6 @@ internal static class DatabaseProofKit
 
         private static CoreConstant Number(long value, TextSpan at) => new(CoreType.IntType, value, at);
 
-        private static CoreDatabaseValue Part(CoreDatabasePart part, CoreType type, TextSpan at, params CoreExpression[] arguments) => new(part, arguments, type, at);
+        private static CoreHandleValue Part(CoreHandlePart part, CoreType type, TextSpan at, params CoreExpression[] arguments) => new(part, arguments, type, at);
     }
 }

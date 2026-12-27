@@ -38,13 +38,13 @@ public enum CoreTypeKind
 
     ForeignObject,
 
-    Database,
+    Handle,
 
-    DatabaseOpening,
+    LibraryOpening,
 
-    DatabaseAnswer,
+    LibraryAnswer,
 
-    DatabaseValues,
+    LibraryValues,
 
     JsonInput,
 
@@ -73,15 +73,15 @@ public sealed record CoreType
 
     public static CoreType Captures { get; } = new(CoreTypeKind.Captures, "$captures");
 
-    public static CoreType Database { get; } = new(CoreTypeKind.Database, "Database");
+    public static CoreType Database { get; } = new(CoreTypeKind.Handle, "Database");
 
-    public static CoreType Handle(string name) => new(CoreTypeKind.Database, name);
+    public static CoreType Handle(string name) => new(CoreTypeKind.Handle, name);
 
-    public static CoreType DatabaseOpening { get; } = new(CoreTypeKind.DatabaseOpening, "$database opening");
+    public static CoreType LibraryOpening { get; } = new(CoreTypeKind.LibraryOpening, "$database opening");
 
-    public static CoreType DatabaseAnswer { get; } = new(CoreTypeKind.DatabaseAnswer, "$database answer");
+    public static CoreType LibraryAnswer { get; } = new(CoreTypeKind.LibraryAnswer, "$database answer");
 
-    public static CoreType DatabaseValues { get; } = new(CoreTypeKind.DatabaseValues, "$database values");
+    public static CoreType LibraryValues { get; } = new(CoreTypeKind.LibraryValues, "$database values");
 
     public static CoreType JsonInput { get; } = new(CoreTypeKind.JsonInput, "$json input");
 

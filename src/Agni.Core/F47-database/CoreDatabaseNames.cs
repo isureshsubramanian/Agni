@@ -3,7 +3,7 @@ using Agni.Semantics;
 
 namespace Agni.Core;
 
-public static class CoreDatabaseNames
+public static class CoreHandleNames
 {
     public const string BadRow = "BadRow";
 
@@ -20,12 +20,12 @@ public static class CoreDatabaseNames
 
 public static partial class CoreBuiltInData
 {
-    internal const int DatabaseErrorMessage = 1;
+    internal const int LibraryErrorMessage = 1;
 
-    private static bool IsDatabaseError(AgniType type) =>
+    private static bool IsLibraryError(AgniType type) =>
         type.IsHandleError;
 
-    private static CoreDataType DescribeDatabaseError(string name) =>
+    private static CoreDataType DescribeLibraryError(string name) =>
         new(
             name,
             IsChoice: false,
@@ -42,7 +42,7 @@ public static partial class CorePrinter
         IReadOnlyList<CoreExpression> parts;
         switch (expression)
         {
-            case CoreDatabaseCall call:
+            case CoreHandleCall call:
                 text.Append("(database-call ").Append(call.Package).Append(call.Package is null ? string.Empty : ".").Append(call.Function ?? call.Action.ToString());
                 if (call.Command is { } command)
                 {
@@ -57,7 +57,7 @@ public static partial class CorePrinter
 
                 parts = call.Parts;
                 break;
-            case CoreDatabaseValue value:
+            case CoreHandleValue value:
                 text.Append("(database ").Append(value.Part);
                 parts = value.Arguments;
                 break;

@@ -133,11 +133,11 @@ internal static class DatabaseApprovalTests
     private static CheckedFile File(string folder, Source source)
     {
         var text = new StringBuilder("fn nothing() {\n}\n");
-        var commands = new List<DatabaseCommandUse>();
+        var commands = new List<CheckedTextUse>();
         foreach (Use use in source.Uses)
         {
             text.Append("\nfn ").Append(use.Function).Append("() {\n    ");
-            commands.Add(new DatabaseCommandUse(use.Command, use.Kind, new TextSpan(text.Length, 5), [], null));
+            commands.Add(new CheckedTextUse(use.Command, use.Kind, new TextSpan(text.Length, 5), [], null));
             text.Append("print(\"run\")\n}\n");
         }
 

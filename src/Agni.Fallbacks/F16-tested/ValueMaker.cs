@@ -117,7 +117,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
                     return "a ForeignError comes only from .NET, so it is not generated";
                 }
 
-                if (IsDatabaseError(type, program))
+                if (IsLibraryError(type, program))
                 {
                     return "a DbError comes only from a database, so it is not generated";
                 }
@@ -143,14 +143,14 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
                 }
 
                 return data.Cases.Where(c => withErrors || !JsonNeeds.Of(program).NeedsError(c)).SelectMany(c => c.Fields).Select(f => Unsupported(f.Type, program, seen, withErrors)).FirstOrDefault(r => r is not null);
-            case CoreTypeKind.Database:
+            case CoreTypeKind.Handle:
                 return "a Database comes only from open_database(), so it is not generated";
             default:
                 return "the type " + type.Name + " is not generated yet";
         }
     }
 
-    internal static bool IsDatabaseError(CoreType type, CoreProgram program) =>
+    internal static bool IsLibraryError(CoreType type, CoreProgram program) =>
         type.IsData && string.Equals(type.Name, Semantics.DatabaseTypes.ErrorName, StringComparison.Ordinal)
         && program.FindDataType(type.Name) is { Span.Length: 0 };
 

@@ -147,7 +147,7 @@ internal sealed partial class TokenScanner
 
             if (At(_pos, '"') && (_text.AsSpan(start, _pos - start).SequenceEqual("sql") || (_holes.Count == 0 && TokenFacts.WordKind(_text.AsSpan(start, _pos - start)) == TokenKind.Name)))
             {
-                ScanDatabaseCommand();
+                ScanCheckedText();
                 return;
             }
 

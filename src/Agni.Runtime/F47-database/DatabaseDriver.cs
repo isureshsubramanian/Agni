@@ -74,7 +74,7 @@ public sealed partial class DatabaseDriver
         }
     }
 
-    public static async Task<(DbConnection? Connection, DatabaseFailure? Failure)> Connect(string engine, string? address, CancellationToken cancellationToken)
+    public static async Task<(DbConnection? Connection, LibraryFailure? Failure)> Connect(string engine, string? address, CancellationToken cancellationToken)
     {
         try
         {

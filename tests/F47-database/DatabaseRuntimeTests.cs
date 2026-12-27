@@ -7,8 +7,8 @@ namespace Agni.Tests.DatabaseGroup;
 
 internal static class DatabaseRuntimeTests
 {
-    private static readonly DatabaseCommand Insert = new("insert original", "insert into item values (@p1)", "insert", "item", ["id"], []);
-    private static readonly DatabaseCommand Select = new("select original", "select text, enabled, price, id from item", "select", null, [], ["id:Int", "price:Float", "enabled:Bool", "text:Text?"]);
+    private static readonly LibraryCommand Insert = new("insert original", "insert into item values (@p1)", "insert", "item", ["id"], []);
+    private static readonly LibraryCommand Select = new("select original", "select text, enabled, price, id from item", "select", null, [], ["id:Int", "price:Float", "enabled:Bool", "text:Text?"]);
 
     [Test]
     private static async Task Connect_applies_address_and_certificate_rules(CancellationToken cancellationToken)
@@ -36,7 +36,7 @@ internal static class DatabaseRuntimeTests
         foreach ((string engine, string address, string key, string expected) in cases)
         {
             PretendDatabase provider = Install(engine);
-            (DbConnection? connection, DatabaseFailure? failure) = await DatabaseDriver.Connect(engine, address, cancellationToken).ConfigureAwait(false);
+            (DbConnection? connection, LibraryFailure? failure) = await DatabaseDriver.Connect(engine, address, cancellationToken).ConfigureAwait(false);
             Check.True(failure is null && connection is not null, "The plain connection should open.");
             await using var closing = connection!;
             DbConnectionStringBuilder settings = new() { ConnectionString = provider.Addresses.Single() };
@@ -52,7 +52,7 @@ internal static class DatabaseRuntimeTests
             Check.DoesNotContain("private address", failure!.Message);
         }
 
-        (_, DatabaseFailure? missing) = await DatabaseDriver.Connect("sqlite", null, cancellationToken).ConfigureAwait(false);
+        (_, LibraryFailure? missing) = await DatabaseDriver.Connect("sqlite", null, cancellationToken).ConfigureAwait(false);
         Check.Equal("NoAddress", missing?.Kind);
     }
 
@@ -86,14 +86,14 @@ internal static class DatabaseRuntimeTests
             Environment.SetEnvironmentVariable("DATABASE_URL", null);
             Environment.SetEnvironmentVariable("DATABASE_TEST_URL", "postgresql://agni_test:test@localhost/agni_runtime_test");
             AgniDatabase database = await Open("postgresql").ConfigureAwait(false);
-            DatabaseValues rows = new();
+            LibraryValues rows = new();
             for (int i = 0; i < 100; i++)
             {
                 _ = (i == 1 ? rows.AddNone() : rows.AddInt(i)).EndRow();
             }
 
             provider.Change = static call => call.Text.Contains("unnest", StringComparison.Ordinal) ? 100 : 1;
-            DatabaseAnswer result = await database.ChangeMany(Insert, rows, 100).ConfigureAwait(false);
+            LibraryAnswer result = await database.ChangeMany(Insert, rows, 100).ConfigureAwait(false);
             Check.Equal(100L, result.Changed);
             var calls = provider.Commands.ToArray();
             Check.Contains("unnest($1)", calls[0].Text);
@@ -106,7 +106,7 @@ internal static class DatabaseRuntimeTests
             provider.Commands.Clear();
             provider.Read = static _ => PretendDatabase.Rows(["text", "enabled", "price", "id"], [null, true, 1d, 2L]);
             LibraryHandle bound = (await database.Begin().ConfigureAwait(false)).Database;
-            Check.Equal("", (await bound.Read(Select, new DatabaseValues().AddInt(3), 1).ConfigureAwait(false)).FailureKind);
+            Check.Equal("", (await bound.Read(Select, new LibraryValues().AddInt(3), 1).ConfigureAwait(false)).FailureKind);
             var read = provider.Commands.Select(static call => call.Text).ToArray();
             Check.Contains("transaction_read_only = on", read[0]);
             Check.Contains("rollback to savepoint", read[^1]);
@@ -160,7 +160,7 @@ internal static class DatabaseRuntimeTests
             foreach ((string label, object?[][] rows, string failure, int field) in cases)
             {
                 provider.Read = _ => PretendDatabase.Rows(columns, rows);
-                DatabaseAnswer read = await database.Read(Select, new DatabaseValues().AddInts([1, 2]), 1).ConfigureAwait(false);
+                LibraryAnswer read = await database.Read(Select, new LibraryValues().AddInts([1, 2]), 1).ConfigureAwait(false);
                 Check.Equal(failure, read.FailureKind, label);
                 if (field >= 0)
                 {
@@ -184,12 +184,12 @@ internal static class DatabaseRuntimeTests
 
             LibraryHandle bound = (await database.ForUser("tester").WithLimit(2).Begin().ConfigureAwait(false)).Database;
             Check.Equal("NotAllowed", (await bound.Begin().ConfigureAwait(false)).FailureKind);
-            Check.Equal(1L, (await bound.Change(Insert, new DatabaseValues().AddInt(4), 1).ConfigureAwait(false)).Changed);
+            Check.Equal(1L, (await bound.Change(Insert, new LibraryValues().AddInt(4), 1).ConfigureAwait(false)).Changed);
             PretendDatabase.Execution audit = provider.Commands.Last();
             Check.Equal("tester", (string)audit.Values[3]!);
             Check.Equal(Insert.Written, (string)audit.Values[1]!);
             Check.Equal(2, audit.Timeout);
-            Check.Equal("BadValue", (await bound.Change(Insert, new DatabaseValues().AddText("hidden\0"), 1).ConfigureAwait(false)).FailureKind);
+            Check.Equal("BadValue", (await bound.Change(Insert, new LibraryValues().AddText("hidden\0"), 1).ConfigureAwait(false)).FailureKind);
             Check.Equal("BadValue", (await bound.Save().ConfigureAwait(false)).FailureKind);
             Check.Equal("NotAllowed", (await bound.Undo().ConfigureAwait(false)).FailureKind);
             Check.True(provider.Events.Contains("rollback agni_work"), "A failed transaction should undo its savepoint.");
@@ -220,7 +220,7 @@ internal static class DatabaseRuntimeTests
             Environment.SetEnvironmentVariable("DATABASE_URL", "sqlite:runtime.db");
             AgniDatabase database = await Open("sqlite").ConfigureAwait(false);
             provider.Read = static _ => PretendDatabase.Rows(["id"], [1L]);
-            DatabaseCommand select = new("select id", "select id", "select", null, [], ["id:Int"]);
+            LibraryCommand select = new("select id", "select id", "select", null, [], ["id:Int"]);
             Check.Equal(1L, (await database.Read(select, new(), 1).ConfigureAwait(false)).Count);
             DbConnectionStringBuilder builder = new() { ConnectionString = provider.Addresses.Last() };
             Check.Equal("ReadOnly", (string)builder["Mode"]);
@@ -238,7 +238,7 @@ internal static class DatabaseRuntimeTests
                 provider.Events.Clear();
                 provider.Commands.Clear();
                 provider.Change = _ => error is null ? changed : throw error;
-                DatabaseAnswer answer = await database.Change(Insert, new DatabaseValues().AddInt(3), 1).ConfigureAwait(false);
+                LibraryAnswer answer = await database.Change(Insert, new LibraryValues().AddInt(3), 1).ConfigureAwait(false);
                 Check.Equal(kind, answer.FailureKind);
                 Check.DoesNotContain("private value", answer.FailureMessage);
                 Check.SameItems(new[] { "open", "begin", terminal, "close" }, provider.Events);
@@ -251,20 +251,20 @@ internal static class DatabaseRuntimeTests
 
             provider.Change = static _ => 1;
             provider.SaveError = new InvalidOperationException("private value");
-            Check.Equal("SaveFailed", (await database.Change(Insert, new DatabaseValues().AddInt(1), 1).ConfigureAwait(false)).FailureKind);
+            Check.Equal("SaveFailed", (await database.Change(Insert, new LibraryValues().AddInt(1), 1).ConfigureAwait(false)).FailureKind);
             provider.SaveError = null;
 
-            DatabaseCommand returning = new("change returning", "update item returning id", "update", null, [], ["id:Int"]);
+            LibraryCommand returning = new("change returning", "update item returning id", "update", null, [], ["id:Int"]);
             Check.Equal(1L, (await database.ChangeRead(returning, new(), 1).ConfigureAwait(false)).IntAt(0, 0));
 
             LibraryHandle bound = (await database.Begin().ConfigureAwait(false)).Database;
-            Task<DatabaseAnswer> waiting = database.WithLimit(1).Change(Insert, new DatabaseValues().AddInt(1), 1);
+            Task<LibraryAnswer> waiting = database.WithLimit(1).Change(Insert, new LibraryValues().AddInt(1), 1);
             Check.Equal("TimeLimit", (await waiting.ConfigureAwait(false)).FailureKind);
             Check.True(!(await bound.Undo().ConfigureAwait(false)).Failed, "The writer can be undone.");
-            Check.True(!(await database.Change(Insert, new DatabaseValues().AddInt(1), 1).ConfigureAwait(false)).Failed, "A canceled waiter should leave the writer queue usable.");
+            Check.True(!(await database.Change(Insert, new LibraryValues().AddInt(1), 1).ConfigureAwait(false)).Failed, "A canceled waiter should leave the writer queue usable.");
 
             LibraryHandle saved = (await database.Begin().ConfigureAwait(false)).Database;
-            Check.Equal(1L, (await saved.Change(Insert, new DatabaseValues().AddInt(5), 1).ConfigureAwait(false)).Changed);
+            Check.Equal(1L, (await saved.Change(Insert, new LibraryValues().AddInt(5), 1).ConfigureAwait(false)).Changed);
             Check.True(!(await saved.Save().ConfigureAwait(false)).Failed, "A successful transaction should save.");
             Check.Equal("NotAllowed", (await saved.Read(select, new(), 1).ConfigureAwait(false)).FailureKind);
         }
@@ -285,7 +285,7 @@ internal static class DatabaseRuntimeTests
 
     private static async Task<AgniDatabase> Open(string engine)
     {
-        DatabaseOpening result = await AgniDatabase.Open(engine, Description(engine)).ConfigureAwait(false);
+        LibraryOpening result = await AgniDatabase.Open(engine, Description(engine)).ConfigureAwait(false);
         Check.True(!result.Failed, result.FailureMessage);
         return (AgniDatabase)result.Database;
     }

@@ -155,7 +155,7 @@ internal static class DatabaseCallTests
         CoreProgram program = DatabaseCallKit.Answering(DatabaseCallKit.Lower(Program));
         using DatabaseCallKit kit = await DatabaseCallKit.CompileAsync("f47answers", program, cancellationToken).ConfigureAwait(false);
         const string Pen = "Item(id: 1, name: \"pen\", price: 100, weight: Some(1.5), sold: true, limit: Some(7))";
-        (string Label, string Function, string Show, DatabaseAnswer Answer, object?[] More, string Expected)[] rows =
+        (string Label, string Function, string Show, LibraryAnswer Answer, object?[] More, string Expected)[] rows =
         [
             ("no rows", "find", "show_items", Rows(), ["w"], "Ok([])"),
             ("one row", "find", "show_items", Rows(Good), ["w"], "Ok([" + Pen + "])"),
@@ -175,7 +175,7 @@ internal static class DatabaseCallTests
             ("a single bad row", "one", "show_one", Rows([1L, "x", 101L, null, false, null]), [1L],
                 "Err(row 1, column price: the value does not fit SalePrice where value <= 100)"),
             ("too many for one", "one", "show_one", Failed("TooManyRows", "more than one row fits"), [1L], "Err(more than one row fits)"),
-            ("a number of changes", "change_none", "show_count", new DatabaseAnswer { Changed = 3 }, [], "changed 3"),
+            ("a number of changes", "change_none", "show_count", new LibraryAnswer { Changed = 3 }, [], "changed 3"),
             ("a refused change", "change_none", "show_count", Failed("Refused", "the database said no"), [], "Refused: the database said no"),
         ];
         await RunAsync(rows.Select(row => (row.Label, (Func<Task>)(async () =>
@@ -241,7 +241,7 @@ internal static class DatabaseCallTests
         ];
         await RunAsync(rows.Select(row => (row.Label, (Func<Task>)(async () =>
         {
-            var values = (DatabaseValues)(await kit.CallAsync(row.Function, [null, .. row.More]).ConfigureAwait(false))!;
+            var values = (LibraryValues)(await kit.CallAsync(row.Function, [null, .. row.More]).ConfigureAwait(false))!;
             Check.Equal(row.Expected, "row " + Shown(values.Row), "the values");
         }))), cancellationToken).ConfigureAwait(false);
     }
@@ -262,7 +262,7 @@ internal static class DatabaseCallTests
         using DatabaseCallKit kit = await DatabaseCallKit.CompileAsync("f47rows", DatabaseCallKit.GivingValues(DatabaseCallKit.Lower(Source)), cancellationToken).ConfigureAwait(false);
         foreach ((long times, string expected) in new[] { (0L, ""), (1L, "a|5"), (3L, "a|5;a|none;a|none") })
         {
-            var values = (DatabaseValues)(await kit.CallAsync("load", null, "a", times).ConfigureAwait(false))!;
+            var values = (LibraryValues)(await kit.CallAsync("load", null, "a", times).ConfigureAwait(false))!;
             Check.Equal(expected, string.Join(';', values.Rows.Select(Shown)), "the rows of " + times);
             Check.Equal(0, values.Row.Count, "nothing is left over");
         }
@@ -329,8 +329,8 @@ internal static class DatabaseCallTests
         CoreProgram program = DatabaseCallKit.Lower(Program + Checked + "async fn main() {\n    print(\"before\")\n    let found = await open_database()\n    print(\"after\")\n}\n");
         using var output = new StringWriter { NewLine = "\n" };
         CoreRunResult run = await CoreInterpreter.RunMainAsync(program, output, null, cancellationToken).ConfigureAwait(false);
-        Check.Equal(CoreRunOutcome.DatabaseCall, run.Outcome, "the outcome");
-        Check.Equal(CoreDatabaseNames.NotInterpreted, run.StopMessage, "the message");
+        Check.Equal(CoreRunOutcome.HandleCall, run.Outcome, "the outcome");
+        Check.Equal(CoreHandleNames.NotInterpreted, run.StopMessage, "the message");
         Check.Equal("before\n", output.ToString(), "what was printed");
         (string Function, string Part, bool Present)[] rows =
         [
@@ -357,9 +357,9 @@ internal static class DatabaseCallTests
         }
     }
 
-    private static DatabaseAnswer Rows(params object?[][] rows) => new() { Rows = rows };
+    private static LibraryAnswer Rows(params object?[][] rows) => new() { Rows = rows };
 
-    private static DatabaseAnswer Failed(string kind, string message) => new() { Failure = new DatabaseFailure(kind, message) };
+    private static LibraryAnswer Failed(string kind, string message) => new() { Failure = new LibraryFailure(kind, message) };
 
     private static string Shown(IReadOnlyList<object?> row) => string.Join('|', row.Select(static value => value switch
     {
