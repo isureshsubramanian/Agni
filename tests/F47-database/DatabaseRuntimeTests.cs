@@ -1,13 +1,26 @@
 using System.Data.Common;
 using System.Security.Authentication;
-using Agni.Database;
+using Agni.Database.Checks;
+using Agni.Sql;
+using Agni.Sqlite;
+using Agni.Postgres;
+using Agni.SqlServer;
 using Agni.Runtime;
 using Agni.TestRunner;
+using Agni.Tests.Database;
 
 namespace Agni.Tests.DatabaseGroup;
 
 internal static class DatabaseRuntimeTests
 {
+    private static SqlEngine EngineFor(string kind) => kind switch
+    {
+        "sqlite" => SqliteEngine.Instance,
+        "postgresql" => PostgresEngine.Instance,
+        "sqlserver" => SqlServerEngine.Instance,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+    };
+
     private static readonly LibraryCommand Insert = new("insert original", "insert into item values (@p1)", "insert", "item", ["id"], []);
     private static readonly LibraryCommand Select = new("select original", "select text, enabled, price, id from item", "select", null, [], ["id:Int", "price:Float", "enabled:Bool", "text:Text?"]);
 
@@ -22,22 +35,22 @@ internal static class DatabaseRuntimeTests
             ("sqlserver", "sqlserver://u:p@somewhere.test/db", "Trust Server Certificate", "False"),
             ("sqlserver", "sqlserver://u:p@localhost/db", "Trust Server Certificate", "True"),
         ];
-        foreach ((string engine, string address, string package) in new[]
+        foreach ((DatabaseEngine engine, string library, string address, string package) in new[]
         {
-            ("sqlite", "sqlite:database.db", "Microsoft.Data.Sqlite"),
-            ("postgresql", "postgresql://u:p@localhost/db", "Npgsql"),
-            ("sqlserver", "sqlserver://u:p@localhost/db", "Microsoft.Data.SqlClient"),
+            (DatabaseEngine.Sqlite, "Agni.Sqlite", "sqlite:database.db", "Microsoft.Data.Sqlite"),
+            (DatabaseEngine.Postgres, "Agni.Postgres", "postgresql://u:p@localhost/db", "Npgsql"),
+            (DatabaseEngine.SqlServer, "Agni.SqlServer", "sqlserver://u:p@localhost/db", "Microsoft.Data.SqlClient"),
         })
         {
-            object driverMissing = await ConnectInFreshRuntime(engine, address, cancellationToken).ConfigureAwait(false);
-            Check.Equal("CannotConnect", (string?)driverMissing.GetType().GetProperty("Kind")!.GetValue(driverMissing));
-            Check.Contains("agni add " + package, (string)driverMissing.GetType().GetProperty("Message")!.GetValue(driverMissing)!);
+            string error = await ConnectInFreshRuntime(engine, library, address, cancellationToken).ConfigureAwait(false);
+            Check.Equal("CannotConnect", error.Split(':', 2)[0]);
+            Check.Contains("agni add " + package, error);
         }
 
         foreach ((string engine, string address, string key, string expected) in cases)
         {
             PretendDatabase provider = Install(engine);
-            (DbConnection? connection, LibraryFailure? failure) = await DatabaseDriver.Connect(engine, address, cancellationToken).ConfigureAwait(false);
+            (DbConnection? connection, LibraryFailure? failure) = await DatabaseDriver.Connect(EngineFor(engine), address, cancellationToken).ConfigureAwait(false);
             Check.True(failure is null && connection is not null, "The plain connection should open.");
             await using var closing = connection!;
             DbConnectionStringBuilder settings = new() { ConnectionString = provider.Addresses.Single() };
@@ -48,17 +61,18 @@ internal static class DatabaseRuntimeTests
             }
 
             provider.OpenError = new AuthenticationException("private address");
-            (_, failure) = await DatabaseDriver.Connect(engine, address, cancellationToken).ConfigureAwait(false);
+            (_, failure) = await DatabaseDriver.Connect(EngineFor(engine), address, cancellationToken).ConfigureAwait(false);
             Check.Equal("NotEncrypted", failure?.Kind);
             Check.DoesNotContain("private address", failure!.Message);
         }
 
-        (_, LibraryFailure? missing) = await DatabaseDriver.Connect("sqlite", null, cancellationToken).ConfigureAwait(false);
+        (_, LibraryFailure? missing) = await DatabaseDriver.Connect(SqliteEngine.Instance, null, cancellationToken).ConfigureAwait(false);
         Check.Equal("NoAddress", missing?.Kind);
 
         foreach ((string name, string reason) in new[]
         {
-            ("../Agni.Database", "not trusted"),
+            ("../Agni.Sqlite", "not trusted"),
+            ("Agni.Database", "not trusted"),
             ("Agni.Days", "not trusted"),
             ("Agni.Drafts", "not trusted"),
         })
@@ -76,20 +90,28 @@ internal static class DatabaseRuntimeTests
         Check.True(!sample.Failed, sample.FailureMessage);
     }
 
-    private static async Task<object> ConnectInFreshRuntime(string engine, string address, CancellationToken cancellationToken)
+    private static async Task<string> ConnectInFreshRuntime(
+        DatabaseEngine engine, string provider, string address, CancellationToken cancellationToken)
     {
-        var fresh = new System.Runtime.Loader.AssemblyLoadContext("runtime without drivers", isCollectible: true);
+        const string Source = """
+            async fn connect() -> Text {
+                return match await open_database() {
+                    Ok(_) => "opened"
+                    Err(problem) => "{problem.kind}: {problem}"
+                }
+            }
+            """;
+        var program = DatabaseCallKit.Lower(Source) with { Database = DatabaseCallKit.SavedFor(new DatabaseDescription(engine, true, [])) };
+        using DatabaseCallKit kit = await DatabaseCallKit.CompileAsync("driver_missing", program, cancellationToken, provider: provider).ConfigureAwait(false);
+        string? previous = Environment.GetEnvironmentVariable("DATABASE_URL");
         try
         {
-            Type driver = fresh.LoadFromAssemblyPath(typeof(DatabaseDriver).Assembly.Location).GetType(typeof(DatabaseDriver).FullName!, throwOnError: true)!;
-            var connecting = (Task)driver.GetMethod("Connect")!.Invoke(null, [engine, address, cancellationToken])!;
-            await connecting.ConfigureAwait(false);
-            var answer = (System.Runtime.CompilerServices.ITuple)connecting.GetType().GetProperty("Result")!.GetValue(connecting)!;
-            return answer[1]!;
+            Environment.SetEnvironmentVariable("DATABASE_URL", address);
+            return (string)(await kit.CallAsync("connect").ConfigureAwait(false))!;
         }
         finally
         {
-            fresh.Unload();
+            Environment.SetEnvironmentVariable("DATABASE_URL", previous);
         }
     }
 
@@ -155,16 +177,16 @@ internal static class DatabaseRuntimeTests
                 foreach (string? denied in new[] { null, "sqlite:production.db", "sqlite:./other/../production.db" })
                 {
                     Environment.SetEnvironmentVariable("DATABASE_TEST_URL", denied);
-                    Check.Equal("NoAddress", (await LibraryHandle.OpenLibrary("Agni.Database", ["sqlite", Description("sqlite")], token).ConfigureAwait(false)).FailureKind);
+                    Check.Equal("NoAddress", (await LibraryHandle.OpenLibrary("Agni.Sqlite", [Description("sqlite")], token).ConfigureAwait(false)).FailureKind);
                 }
 
                 Check.Equal(0, provider.Addresses.Count);
                 Environment.SetEnvironmentVariable("DATABASE_TEST_URL", "sqlite:test.db");
-                Check.Equal("StructureChanged", (await LibraryHandle.OpenLibrary("Agni.Database", ["sqlite", "{}"], token).ConfigureAwait(false)).FailureKind);
-                LibraryOpening opened = await LibraryHandle.OpenLibrary("Agni.Database", ["sqlite", Description("sqlite")], token).ConfigureAwait(false);
+                Check.Equal("StructureChanged", (await LibraryHandle.OpenLibrary("Agni.Sqlite", ["{}"], token).ConfigureAwait(false)).FailureKind);
+                LibraryOpening opened = await LibraryHandle.OpenLibrary("Agni.Sqlite", [Description("sqlite")], token).ConfigureAwait(false);
                 Check.True(!opened.Failed, opened.FailureMessage);
                 var database = (AgniDatabase)opened.Handle;
-                Check.True(ReferenceEquals(database, (await LibraryHandle.OpenLibrary("Agni.Database", ["sqlite", Description("sqlite")], token).ConfigureAwait(false)).Handle), "Open should return the same database.");
+                Check.True(ReferenceEquals(database, (await LibraryHandle.OpenLibrary("Agni.Sqlite", [Description("sqlite")], token).ConfigureAwait(false)).Handle), "Open should return the same database.");
 
                 string[] columns = ["TEXT", "enabled", "price", "ID"];
                 (string label, object?[][] rows, string failure, int field)[] cases =
@@ -305,7 +327,7 @@ internal static class DatabaseRuntimeTests
 
     private static async Task<AgniDatabase> Open(string engine, bool testing, CancellationToken cancellationToken)
     {
-        LibraryOpening result = await AgniDatabase.Open(engine, Description(engine), testing, cancellationToken).ConfigureAwait(false);
+        LibraryOpening result = await AgniDatabase.Open(EngineFor(engine), Description(engine), testing, cancellationToken).ConfigureAwait(false);
         Check.True(!result.Failed, result.FailureMessage);
         return (AgniDatabase)result.Handle;
     }

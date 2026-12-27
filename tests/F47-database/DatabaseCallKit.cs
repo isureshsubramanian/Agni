@@ -4,7 +4,8 @@ using Agni.Core;
 using Agni.Database.Checks;
 using Agni.Diagnostics;
 using Agni.Emit;
-using Agni.Database;
+using Agni.Sql;
+using Agni.Sqlite;
 using Agni.Runtime;
 using Agni.Semantics;
 using Agni.Syntax;
@@ -52,19 +53,23 @@ internal sealed class DatabaseCallKit : IDisposable
     private readonly WriterKit _writer;
     private readonly AssemblyLoadContext _context = new("database calls", isCollectible: true);
 
-    private DatabaseCallKit(WriterKit writer, string programPath, PretendDatabase? pretend)
+    private DatabaseCallKit(WriterKit writer, string programPath, PretendDatabase? pretend, string? provider)
     {
         _writer = writer;
         ProgramPath = programPath;
-        if (pretend is not null)
+        if (provider is not null)
         {
             string runtime = Path.Combine(writer.Folder, "Agni.Runtime.dll");
-            string database = Path.Combine(writer.Folder, "Agni.Database.dll");
+            string database = Path.Combine(writer.Folder, "Agni.Sql.dll");
             File.Copy(typeof(LibraryHandle).Assembly.Location, runtime);
             File.Copy(typeof(DatabaseDriver).Assembly.Location, database);
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "libraries", provider + ".dll"), Path.Combine(writer.Folder, provider + ".dll"));
             _context.LoadFromAssemblyPath(runtime);
-            Type driver = _context.LoadFromAssemblyPath(database).GetType(typeof(DatabaseDriver).FullName!, throwOnError: true)!;
-            driver.GetMethod(nameof(DatabaseDriver.Use))!.Invoke(null, ["postgresql", pretend]);
+            if (pretend is not null)
+            {
+                Type driver = _context.LoadFromAssemblyPath(database).GetType(typeof(DatabaseDriver).FullName!, throwOnError: true)!;
+                driver.GetMethod(nameof(DatabaseDriver.Use))!.Invoke(null, ["postgresql", pretend]);
+            }
         }
 
         using var image = new MemoryStream(File.ReadAllBytes(programPath));
@@ -82,19 +87,19 @@ internal sealed class DatabaseCallKit : IDisposable
         return CoreLowering.Lower(file);
     }
 
-    public static async Task<DatabaseCallKit> CompileAsync(string name, CoreProgram program, CancellationToken cancellationToken, PretendDatabase? pretend = null)
+    public static async Task<DatabaseCallKit> CompileAsync(string name, CoreProgram program, CancellationToken cancellationToken, PretendDatabase? pretend = null, string? provider = null)
     {
         WriterKit writer = await WriterKit.OpenAsync(name, cancellationToken).ConfigureAwait(false);
         Outcome<ProgramWriter> made = CodeGenerator.Generate(program, writer.Catalog, TargetProfiles.Default, name, allowLibrary: true);
         Check.True(made.Succeeded, "the program is written: " + string.Join(" ", made.Problems));
         ProgramFiles files = await made.Value.SaveAsync(writer.Folder, cancellationToken).ConfigureAwait(false);
-        return new DatabaseCallKit(writer, files.ProgramPath, pretend);
+        return new DatabaseCallKit(writer, files.ProgramPath, pretend, provider);
     }
 
     public static async Task<DatabaseCallKit> ConnectAsync(string name, CoreProgram program, PretendDatabase pretend, CancellationToken cancellationToken)
     {
         CoreProgram described = program with { Database = Settings with { Saved = new DatabaseDescription(DatabaseEngine.Postgres, true, []).ToText() } };
-        DatabaseCallKit kit = await CompileAsync(name, described, cancellationToken, pretend).ConfigureAwait(false);
+        DatabaseCallKit kit = await CompileAsync(name, described, cancellationToken, pretend, "Agni.Postgres").ConfigureAwait(false);
         string? previous = Environment.GetEnvironmentVariable("DATABASE_URL");
         try
         {

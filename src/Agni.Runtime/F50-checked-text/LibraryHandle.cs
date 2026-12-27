@@ -16,7 +16,8 @@ public abstract class LibraryHandle
 
     public static async Task<LibraryOpening> OpenLibrary(string library, IReadOnlyList<string> settings, CancellationToken cancellationToken)
     {
-        if (library != "Agni.Database" && !TestLibraries.ContainsKey(library))
+        bool provider = library is "Agni.Sqlite" or "Agni.Postgres" or "Agni.SqlServer";
+        if (!provider && library != "Agni.Sql" && !TestLibraries.ContainsKey(library))
         {
             return Unavailable("The requested library is not trusted.");
         }
@@ -28,31 +29,19 @@ public abstract class LibraryHandle
             return Unavailable("Publish without the single-file option to use this library.");
         }
 
-        string path = Path.Combine(folder, library + ".dll");
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!File.Exists(path))
+            AssemblyLoadContext context = AssemblyLoadContext.GetLoadContext(runtime)!;
+            if (provider && LoadBundled(context, folder, "Agni.Sql", runtime.GetName().Version) is (_, { } dependencyFailure))
             {
-                return Unavailable($"The library {library} is not beside Agni.Runtime.");
+                return Unavailable(dependencyFailure);
             }
 
-            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            (Assembly? assembly, string? failure) = LoadBundled(context, folder, library, runtime.GetName().Version);
+            if (assembly is null)
             {
-                return Unavailable($"The library {library} must be a file beside Agni.Runtime.");
-            }
-
-            AssemblyName identity = AssemblyName.GetAssemblyName(path);
-            if (identity.Name != library || identity.Version != runtime.GetName().Version)
-            {
-                return Unavailable($"The library {library} does not match the name and version required by Agni.Runtime.");
-            }
-
-            Assembly assembly = AssemblyLoadContext.GetLoadContext(runtime)!.LoadFromAssemblyPath(path);
-            if (!string.Equals(assembly.Location, path, StringComparison.Ordinal) ||
-                assembly.GetName().Name != library || assembly.GetName().Version != identity.Version)
-            {
-                return Unavailable($"The library {library} was not loaded from beside Agni.Runtime.");
+                return Unavailable(failure!);
             }
 
             Type? start = assembly.GetType(library + ".LibraryStart");
@@ -80,6 +69,36 @@ public abstract class LibraryHandle
         {
             return Unavailable($"The library {library} could not be loaded or started.");
         }
+    }
+
+    private static (Assembly? Assembly, string? Failure) LoadBundled(
+        AssemblyLoadContext context, string folder, string library, Version? version)
+    {
+        string path = Path.Combine(folder, library + ".dll");
+        if (!File.Exists(path))
+        {
+            return (null, $"The library {library} is not beside Agni.Runtime.");
+        }
+
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+        {
+            return (null, $"The library {library} must be a file beside Agni.Runtime.");
+        }
+
+        AssemblyName identity = AssemblyName.GetAssemblyName(path);
+        if (identity.Name != library || identity.Version != version)
+        {
+            return (null, $"The library {library} does not match the name and version required by Agni.Runtime.");
+        }
+
+        Assembly assembly = context.LoadFromAssemblyPath(path);
+        if (!string.Equals(assembly.Location, path, StringComparison.Ordinal) ||
+            assembly.GetName().Name != library || assembly.GetName().Version != identity.Version)
+        {
+            return (null, $"The library {library} was not loaded from beside Agni.Runtime.");
+        }
+
+        return (assembly, null);
     }
 
     public virtual Task EndTestAsync(CancellationToken cancellationToken) => Task.CompletedTask;

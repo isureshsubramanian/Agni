@@ -1,20 +1,26 @@
 using System.Data.Common;
 using Agni.Runtime;
+using Agni.Sql;
+using Agni.Sqlite;
+using Agni.Postgres;
+using Agni.SqlServer;
 
 namespace Agni.Database.Checks;
 
 internal sealed class RunningDatabase : IAsyncDisposable
 {
     private readonly DbConnection _connection;
-    private readonly string _kind;
+    private readonly SqlEngine _engine;
 
-    private RunningDatabase(DbConnection connection, string kind) => (_connection, _kind) = (connection, kind);
+    private RunningDatabase(DbConnection connection, SqlEngine engine) => (_connection, _engine) = (connection, engine);
 
-    public static string DriverPackage(DatabaseEngine engine) => engine switch
+    public static string DriverPackage(DatabaseEngine engine) => EngineFor(engine).DriverPackage;
+
+    private static SqlEngine EngineFor(DatabaseEngine engine) => engine switch
     {
-        DatabaseEngine.Sqlite => "Microsoft.Data.Sqlite",
-        DatabaseEngine.Postgres => "Npgsql",
-        DatabaseEngine.SqlServer => "Microsoft.Data.SqlClient",
+        DatabaseEngine.Sqlite => SqliteEngine.Instance,
+        DatabaseEngine.Postgres => PostgresEngine.Instance,
+        DatabaseEngine.SqlServer => SqlServerEngine.Instance,
         _ => throw new ArgumentOutOfRangeException(nameof(engine)),
     };
 
@@ -23,12 +29,12 @@ internal sealed class RunningDatabase : IAsyncDisposable
 
     public static async Task<(RunningDatabase? Database, string? Problem)> OpenAsync(DatabaseEngine engine, CancellationToken stop)
     {
-        string kind = DatabaseDescription.KindName(engine);
+        SqlEngine selected = EngineFor(engine);
         (DbConnection? connection, LibraryFailure? failure) = await DatabaseDriver.Connect(
-            kind, Environment.GetEnvironmentVariable("DATABASE_URL"), stop).ConfigureAwait(false);
+            selected, Environment.GetEnvironmentVariable("DATABASE_URL"), stop).ConfigureAwait(false);
         if (connection is not null && failure is null)
         {
-            return (new RunningDatabase(connection, kind), null);
+            return (new RunningDatabase(connection, selected), null);
         }
 
         if (connection is not null)
@@ -42,7 +48,7 @@ internal sealed class RunningDatabase : IAsyncDisposable
     public async Task<(DescribedCommand? Command, string? Problem)> DescribeAsync(string written, SqlUse use, SqlCommandText scalar, CancellationToken stop)
     {
         (DatabaseShape? shape, LibraryFailure? failure) = await DatabaseStructure.DescribeGuarded(
-            _connection, _kind, scalar.Sent, use == SqlUse.Change, scalar.Values, alreadyChecked: false, stop).ConfigureAwait(false);
+            _connection, _engine, scalar.Sent, use == SqlUse.Change, scalar.Values, alreadyChecked: false, stop).ConfigureAwait(false);
         return shape is null
             ? (null, failure?.Message ?? "Check the SQL command against the database.")
             : (new DescribedCommand(written, use, shape.Values, [.. shape.Columns.Select(static column => new DescribedColumn(column.Name, column.Type, column.MayBeEmpty))]) { Sent = scalar.Sent }, null);
@@ -51,7 +57,7 @@ internal sealed class RunningDatabase : IAsyncDisposable
     public async Task<bool> HasChangeRecordAsync(CancellationToken stop)
     {
         await using DbCommand command = _connection.CreateCommand();
-        command.CommandText = _kind switch
+        command.CommandText = _engine.Kind switch
         {
             "postgresql" => "select 1 where to_regclass('agni_changes') is not null",
             "sqlserver" => "select 1 where object_id('agni_changes', 'U') is not null",
@@ -63,7 +69,7 @@ internal sealed class RunningDatabase : IAsyncDisposable
     public async Task<string?> AdviceAsync(CancellationToken stop)
     {
         await using DbCommand command = _connection.CreateCommand();
-        switch (_kind)
+        switch (_engine.Kind)
         {
             case "sqlserver":
                 command.CommandText = "select is_read_committed_snapshot_on from sys.databases where database_id = db_id()";

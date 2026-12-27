@@ -21,7 +21,10 @@
     <Project Path="src/Agni.TestRunner/Agni.TestRunner.csproj" />
   </Folder>
   <Folder Name="/libraries/">
-    <Project Path="libraries/Agni.Database/Agni.Database.csproj" />
+    <Project Path="libraries/Agni.Sql/Agni.Sql.csproj" />
+    <Project Path="libraries/Agni.Sqlite/Agni.Sqlite.csproj" />
+    <Project Path="libraries/Agni.Postgres/Agni.Postgres.csproj" />
+    <Project Path="libraries/Agni.SqlServer/Agni.SqlServer.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Agni.Tests.csproj" />

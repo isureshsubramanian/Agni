@@ -1,7 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 
-namespace Agni.Database;
+namespace Agni.Sql;
 
 internal sealed record SavedCommand(bool IsChange, string Sent, string[] Values, DatabaseColumn[] Columns)
 {

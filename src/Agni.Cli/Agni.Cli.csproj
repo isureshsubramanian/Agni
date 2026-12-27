@@ -26,8 +26,14 @@
     <ProjectReference Include="../Agni.Obligations/Agni.Obligations.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../../libraries/Agni.Database/Agni.Database.csproj" ReferenceOutputAssembly="false" />
-    <None Include="$(ArtifactsPath)/bin/Agni.Database/$(Configuration.ToLowerInvariant())/Agni.Database.dll" Link="libraries/Agni.Database.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <ProjectReference Include="../../libraries/Agni.Sql/Agni.Sql.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../libraries/Agni.Sqlite/Agni.Sqlite.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../libraries/Agni.Postgres/Agni.Postgres.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../libraries/Agni.SqlServer/Agni.SqlServer.csproj" ReferenceOutputAssembly="false" />
+    <None Include="$(ArtifactsPath)/bin/Agni.Sql/$(Configuration.ToLowerInvariant())/Agni.Sql.dll" Link="libraries/Agni.Sql.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(ArtifactsPath)/bin/Agni.Sqlite/$(Configuration.ToLowerInvariant())/Agni.Sqlite.dll" Link="libraries/Agni.Sqlite.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(ArtifactsPath)/bin/Agni.Postgres/$(Configuration.ToLowerInvariant())/Agni.Postgres.dll" Link="libraries/Agni.Postgres.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(ArtifactsPath)/bin/Agni.SqlServer/$(Configuration.ToLowerInvariant())/Agni.SqlServer.dll" Link="libraries/Agni.SqlServer.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
     <ProjectReference Include="../../libraries/Agni.Database.Checks/Agni.Database.Checks.csproj" ReferenceOutputAssembly="false" />
     <None Include="$(ArtifactsPath)/bin/Agni.Database.Checks/$(Configuration.ToLowerInvariant())/Agni.Database.Checks.dll" Link="libraries/Agni.Database.Checks.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>

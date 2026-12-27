@@ -447,7 +447,8 @@ internal static class LibraryBuild
                 }
 
                 IReadOnlyList<string> remove = result.UsesDatabase ? [] :
-                    AgniCompiler.UnusedDatabaseFiles(folder, Path.GetFileNameWithoutExtension(built.ProgramPath) + ".agni-database");
+                    await AgniCompiler.UnusedDatabaseFilesAsync(folder,
+                        Path.GetFileNameWithoutExtension(built.ProgramPath) + ".agni-database", [], cancellationToken).ConfigureAwait(false);
                 CopyAllOrNothing(staging, folder, remove);
 
                 string Moved(string path) => Path.Combine(folder, Path.GetFileName(path));
