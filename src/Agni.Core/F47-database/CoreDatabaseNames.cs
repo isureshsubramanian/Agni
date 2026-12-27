@@ -22,17 +22,15 @@ public static partial class CoreBuiltInData
 {
     internal const int DatabaseErrorMessage = 1;
 
-    public static CoreType DatabaseErrorType { get; } = CoreType.Data(CoreTypeKind.Record, DatabaseTypes.ErrorName);
-
     private static bool IsDatabaseError(AgniType type) =>
-        string.Equals(type.Name, DatabaseTypes.ErrorName, StringComparison.Ordinal) && type.Data is { Declaration: null };
+        type.IsHandleError;
 
-    private static CoreDataType DescribeDatabaseError() =>
+    private static CoreDataType DescribeDatabaseError(string name) =>
         new(
-            DatabaseTypes.ErrorName,
+            name,
             IsChoice: false,
             IsPublic: true,
-            [new CoreCase(DatabaseTypes.ErrorName, 0, [new CoreField(DatabaseTypes.KindField, CoreType.Text), new CoreField(DatabaseTypes.MessageField, CoreType.Text)])],
+            [new CoreCase(name, 0, [new CoreField(DatabaseTypes.KindField, CoreType.Text), new CoreField(DatabaseTypes.MessageField, CoreType.Text)])],
             default)
         { Origin = CoreDataOrigin.DatabaseError };
 }
@@ -45,7 +43,7 @@ public static partial class CorePrinter
         switch (expression)
         {
             case CoreDatabaseCall call:
-                text.Append("(database-call ").Append(call.Action);
+                text.Append("(database-call ").Append(call.Package).Append(call.Package is null ? string.Empty : ".").Append(call.Function ?? call.Action.ToString());
                 if (call.Command is { } command)
                 {
                     text.Append(' ');

@@ -30,5 +30,7 @@
     <None Include="$(ArtifactsPath)/bin/Agni.Database/$(Configuration.ToLowerInvariant())/Agni.Database.dll" Link="libraries/Agni.Database.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <ProjectReference Include="../../libraries/Agni.Days/Agni.Days.csproj" ReferenceOutputAssembly="false" />
     <None Include="$(ArtifactsPath)/bin/Agni.Days/$(Configuration.ToLowerInvariant())/Agni.Days.dll" Link="libraries/Agni.Days.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <ProjectReference Include="../../libraries/Agni.Drafts/Agni.Drafts.csproj" ReferenceOutputAssembly="false" />
+    <None Include="$(ArtifactsPath)/bin/Agni.Drafts/$(Configuration.ToLowerInvariant())/Agni.Drafts.dll" Link="libraries/Agni.Drafts.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 </Project>

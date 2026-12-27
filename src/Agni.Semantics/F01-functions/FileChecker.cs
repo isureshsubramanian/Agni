@@ -407,7 +407,7 @@ internal sealed partial class FileChecker
 
         if (typeReference.ChildToken(TokenKind.Dot) is not null)
         {
-            AgniType qualified = ResolveModuleType(typeReference, nameToken);
+            AgniType qualified = ResolveHandleType(typeReference) ?? ResolveModuleType(typeReference, nameToken);
             return TreeReader.Has(typeReference, TokenKind.Question) ? MayBeAbsentType(typeReference, qualified) : qualified;
         }
 

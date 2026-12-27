@@ -117,6 +117,7 @@ public static class AgniTestCompiler
                 token => writer.Value.SaveAsync(staging, token), cancellationToken).ConfigureAwait(false);
             string runtimeCopy = Path.Combine(staging, AgniCompiler.RuntimeLibraryName);
             await OutputFiles.CopyRuntimeAsync(runtimeLibraryPath, runtimeCopy, cancellationToken).ConfigureAwait(false);
+            AgniCompiler.CopyHandleLibraries(program, staging);
             await PackageLibraries.CopyRuntimeAsync(publicationFolder, staging, written.ProgramPath, profile, libraries, cancellationToken).ConfigureAwait(false);
             OutputFiles.Commit(staging, publicationFolder, libraries.PortableRuntime.Count == 0 ? PackageRuntime.ManifestName(written.ProgramPath) : null);
             written = new ProgramFiles(

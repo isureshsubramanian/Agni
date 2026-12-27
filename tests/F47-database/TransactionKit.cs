@@ -21,6 +21,11 @@ internal static class TransactionKit
         "async fn work(db: Database) -> Result<Int, DbError> {\n    var total = 0\n"
         + string.Concat(lines.Select(line => "    " + line + "\n")) + "    return Ok(total)\n}\n";
 
+    public static string LibraryForm(string text) =>
+        "use package \"Agni.Database\"\n\n" + text.Replace("await transaction ", "await database.transaction ", StringComparison.Ordinal)
+            .Replace("db: Database", "db: database.Database", StringComparison.Ordinal).Replace("DbError", "database.DbError", StringComparison.Ordinal)
+            .Replace("open_database()", "database.open()", StringComparison.Ordinal);
+
     public static string Run(string text, params string[] failures)
     {
         CheckedFile file = CheckWith(text, MayChange);

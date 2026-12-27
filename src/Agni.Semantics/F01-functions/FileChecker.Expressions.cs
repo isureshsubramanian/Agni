@@ -1106,6 +1106,11 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        if (CheckLibraryCall(call, callee, receiver, nameToken, arguments) is { } opened)
+        {
+            return opened;
+        }
+
         if (TryGetModule(receiver, out string moduleName, out CheckedFile? module))
         {
             return CheckModuleCall(call, callee, arguments, nameToken, moduleName, module, expected);
@@ -1130,7 +1135,9 @@ internal sealed partial class FileChecker
 
         if (known.Kind == TypeKind.Database)
         {
-            return CheckDatabaseCall(call, callee, receiver, nameToken, arguments, expected);
+            return known.Library is { } library
+                ? CheckHandleCall(call, callee, receiver, nameToken, arguments, library)
+                : CheckDatabaseCall(call, callee, receiver, nameToken, arguments, expected);
         }
 
         if (known.Kind == TypeKind.TypeParameter)

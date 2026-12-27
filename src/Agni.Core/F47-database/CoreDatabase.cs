@@ -20,6 +20,8 @@ public enum CoreDatabaseAction
     Save,
 
     Undo,
+
+    Named,
 }
 
 public enum CoreDatabasePart
@@ -59,6 +61,10 @@ public sealed record CoreDatabaseCall(CoreDatabaseAction Action, SqlCommandText?
     : CoreExpression(Type, Span)
 {
     public IReadOnlyList<DatabaseField> Fields { get; init; } = [];
+
+    public string? Package { get; init; }
+
+    public string? Function { get; init; }
 
     public IReadOnlyList<CoreExpression> Parts => [.. new[] { Database, Values, Most }.OfType<CoreExpression>()];
 }

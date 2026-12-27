@@ -10,7 +10,7 @@ public sealed class AgniGuard
     private object?[][]? _before;
     private List<Task>? _started;
     private int _sweepAt = FirstSweep;
-    private AgniDatabase? _transaction;
+    private LibraryHandle? _transaction;
     private ExceptionDispatchInfo? _failure;
 
     public static void Enter(AgniKeeper[] keepers, AgniGuard guard)
@@ -47,7 +47,7 @@ public sealed class AgniGuard
         started.Add(item);
     }
 
-    public static void Began(AgniDatabase transaction, AgniGuard guard)
+    public static void Began(LibraryHandle transaction, AgniGuard guard)
     {
         ArgumentNullException.ThrowIfNull(guard);
         if (transaction is { InTransaction: true })

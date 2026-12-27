@@ -63,6 +63,10 @@ internal sealed partial class FileChecker
             HasDatabaseSection(call.Span);
             _databaseCalls[call] = new DatabaseCall(DatabaseCallKind.Open, null, null, [], null, null);
         }
+        else if (HandleLibraries.FirstOrDefault(library => ReferenceEquals(library.Open, function)) is { } opened)
+        {
+            _databaseCalls[call] = new DatabaseCall(DatabaseCallKind.Open, null, null, [], null, null) { Package = opened.Package };
+        }
     }
 
     private bool HasDatabaseSection(TextSpan at)

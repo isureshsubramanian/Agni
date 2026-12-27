@@ -89,7 +89,7 @@ internal sealed class CoreNames(CheckedProgram? program, IReadOnlySet<AgniType>?
     private CoreType LowerType(AgniType type) => type.Kind switch
     {
         TypeKind.ForeignObject => CoreType.ForeignObject(type.Name),
-        TypeKind.Database => CoreType.Database,
+        TypeKind.Database => type.Library is null ? CoreType.Database : CoreType.Handle(type.Name),
         TypeKind.Nothing => CoreType.Nothing,
         TypeKind.IntType => CoreType.IntType,
         TypeKind.FloatType => CoreType.FloatType,
@@ -299,6 +299,7 @@ public static partial class CoreLowering
             RangeTypes = ranges,
             Database = program.Files.Values.Select(static file => file.DatabaseSettings).FirstOrDefault(static settings => settings is not null),
             InterfaceImplementations = implementations,
+            HandleLibraries = [.. program.Files.Values.SelectMany(static file => HandleLibrary.UsedBy(file.Tree)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
             InterfaceContracts = contracts,
             LibraryInterfaceMembers = libraryInterfaces,
             InterfaceProviders = InterfaceProviders(program.Files.Values, names),

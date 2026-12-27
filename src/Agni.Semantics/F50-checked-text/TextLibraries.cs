@@ -8,7 +8,7 @@ internal static class TextLibraries
 {
     private static readonly TimeSpan Longest = TimeSpan.FromSeconds(10);
 
-    private static readonly string[] Trusted = ["Agni.Database", "Agni.Days"];
+    private static readonly string[] Trusted = ["Agni.Database", "Agni.Days", "Agni.Drafts"];
 
     private static readonly ConcurrentDictionary<string, Lazy<ITextLibrary?>> Loaded = new(StringComparer.Ordinal);
 
@@ -17,7 +17,7 @@ internal static class TextLibraries
     public static bool IsTrusted(string name) => Trusted.Contains(name, StringComparer.Ordinal);
 
     public static ITextLibrary? Find(string name) =>
-        IsTrusted(name) ? Loaded.GetOrAdd(name, static n => new Lazy<ITextLibrary?>(() => Load(n))).Value : null;
+        IsTrusted(name) ? Loaded.GetOrAdd(name, static n => new Lazy<ITextLibrary?>(() => Load<ITextLibrary>(n))).Value : null;
 
     public static TextAnswer Check(ITextLibrary library, TextQuestion question)
     {
@@ -30,7 +30,7 @@ internal static class TextLibraries
     public static IReadOnlyList<TextProblem> CheckSaved(ITextLibrary library, TextQuestion question, string saved) =>
         Guarded(() => library.CheckSaved(question, saved)) is { } found ? [.. found.Select(problem => Safe(problem, question))] : [Broken(library, question)];
 
-    private static ITextLibrary? Load(string name)
+    internal static T? Load<T>(string name) where T : class
     {
         string path = Path.Combine(AppContext.BaseDirectory, "libraries", name + ".dll");
         if (!File.Exists(path))
@@ -38,8 +38,8 @@ internal static class TextLibraries
             return null;
         }
 
-        Type? found = Assembly.LoadFrom(path).GetExportedTypes().SingleOrDefault(static type => type.IsClass && typeof(ITextLibrary).IsAssignableFrom(type));
-        return found is null ? null : (ITextLibrary?)Activator.CreateInstance(found);
+        Type? found = Assembly.LoadFrom(path).GetExportedTypes().SingleOrDefault(static type => type.IsClass && typeof(T).IsAssignableFrom(type));
+        return found is null ? null : (T?)Activator.CreateInstance(found);
     }
 
     private static T? Guarded<T>(Func<T> ask) where T : class

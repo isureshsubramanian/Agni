@@ -89,7 +89,7 @@ public sealed class DatabaseAnswer
     public string TextAt(long row, long field) => (string)Rows[(int)row][field]!;
 }
 
-public sealed class DatabaseOpening(AgniDatabase? database, DatabaseFailure? failure)
+public sealed class DatabaseOpening(LibraryHandle? database, DatabaseFailure? failure)
 {
     public bool Failed => failure is not null;
 
@@ -97,10 +97,10 @@ public sealed class DatabaseOpening(AgniDatabase? database, DatabaseFailure? fai
 
     public string FailureMessage => failure?.Message ?? string.Empty;
 
-    public AgniDatabase Database => database ?? throw new InvalidOperationException("The database was not opened.");
+    public LibraryHandle Database => database ?? throw new InvalidOperationException("The database was not opened.");
 }
 
-public sealed partial class AgniDatabase
+public sealed partial class AgniDatabase : LibraryHandle
 {
     private static readonly SemaphoreSlim Opening = new(1);
     private static AgniDatabase? opened;
@@ -256,26 +256,26 @@ public sealed partial class AgniDatabase
         }
     }
 
-    public AgniDatabase ForUser(string user) => new(session, binding, user, seconds);
+    public override AgniDatabase ForUser(string user) => new(session, binding, user, seconds);
 
-    public AgniDatabase WithLimit(long seconds) => new(session, binding, user, (int)Math.Clamp(seconds, 1, 3_600));
+    public override AgniDatabase WithLimit(long seconds) => new(session, binding, user, (int)Math.Clamp(seconds, 1, 3_600));
 
-    public AgniDatabase Fail(string kind, string message)
+    public override AgniDatabase Fail(string kind, string message)
     {
         binding?.Lease.MarkFailed(new(kind, message));
         return this;
     }
 
-    public Task<DatabaseAnswer> Read(DatabaseCommand command, DatabaseValues values, long most) =>
+    public override Task<DatabaseAnswer> Read(DatabaseCommand command, DatabaseValues values, long most) =>
         Run(command, values, most, reads: true, changes: false, many: false);
 
-    public Task<DatabaseAnswer> Change(DatabaseCommand command, DatabaseValues values, long most) =>
+    public override Task<DatabaseAnswer> Change(DatabaseCommand command, DatabaseValues values, long most) =>
         Run(command, values, most, reads: false, changes: true, many: false);
 
-    public Task<DatabaseAnswer> ChangeRead(DatabaseCommand command, DatabaseValues values, long most) =>
+    public override Task<DatabaseAnswer> ChangeRead(DatabaseCommand command, DatabaseValues values, long most) =>
         Run(command, values, most, reads: true, changes: true, many: false);
 
-    public Task<DatabaseAnswer> ChangeMany(DatabaseCommand command, DatabaseValues rows, long most) =>
+    public override Task<DatabaseAnswer> ChangeMany(DatabaseCommand command, DatabaseValues rows, long most) =>
         Run(command, rows, most, reads: false, changes: true, many: true);
 
     private string Engine => session.Driver.Engine;

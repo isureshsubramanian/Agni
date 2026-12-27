@@ -148,8 +148,7 @@ internal sealed partial class FileChecker
     private void CheckDatabaseTypePlaces(SyntaxNode node, List<SyntaxNode> outer, bool insideForeign)
     {
         insideForeign |= node.Kind == SyntaxKind.ForeignDeclaration;
-        if (node.Kind == SyntaxKind.TypeReference && node.ChildToken(TokenKind.Dot) is null
-            && TreeReader.NameToken(node) is { IsMissing: false } name && TextOf(name) == DatabaseTypes.DatabaseName
+        if (node.Kind == SyntaxKind.TypeReference && IsHandleTypeReference(node)
             && !_broken.Contains(node) && (insideForeign || !IsDatabasePlace(node, outer)))
         {
             Report(

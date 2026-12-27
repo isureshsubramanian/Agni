@@ -101,7 +101,7 @@ public static partial class CoreBuiltInData
                     nowhere)
                 { Origin = CoreDataOrigin.ForeignError };
             case TypeKind.Record when IsDatabaseError(type):
-                return DescribeDatabaseError();
+                return DescribeDatabaseError(type.Name);
             case TypeKind.Record when BuiltInTypes.IsJson(type):
                 return DescribeJson(type, names);
             default:

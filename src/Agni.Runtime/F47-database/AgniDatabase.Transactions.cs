@@ -94,9 +94,9 @@ public sealed partial class AgniDatabase
         }
     }
 
-    internal bool InTransaction => binding is not null;
+    public override bool InTransaction => binding is not null;
 
-    public Task<DatabaseOpening> Begin() => Timed(async stop =>
+    public override Task<DatabaseOpening> Begin() => Timed(async stop =>
     {
         if (binding is not null || session.Ended)
         {
@@ -105,12 +105,12 @@ public sealed partial class AgniDatabase
 
         long started = Stopwatch.GetTimestamp();
         Lease lease = await Take("agni_work", stop).ConfigureAwait(false);
-        return new DatabaseOpening(new(session, new Binding(lease, started, TimeSpan.FromSeconds(seconds)), user, seconds), null);
+        return new DatabaseOpening(new AgniDatabase(session, new Binding(lease, started, TimeSpan.FromSeconds(seconds)), user, seconds), null);
     }, static failure => new DatabaseOpening(null, failure));
 
-    public Task<DatabaseAnswer> Save() => FinishBound(save: true);
+    public override Task<DatabaseAnswer> Save() => FinishBound(save: true);
 
-    public Task<DatabaseAnswer> Undo() => FinishBound(save: false);
+    public override Task<DatabaseAnswer> Undo() => FinishBound(save: false);
 
     private Task<DatabaseAnswer> FinishBound(bool save) => Timed(async stop =>
     {

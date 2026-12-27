@@ -99,7 +99,7 @@ public sealed class AgniType
 
     public IReadOnlyList<AgniType> Parameters { get; private set; } = [];
 
-    public bool IsBuiltInData => Kind is TypeKind.Option or TypeKind.Result || ReferenceEquals(this, BuiltInTypes.ForeignError) || ReferenceEquals(this, BuiltInTypes.DatabaseError) || BuiltInTypes.IsJson(this);
+    public bool IsBuiltInData => Kind is TypeKind.Option or TypeKind.Result || ReferenceEquals(this, BuiltInTypes.ForeignError) || IsHandleError || BuiltInTypes.IsJson(this);
 
     public static IReadOnlyList<AgniType> Named { get; } = [IntType, FloatType, Bool, Text, Byte, Nothing];
 
@@ -144,6 +144,12 @@ public sealed class AgniType
             ForeignObject = definition,
             Parameters = arguments,
         };
+
+    public HandleLibrary? Library { get; private init; }
+
+    public bool IsHandleError { get; internal set; }
+
+    internal static AgniType ForHandle(string name, HandleLibrary library) => new(TypeKind.Database, name) { Library = library };
 
     internal static AgniType ForInterface(string name) => new(TypeKind.Interface, name);
 

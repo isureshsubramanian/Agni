@@ -5,7 +5,9 @@ namespace Agni.Emit;
 
 internal static class DatabaseCode
 {
-    public static ClrType Database { get; } = Named("AgniDatabase");
+    public static ClrType Database { get; } = Named("LibraryHandle");
+
+    public static ClrType OwnDatabase { get; } = Named("AgniDatabase");
 
     public static ClrType Opening { get; } = Named("DatabaseOpening");
 
@@ -32,12 +34,22 @@ internal sealed partial class CodeGenBody
         RuntimeData runtime = _context.Runtime;
         switch (call.Action)
         {
+            case CoreDatabaseAction.Open when call.Package is { } package:
+                _method.LoadText(package);
+                _method.Call(runtime.Method(DatabaseCode.Database, "OpenLibrary", ClrType.AgniText));
+                break;
+            case CoreDatabaseAction.Named:
+                WriteExpression(Needed(call.Database, call));
+                _method.LoadText(call.Function ?? throw new InvalidOperationException("The library call has no function name."));
+                WriteExpression(Needed(call.Values, call));
+                _method.Call(runtime.Method(DatabaseCode.Database, "Ask", ClrType.AgniText, DatabaseCode.Values));
+                break;
             case CoreDatabaseAction.Open:
                 Agni.Semantics.DatabaseSettings settings = _context.Program.Database
                     ?? throw new InvalidOperationException("The program opens a database, but it carries no database settings.");
                 _method.LoadText(CoreDatabaseNames.Engine(settings.Engine));
                 _method.LoadText(settings.Description?.ToText() ?? string.Empty);
-                _method.Call(runtime.Method(DatabaseCode.Database, "Open", ClrType.AgniText, ClrType.AgniText));
+                _method.Call(runtime.Method(DatabaseCode.OwnDatabase, "Open", ClrType.AgniText, ClrType.AgniText));
                 break;
             case CoreDatabaseAction.Begin or CoreDatabaseAction.Save or CoreDatabaseAction.Undo:
                 WriteExpression(Needed(call.Database, call));

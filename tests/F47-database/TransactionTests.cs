@@ -133,6 +133,7 @@ internal static class TransactionTests
             rows.Select(row => (row.Label, (Action)(() =>
             {
                 Check.Equal(row.Expected, Run(row.Text, row.Failures), "steps");
+                Check.Equal(row.Expected, Run(LibraryForm(row.Text), row.Failures), "steps in the library form");
             }))),
             cancellationToken);
     }

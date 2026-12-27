@@ -29,8 +29,13 @@ internal sealed partial class FunctionLowerer
 
         if (call.Kind == DatabaseCallKind.Open)
         {
-            CoreRead opening = WaitFor(new CoreDatabaseCall(CoreDatabaseAction.Open, null, null, null, null, CoreType.DatabaseOpening, at), expression.Span, into);
-            return Answered(result, opening, [], Part(CoreDatabasePart.Opened, CoreType.Database, at, opening), at, into);
+            CoreRead opening = WaitFor(new CoreDatabaseCall(CoreDatabaseAction.Open, null, null, null, null, CoreType.DatabaseOpening, at) { Package = call.Package }, expression.Span, into);
+            return Answered(result, opening, [], Part(CoreDatabasePart.Opened, Names.TypeOf(result.Element!), at, opening), at, into);
+        }
+
+        if (call.Kind == DatabaseCallKind.Named)
+        {
+            return LowerNamedCall(expression, node, call, result, into);
         }
 
         CoreDatabaseAction action = call.Kind switch
@@ -48,6 +53,24 @@ internal sealed partial class FunctionLowerer
         }
 
         return LowerCommand(expression, node, call, action, result, database, into);
+    }
+
+    private CoreRead LowerNamedCall(SyntaxNode expression, SyntaxNode node, DatabaseCall call, AgniType result, List<CoreStatement> into)
+    {
+        TextSpan at = node.Span;
+        CoreExpression handle = Kept(DatabaseOf(node, call), into);
+        CoreRead values = NewValues(at, into);
+        foreach (SyntaxNode value in call.Values)
+        {
+            AddValue(value, values, into);
+        }
+
+        CoreRead answer = WaitFor(
+            new CoreDatabaseCall(CoreDatabaseAction.Named, null, handle, values, null, CoreType.DatabaseAnswer, at) { Package = call.Package, Function = call.Function },
+            expression.Span,
+            into);
+        var first = new CoreConstant(CoreType.IntType, 0L, at);
+        return Answered(result, answer, [], Part(CoreDatabasePart.Value, Names.TypeOf(result.Element!), at, answer, first, first), at, into);
     }
 
     private CoreRead LowerCommand(SyntaxNode expression, SyntaxNode node, DatabaseCall call, CoreDatabaseAction action, AgniType result, CoreExpression database, List<CoreStatement> into)
@@ -131,7 +154,7 @@ internal sealed partial class FunctionLowerer
         new(part, arguments, type, at);
 
     private static CoreConstruct DatabaseFailed(CoreType result, CoreExpression kind, CoreExpression message, TextSpan at) =>
-        new(result, BuiltInTypes.Err, [new CoreConstruct(CoreBuiltInData.DatabaseErrorType, DatabaseTypes.ErrorName, [kind, message], at)], at);
+        new(result, BuiltInTypes.Err, [new CoreConstruct(result.Arguments[1], result.Arguments[1].Name, [kind, message], at)], at);
 
     private CoreRead Answered(AgniType type, CoreRead answer, List<CoreStatement> steps, CoreExpression value, TextSpan at, List<CoreStatement> into)
     {

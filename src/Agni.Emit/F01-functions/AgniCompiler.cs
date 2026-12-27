@@ -302,6 +302,7 @@ public static class AgniCompiler
                 await OutputFiles.CopyRuntimeAsync(runtimeLibraryPath, Path.Combine(staging, RuntimeLibraryName), cancellationToken).ConfigureAwait(false);
             }
 
+            CopyHandleLibraries(program, staging);
             await PackageLibraries.CopyRuntimeAsync(publicationFolder, staging, staged.ProgramPath, profile, libraries, cancellationToken).ConfigureAwait(false);
             OutputFiles.Commit(staging, publicationFolder, libraries.PortableRuntime.Count == 0 ? PackageRuntime.ManifestName(staged.ProgramPath) : null);
             var files = new ProgramFiles(
@@ -317,6 +318,14 @@ public static class AgniCompiler
         finally
         {
             OutputFiles.Remove(staging);
+        }
+    }
+
+    internal static void CopyHandleLibraries(CoreProgram program, string folder)
+    {
+        foreach (string name in program.HandleLibraries)
+        {
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "libraries", name + ".dll"), Path.Combine(folder, name + ".dll"), overwrite: true);
         }
     }
 

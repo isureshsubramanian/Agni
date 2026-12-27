@@ -25,11 +25,17 @@ public enum DatabaseCallKind
     ForUser,
 
     WithLimit,
+
+    Named,
 }
 
 public sealed record DatabaseCall(DatabaseCallKind Kind, SqlCommandText? Command, SyntaxNode? Database, IReadOnlyList<SyntaxNode> Values, SyntaxNode? Most, AgniType? Row)
 {
     public IReadOnlyList<DatabaseField> Fields { get; init; } = [];
+
+    public string? Package { get; init; }
+
+    public string? Function { get; init; }
 }
 
 public sealed record DatabaseCommandUse(string Written, SqlUse Use, TextSpan Span, IReadOnlyList<string> Values, IReadOnlyList<DatabaseField>? Fields);

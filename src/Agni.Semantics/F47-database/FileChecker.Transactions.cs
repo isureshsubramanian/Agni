@@ -8,12 +8,11 @@ internal sealed partial class FileChecker
     private readonly HashSet<SyntaxNode> _awaitedTransactions = new(ReferenceEqualityComparer.Instance);
     private readonly Stack<OpenTransaction> _transactions = new();
 
-    private static AgniType TransactionResult => BuiltInTypes.ResultOf(AgniType.Nothing, BuiltInTypes.DatabaseError);
 
     private bool InTransaction =>
         _transactions.TryPeek(out OpenTransaction? open) && open.InlineDepth == _inlineFunctions.Count && open.TaskDepth == _parallelTasks.Count;
 
-    private AgniType? PassOnType => InTransaction ? TransactionResult : _body is { IsTest: false } body ? body.ReturnType : null;
+    private AgniType? PassOnType => InTransaction ? _transactions.Peek().Result : _body is { IsTest: false } body ? body.ReturnType : null;
 
     private bool IsTransactionDatabase(Symbol symbol) => _transactions.Any(open => ReferenceEquals(open.Database, symbol));
 
@@ -91,7 +90,8 @@ internal sealed partial class FileChecker
                 fixes: [new SuggestedFix("Write 'await' in front of 'transaction'", [new TextEdit(Location(new TextSpan(word.Start, 0)), "await ")], isMachineSafe: true)]);
         }
 
-        Symbol? database = CheckTransactionDatabase(syntax.Database);
+        HandleLibrary? library = BlockLibrary(syntax);
+        Symbol? database = library is null ? null : CheckTransactionDatabase(syntax.Database, library);
         if (_transactions.Count > 0)
         {
             Report(
@@ -100,7 +100,7 @@ internal sealed partial class FileChecker
                 "A 'transaction' block cannot stand inside another one: everything in the outer block is already saved together. Remove this one and keep its lines, or move it after the outer block.",
                 [Related(_transactions.Peek().Word, "the outer block starts here")]);
         }
-        else if (database is not null && Database is not { Changes: true })
+        else if (database is not null && library?.Package == HandleLibrary.DatabasePackage && Database is not { Changes: true })
         {
             Report(
                 DiagnosticCodes.TransactionNeedsChanges,
@@ -108,18 +108,19 @@ internal sealed partial class FileChecker
                 "This program may only read its database, so it cannot use 'transaction'. If it may change data, write 'changes = true' under [database] in agni.toml.");
         }
 
+        AgniType result = library is null ? AgniType.Error : BuiltInTypes.ResultOf(AgniType.Nothing, library.Error);
         bool headerFits = _diagnostics.Count == reported && database is not null;
         if (syntax.Body.Kind == SyntaxKind.Block && _body is { } body)
         {
-            _transactions.Push(new OpenTransaction(database, TextOf(syntax.Database), word, _inlineFunctions.Count, _parallelTasks.Count, body.LoopDepth));
+            _transactions.Push(new OpenTransaction(database, TextOf(syntax.Database), word, _inlineFunctions.Count, _parallelTasks.Count, body.LoopDepth, result));
             CheckStatements(syntax.Body);
             _transactions.Pop();
         }
 
-        return headerFits ? TransactionResult : AgniType.Error;
+        return headerFits ? result : AgniType.Error;
     }
 
-    private Symbol? CheckTransactionDatabase(SyntaxNode name)
+    private Symbol? CheckTransactionDatabase(SyntaxNode name, HandleLibrary library)
     {
         AgniType type = CheckExpression(name);
         if (type.IsError || !_symbols.TryGetValue(name, out Symbol? symbol))
@@ -127,7 +128,7 @@ internal sealed partial class FileChecker
             return null;
         }
 
-        if (type.Kind == TypeKind.Database && symbol is LocalSymbol or ParameterSymbol)
+        if (ReferenceEquals(type, library.Handle) && symbol is LocalSymbol or ParameterSymbol)
         {
             return symbol;
         }
@@ -135,9 +136,11 @@ internal sealed partial class FileChecker
         Report(
             DiagnosticCodes.TransactionNeedsDatabase,
             name.Span,
-            type.Kind == TypeKind.Database
+            ReferenceEquals(type, library.Handle)
                 ? $"'transaction' needs a database kept in a local or a parameter, and '{symbol.Name}' is neither. Store it with 'let' first and use that name."
-                : $"'transaction' needs a Database, but '{symbol.Name}' is {WithArticle(type)}. Use the database that 'open_database' gave.");
+                : library.Package == HandleLibrary.DatabasePackage
+                    ? $"'transaction' needs a Database, but '{symbol.Name}' is {WithArticle(type)}. Use the database that 'open_database' gave."
+                    : $"'{library.Declaration.ModuleName}.{library.Declaration.BlockName}' needs a {library.Handle}, but '{symbol.Name}' is {WithArticle(type)}.");
         return null;
     }
 
@@ -177,7 +180,7 @@ internal sealed partial class FileChecker
 
     private AgniType PassOutOfTransaction(AgniType type, SyntaxToken mark)
     {
-        if (type.Kind == TypeKind.Result && type.Failure == BuiltInTypes.DatabaseError)
+        if (type.Kind == TypeKind.Result && (_transactions.Peek().Result.IsError || type.Failure == _transactions.Peek().Result.Failure))
         {
             return type.Element!;
         }
@@ -188,7 +191,7 @@ internal sealed partial class FileChecker
         Report(
             DiagnosticCodes.TransactionFailureType,
             mark.Span,
-            $"Inside a 'transaction' block '?' leaves the block and undoes its changes, and it passes on only a {DatabaseTypes.ErrorName}, but " + passed);
+            $"Inside a 'transaction' block '?' leaves the block and undoes its changes, and it passes on only a {_transactions.Peek().Result.Failure}, but " + passed);
         return type.Element!;
     }
 
@@ -224,5 +227,5 @@ internal sealed partial class FileChecker
         return AgniType.Error;
     }
 
-    private sealed record OpenTransaction(Symbol? Database, string Name, TextSpan Word, int InlineDepth, int TaskDepth, int LoopDepth);
+    private sealed record OpenTransaction(Symbol? Database, string Name, TextSpan Word, int InlineDepth, int TaskDepth, int LoopDepth, AgniType Result);
 }

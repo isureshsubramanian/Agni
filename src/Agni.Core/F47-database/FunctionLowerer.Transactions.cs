@@ -33,7 +33,7 @@ internal sealed partial class FunctionLowerer
         CoreLocal inside = Declare(symbol, CoreLocalKind.Let);
         var work = new List<CoreStatement>
         {
-            Set(inside, new CoreDatabaseValue(CoreDatabasePart.Opened, [opening], CoreType.Database, at), at),
+            Set(inside, new CoreDatabaseValue(CoreDatabasePart.Opened, [opening], outside.Type, at), at),
             Set(result, new CoreConstruct(result.Type, BuiltInTypes.Ok, [], at), at),
         };
         work.AddRange(RunOnce(syntax.Body, result, at));
@@ -93,7 +93,7 @@ internal sealed partial class FunctionLowerer
             [
                 new CoreConstruct(
                     result.Arguments[1],
-                    DatabaseTypes.ErrorName,
+                    result.Arguments[1].Name,
                     [
                         new CoreDatabaseValue(CoreDatabasePart.FailureKind, [answer], CoreType.Text, at),
                         new CoreDatabaseValue(CoreDatabasePart.FailureMessage, [answer], CoreType.Text, at),

@@ -283,7 +283,7 @@ internal static class DatabaseCallTests
         using var pe = new PEReader(File.OpenRead(kit.ProgramPath));
         MetadataReader reader = pe.GetMetadataReader();
         string[] called = [.. reader.MemberReferences.Select(reader.GetMemberReference)
-            .Where(m => m.Parent.Kind == HandleKind.TypeReference && reader.GetString(reader.GetTypeReference((TypeReferenceHandle)m.Parent).Name) == nameof(AgniDatabase))
+            .Where(m => m.Parent.Kind == HandleKind.TypeReference && reader.GetString(reader.GetTypeReference((TypeReferenceHandle)m.Parent).Name) is nameof(AgniDatabase) or nameof(LibraryHandle))
             .Select(m => reader.GetString(m.Name)).Distinct().Order(StringComparer.Ordinal)];
         Check.Equal("Begin Change ChangeMany ChangeRead Fail ForUser Open Read Save Undo WithLimit", string.Join(' ', called), "the runtime methods in use");
         var texts = new HashSet<string>(StringComparer.Ordinal);

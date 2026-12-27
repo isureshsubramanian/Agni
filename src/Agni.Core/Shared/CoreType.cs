@@ -75,6 +75,8 @@ public sealed record CoreType
 
     public static CoreType Database { get; } = new(CoreTypeKind.Database, "Database");
 
+    public static CoreType Handle(string name) => new(CoreTypeKind.Database, name);
+
     public static CoreType DatabaseOpening { get; } = new(CoreTypeKind.DatabaseOpening, "$database opening");
 
     public static CoreType DatabaseAnswer { get; } = new(CoreTypeKind.DatabaseAnswer, "$database answer");
