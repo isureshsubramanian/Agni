@@ -92,9 +92,11 @@ public static class ForeignTypes
             return ParameterFit.None;
         }
 
-        ForeignTypeDefinition description = ForeignLookup.DescribeType(references, location);
+        ForeignTypeDefinition description = ForeignLookup.DescribeType(references, location, includeMembers: false);
         IReadOnlyList<ForeignType> arguments = dotnet.Type is GenericInstanceType instance ? instance.Arguments : [];
-        if (description.DelegateInvoke is not { } invoke || description.GenericParameters.Length != arguments.Count
+        if (description.Problem is not null || !description.IsDelegate || description.GenericParameters.Length != arguments.Count
+            || ForeignLookup.FindMembers(references, location, "Invoke", detailed: true).Members
+                is not [{ Kind: ForeignMemberKind.Method, IsStatic: false } invoke]
             || invoke.Parameters.Length != parameter.Parameters.Count)
         {
             return ParameterFit.None;

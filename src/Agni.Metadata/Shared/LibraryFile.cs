@@ -69,8 +69,9 @@ public sealed class LibraryFile : IDisposable
         TypeDefinition type = Reader.GetTypeDefinition(handle);
         string name = Reader.GetString(type.Name);
         TypeDefinitionHandle outer = type.GetDeclaringType();
-        while (!outer.IsNil)
+        for (int depth = 0; !outer.IsNil; depth++)
         {
+            CheckNestingDepth(depth);
             TypeDefinition outerType = Reader.GetTypeDefinition(outer);
             name = Reader.GetString(outerType.Name) + "+" + name;
             type = outerType;
@@ -83,8 +84,9 @@ public sealed class LibraryFile : IDisposable
     public bool IsVisible(TypeDefinitionHandle handle)
     {
         TypeDefinition type = Reader.GetTypeDefinition(handle);
-        while (true)
+        for (int depth = 0; ; depth++)
         {
+            CheckNestingDepth(depth);
             System.Reflection.TypeAttributes visibility = type.Attributes & System.Reflection.TypeAttributes.VisibilityMask;
             TypeDefinitionHandle outer = type.GetDeclaringType();
             if (outer.IsNil)
@@ -98,6 +100,14 @@ public sealed class LibraryFile : IDisposable
             }
 
             type = Reader.GetTypeDefinition(outer);
+        }
+    }
+
+    private static void CheckNestingDepth(int depth)
+    {
+        if (depth >= 64)
+        {
+            throw new BadImageFormatException("Invalid .NET type nesting.");
         }
     }
 
@@ -137,8 +147,9 @@ public sealed class LibraryFile : IDisposable
         string name = Reader.GetString(exported.Name);
         string ns = Reader.GetString(exported.Namespace);
         EntityHandle implementation = exported.Implementation;
-        for (int depth = 0; depth < 64 && implementation.Kind == HandleKind.ExportedType; depth++)
+        for (int depth = 0; implementation.Kind == HandleKind.ExportedType; depth++)
         {
+            CheckNestingDepth(depth);
             ExportedType outer = Reader.GetExportedType((ExportedTypeHandle)implementation);
             name = Reader.GetString(outer.Name) + "+" + name;
             ns = Reader.GetString(outer.Namespace);

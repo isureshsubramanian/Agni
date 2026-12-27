@@ -1,5 +1,13 @@
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+using Agni.Diagnostics;
+using Agni.Metadata;
 using Agni.Metadata.Foreign;
+using Agni.Semantics;
+using Agni.Syntax;
 using Agni.TestRunner;
+using Agni.Tests.Functions;
 
 namespace Agni.Tests.Foreign;
 
@@ -33,6 +41,51 @@ internal static class SignatureDetailTests
                 ("parameter passing", Nonstandard_parameter_passing_is_read_from_metadata),
                 ("params arrays and spans", Params_arrays_and_params_spans_are_marked),
                 ("pointers and function pointers", Pointers_and_function_pointers_are_marked_not_usable),
+                ("missing dependency only affects the requested signature", async token =>
+                {
+                    using CodeGenKit kit = CodeGenKit.Open("missing-signature-reference");
+                    string library = "System.Text.Json.dll";
+                    byte[] bytes = await File.ReadAllBytesAsync(Path.Combine(ReferencePack.Folder, library), token).ConfigureAwait(false);
+                    await File.WriteAllBytesAsync(Path.Combine(kit.Folder, library), bytes, token).ConfigureAwait(false);
+                    using ReferenceSet references = await ReferenceSet.OpenAsync(kit.Folder, token).ConfigureAwait(false);
+                    const string type = "System.Text.Json.JsonDocument";
+                    MemberLookupResult result = ForeignLookup.FindMembers(references, type, "ParseAsync");
+                    Check.True(!result.Found && result.Problem is not null, "ParseAsync needs an external assembly");
+                    Check.Contains(type + ".ParseAsync", result.Problem!);
+                    Check.Contains("reference assembly", result.Problem!);
+                    const string source = "foreign \"System.Text.Json.JsonDocument\" {\n    type Doc\n}\n";
+                    CheckedFile file = Checker.Check(Parser.Parse(new SourceFile("unused.agni", source)), references);
+                    Check.True(!file.AllDiagnostics.Any(), DiagnosticText.Format(file.AllDiagnostics));
+                }),
+                ("damaged metadata only affects the requested signature", async token =>
+                {
+                    using CodeGenKit kit = CodeGenKit.Open("damaged-signature");
+                    string library = "System.Runtime.dll";
+                    byte[] bytes = await File.ReadAllBytesAsync(Path.Combine(ReferencePack.Folder, library), token).ConfigureAwait(false);
+                    using (var pe = new PEReader(System.Collections.Immutable.ImmutableArray.Create(bytes)))
+                    {
+                        MetadataReader reader = pe.GetMetadataReader();
+                        TypeDefinition math = reader.TypeDefinitions.Select(reader.GetTypeDefinition)
+                            .Single(t => reader.StringComparer.Equals(t.Namespace, "System") && reader.StringComparer.Equals(t.Name, "Math"));
+                        BlobHandle signature = math.GetMethods().Select(reader.GetMethodDefinition)
+                            .Single(m => reader.StringComparer.Equals(m.Name, "Acos")).Signature;
+                        Check.True(reader.GetBlobReader(signature).Length < 128, "the blob length has a one-byte prefix");
+                        int start = pe.PEHeaders.MetadataStartOffset + reader.GetHeapMetadataOffset(HeapIndex.Blob)
+                            + MetadataTokens.GetHeapOffset(signature) + 1;
+                        bytes[start] = 0xff;
+                    }
+
+                    await File.WriteAllBytesAsync(Path.Combine(kit.Folder, library), bytes, token).ConfigureAwait(false);
+                    using ReferenceSet references = await ReferenceSet.OpenAsync(kit.Folder, token).ConfigureAwait(false);
+                    const string good = "foreign \"System.Math\" {\n    fn Max(a: Int, b: Int) -> Int\n}\n";
+                    CheckedFile accepted = Checker.Check(Parser.Parse(new SourceFile("good.agni", good)), references);
+                    Check.True(!accepted.AllDiagnostics.Any(), DiagnosticText.Format(accepted.AllDiagnostics));
+                    const string bad = "foreign \"System.Math\" {\n    fn Acos(x: Float) -> Float\n}\n";
+                    Diagnostic refused = Checker.Check(Parser.Parse(new SourceFile("bad.agni", bad)), references).AllDiagnostics.Single();
+                    Check.Equal(DiagnosticCodes.ForeignNoMatchingOverload.Code, refused.Code);
+                    Check.Contains("System.Math.Acos", refused.Message);
+                    Check.Contains("metadata", refused.Message);
+                }),
                 ("obsolete members carry their message", Obsolete_members_carry_their_message),
             ],
             cancellationToken);
