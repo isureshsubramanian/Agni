@@ -41,6 +41,19 @@ internal sealed partial class FileChecker
     private static string LibraryNameClash(string name) =>
         $"'{name}' is already the name of a library used by this file ('use package'), so '{name}.' would mean two things.";
 
+    private void CheckHandleModuleImports()
+    {
+        if (_fileScope.Modules is null)
+        {
+            return;
+        }
+
+        foreach (SyntaxNode line in _tree.Root.ChildNodes().Where(static node => node.Kind is SyntaxKind.UseLine or SyntaxKind.RefinesLine))
+        {
+            _ = HandleLibraryNamed(line.ChildTokens().FirstOrDefault(static token => token.Kind == TokenKind.Name));
+        }
+    }
+
     private HandleLibrary? HandleLibraryNamed(SyntaxToken? module)
     {
         if (module is not { Kind: TokenKind.Name, IsMissing: false })
@@ -138,6 +151,13 @@ internal sealed partial class FileChecker
 
         if (HandleLibraryNamed(receiver.FirstToken) is not { } library)
         {
+            if (KnownHandleModule(receiver.FirstToken) is { Open: not null } missing && TextOf(nameToken) == missing.Declaration.OpenName)
+            {
+                CheckArgumentsQuietly(arguments);
+                ReportMissingUse(DiagnosticCodes.UnknownName, callee.Span, missing.Package, $"'{TextOf(callee)}'");
+                return AgniType.Error;
+            }
+
             return null;
         }
 
@@ -226,9 +246,11 @@ internal sealed partial class FileChecker
             return null;
         }
 
-        if (TextOf(block.Keyword) != library.Declaration.BlockName)
+        string? name = library.Declaration.BlockName;
+        if (name is null || TextOf(block.Keyword) != name)
         {
-            Report(DiagnosticCodes.UnknownName, block.Keyword.Span, $"The library '{TextOf(module)}' has no block '{TextOf(block.Keyword)}'. It has '{library.Declaration.BlockName}'.");
+            string advice = name is null ? string.Empty : $" It has '{name}'.";
+            Report(DiagnosticCodes.UnknownName, block.Keyword.Span, $"The library '{TextOf(module)}' has no block '{TextOf(block.Keyword)}'." + advice);
             return null;
         }
 

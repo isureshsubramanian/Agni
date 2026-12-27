@@ -52,6 +52,7 @@ internal sealed partial class FileChecker
         var bodies = new List<(SyntaxNode Body, BodyContext Context, IReadOnlyList<ParameterSymbol> Parameters)>();
         CollectUnsupportedTypeNames();
         CheckDatabasePackageUses();
+        CheckHandleModuleImports();
         DeclareForeignObjectNames();
         DeclareRangeTypes();
         DeclareInterfaceNames();

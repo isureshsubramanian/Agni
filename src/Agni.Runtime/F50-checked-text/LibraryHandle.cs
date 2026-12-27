@@ -17,7 +17,7 @@ public abstract class LibraryHandle
     public static async Task<LibraryOpening> OpenLibrary(string library, IReadOnlyList<string> settings, CancellationToken cancellationToken)
     {
         bool provider = library is "Agni.Sqlite" or "Agni.Postgres" or "Agni.SqlServer";
-        if (!provider && library != "Agni.Sql" && !TestLibraries.ContainsKey(library))
+        if (!provider && library is not ("Agni.Sql" or "Agni.Redis") && !TestLibraries.ContainsKey(library))
         {
             return Unavailable("The requested library is not trusted.");
         }
@@ -111,10 +111,14 @@ public abstract class LibraryHandle
 
     public abstract Task<LibraryAnswer> Undo();
 
-    public async Task<LibraryAnswer> Ask(string name, LibraryCommand command, LibraryValues values, long most)
+    public Task<LibraryAnswer> Ask(string name, LibraryCommand command, LibraryValues values, long most) =>
+        Ask(name, command, values, most, CancellationToken.None);
+
+    public async Task<LibraryAnswer> Ask(string name, LibraryCommand command, LibraryValues values, long most, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
-        LibraryAnswer answer = await Answer(name, command, values, most).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        LibraryAnswer answer = await Answer(name, command, values, most, cancellationToken).ConfigureAwait(false);
         if (answer.Failed || WrongRows(answer, command, most) is not { } failure)
         {
             return answer;
@@ -127,6 +131,9 @@ public abstract class LibraryHandle
     public virtual LibraryHandle Choose(string name, LibraryValues values) => throw new InvalidOperationException($"This library does not offer {name}.");
 
     public virtual LibraryHandle Fail(string kind, string message) => this;
+
+    protected virtual Task<LibraryAnswer> Answer(string name, LibraryCommand command, LibraryValues values, long most, CancellationToken cancellationToken) =>
+        Answer(name, command, values, most);
 
     protected abstract Task<LibraryAnswer> Answer(string name, LibraryCommand command, LibraryValues values, long most);
 

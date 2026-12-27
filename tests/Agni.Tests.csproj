@@ -37,6 +37,9 @@
     <ProjectReference Include="../libraries/Agni.Postgres/Agni.Postgres.csproj" />
     <ProjectReference Include="../libraries/Agni.SqlServer/Agni.SqlServer.csproj" />
     <ProjectReference Include="../libraries/Agni.Redis/Agni.Redis.csproj" />
+    <ProjectReference Include="../libraries/Agni.Redis.Checks/Agni.Redis.Checks.csproj" ReferenceOutputAssembly="false" />
+    <None Include="$(ArtifactsPath)/bin/Agni.Redis/$(Configuration.ToLowerInvariant())/Agni.Redis.dll" Link="libraries/Agni.Redis.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(ArtifactsPath)/bin/Agni.Redis.Checks/$(Configuration.ToLowerInvariant())/Agni.Redis.Checks.dll" Link="libraries/Agni.Redis.Checks.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <None Include="$(ArtifactsPath)/bin/Agni.Sql/$(Configuration.ToLowerInvariant())/Agni.Sql.dll" Link="libraries/Agni.Sql.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <None Include="$(ArtifactsPath)/bin/Agni.Sqlite/$(Configuration.ToLowerInvariant())/Agni.Sqlite.dll" Link="libraries/Agni.Sqlite.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <None Include="$(ArtifactsPath)/bin/Agni.Postgres/$(Configuration.ToLowerInvariant())/Agni.Postgres.dll" Link="libraries/Agni.Postgres.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />

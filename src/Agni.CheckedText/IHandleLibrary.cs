@@ -10,7 +10,7 @@ public interface IHandleLibrary
 
     string OpenName { get; }
 
-    string BlockName { get; }
+    string? BlockName => null;
 
     string Subject { get; }
 
@@ -36,6 +36,10 @@ public enum HandleAnswer
     Text,
 
     Handle,
+
+    Empty,
+
+    OptionalText,
 }
 
 public sealed record HandleFunction(string Name, HandleAnswer Answer)
@@ -59,6 +63,8 @@ public sealed record HandleFunction(string Name, HandleAnswer Answer)
 
 public sealed record HandleValue(string Name, string Type)
 {
+    public bool RequiresLabel { get; init; }
+
     public HandleRange? Range { get; init; }
 }
 

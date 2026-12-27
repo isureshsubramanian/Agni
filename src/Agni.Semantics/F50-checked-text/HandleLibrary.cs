@@ -72,7 +72,7 @@ public sealed class HandleLibrary
         : OpeningLibrary.Owner(function)?.Handle ?? Created.Append(LegacyDatabase).OfType<HandleLibrary>()
             .FirstOrDefault(library => ReferenceEquals(library.Open, function) || library._declared.ContainsKey(function));
 
-    public static IReadOnlyList<string> DatabaseLibraries => TextLibraries.BundledNames;
+    public static IReadOnlyList<string> DatabaseLibraries => TextLibraries.DatabaseNames;
 
     public static bool IsBundled(string name) => TextLibraries.IsBundled(name, StringComparer.OrdinalIgnoreCase);
 
@@ -124,6 +124,8 @@ public sealed class HandleLibrary
     {
         HandleAnswer.Count or HandleAnswer.Number => BuiltInTypes.ResultOf(AgniType.IntType, Error),
         HandleAnswer.Text => BuiltInTypes.ResultOf(AgniType.Text, Error),
+        HandleAnswer.Empty => BuiltInTypes.ResultOf(AgniType.Nothing, Error),
+        HandleAnswer.OptionalText => BuiltInTypes.ResultOf(BuiltInTypes.OptionOf(AgniType.Text), Error),
         HandleAnswer.Handle => Handle,
         _ => AgniType.Error,
     };

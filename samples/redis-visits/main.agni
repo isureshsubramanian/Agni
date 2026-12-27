@@ -1,0 +1,15 @@
+use package "Agni.Redis"
+
+async fn visits(store: redis.Redis, name: Text) -> Result<Int, redis.RedisError> {
+    await store.set("last", name, seconds: 3600)?
+    let last: Text? = await store.get("last")?
+    print("{last}")
+    return await store.add("visits", 1, seconds: 86_400)
+}
+
+async fn main() {
+    match await redis.open() {
+        Ok(store) => print("{await visits(store, "ann")}")
+        Err(problem) => print("no connection: {problem}")
+    }
+}

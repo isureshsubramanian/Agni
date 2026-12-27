@@ -50,7 +50,8 @@ internal static class Features
         {
             SyntaxKind.TypeReference when name == library.Declaration.HandleName || name == library.Declaration.ErrorName =>
                 library.Declaration.ModuleName + "." + name,
-            SyntaxKind.FieldAccessExpression when name == library.Declaration.OpenName => Describe.LibraryOpen(library),
+            SyntaxKind.FieldAccessExpression when name == library.Declaration.OpenName && library.Open is { } open =>
+                Describe.LibraryOpen(library, open),
             SyntaxKind.LibraryBlockExpression when name == library.Declaration.BlockName => Describe.LibraryBlock(library),
             _ => null,
         };

@@ -139,13 +139,22 @@ internal static class Completion
         {
             if (index.HandleModuleOf(token) is { } library)
             {
-                return
-                [
-                    new CompletionItem(library.Declaration.HandleName, TypeItem, "library handle"),
-                    new CompletionItem(library.Declaration.ErrorName, TypeItem, "library error"),
-                    new CompletionItem(library.Declaration.OpenName, FunctionItem, Describe.LibraryOpen(library)),
-                    new CompletionItem(library.Declaration.BlockName, KeywordItem, Describe.LibraryBlock(library)),
-                ];
+                var items = new List<CompletionItem>
+                {
+                    new(library.Declaration.HandleName, TypeItem, "library handle"),
+                    new(library.Declaration.ErrorName, TypeItem, "library error"),
+                };
+                if (library.Open is { } open)
+                {
+                    items.Add(new CompletionItem(library.Declaration.OpenName, FunctionItem, Describe.LibraryOpen(library, open)));
+                }
+
+                if (library.Declaration.BlockName is { } block)
+                {
+                    items.Add(new CompletionItem(block, KeywordItem, Describe.LibraryBlock(library)));
+                }
+
+                return items;
             }
 
             if (index.ModuleOf(token) is { } module && index.Resolve(token) is null)

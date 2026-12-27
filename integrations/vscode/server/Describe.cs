@@ -56,7 +56,7 @@ internal static class Describe
             : symbol is FunctionSymbol function ? Signature(function) : symbol.Name;
     }
 
-    public static string LibraryOpen(HandleLibrary library) => Signature(library.Open, library.Declaration.ModuleName + "." + library.Declaration.OpenName);
+    public static string LibraryOpen(HandleLibrary library, FunctionSymbol open) => Signature(open, library.Declaration.ModuleName + "." + library.Declaration.OpenName);
 
     public static string LibraryBlock(HandleLibrary library) =>
         "await " + library.Declaration.ModuleName + "." + library.Declaration.BlockName + " handle { ... }";

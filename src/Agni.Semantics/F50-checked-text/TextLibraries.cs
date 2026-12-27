@@ -14,9 +14,9 @@ internal static class TextLibraries
 
     private static readonly ConcurrentDictionary<string, Lazy<ITextLibrary?>> Loaded = new(StringComparer.Ordinal);
 
-    private static readonly string[] Bundled = [HandleLibrary.SqlPackage, "Agni.Sqlite", "Agni.Postgres", "Agni.SqlServer"];
+    public static IReadOnlyList<string> DatabaseNames { get; } = [HandleLibrary.SqlPackage, "Agni.Sqlite", "Agni.Postgres", "Agni.SqlServer"];
 
-    public static IReadOnlyList<string> BundledNames => Bundled;
+    private static readonly string[] Bundled = [.. DatabaseNames, "Agni.Redis"];
 
     public static IReadOnlyList<string> TrustedNames => [.. Bundled, .. TestLibraries.Keys];
 
