@@ -64,3 +64,5 @@ A version can be published only once on nuget.org. If a release fails part-way, 
 4. merge to `main`, then push the tag from there, for example `git tag extensions-0.1.6` and `git push origin extensions-0.1.6`.
 
 The workflow stops before publishing if the tag and the two versions differ, or if notes are missing. The two extensions are then published separately: if one fails, run only the failed job again. A version can be published only once.
+
+A rerun uses the original tagged commit, not a later workflow fix. If a fix is needed after one extension has already been published, publish the missing VSIX manually or prepare a new version of both extensions.
