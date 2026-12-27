@@ -17,7 +17,7 @@ fi
 
 commit="$(git rev-parse HEAD)"
 name="agni-release-${commit:0:12}"
-work="$(mktemp -d)/$name"
+work="$(cd "$(mktemp -d)" && pwd -P)/$name"
 mkdir -p "$work"
 git archive --format=tar.gz -o "$work/code.tgz" "$commit"
 run="dotnet run --no-build --project tests/Agni.Tests.csproj -c Release -- --json"
