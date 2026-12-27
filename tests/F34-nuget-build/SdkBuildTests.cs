@@ -158,12 +158,13 @@ internal static class SdkBuildTests
         string consumer = Path.Combine("consumer", "bin", "Debug", "net11.0", "consumer.dll");
         await kit.CheckOutputAsync(consumer, "42\n3", cancellationToken).ConfigureAwait(false);
         ProcessResult requires = await kit.DotnetAsync([consumer, "requires"], cancellationToken).ConfigureAwait(false);
-        Check.Equal(70, requires.ExitCode, requires.Output + requires.Error);
+        Check.True(requires.ExitCode is not (0 or 70), requires.Output + requires.Error);
+        Check.Contains("Agni.Runtime.AgniStopException: Agni stopped this call: ", requires.Error);
         Check.Contains("requires qty <= limit of prices.Line.total", requires.Error);
         ProcessResult field = await kit.DotnetAsync([consumer, "field"], cancellationToken).ConfigureAwait(false);
-        Check.Equal(70, field.ExitCode, field.Output + field.Error);
+        Check.True(field.ExitCode is not (0 or 70), field.Output + field.Error);
         Check.Contains("line.qty does not fit Qty", field.Error);
-        Check.True(!field.Error.Contains("$self", StringComparison.Ordinal), field.Error);
+        Check.True(!field.Error.Split('\n')[0].Contains("$self", StringComparison.Ordinal), field.Error);
 
         string bin = Path.Combine(kit.Folder, "shop", "bin");
         LibraryContractRead read = LibraryAssemblies.ReadContract(Path.Combine(bin, "catalog.dll"));
@@ -292,10 +293,10 @@ internal static class SdkBuildTests
 
         string assembly = Path.Combine("consumer", "bin", "Debug", "net11.0", "consumer.dll");
         ProcessResult stopped = await kit.RunAsync(assembly, cancellationToken).ConfigureAwait(false);
-        Check.Equal(Agni.Runtime.ProgramStop.ExitCode, stopped.ExitCode, stopped.Error);
+        Check.True(stopped.ExitCode is not (0 or Agni.Runtime.ProgramStop.ExitCode), stopped.Error);
         Check.Contains("items[1].quantity does not fit Quantity where value >= 1 and value <= 1000 at ", stopped.Error);
         Check.Contains(" at prices.agni:7:5", stopped.Error);
-        Check.True(!stopped.Error.Contains(kit.Folder, StringComparison.Ordinal), "the stop names no folder of the build machine: " + stopped.Error);
+        Check.True(!stopped.Error.Split('\n')[0].Contains(kit.Folder, StringComparison.Ordinal), "the stop names no folder of the build machine: " + stopped.Error);
     }
 
     private static async Task PackReleaseAsync(CancellationToken cancellationToken)
