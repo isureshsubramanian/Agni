@@ -40,6 +40,14 @@ If Agni cannot find .NET, set the path of `dotnet.exe` in **Tools > Options > Ag
 
 Verdicts are shown for saved files; they hide while a file has unsaved changes.
 
+## Database code
+
+Import `Agni.Sql` for `sql.Database`, `sql.DbError` and blocks such as
+`await sql.transaction db { ... }?`. Import the package for your database to
+get completion for `sqlite.open()`, `postgres.open()` or `sqlserver.open()`
+and hover to see its signature. Checked text such as
+`sql"select id from item where id = $1"` has SQL colouring.
+
 ## What's new
 
 ### 0.1.9

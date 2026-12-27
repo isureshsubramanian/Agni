@@ -1,6 +1,7 @@
 # Database shop
 
-The shop uses Agni's own `Agni.Database` library. It finds the seeded tea items,
+The shop uses `Agni.Sql` for checked SQL and transactions, and `Agni.Sqlite`
+to open the connection with `await sqlite.open()`. It finds the seeded tea items,
 adds order 101 and its lines in one SQLite transaction, and prints the quantity
 and price in cents for each line.
 

@@ -275,14 +275,17 @@ generic types such as `Queue<T>` can be used too. See the network example in
 
 ## Using a database
 
-Use Agni's own `Agni.Database` library to read and change data in SQLite, PostgreSQL and SQL Server.
+`Agni.Sql` provides the shared database types, checked SQL and transactions.
+To open a connection, also import `Agni.Sqlite`, `Agni.Postgres` or `Agni.SqlServer` for your database.
+To switch databases, change that `use package` line, the `open()` call and the `kind` in
+`agni.toml`, then adapt and check any SQL commands that differ.
 
 ```agni
-use package "Agni.Database"
+use package "Agni.Sql"
 
 record Item { id: Int, name: Text, price: Int }
 
-async fn find_items(db: database.Database, word: Text) -> Result<List<Item>, database.DbError> {
+async fn find_items(db: sql.Database, word: Text) -> Result<List<Item>, sql.DbError> {
     return await db.read(sql"select id, name, price from item where name = $1", word, most: 100)
 }
 ```
@@ -293,7 +296,7 @@ async fn find_items(db: database.Database, word: Text) -> Result<List<Item>, dat
   the real database: its tables, its columns and their types.
 - **A person approves the commands.** A new or changed command stops the build until then.
 - **Mistakes stay small.** `most:` limits the number of rows, `update` and `delete` need a
-  `where`, and `await database.transaction db { ... }?` saves everything or nothing.
+  `where`, and `await sql.transaction db { ... }?` saves everything or nothing.
 - **Agni never changes the structure of your database.**
 
 The setup and all the calls are in the [database guide](skills/agni/DATABASE.md), and

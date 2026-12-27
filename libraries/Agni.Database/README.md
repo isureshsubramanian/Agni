@@ -1,12 +1,13 @@
-# Agni.Database
+# SQL libraries
 
 Database support for [Agni](https://github.com/isureshsubramanian/Agni) on .NET.
 
-In Agni source, write `use package "Agni.Database"`. Agni supplies the compiler checks and
-copies the database runtime when the program uses it. Packed Agni libraries that use the
-database bring this package into .NET applications automatically.
+In Agni source, write `use package "Agni.Sql"` for checked SQL and the
+shared database types. A file that opens a connection also imports
+`Agni.Sqlite`, `Agni.Postgres` or `Agni.SqlServer`. Agni supplies these
+libraries at its own version and copies the ones the program uses.
 
-This package uses the same version of Agni.Runtime. Use folder-based publishing for programs
-that use the database.
+Use folder-based publishing for programs that use the database.
+See the [database guide](../../skills/agni/DATABASE.md) for setup and examples.
 
 Licensed under [Apache 2.0](https://github.com/isureshsubramanian/Agni/blob/main/LICENSE).

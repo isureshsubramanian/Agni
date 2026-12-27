@@ -35,6 +35,9 @@
           "include": "#library-block"
         },
         {
+          "include": "#sql-library"
+        },
+        {
           "include": "#json"
         },
         {
@@ -297,6 +300,26 @@
           "name": "keyword.control.agni"
         }
       }
+    },
+    "sql-library": {
+      "patterns": [
+        {
+          "match": "(?<!\\.)\\b(sql)(\\.)(Database|DbError)\\b",
+          "captures": {
+            "1": { "name": "entity.name.namespace.agni" },
+            "2": { "name": "punctuation.accessor.agni" },
+            "3": { "name": "entity.name.type.agni" }
+          }
+        },
+        {
+          "match": "(?<!\\.)\\b(sqlite|postgres|sqlserver)(\\.)(open)(?=\\s*\\()",
+          "captures": {
+            "1": { "name": "entity.name.namespace.agni" },
+            "2": { "name": "punctuation.accessor.agni" },
+            "3": { "name": "entity.name.function.call.agni" }
+          }
+        }
+      ]
     },
     "json": {
       "match": "\\bjson(?=\\s+\")|\\bas\\s+text\\b",

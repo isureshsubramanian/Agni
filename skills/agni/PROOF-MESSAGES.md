@@ -221,6 +221,9 @@ index or slice stays inside the list.
 | `a range rule calls functions that call each other in a cycle or too deeply, so the prover does not look inside them` | simplify the rule's helpers |
 | `nothing in this file calls the function, so no call was checked against it` (`no caller yet`) | nothing |
 
+For database goals reported by `agni explain`, see the
+[Agni.Sql call examples](DATABASE.md#open-the-database-and-call-it).
+
 ### The promise's own checks
 
 | Reason | What to do |
