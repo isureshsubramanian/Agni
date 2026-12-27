@@ -117,15 +117,17 @@ A folder passed where a source file is expected is a usage error. For example,
 | `AGNI2406` | `Result` without two types, or with a `Nothing` failure | `Result<Int, Text>` |
 | `AGNI2407` | a type absent twice, `Int??` | one `?`, or a choice saying why it is missing |
 | `AGNI2005` | `.unwrap()` cannot show the error of a `Result` when it stops. Keepers, opaque .NET objects, functions and sequences have no text form, even inside another value or when supplied for a type parameter. | use `match` to handle the error |
-| `AGNI2600` | `mut` missing at a call that changes a value | write `mut` in front of the value, or of the `mut fn` call |
-| `AGNI2601` | `owned` missing at a call that takes a value over | write `owned` in front of the value |
-| `AGNI2602` | `mut` or `owned` where the function does not ask for it | remove it, or write the one it asks for |
+| `AGNI2600` | `mut` missing at a call that changes a value | mark a writable argument with `mut`, or put a `mut fn` call on its own line with `mut` in front |
+| `AGNI2601` | `owned` missing at a call that takes a value over | write `owned` in front of the argument. For a field, a `mut` parameter, or a value you still need, copy it into a fresh `var` and pass that variable with `owned` |
+| `AGNI2602` | `mut` or `owned` where the function does not ask for it | remove an extra marker or use the required one. The same writable-place and handover rules apply |
 | `AGNI2603` | `mut` in front of a value worked out on the spot | store it in a `var` first |
-| `AGNI2604` | a value used after it was handed over with `owned` | use it before, or pass it without `owned` |
-| `AGNI2605` | one call changes the same value twice, or changes it inside another change | pass it once; separate lines |
-| `AGNI2606` | a value changed after `frozen` | change it before `frozen` |
-| `AGNI2607` | `mut fn` outside a record | mark the parameter `mut` instead |
+| `AGNI2604` | a value used after it was handed over with `owned` | use it before the handover, or pass a fresh copy with `owned` |
+| `AGNI2605` | one call changes the same value twice, or changes it inside another change | give the call distinct places or change its signature to take the value once. Separate nested changes |
+| `AGNI2606` | a value changed after `frozen` | change it before `frozen`, or change a copy in a new `var` |
+| `AGNI2607` | `mut fn` outside a record | remove the declaration marker. Mark any parameter that needs to change with `mut` in its declaration and at each call |
 | `AGNI2608` | `frozen` with no effect | remove `frozen` |
+| `AGNI1108` | handing over a field or a `mut` parameter directly | copy it into a fresh `var` and pass that variable with `owned` |
+| `AGNI1108` | a `mut fn` with a return value | split the change and the read into two functions |
 | `AGNI2700` | a call of an `async fn` without `await` | write `await` in front of the call |
 | `AGNI2701` | `await` in a function that is not `async` | write `async fn` |
 | `AGNI2702` | `await` in front of something that does not wait | remove `await` |
@@ -194,6 +196,11 @@ A folder passed where a source file is expected is a usage error. For example,
 | `AGNI3531` | changing the sequence variable during its loop | change it after the loop or loop over a separate binding |
 | `AGNI3532` | `Seq` has missing or invalid type arguments | give exactly one item type with values, as in `Seq<Int>` |
 | `AGNI3533` | a sequence method other than `.to_list()`, or arguments passed to `.to_list()` | use `.to_list()` with no arguments for a finite sequence, or read items with `for` |
+
+For example, inside a visit, write `var handover = box.seen` before the call and pass
+`owned handover` while still inside the visit. For an expression-only `parallel` item,
+create the copy before the block and hand it over to one item. Keep field and
+parameter copies close to the call so they read the intended value.
 
 ## When a program stops
 

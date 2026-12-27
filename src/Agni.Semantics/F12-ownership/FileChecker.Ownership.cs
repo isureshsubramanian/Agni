@@ -21,7 +21,7 @@ internal sealed partial class FileChecker
         Report(
             DiagnosticCodes.MutFunctionOutsideRecord,
             mutKeyword.Span,
-            "'mut fn' is a record's own function that changes the record's fields, and this function is not inside a record. To change a value the function is given, mark that parameter instead: 'fn add_line(mut order: Order, line: Line)'.",
+            "'mut fn' is a record's own function that changes the record's fields, and this function is not inside a record. Remove 'mut' from the declaration. To change a value the function is given, mark that parameter 'mut' in the declaration and at each call.",
             fixes: [new SuggestedFix("Remove 'mut'", [new TextEdit(Location(removal), string.Empty)], isMachineSafe: true)]);
     }
 
@@ -32,7 +32,10 @@ internal sealed partial class FileChecker
             return;
         }
 
-        ReportNotYetSupported(returnTypeNode.Span, "A 'mut fn' that also gives back a value is");
+        Report(
+            DiagnosticCodes.NotYetSupported,
+            returnTypeNode.Span,
+            "A 'mut fn' that also gives back a value is not yet supported. Split it into a 'mut fn' that makes the change and a separate 'fn' that reads the value. Call them in that order.");
     }
 
     private void ReportFrozenWithoutEffect(SyntaxToken frozen, SyntaxNode operand, AgniType type)
@@ -122,15 +125,24 @@ internal sealed partial class FileChecker
 
         string name = inner.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(inner, out Symbol? function) ? function.Name : TextOf(inner);
         string message = isMethodCall
-            ? $"'{name}' does not change the value before the dot, so the call is written without 'mut'. 'mut' in front of a line is only for a record's 'mut fn'."
-            : $"'mut' in front of a line marks a call that changes the value before the dot, as in 'mut order.add_line(line)'. To change an argument, write 'mut' in front of that argument, as in 'add_line(mut order, line)'.";
+            ? $"'{name}' does not change the value before the dot. 'mut' in front of a line is only for a record's 'mut fn'."
+            : "'mut' in front of a line is only for calling a record's 'mut fn'. If a parameter is 'mut', mark the argument instead, as in 'add_line(mut order, line)'.";
         bool hasMarkedParameters = inner.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(inner, out Symbol? callee)
             && callee is FunctionSymbol { Parameters: var parameters } && parameters.Any(p => p.Marker != ParameterMarker.None);
+        if (type.Kind != TypeKind.Nothing)
+        {
+            Report(
+                DiagnosticCodes.MarkerDoesNotMatch,
+                mutKeyword.Span,
+                message + " Replace the leading 'mut' with 'let _ =' to discard the result, or bind it to a name to use it.");
+            return;
+        }
+
         Report(
             DiagnosticCodes.MarkerDoesNotMatch,
             mutKeyword.Span,
-            message,
-            fixes: [new SuggestedFix("Remove 'mut'", [new TextEdit(Location(RemovalOf(mutKeyword)), string.Empty)], isMachineSafe: !hasMarkedParameters && type.Kind == TypeKind.Nothing)]);
+            message + " Remove the leading 'mut'.",
+            fixes: [new SuggestedFix("Remove 'mut'", [new TextEdit(Location(RemovalOf(mutKeyword)), string.Empty)], isMachineSafe: !hasMarkedParameters)]);
     }
 
     private bool InMutFunction => _body?.Owner is not null && TreeReader.Has(_body.Declaration, TokenKind.MutKeyword);
@@ -162,7 +174,7 @@ internal sealed partial class FileChecker
             DiagnosticCodes.MutMissingAtCall,
             call.Span,
             fixes is null
-                ? $"'{name}' is a 'mut fn': it changes the record. A call that changes a value is written on a line of its own with 'mut' in front: 'mut {TextOf(call)}'."
+                ? $"'{name}' is a 'mut fn': it changes the record. Put the call on a line of its own: 'mut {TextOf(call)}'. Use a separate expression wherever a value is needed."
                 : $"'{name}' is a 'mut fn': it changes the record, so the call says so: 'mut {TextOf(call)}'.",
             [Related(function, "the 'mut fn' is declared here")],
             fixes);
@@ -189,14 +201,15 @@ internal sealed partial class FileChecker
     {
         string receiverText = TextOf(receiver);
         SuggestedFix[]? fixes = null;
-        if (ReferenceEquals(call, _statementCall))
+        bool changeable = IsChangeablePlace(receiver);
+        if (ReferenceEquals(call, _statementCall) && changeable)
         {
             fixes =
             [
                 new SuggestedFix(
                     "Write 'mut' in front of the call",
                     [new TextEdit(Location(new TextSpan(call.Span.Start, 0)), "mut ")],
-                    isMachineSafe: IsChangeablePlace(receiver)),
+                    isMachineSafe: true),
             ];
         }
 
@@ -204,9 +217,11 @@ internal sealed partial class FileChecker
         Report(
             DiagnosticCodes.MutMissingAtCall,
             call.Span,
-            fixes is null
-                ? $"{what}. A call that changes a value is written on a line of its own with 'mut' in front: 'mut {TextOf(call)}'."
-                : $"{what}, so the call says so: 'mut {TextOf(call)}'.",
+            !changeable
+                ? $"{what}. {MutPlaceAdvice("Call the method on that variable on a line of its own with 'mut' in front.")}"
+                : fixes is null
+                    ? $"{what}. Put the call on a line of its own: 'mut {TextOf(call)}'. Use a separate expression wherever a value is needed."
+                    : $"{what}, so the call says so: 'mut {TextOf(call)}'.",
             function.IsBuiltIn ? null : [Related(function, "the 'mut fn' is declared here")],
             fixes);
     }
@@ -238,42 +253,87 @@ internal sealed partial class FileChecker
         }
 
         IReadOnlyList<RelatedLocation>? declared = parameter.Declaration is null ? null : [Related(parameter, "the parameter is declared here")];
-        string word = parameter.Marker == ParameterMarker.Mut ? "mut" : "owned";
+        if (parameter.Marker != ParameterMarker.None)
+        {
+            ReportRequiredArgumentMarker(value, parameter, function, marker, declared);
+            return;
+        }
+
         if (marker is null)
         {
-            bool safe = parameter.Marker == ParameterMarker.Mut ? IsChangeablePlace(value) : IsHandOverable(value);
-            string message = parameter.Marker == ParameterMarker.Mut
-                ? $"'{function.Name}' changes its parameter '{parameter.Name}' in place, so the call says so: write 'mut {TextOf(value)}'."
-                : $"'{function.Name}' takes over its parameter '{parameter.Name}', so the call says so: write 'owned {TextOf(value)}'. After the call it can no longer be used here.";
-            Report(
-                parameter.Marker == ParameterMarker.Mut ? DiagnosticCodes.MutMissingAtCall : DiagnosticCodes.OwnedMissingAtCall,
-                value.Span,
-                message,
-                declared,
-                [new SuggestedFix($"Write '{word}' in front of '{TextOf(value)}'", [new TextEdit(Location(new TextSpan(value.Span.Start, 0)), word + " ")], isMachineSafe: safe)]);
             return;
         }
 
-        if (parameter.Marker == ParameterMarker.None)
-        {
-            string what = function.IsBuiltIn || function.Foreign is not null ? $"'{function.Name}'" : $"Parameter '{parameter.Name}' of '{function.Name}'";
-            Report(
-                DiagnosticCodes.MarkerDoesNotMatch,
-                marker.Span,
-                function.IsBuiltIn || function.Foreign is not null
-                    ? $"{what} neither changes nor takes over its arguments, so the call has no '{TextOf(marker)}'."
-                    : $"{what} is neither 'mut' nor 'owned', so the call has no '{TextOf(marker)}'.",
-                declared,
-                [new SuggestedFix($"Remove '{TextOf(marker)}'", [new TextEdit(Location(RemovalOf(marker)), string.Empty)], isMachineSafe: true)]);
-            return;
-        }
-
+        string what = function.IsBuiltIn || function.Foreign is not null ? $"'{function.Name}'" : $"Parameter '{parameter.Name}' of '{function.Name}'";
         Report(
             DiagnosticCodes.MarkerDoesNotMatch,
             marker.Span,
-            $"Parameter '{parameter.Name}' of '{function.Name}' is '{word}', so the call writes '{word}', not '{TextOf(marker)}'.",
+            function.IsBuiltIn || function.Foreign is not null
+                ? $"{what} neither changes nor takes over its arguments, so the call has no '{TextOf(marker)}'."
+                : $"{what} is neither 'mut' nor 'owned', so the call has no '{TextOf(marker)}'.",
             declared,
-            [new SuggestedFix($"Write '{word}'", [new TextEdit(Location(marker.Span), word)], isMachineSafe: parameter.Marker == ParameterMarker.Mut ? IsChangeablePlace(value) : IsHandOverable(value))]);
+            [new SuggestedFix($"Remove '{TextOf(marker)}'", [new TextEdit(Location(RemovalOf(marker)), string.Empty)], isMachineSafe: true)]);
+    }
+
+    private void ReportRequiredArgumentMarker(
+        SyntaxNode value, ParameterSymbol parameter, FunctionSymbol function, SyntaxToken? marker,
+        IReadOnlyList<RelatedLocation>? declared)
+    {
+        bool mut = parameter.Marker == ParameterMarker.Mut;
+        string word = mut ? "mut" : "owned";
+        DiagnosticCodeInfo code = marker is not null ? DiagnosticCodes.MarkerDoesNotMatch
+            : mut ? DiagnosticCodes.MutMissingAtCall : DiagnosticCodes.OwnedMissingAtCall;
+        TextSpan span = marker?.Span ?? value.Span;
+        string prefix = mut
+            ? $"'{function.Name}' changes its parameter '{parameter.Name}' in place"
+            : $"'{function.Name}' takes over its parameter '{parameter.Name}'";
+        if (mut && !IsChangeablePlace(value))
+        {
+            Report(code, span, $"{prefix}. {MutPlaceAdvice("Pass that variable with 'mut'.")}", declared);
+            return;
+        }
+
+        if (!mut && UnsupportedHandOver(value) is { } source)
+        {
+            Report(code, span, $"{prefix}. To pass {source}, {OwnedCopyAdvice(value)}", declared);
+            return;
+        }
+
+        string message = marker is null
+            ? $"{prefix}, so the call says so: write '{word} {TextOf(value)}'."
+            : $"Parameter '{parameter.Name}' of '{function.Name}' is '{word}', so the call writes '{word}', not '{TextOf(marker)}'.";
+        if (!mut && TreeReader.Unwrap(value).Kind == SyntaxKind.NameExpression)
+        {
+            message += " Handing over the name ends its use here. If you still need the original, " + OwnedCopyAdvice(value);
+        }
+        else if (!mut && InParallelTask)
+        {
+            message += " If the task cannot read that value directly, " + OwnedCopyAdvice(value);
+        }
+
+        TextSpan edit = marker?.Span ?? new TextSpan(value.Span.Start, 0);
+        string title = marker is null ? $"Write '{word}' in front of '{TextOf(value)}'" : $"Write '{word}'";
+        Report(code, span, message, declared,
+            [new SuggestedFix(title, [new TextEdit(Location(edit), marker is null ? word + " " : word)], isMachineSafe: true)]);
+    }
+
+    private static string MutPlaceAdvice(string next) =>
+        $"Use a writable place, or store the value in a fresh 'var' first. {next}";
+
+    private string OwnedCopyAdvice(SyntaxNode value)
+    {
+        string name = "handover";
+        for (int suffix = 2; _scope.Lookup(name) is not null; suffix++)
+        {
+            name = "handover_" + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        string where = _visitFrames.Exists(frame => frame.InlineDepth == _inlineFunctions.Count)
+            ? "inside the visit before the call"
+            : InParallelTask
+                ? "before the call in the item's block, or before 'parallel' if the item is just an expression"
+                : "before the call";
+        return $"copy it {where} with 'var {name} = {TextOf(value)}', then pass 'owned {name}'.";
     }
 
     private void RejectFieldMarker(ArgumentSyntax argument)
@@ -315,12 +375,22 @@ internal sealed partial class FileChecker
     private bool IsChangeablePlace(SyntaxNode value) =>
         GoesThroughKeeper(value) || (PlaceSymbol(value) is { } symbol && IsChangeable(symbol));
 
-    private bool IsHandOverable(SyntaxNode value)
+    private string? UnsupportedHandOver(SyntaxNode value)
     {
         SyntaxNode node = TreeReader.Unwrap(value);
-        return node.Kind != SyntaxKind.FieldAccessExpression
-            && !(node.Kind == SyntaxKind.NameExpression && _symbols.TryGetValue(node, out Symbol? symbol)
-                && (symbol.Kind == SymbolKind.Field || symbol is ParameterSymbol { Marker: ParameterMarker.Mut }));
+        if (node.Kind == SyntaxKind.FieldAccessExpression && PlaceRoot(node) is not null)
+        {
+            return "a field";
+        }
+
+        return node.Kind == SyntaxKind.NameExpression && _symbols.TryGetValue(node, out Symbol? symbol)
+            ? symbol switch
+            {
+                FieldSymbol => "a field",
+                ParameterSymbol { Marker: ParameterMarker.Mut } => "a 'mut' parameter",
+                _ => null,
+            }
+            : null;
     }
 
     private void CheckChangeablePlace(SyntaxNode value, string why)
@@ -353,23 +423,12 @@ internal sealed partial class FileChecker
 
     private void CheckOwnedArgument(SyntaxNode value)
     {
-        SyntaxNode node = TreeReader.Unwrap(value);
-        if (node.Kind == SyntaxKind.FieldAccessExpression && PlaceRoot(node) is not null)
+        if (UnsupportedHandOver(value) is { } source)
         {
-            ReportNotYetSupported(value.Span, "Handing over a field with 'owned' is");
-            return;
-        }
-
-        if (node.Kind == SyntaxKind.NameExpression && _symbols.TryGetValue(node, out Symbol? symbol))
-        {
-            if (symbol.Kind == SymbolKind.Field)
-            {
-                ReportNotYetSupported(value.Span, "Handing over a field with 'owned' is");
-            }
-            else if (symbol is ParameterSymbol { Marker: ParameterMarker.Mut })
-            {
-                ReportNotYetSupported(value.Span, "Handing over a 'mut' parameter with 'owned' is");
-            }
+            Report(
+                DiagnosticCodes.NotYetSupported,
+                value.Span,
+                $"Handing over {source} with 'owned' is not yet supported. Instead, {OwnedCopyAdvice(value)}");
         }
     }
 
