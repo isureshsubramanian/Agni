@@ -91,7 +91,14 @@ internal static class InternalError
             }
 
             text.Append("\n\n").Append(exception.ToString().ReplaceLineEndings("\n")).Append('\n');
-            File.WriteAllText(path, text.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+            if (!OperatingSystem.IsWindows())
+            {
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            }
+
+            using var writer = new StreamWriter(path, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), options);
+            writer.Write(text.ToString());
             return (path, null);
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or System.Security.SecurityException)

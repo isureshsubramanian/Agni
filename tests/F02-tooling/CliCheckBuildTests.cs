@@ -407,12 +407,12 @@ internal static class CliCheckBuildTests
                 using CliKit kit = CliKit.Open("confirmation-write-failure");
                 const string source = "fn half_up(n: Int) -> Int\n    requires n >= 0 and n <= 1000\n    ensures result * 2 >= n\n{\n    return n / 2\n}\n\nfn main() { print(\"{half_up(7)}\") }\n";
                 string path = await kit.WriteAsync("half.agni", source, cancellationToken).ConfigureAwait(false);
-                await kit.WriteAsync("agni-test", "blocks creation of the confirmation folder", cancellationToken).ConfigureAwait(false);
+                string blocked = await kit.WriteAsync("blocked", "blocks creation of the confirmation folder", cancellationToken).ConfigureAwait(false);
                 var environment = new Dictionary<string, string?>(CliKit.NoModelEnvironment, StringComparer.Ordinal)
                 {
-                    ["TMPDIR"] = kit.Folder,
-                    ["TMP"] = kit.Folder,
-                    ["TEMP"] = kit.Folder,
+                    ["TMPDIR"] = blocked,
+                    ["TMP"] = blocked,
+                    ["TEMP"] = blocked,
                 };
                 (string[] Arguments, string Verdict)[] commands =
                 [
@@ -494,20 +494,30 @@ internal static class CliCheckBuildTests
                     Check.Contains("test \"" + command.TestName + "\"", await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false));
                 }
             }),
-            ("run cleans up its private output lock", static async cancellationToken =>
+            ("run and test use a private folder that nobody can prepare, and clean it up", static async cancellationToken =>
             {
-                using CliKit kit = CliKit.Open("run-lock-cleanup");
-                await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
+                using CliKit kit = CliKit.Open("private-folders");
+                await kit.WriteAsync("main.agni", "fn main() {\n    print(\"hello\")\n}\n\ntest \"one\" {\n    assert 1 == 1\n}\n", cancellationToken).ConfigureAwait(false);
+                string temp = Directory.CreateDirectory(Path.Combine(kit.Folder, "temp")).FullName;
+                string[] prepared = [Path.Combine(temp, "agni-run"), Path.Combine(temp, "agni-test")];
+                foreach (string file in prepared)
+                {
+                    await File.WriteAllTextAsync(file, "made by another person", cancellationToken).ConfigureAwait(false);
+                }
+
                 var environment = new Dictionary<string, string?>(CliKit.NoModelEnvironment, StringComparer.Ordinal)
                 {
-                    ["TMPDIR"] = kit.Folder,
-                    ["TMP"] = kit.Folder,
-                    ["TEMP"] = kit.Folder,
+                    ["TMPDIR"] = temp,
+                    ["TMP"] = temp,
+                    ["TEMP"] = temp,
                 };
-                ProcessResult ran = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [Agni.Program, "run", "cli-hello.agni"],
-                    kit.Folder, environment, cancellationToken).ConfigureAwait(false);
-                Check.Equal(0, ran.ExitCode, ran.Error);
-                Check.SameItems([], Directory.EnumerateFileSystemEntries(Path.Combine(kit.Folder, "agni-run")), "all private run files are removed");
+                foreach (string command in new[] { "run", "test" })
+                {
+                    ProcessResult ran = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [Agni.Program, command, "main.agni"],
+                        kit.Folder, environment, cancellationToken).ConfigureAwait(false);
+                    Check.Equal(0, ran.ExitCode, command + ": " + ran.Error);
+                    Check.SameItems(prepared, Directory.EnumerateFileSystemEntries(temp, "agni-*"), "all private files are removed");
+                }
             }),
             ("two builds of one folder at once both succeed and leave a working program", static async cancellationToken =>
             {

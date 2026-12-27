@@ -166,10 +166,10 @@ internal static class ProjectCheckCommand
         string tool = typeof(ProjectCheckCommand).Assembly.Location;
         JsonNode settings = JsonNode.Parse(await File.ReadAllTextAsync(Path.ChangeExtension(tool, ".runtimeconfig.json"), stop).ConfigureAwait(false))!;
         settings["runtimeOptions"]!["configProperties"]![CultureSwitch] = false;
-        DirectoryInfo folder = Directory.CreateTempSubdirectory($"agni-{section}-");
+        string folder = FilePaths.PrivateFolder($"agni-{section}-");
         try
         {
-            string path = Path.Combine(folder.FullName, "agni.runtimeconfig.json");
+            string path = Path.Combine(folder, "agni.runtimeconfig.json");
             await File.WriteAllTextAsync(path, settings.ToJsonString(), stop).ConfigureAwait(false);
             return await ProgramRunner.RunAsync(DotnetHost.Executable(DotnetHost.Root()), "exec",
                 ["--runtimeconfig", path, tool, .. Environment.GetCommandLineArgs().Skip(1)],
@@ -177,7 +177,7 @@ internal static class ProjectCheckCommand
         }
         finally
         {
-            folder.Delete(recursive: true);
+            Directory.Delete(folder, recursive: true);
         }
     }
 

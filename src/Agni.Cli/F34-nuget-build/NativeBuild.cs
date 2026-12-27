@@ -30,7 +30,7 @@ internal static class NativeBuild
             RemoveOldEmpty(Path.GetTempPath(), DateTime.UtcNow.AddHours(-1));
         }
 
-        string folder = Directory.CreateTempSubdirectory(FolderStart).FullName;
+        string folder = FilePaths.PrivateFolder(FolderStart);
         using var ending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         void End(PosixSignalContext context)
         {

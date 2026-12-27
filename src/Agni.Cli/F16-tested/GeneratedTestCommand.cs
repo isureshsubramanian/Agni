@@ -300,9 +300,10 @@ internal static class GeneratedTestCommand
     internal static async Task<(string? Mismatch, string? Unavailable)> RepeatsAsync(
         string path, string text, string name, string expected, CancellationToken cancellationToken, string? ownerModule = null)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "agni-test", Guid.NewGuid().ToString("N"));
+        string? folder = null;
         try
         {
+            folder = FilePaths.PrivateFolder("agni-test-");
             CheckedProgram checkedProgram = await ProgramCommands.LoadAsync(path, text, cancellationToken).ConfigureAwait(false);
             string[] uses = MissingTestUses(checkedProgram);
             if (uses.Length > 0)
@@ -373,7 +374,10 @@ internal static class GeneratedTestCommand
         }
         finally
         {
-            SingleFileCommands.TryDelete(folder);
+            if (folder is not null)
+            {
+                SingleFileCommands.TryDelete(folder);
+            }
         }
     }
 

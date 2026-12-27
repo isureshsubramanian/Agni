@@ -602,7 +602,7 @@ internal static class SingleFileCommands
             return strict;
         }
 
-        string folder = Path.Combine(Path.GetTempPath(), "agni-run", Guid.NewGuid().ToString("N"));
+        string folder = FilePaths.PrivateFolder("agni-run-");
         try
         {
             CompileResult result = await CompileAsync(source, modules, folder, allowLibrary: false, null, null, cancellationToken,

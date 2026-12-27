@@ -358,7 +358,7 @@ public static class AssistTasks
     private static async Task<AssistTaskRun> RunOneAsync(
         AssistTaskSpec task, int run, string skill, IModelConnection connection, AssistOptions options, CancellationToken cancellationToken)
     {
-        string root = Path.Combine(Path.GetTempPath(), "agni-assist-tasks", Guid.NewGuid().ToString("N"));
+        string root = FilePaths.PrivateFolder("agni-assist-tasks-");
         string copy = Path.Combine(root, task.Name);
         try
         {

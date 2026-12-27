@@ -52,7 +52,7 @@ internal static class TestCommand
         }
 
         string? filter = input.Operands.Count > 1 ? input.Operands[1] : null;
-        string folder = Path.Combine(Path.GetTempPath(), "agni-test", Guid.NewGuid().ToString("N"));
+        string folder = FilePaths.PrivateFolder("agni-test-");
         try
         {
             TestBuild build = await AgniTestCompiler
