@@ -1,4 +1,4 @@
-namespace Agni.Database.Checks;
+namespace Agni.Sql.Checks;
 
 public sealed record DescribedColumn(string Name, string Type, bool MayBeEmpty);
 
@@ -11,21 +11,9 @@ public sealed partial record DatabaseDescription(DatabaseEngine Engine, bool Has
 {
     public const string FileName = "agni.database.json";
 
-    public static string KindName(DatabaseEngine engine) => engine switch
-    {
-        DatabaseEngine.Sqlite => "sqlite",
-        DatabaseEngine.Postgres => "postgresql",
-        DatabaseEngine.SqlServer => "sqlserver",
-        _ => throw new ArgumentOutOfRangeException(nameof(engine)),
-    };
+    public static string KindName(DatabaseEngine engine) => SqlRules.For(engine).Kind;
 
-    public static DatabaseEngine? EngineNamed(string? kind) => kind switch
-    {
-        "sqlite" => DatabaseEngine.Sqlite,
-        "postgresql" => DatabaseEngine.Postgres,
-        "sqlserver" => DatabaseEngine.SqlServer,
-        _ => null,
-    };
+    public static DatabaseEngine? EngineNamed(string? kind) => SqlRules.Find(kind)?.Engine;
 
     public DescribedCommand? Find(string written, SqlUse use) =>
         Commands.FirstOrDefault(c => c.Use == use && string.Equals(c.Written, written, StringComparison.Ordinal));

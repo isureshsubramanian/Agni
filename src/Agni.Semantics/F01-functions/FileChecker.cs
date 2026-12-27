@@ -122,6 +122,7 @@ internal sealed partial class FileChecker
         {
             ParallelInterfaces.Check([result], _cancellationToken);
             KeeperInterfaces.Check([result], _cancellationToken);
+            OpeningConflicts.Check([result]);
         }
 
         return result;

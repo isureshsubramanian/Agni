@@ -1,4 +1,4 @@
-using Agni.Database.Checks;
+using Agni.Sql.Checks;
 using Agni.TestRunner;
 
 namespace Agni.Tests.Database;

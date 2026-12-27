@@ -260,9 +260,10 @@ public static class AgniCompiler
         }
 
         string assemblyName = options.AssemblyName ?? programName;
-        if (string.Equals(options.Library?.AssemblyName ?? assemblyName, HandleLibrary.DatabasePackage, StringComparison.OrdinalIgnoreCase))
+        string outputAssembly = options.Library?.AssemblyName ?? assemblyName;
+        if (HandleLibrary.IsBundled(outputAssembly) || string.Equals(outputAssembly, HandleLibrary.DatabasePackage, StringComparison.OrdinalIgnoreCase))
         {
-            return Refused(diagnostics, ["Agni.Database is reserved for the bundled library. Choose a different assembly name."]);
+            return Refused(diagnostics, [$"{outputAssembly} is reserved for the bundled library. Choose a different assembly name."]);
         }
 
         if (CodeGenerator.LibraryNameClash(assemblyName, references) is { } clash)
@@ -293,7 +294,7 @@ public static class AgniCompiler
         bool usesDatabase = databaseFiles.Length > 0;
         if (usesDatabase)
         {
-            writer.Value.DatabaseDependency = new LibraryIdentity("Agni.Sql",
+            writer.Value.DatabaseDependency = new LibraryIdentity(HandleLibrary.SqlPackage,
                 typeof(Agni.Runtime.LibraryHandle).Assembly.GetName().Version!, string.Empty, []);
         }
 
@@ -399,7 +400,7 @@ public static class AgniCompiler
         string[] recorded = await File.ReadAllLinesAsync(path, cancellationToken).ConfigureAwait(false);
         return recorded.Length == 0
             ? ["Agni.Database.dll"]
-            : recorded.Where(static name => name is "Agni.Sql.dll" or "Agni.Sqlite.dll" or "Agni.Postgres.dll" or "Agni.SqlServer.dll").Distinct(StringComparer.Ordinal);
+            : recorded.Where(static name => HandleLibrary.DatabaseLibraries.Contains(Path.GetFileNameWithoutExtension(name), StringComparer.Ordinal)).Distinct(StringComparer.Ordinal);
     }
 
     internal static async Task CopyHandleLibrariesAsync(CoreProgram program, PackageLibrarySet libraries, string folder, CancellationToken cancellationToken)
@@ -415,14 +416,22 @@ public static class AgniCompiler
         }
     }
 
-    private static IReadOnlyList<string> DatabaseLibraries(CoreProgram program, PackageLibrarySet libraries)
+    private static string[] DatabaseLibraries(CoreProgram program, PackageLibrarySet libraries)
     {
-        if (!program.HandleLibraries.Contains(HandleLibrary.DatabasePackage, StringComparer.Ordinal) && !libraries.UsesDatabase)
+        HashSet<string> used = new(program.HandleLibraries.Where(static name => HandleLibrary.DatabaseLibraries.Contains(name, StringComparer.Ordinal)), StringComparer.Ordinal);
+        bool legacy = program.HandleLibraries.Contains(HandleLibrary.DatabasePackage, StringComparer.Ordinal);
+        if (used.Count == 0 && !legacy && !libraries.UsesDatabase)
         {
             return [];
         }
 
-        return program.Database?.Values.GetValueOrDefault("kind") is { } kind ? ["Agni.Sql", DatabaseProvider(kind)] : ["Agni.Sql"];
+        used.Add(HandleLibrary.SqlPackage);
+        if ((legacy || libraries.UsesDatabase) && program.Database?.Values.GetValueOrDefault("kind") is { } kind)
+        {
+            used.Add(DatabaseProvider(kind));
+        }
+
+        return [.. used.Order(StringComparer.Ordinal)];
     }
 
     internal static string DatabaseProvider(string kind) => kind switch

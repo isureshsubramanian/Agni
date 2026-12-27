@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Runtime.Loader;
 using Agni.Core;
-using Agni.Database.Checks;
+using Agni.Sql.Checks;
 using Agni.Diagnostics;
 using Agni.Emit;
 using Agni.Sql;
@@ -45,7 +45,7 @@ internal sealed class DatabaseCallKit : IDisposable
     public static LibrarySettings Settings { get; } = SettingsFor(DatabaseEngine.Postgres);
 
     public static LibrarySettings SettingsFor(DatabaseEngine engine, bool changes = true) =>
-        new("Agni.Database", new Dictionary<string, string> { ["kind"] = DatabaseDescription.KindName(engine), ["changes"] = changes ? "true" : "false" }, null) { IsDescribing = true };
+        new(HandleLibrary.SqlPackage, new Dictionary<string, string> { ["kind"] = DatabaseDescription.KindName(engine), ["changes"] = changes ? "true" : "false" }, null) { IsDescribing = true };
 
     public static LibrarySettings SavedFor(DatabaseDescription description) =>
         SettingsFor(description.Engine) with { Saved = description.ToText(), IsDescribing = false };

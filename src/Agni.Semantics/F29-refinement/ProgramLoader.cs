@@ -217,6 +217,7 @@ public static class ProgramLoader
         CheckMainDeclarations(checkedFiles.Values.Prepend(entry).Distinct());
         ParallelInterfaces.Check(checkedFiles.Values, cancellationToken);
         KeeperInterfaces.Check(checkedFiles.Values, cancellationToken);
+        OpeningConflicts.Check(checkedFiles.Values);
         return new CheckedProgram(entry, checkedFiles, declarations) { Contracts = contractModules };
     }
 

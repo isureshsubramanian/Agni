@@ -1,7 +1,7 @@
 using System.Data.Common;
 using System.Security.Authentication;
-using Agni.Database.Checks;
 using Agni.Sql;
+using Agni.Sql.Checks;
 using Agni.Sqlite;
 using Agni.Postgres;
 using Agni.SqlServer;

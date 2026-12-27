@@ -64,6 +64,11 @@ internal static class TransactionTests
         await Task.Yield();
         (string Label, string Text, LibrarySettings? Settings, DiagnosticCodeInfo? Code, string Says)[] rows =
         [
+            ("provider only", "use package \"Agni.Sqlite\"\nasync fn main() { let opened = await sqlite.open() }", MayChange, null, ""),
+            ("provider missing", "async fn main() { let opened = await sqlite.open() }", MayChange, DiagnosticCodes.UnknownName, "use package \"Agni.Sqlite\""),
+            ("SQL type missing", "fn walk(db: sql.Database) {}", MayChange, DiagnosticCodes.UnknownType, "use package \"Agni.Sql\""),
+            ("checked text missing its import", "fn f() { let x = sql\"select 1\" }", MayChange, DiagnosticCodes.SqlCommandMisplaced, "use package \"Agni.Sql\""),
+            ("wrong provider", "use package \"Agni.Postgres\"\nasync fn main() { let opened = await postgres.open() }", MayChange, DiagnosticCodes.ProjectDatabaseKindInvalid, "but agni.toml sets kind = \"sqlite\""),
             ("changes and an outside var", Work("await transaction db {", "    total = " + Change, "}?"), MayChange, null, ""),
             ("change_many is an ordinary call", Pair + Work("await transaction db {", "    total = await db.change_many(sql\"insert into a (v) values ($1)\", [Pair(v: 1), Pair(v: 2)], most: 2)?", "}?"), MayChange, null, ""),
             ("a loop of its own may be left", Work("await transaction db {", "    for i in 1..3 {", "        if i == 2 { break }", "        total = " + Change, "    }", "}?"), MayChange, null, ""),
@@ -86,9 +91,9 @@ internal static class TransactionTests
             ("another failure type", "fn name() -> Result<Int, Text> { return Err(\"x\") }\n" + Work("await transaction db {", "    total = name()?", "}?"), MayChange, DiagnosticCodes.TransactionFailureType, "fails with Text"),
             ("an absent value", "fn name() -> Int? { return None }\n" + Work("await transaction db {", "    total = name()?", "}?"), MayChange, DiagnosticCodes.TransactionFailureType, "absent value"),
             ("changing the database itself", "async fn work(first: Database) -> Result<Nothing, DbError> {\n    var db = first\n    await transaction db {\n        db = first\n    }?\n    return Ok()\n}\n", MayChange, DiagnosticCodes.CannotChange, "block's own database"),
-            ("the library form without await", LibraryForm(Work("let r = transaction db {", "    total = " + Change, "}")).Replace("= transaction", "= database.transaction", StringComparison.Ordinal), MayChange, DiagnosticCodes.TransactionWithoutAwait, "await database.transaction db"),
-            ("the library form names its own block", LibraryForm(Work("await transaction db {", "    let mine = db.for_user(\"ann\")", "}?")), MayChange, DiagnosticCodes.TransactionDatabaseView, "'database.transaction mine { ... }'"),
-            ("the library form, made by hand", LibraryForm(Work("let x = 1")) + "fn f() {\n    let d = database.Database()\n}\n", MayChange, DiagnosticCodes.DatabaseUsedAsValue, "Open it with 'await database.open()'"),
+            ("the library form without await", LibraryForm(Work("let r = transaction db {", "    total = " + Change, "}")).Replace("= transaction", "= sql.transaction", StringComparison.Ordinal), MayChange, DiagnosticCodes.TransactionWithoutAwait, "await sql.transaction db"),
+            ("the library form names its own block", LibraryForm(Work("await transaction db {", "    let mine = db.for_user(\"ann\")", "}?")), MayChange, DiagnosticCodes.TransactionDatabaseView, "'sql.transaction mine { ... }'"),
+            ("the library form, made by hand", LibraryForm(Work("let x = 1")) + "fn f() {\n    let d = sql.Database()\n}\n", MayChange, DiagnosticCodes.DatabaseUsedAsValue, "Open it with 'await sqlite.open()'"),
             ("another library with rows, a text, many values and a block", Draft("var mine = d.with_room(10)", "let all: List<Line> = await mine.lines(most: 5)?", "let one: Line? = await d.line_at(1)?", "let some: List<Line> = await d.find(draft\"starts with $1\", \"a\", most: 5)?", "await drafts.together d {", "    total = await d.add_many([Pair(line: \"x\")])?", "}?", "print(\"{all}{one}{some}\")") + "record Pair { line: Text }\n" + Lines, null, null, ""),
             ("another library, without await", Draft("let r = drafts.together d {", "    total = await d.count()?", "}"), null, DiagnosticCodes.TransactionWithoutAwait, "waits for the draft, so it is written with 'await' in front: 'await drafts.together d"),
             ("another library, return in its block", Draft("await drafts.together d {", "    return Ok(1)", "}?"), null, DiagnosticCodes.LeavingTransaction, "a 'drafts.together' block"),
@@ -101,7 +106,7 @@ internal static class TransactionTests
             ("another library, no most", Draft("let all: List<Line> = await d.lines()?") + Lines, null, DiagnosticCodes.DatabaseMostWrong, "'lines(..., most: 100)'"),
             ("another library, an unknown row type", Draft("let all = await d.lines(most: 1)?"), null, DiagnosticCodes.DatabaseRowTypeUnknown, "await d.lines(...)?"),
             ("another library, an ordinary text", Draft("let all: List<Line> = await d.find(\"starts with a\", most: 1)?") + Lines, null, DiagnosticCodes.DatabaseCommandNotSql, "A draft command is not an ordinary text. Write draft in front of the quote"),
-            ("another library, a text of the database", Draft("let all: List<Line> = await d.find(sql\"select 1\", most: 1)?") + Lines, null, DiagnosticCodes.SqlCommandMisplaced, "does not take sql"),
+            ("another library, a text of the database", "use package \"Agni.Sql\"\n" + Draft("let all: List<Line> = await d.find(sql\"select 1\", most: 1)?") + Lines, null, DiagnosticCodes.SqlCommandMisplaced, "does not take sql"),
             ("another library, a text it refuses", Draft("let all: List<Line> = await d.find(draft\"has $1\", \"a\", most: 1)?") + Lines, null, DiagnosticCodes.SqlCommandRefused, "Write starts with $1"),
             ("another library, a value missing", Draft("let all: List<Line> = await d.find(draft\"starts with $1\", most: 1)?") + Lines, null, DiagnosticCodes.DatabaseValueCount, "needs 1 value"),
             ("another library, read in a loop", Draft("for i in 1..3 {", "    let one: Line? = await d.line_at(i)?", "    print(\"{one}\")", "}") + Lines, null, DiagnosticCodes.DatabaseReadInLoop, "This reads from the draft again"),
@@ -114,10 +119,23 @@ internal static class TransactionTests
                 if (row.Code is null)
                 {
                     Accepted(file);
+                    if (row.Label == "provider only")
+                    {
+                        HandleCall opening = file.HandleCalls.Values.Single();
+                        Check.Equal("Agni.Sqlite", opening.OpeningPackage);
+                        Check.Equal(HandleLibrary.Find("Agni.Sql")!.Handle, opening.Library.Handle);
+                        Check.Equal(HandleLibrary.Find("Agni.Sql")!.Error, opening.Library.Error);
+                        Check.SameItems(["Agni.Sql", "Agni.Sqlite"], CoreLowering.Lower(file).HandleLibraries);
+                    }
                     return;
                 }
 
-                Check.Contains(row.Says, Only(file, row.Code).Message);
+                Diagnostic problem = Only(file, row.Code);
+                Check.Contains(row.Says, problem.Message);
+                if (row.Label is "provider missing" or "SQL type missing" or "checked text missing its import")
+                {
+                    Check.Equal(row.Says + "\n", problem.Fixes.Single().Edits.Single().Replacement);
+                }
                 if (row.Code == DiagnosticCodes.TransactionWithoutAwait)
                 {
                     Accepted(CheckWith(ApplySafeFixes(file).Replace("    return Ok(total)", "    r?\n    return Ok(total)", StringComparison.Ordinal), row.Settings));

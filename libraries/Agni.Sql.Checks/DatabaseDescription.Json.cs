@@ -2,7 +2,7 @@ using System.Buffers;
 using System.Text;
 using System.Text.Json;
 
-namespace Agni.Database.Checks;
+namespace Agni.Sql.Checks;
 
 public sealed partial record DatabaseDescription
 {

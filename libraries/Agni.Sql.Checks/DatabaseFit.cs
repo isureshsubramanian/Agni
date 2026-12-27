@@ -1,10 +1,13 @@
 using Agni.CheckedText;
 
-namespace Agni.Database.Checks;
+namespace Agni.Sql.Checks;
 
 public static class DatabaseFit
 {
-    public static string? Problem(DescribedCommand command, DatabaseEngine engine, IReadOnlyList<string> values, IReadOnlyList<TextField>? fields)
+    public static string? Problem(DescribedCommand command, DatabaseEngine engine, IReadOnlyList<string> values, IReadOnlyList<TextField>? fields) =>
+        Problem(command, SqlRules.For(engine), values, fields);
+
+    internal static string? Problem(DescribedCommand command, SqlRules rules, IReadOnlyList<string> values, IReadOnlyList<TextField>? fields)
     {
         ArgumentNullException.ThrowIfNull(command);
         for (int i = 0; i < values.Count && i < command.Values.Count; i++)
@@ -15,7 +18,7 @@ public static class DatabaseFit
                 "List<Text>" => "Text",
                 var scalar => scalar,
             };
-            string? wanted = Holds(engine, command.Values[i], writing: true);
+            string? wanted = Holds(rules, command.Values[i], writing: true);
             if (wanted is not null && wanted != actual)
             {
                 return wanted.Length == 0
@@ -46,9 +49,9 @@ public static class DatabaseFit
                 return $"The command returns the column {column.Name}, but the record has no matching field. Add the field, or leave the column out.";
             }
 
-            string? wanted = Holds(engine, column.Type, writing: false);
+            string? wanted = Holds(rules, column.Type, writing: false);
             string actual = field.Type.TrimEnd('?');
-            if (wanted is not null && wanted != actual && !(engine == DatabaseEngine.Sqlite && wanted == "Int" && actual == "Bool"))
+            if (wanted is not null && !rules.ReadsAs(wanted, actual))
             {
                 return wanted.Length == 0
                     ? $"The column {column.Name} has the database type {column.Type}, which Agni cannot hold exactly. Convert it in the command, for example with cast."
@@ -57,7 +60,7 @@ public static class DatabaseFit
 
             if (column.MayBeEmpty && !field.Type.EndsWith('?'))
             {
-                return $"The column {column.Name} may be empty, but its field cannot be. Add ? to the field type, as in {field.Type}?, or give a value for the empty case in the command, as in {(engine == DatabaseEngine.SqlServer ? "isnull" : "coalesce")}(..., {(field.Type == "Text" ? "''" : "0")}).";
+                return $"The column {column.Name} may be empty, but its field cannot be. Add ? to the field type, as in {field.Type}?, or give a value for the empty case in the command, as in {rules.EmptyAlternative}(..., {(field.Type == "Text" ? "''" : "0")}).";
             }
         }
 
@@ -66,35 +69,9 @@ public static class DatabaseFit
             : null;
     }
 
-    private static string? Holds(DatabaseEngine engine, string type, bool writing)
+    private static string? Holds(SqlRules rules, string type, bool writing)
     {
         string bare = type.Split('(')[0].Trim().ToLowerInvariant();
-        return engine switch
-        {
-            _ when bare.Length == 0 || bare == "unknown" => null,
-            DatabaseEngine.Sqlite => bare.Contains("int", StringComparison.Ordinal) ? "Int"
-                : bare.Contains("char", StringComparison.Ordinal) || bare.Contains("text", StringComparison.Ordinal) || bare.Contains("clob", StringComparison.Ordinal) ? "Text"
-                : bare.Contains("real", StringComparison.Ordinal) || bare.Contains("floa", StringComparison.Ordinal) || bare.Contains("doub", StringComparison.Ordinal) ? "Float"
-                : bare.StartsWith("bool", StringComparison.Ordinal) ? "Bool" : null,
-            DatabaseEngine.Postgres => bare switch
-            {
-                "smallint" or "integer" or "bigint" => "Int",
-                "double precision" => "Float",
-                "real" => writing ? "" : "Float",
-                "boolean" => "Bool",
-                "text" or "character varying" => "Text",
-                _ => "",
-            },
-            _ => bare switch
-            {
-                "tinyint" or "smallint" or "int" or "bigint" => "Int",
-                "float" => "Float",
-                "real" => writing ? "" : "Float",
-                "bit" => "Bool",
-                "nvarchar" => "Text",
-                "varchar" => writing ? "" : "Text",
-                _ => "",
-            },
-        };
+        return bare.Length == 0 || bare == "unknown" ? null : rules.Holds(bare, writing);
     }
 }

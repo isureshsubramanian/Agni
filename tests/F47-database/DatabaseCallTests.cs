@@ -8,6 +8,7 @@ using Agni.Diagnostics;
 using Agni.Emit;
 using Agni.Runtime;
 using Agni.Semantics;
+using Agni.Sql.Checks;
 using Agni.TestRunner;
 using Agni.Tests.DatabaseGroup;
 using Agni.Tests.Foundation;
@@ -263,8 +264,7 @@ internal static class DatabaseCallTests
             Check.Equal(step.Expected, (string?)await connected.CallAsync(step.Show, found).ConfigureAwait(false), "the result as text");
             Check.Equal(step.Events, string.Join(' ', pretend.Events), "what the database was asked to do");
         }))), cancellationToken).ConfigureAwait(false);
-        string libraryForm = TransactionKit.LibraryForm(DatabaseCallKit.Types + Program + Checked)
-            .Replace("Result<Database,", "Result<database.Database,", StringComparison.Ordinal);
+        string libraryForm = "use package \"Agni.Sql\"\n" + DatabaseCallKit.Types + (Program + Checked).Replace("await transaction ", "await sql.transaction ", StringComparison.Ordinal);
         foreach (string source in new[] { Program + Checked, libraryForm })
         {
             var provider = new PretendDatabase();
@@ -359,6 +359,21 @@ internal static class DatabaseCallTests
         {
             Check.True(texts.Contains(expected), "the program carries the text " + expected);
         }
+
+        CoreProgram split = DatabaseCallKit.Lower("use package \"Agni.Postgres\"\nasync fn main() { let opened = await postgres.open() }");
+        string saved = new DatabaseDescription(DatabaseEngine.Postgres, true, []).ToText();
+        split = split with { Database = DatabaseCallKit.Settings with { Saved = saved } };
+        using DatabaseCallKit splitKit = await DatabaseCallKit.CompileAsync("f47split", split, cancellationToken).ConfigureAwait(false);
+        using var splitImage = new PEReader(File.OpenRead(splitKit.ProgramPath));
+        MetadataReader splitMetadata = splitImage.GetMetadataReader();
+        var splitTexts = new HashSet<string>(StringComparer.Ordinal);
+        for (UserStringHandle handle = MetadataTokens.UserStringHandle(1); !handle.IsNil; handle = splitMetadata.GetNextHandle(handle))
+        {
+            splitTexts.Add(splitMetadata.GetUserString(handle));
+        }
+
+        Check.True(splitTexts.Contains("Agni.Postgres") && splitTexts.Contains(saved), "the opening carries the provider and the saved answer");
+        Check.True(!splitTexts.Contains("Agni.Database") && !splitTexts.Contains("postgresql"), "the opening omits the former runtime name and settings value");
 
         using CodeGenKit sample = CodeGenKit.Open("f50drafts");
         ProgramFiles drafts = await sample.CompileOrFailAsync(Drafts, "f50drafts.agni", cancellationToken).ConfigureAwait(false);

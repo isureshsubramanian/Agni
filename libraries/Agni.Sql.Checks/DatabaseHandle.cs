@@ -1,16 +1,16 @@
 using Agni.CheckedText;
 
-namespace Agni.Database.Checks;
+namespace Agni.Sql.Checks;
 
 public sealed class DatabaseHandle : IHandleLibrary
 {
-    public string ModuleName => "database";
+    public string ModuleName => "sql";
 
     public string HandleName => "Database";
 
     public string ErrorName => "DbError";
 
-    public string OpenName => "open";
+    public string OpenName => string.Empty;
 
     public string BlockName => "transaction";
 

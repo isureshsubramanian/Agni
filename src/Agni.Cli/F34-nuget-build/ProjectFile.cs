@@ -583,10 +583,10 @@ public static partial class ProjectFileReader
             return;
         }
 
-        if (string.Equals(name, Agni.Semantics.HandleLibrary.DatabasePackage, StringComparison.OrdinalIgnoreCase))
+        if (Agni.Semantics.HandleLibrary.IsBundled(name) || string.Equals(name, Agni.Semantics.HandleLibrary.DatabasePackage, StringComparison.OrdinalIgnoreCase))
         {
             state.Add(DiagnosticCodes.ProjectFileValueNotText, keyStart, keyEnd,
-                "Remove the Agni.Database line under [packages]. Agni.Database comes with Agni.");
+                $"Remove the {name} line under [packages]. {name} comes with Agni.");
             return;
         }
 

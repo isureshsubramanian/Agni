@@ -1,7 +1,8 @@
+using static Agni.Sql.Checks.SqlRules;
 using System.Globalization;
 using System.Text;
 
-namespace Agni.Database.Checks;
+namespace Agni.Sql.Checks;
 
 public static partial class SqlCommands
 {

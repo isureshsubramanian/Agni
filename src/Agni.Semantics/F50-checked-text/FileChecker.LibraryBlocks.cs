@@ -80,7 +80,7 @@ internal sealed partial class FileChecker
     private string ShownBlock(LibraryBlockSyntax block) => (block.Module is { } module ? TextOf(module) + "." : string.Empty) + TextOf(block.Keyword);
 
     private string BlockSubject(LibraryBlockSyntax block) =>
-        (block.Module is null ? HandleLibrary.Find(HandleLibrary.DatabasePackage) : HandleLibraryNamed(block.Module))?.Declaration.Subject ?? "library";
+        (block.Module is null ? HandleLibrary.LegacyDatabase : HandleLibraryNamed(block.Module))?.Declaration.Subject ?? "library";
 
     private AgniType CheckLibraryBlock(SyntaxNode node)
     {
@@ -136,7 +136,9 @@ internal sealed partial class FileChecker
             return null;
         }
 
-        if (ReferenceEquals(type, library.Handle) && symbol is LocalSymbol or ParameterSymbol)
+        bool matchingHandle = ReferenceEquals(type, library.Handle)
+            || (ReferenceEquals(type, AgniType.Database) && library.Package == HandleLibrary.SqlPackage);
+        if (matchingHandle && symbol is LocalSymbol or ParameterSymbol)
         {
             return symbol;
         }
@@ -144,7 +146,7 @@ internal sealed partial class FileChecker
         Report(
             DiagnosticCodes.TransactionNeedsDatabase,
             name.Span,
-            ReferenceEquals(type, library.Handle)
+            matchingHandle
                 ? $"'{shown}' needs a {library.Declaration.Subject} kept in a local or a parameter, and '{symbol.Name}' is neither. Store it with 'let' first and use that name."
                 : $"'{shown}' needs {WithArticle(library.Handle)}, but '{symbol.Name}' is {WithArticle(type)}. Use the {library.Declaration.Subject} that '{OpenNameOf(library)}' gave.");
         return null;

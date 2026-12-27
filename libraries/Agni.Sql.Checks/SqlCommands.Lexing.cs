@@ -1,22 +1,11 @@
+using static Agni.Sql.Checks.SqlRules;
 using System.Globalization;
 
-namespace Agni.Database.Checks;
+namespace Agni.Sql.Checks;
 
 public static partial class SqlCommands
 {
-    private enum TokenKind
-    {
-        Word,
-        Quoted,
-        Text,
-        Number,
-        Value,
-        Symbol,
-    }
-
-    private readonly record struct Token(TokenKind Kind, string Text, int Depth, int Offset, int Length);
-
-    private static (List<Token> Tokens, SqlProblem? Problem) Split(string sql, DatabaseEngine engine)
+    private static (List<Token> Tokens, SqlProblem? Problem) Split(string sql, SqlRules rules)
     {
         List<Token> tokens = [];
         int nul = sql.IndexOf('\0');
@@ -74,10 +63,10 @@ public static partial class SqlCommands
                 continue;
             }
 
-            if (c == '\'' || c == '"' || c == '`' || (c == '[' && engine != DatabaseEngine.Postgres))
+            if (c == '\'' || c == '"' || c == '`' || (c == '[' && rules.BracketQuotes))
             {
                 char close = c == '[' ? ']' : c;
-                int end = CloseQuote(sql, i, close, c != '[' || engine == DatabaseEngine.SqlServer);
+                int end = CloseQuote(sql, i, close, c != '[' || rules.EscapedBrackets);
                 if (end < 0)
                 {
                     return (tokens, new SqlProblem("Close the quote or bracket.", i, 1));
@@ -111,7 +100,7 @@ public static partial class SqlCommands
                 return (tokens, new SqlProblem("Use numbered dollar markers for values.", i, 1));
             }
 
-            if (c == '#' && engine != DatabaseEngine.Postgres)
+            if (c == '#' && !rules.HashOperator)
             {
                 return (tokens, new SqlProblem("Remove the number sign from the command.", i, 1));
             }
@@ -119,7 +108,7 @@ public static partial class SqlCommands
             if (char.IsLetter(c) || c == '_' || char.IsSurrogate(c))
             {
                 int end = i + 1;
-                while (end < sql.Length && (char.IsLetterOrDigit(sql[end]) || sql[end] is '_' or '$' || (sql[end] == '#' && engine == DatabaseEngine.SqlServer) || char.IsSurrogate(sql[end])))
+                while (end < sql.Length && (char.IsLetterOrDigit(sql[end]) || sql[end] is '_' or '$' || (sql[end] == '#' && rules.HashInIdentifier) || char.IsSurrogate(sql[end])))
                 {
                     end++;
                 }
