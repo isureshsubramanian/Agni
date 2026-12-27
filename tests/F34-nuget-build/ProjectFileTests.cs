@@ -388,6 +388,30 @@ internal static class ProjectFileTests
                 await File.ReadAllTextAsync(Path.Combine(folder, file), cancellationToken).ConfigureAwait(false));
             Check.Equal(JsonValueKind.Object, document.RootElement.ValueKind, file);
         }
+
+        using JsonDocument tasks = JsonDocument.Parse(await File.ReadAllTextAsync(
+            Path.Combine(folder, ".vscode", "tasks.json"), cancellationToken).ConfigureAwait(false));
+        Dictionary<string, JsonElement> byLabel = tasks.RootElement.GetProperty("tasks").EnumerateArray()
+            .ToDictionary(static task => task.GetProperty("label").GetString()!, StringComparer.Ordinal);
+        (string Label, string[] Arguments)[] commands = library
+            ? [("agni build", ["build", source])]
+            : [("agni build", ["build", source]), ("agni run", ["run", source]), ("agni build for debugging", ["build", source, "--msbuild"])];
+        foreach ((string label, string[] arguments) in commands)
+        {
+            JsonElement task = byLabel[label];
+            Check.Equal("agni", task.GetProperty("command").GetString(), label);
+            Check.Equal(string.Join(' ', arguments), string.Join(' ', task.GetProperty("args").EnumerateArray().Select(static arg => arg.GetString())), label);
+        }
+
+        if (!library)
+        {
+            using JsonDocument launch = JsonDocument.Parse(await File.ReadAllTextAsync(
+                Path.Combine(folder, ".vscode", "launch.json"), cancellationToken).ConfigureAwait(false));
+            JsonElement configuration = launch.RootElement.GetProperty("configurations")[0];
+            Check.Equal("coreclr", configuration.GetProperty("type").GetString(), "debugger");
+            Check.Equal("agni build for debugging", configuration.GetProperty("preLaunchTask").GetString(), "managed debug task");
+            Check.Equal("${workspaceFolder}/bin/main.dll", configuration.GetProperty("program").GetString(), "managed debug target");
+        }
     }
 
     private static Diagnostic OnlyProblem(string text, string label)

@@ -64,6 +64,8 @@ public sealed class HandleLibrary
         : OpeningLibrary.Owner(function)?.Handle ?? Created
             .FirstOrDefault(library => ReferenceEquals(library.Open, function) || library._declared.ContainsKey(function));
 
+    public static IReadOnlyList<string> BundledPackages => TextLibraries.Bundled;
+
     public static IReadOnlyList<string> DatabaseLibraries => TextLibraries.DatabaseNames;
 
     public static bool IsBundled(string name) => TextLibraries.IsBundled(name, StringComparer.OrdinalIgnoreCase);

@@ -15,9 +15,10 @@ export DATABASE_URL="sqlite:$PWD/shop.db"
 agni database check main.agni
 ```
 
-A person then reads the commands and approves them, and the program can run.
+A person reviews the commands before approving them and running the program.
 
 ```sh
+agni contracts main.agni
 agni contracts main.agni --approve
 agni run main.agni
 ```

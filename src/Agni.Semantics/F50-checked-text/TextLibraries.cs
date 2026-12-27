@@ -16,7 +16,7 @@ internal static class TextLibraries
 
     public static IReadOnlyList<string> DatabaseNames { get; } = [HandleLibrary.SqlPackage, "Agni.Sqlite", "Agni.Postgres", "Agni.SqlServer"];
 
-    private static readonly string[] Bundled = [.. DatabaseNames, "Agni.Redis"];
+    public static IReadOnlyList<string> Bundled { get; } = [.. DatabaseNames, "Agni.Redis"];
 
     public static IReadOnlyList<string> TrustedNames => [.. Bundled, .. TestLibraries.Keys];
 

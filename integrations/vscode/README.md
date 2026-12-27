@@ -27,6 +27,26 @@ With `use package "Agni.Sql"`, completion after `sql.` offers `Database`,
 respectively. Hover over `sqlite.open()` for its signature or
 `sql.transaction` for the block form. SQL inside `sql"..."` has its own colours.
 
+## Redis code
+
+Use `use package "Agni.Redis"` and `await redis.open()`, then call `get`, `set`,
+`add` or `remove` on a `redis.Redis` value. Completion and hover show the
+library's signatures. For `set` and `add`, completion offers the required
+`seconds:` label. Type `redis-package`, `redis-open`, `redis-get`, `redis-set`,
+`redis-add` or `redis-remove` and select the snippet.
+
+## Run and debug
+
+**Run This File** and the extension's **Agni: Run This File** F5 configuration
+use `agni run`, which compiles and runs in memory. For breakpoints, use the
+C# `coreclr` launch configuration created by `agni new`. Its pre-launch task
+runs `agni build main.agni --msbuild` and launches `bin/main.dll`.
+The default build task produces a native executable, which runs without .NET.
+
+A project made with an Agni version before 2.0.0 may still launch `bin/main.dll` after a
+task that runs plain `agni build`, which no longer writes that file. Add `"--msbuild"` to
+the arguments of that task in `.vscode/tasks.json`.
+
 ## Good to know
 
 - Mistakes update while you type. Verdicts come from a quick proof of the saved files, and
@@ -40,8 +60,6 @@ respectively. Hover over `sqlite.open()` for its signature or
 - Find All References looks in the files the open file uses and in the other files of its folder.
 - **Run test** runs the tests whose name contains that test's name. When there are several, the button
   says **Run tests with this name**.
-- **F5** runs the open file. It does not stop at breakpoints; debugging is not there yet. A folder that has its
-  own `.vscode/launch.json`, such as one made by `agni new`, keeps using that.
 - **Rename** (F2) changes a name everywhere it is used in the file and in the other files of its folder, but not in
   comments or plain text. It refuses, and says why, if the new name would cause a mistake or change what the
   program means. If other files are left unsaved, use **File: Save All**.

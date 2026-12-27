@@ -48,6 +48,19 @@ get completion for `sqlite.open()`, `postgres.open()` or `sqlserver.open()`
 and hover to see its signature. Checked text such as
 `sql"select id from item where id = $1"` has SQL colouring.
 
+## Redis code
+
+Use `use package "Agni.Redis"` and `await redis.open()`. The shared language
+server offers completion and hover for `get`, `set`, `add` and `remove` on a
+`redis.Redis` value. For `set` and `add`, it suggests the required `seconds:` label.
+
+## Run and debug
+
+**Run This File** uses `agni run`, which compiles and runs in memory.
+`agni build main.agni` produces a native executable in `bin` that runs without
+.NET. To produce a managed DLL for a .NET debugger, run
+`agni build main.agni --msbuild`.
+
 ## What's new
 
 ### 0.1.9

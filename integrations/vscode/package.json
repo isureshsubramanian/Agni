@@ -71,6 +71,12 @@
         "path": "./syntaxes/agni.tmLanguage.json"
       }
     ],
+    "snippets": [
+      {
+        "language": "agni",
+        "path": "./snippets/redis.json"
+      }
+    ],
     "configurationDefaults": {
       "[agni]": {
         "editor.tabSize": 4,

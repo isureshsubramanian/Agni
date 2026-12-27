@@ -6,6 +6,7 @@
 !THIRD-PARTY-NOTICES.txt
 !language-configuration.json
 !syntaxes/**
+!snippets/**
 !dist/extension.js
 !dist/server/*.dll
 !dist/server/*.json
