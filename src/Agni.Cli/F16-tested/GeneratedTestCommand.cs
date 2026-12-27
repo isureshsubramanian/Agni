@@ -120,7 +120,8 @@ internal static class GeneratedTestCommand
         {
             if (twin.TwinSource is { } twinFile)
             {
-                saved[twin] = new Saving(SaveKind.NotSaved, string.Empty, TwinNotAsked(ShownPaths.FromEntry(source.Path, twinFile), source.Path));
+                saved[twin] = new Saving(SaveKind.NotSaved, string.Empty,
+                    twin.SaveProblem ?? TwinNotAsked(ShownPaths.FromEntry(source.Path, twinFile), source.Path));
             }
         }
         watch.Stop();
@@ -183,6 +184,12 @@ internal static class GeneratedTestCommand
         HashSet<string> existing = await SavedTestBodies.OfAsync(source.Path, text, cancellationToken).ConfigureAwait(false);
         foreach (GeneratedFunctionReport function in failures)
         {
+            if (function.SaveProblem is { } unsupported)
+            {
+                saved[function] = new Saving(SaveKind.NotSaved, string.Empty, unsupported);
+                continue;
+            }
+
             string body = SavedTest.Body(function);
             if (existing.Contains(SavedTestBodies.Block(body)))
             {

@@ -21,18 +21,18 @@ internal static class TwinReplay
         null;
 
     public static async Task<TwinRun> CompareAsync(CoreProgram program, CoreFunction fast, CoreFunction simple, object[] values,
-        CoreRunLimits limits, CancellationToken cancellationToken)
+        CoreRunLimits limits, CancellationToken cancellationToken, bool compareCollections = false)
     {
         CoreRunResult first = await CallAsync(program, fast, KeeperInputs.CopyAll(values), limits, cancellationToken).ConfigureAwait(false);
         CoreRunResult second = await CallAsync(program, simple, KeeperInputs.CopyAll(values), limits, cancellationToken).ConfigureAwait(false);
-        return Judge(fast, simple, first, second);
+        return Judge(fast, simple, first, second, compareCollections);
     }
 
-    public static TwinRun Judge(CoreFunction fast, CoreFunction simple, CoreRunResult first, CoreRunResult second)
+    public static TwinRun Judge(CoreFunction fast, CoreFunction simple, CoreRunResult first, CoreRunResult second, bool compareCollections = false)
     {
         if (first.Outcome == CoreRunOutcome.Finished && second.Outcome == CoreRunOutcome.Finished)
         {
-            string? difference = Difference(first.Value, second.Value);
+            string? difference = Difference(first.Value, second.Value, compareCollections);
             return new TwinRun(first, second, difference is null ? null : fast.Name + " and " + simple.Name + " give different answers" + difference, "assert failed");
         }
 
@@ -93,35 +93,78 @@ internal static class TwinReplay
         return (program with { Functions = [.. program.Functions, wrapper] }, name);
     }
 
-    private static string? Difference(object? left, object? right) => (left, right) switch
+    private static string? Difference(object? left, object? right, bool compareCollections) => (left, right) switch
     {
         (double a, double b) => SameAnswer(a, b) ? null
             : ": " + AgniText.OfFloat(a) + " and " + AgniText.OfFloat(b) + (a == b ? " (the sign of zero counts)" : string.Empty),
-        (ImmutableList<object?> a, ImmutableList<object?> b) => a.Count == b.Count ? FirstDifference(a, b) : string.Empty,
+        (ImmutableList<object?> a, ImmutableList<object?> b) => a.Count == b.Count ? FirstDifference(a, b, compareCollections) : string.Empty,
         (CoreDataValue a, CoreDataValue b) => a.Type == b.Type && a.Case == b.Case && a.Fields.Count == b.Fields.Count
-            ? FirstDifference(a.Fields, b.Fields) : string.Empty,
-        _ => AgniOrder.Equal(left, right, Equals) ? null : string.Empty,
+            ? FirstDifference(a.Fields, b.Fields, compareCollections) : string.Empty,
+        _ when compareCollections && CoreValues.MapEntries(left) is { } a && CoreValues.MapEntries(right) is { } b => MapDifference(a, b),
+        _ when compareCollections && CoreValues.SetItems(left) is { } a && CoreValues.SetItems(right) is { } b => SetDifference(a, b),
+        _ => AgniOrder.Equal(left, right, Equals) ? null : compareCollections ? ": " + Show(left) + " and " + Show(right) : string.Empty,
     };
 
-    private static string? FirstDifference(IEnumerable<object?> left, IEnumerable<object?> right) =>
-        left.Zip(right).Select(static pair => Difference(pair.First, pair.Second)).FirstOrDefault(static found => found is not null);
+    private static string? FirstDifference(IEnumerable<object?> left, IEnumerable<object?> right, bool compareCollections) =>
+        left.Zip(right).Select(pair => Difference(pair.First, pair.Second, compareCollections)).FirstOrDefault(static found => found is not null);
+
+    private static string? MapDifference(IReadOnlyList<KeyValuePair<object, object?>> left, IReadOnlyList<KeyValuePair<object, object?>> right)
+    {
+        var remaining = right.ToDictionary(static entry => entry.Key, static entry => entry.Value);
+        foreach (var (key, value) in left)
+        {
+            if (!remaining.Remove(key, out object? other))
+            {
+                return Missing("map key", key, "refining");
+            }
+
+            if (Difference(value, other, compareCollections: true) is { } difference)
+            {
+                return "; map value at " + Show(key) + (difference.Length == 0 ? " differs" : difference);
+            }
+        }
+
+        return remaining.Count == 0 ? null : Missing("map key", right.First(entry => remaining.ContainsKey(entry.Key)).Key, "simple");
+    }
+
+    private static string? SetDifference(IReadOnlyList<object?> left, IReadOnlyList<object?> right)
+    {
+        var remaining = right.ToHashSet();
+        foreach (object? item in left)
+        {
+            if (!remaining.Remove(item))
+            {
+                return Missing("set item", item, "refining");
+            }
+        }
+
+        return remaining.Count == 0 ? null : Missing("set item", right.First(remaining.Contains), "simple");
+    }
+
+    private static string Missing(string kind, object? item, string side) =>
+        "; " + kind + " " + Show(item) + " is only in the " + side + " answer";
+
+    private static string Show(object? value) => InterfaceText.FormatItem(value, quoteText: true);
 
     private static bool SameAnswer(double left, double right) =>
         (double.IsNaN(left) && double.IsNaN(right)) || BitConverter.DoubleToInt64Bits(left) == BitConverter.DoubleToInt64Bits(right);
 
     public const string UnsupportedEquality = "the comparison needs answers and mut outputs that support equality. Sequence collection is limited to the outer return";
 
-    public static bool SupportsReturnEquality(CoreProgram program, CoreFunction function) =>
-        SupportsEquality(program, function.IsSequence ? function.ReturnType.Arguments[0] : function.ReturnType);
+    public static bool SupportsReturnEquality(CoreProgram program, CoreFunction function, bool compareCollections = false) =>
+        SupportsEquality(program, function.IsSequence ? function.ReturnType.Arguments[0] : function.ReturnType, compareCollections);
 
-    public static bool SupportsEquality(CoreProgram program, CoreType type) => SupportsEquality(program, type, new HashSet<string>(StringComparer.Ordinal));
+    public static bool SupportsEquality(CoreProgram program, CoreType type, bool compareCollections = false) =>
+        SupportsEquality(program, type, compareCollections, new HashSet<string>(StringComparer.Ordinal));
 
-    private static bool SupportsEquality(CoreProgram program, CoreType type, HashSet<string> visited) => type.Kind switch
+    private static bool SupportsEquality(CoreProgram program, CoreType type, bool compareCollections, HashSet<string> visited) => type.Kind switch
     {
         CoreTypeKind.Nothing or CoreTypeKind.Bool or CoreTypeKind.IntType or CoreTypeKind.FloatType or CoreTypeKind.Byte or CoreTypeKind.Text => true,
-        CoreTypeKind.List => SupportsEquality(program, type.Arguments[0], visited),
+        CoreTypeKind.List => SupportsEquality(program, type.Arguments[0], compareCollections, visited),
+        CoreTypeKind.Map or CoreTypeKind.Set when compareCollections =>
+            type.Arguments.All(a => SupportsEquality(program, a, compareCollections, visited)),
         CoreTypeKind.Record or CoreTypeKind.Choice => !visited.Add(type.Name) || program.FindDataType(type.Name) is { } data
-            && data.Cases.All(c => c.Fields.All(f => SupportsEquality(program, f.Type, visited))),
+            && data.Cases.All(c => c.Fields.All(f => SupportsEquality(program, f.Type, compareCollections, visited))),
         _ => false,
     };
 }

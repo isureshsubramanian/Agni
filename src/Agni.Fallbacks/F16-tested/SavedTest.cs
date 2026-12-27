@@ -345,6 +345,17 @@ public static class SavedTest
         return string.Concat(lines.Select(static line => "    " + line + "\n"));
     }
 
+    internal static string? TwinSaveProblem(CoreProgram program, CoreFunction function)
+    {
+        CoreType result = function.IsSequence ? function.ReturnType.Arguments[0] : function.ReturnType;
+        return NeedsCollectionComparison(result) || function.Parameters.Any(p => p.Kind == CoreLocalKind.MutParameter && NeedsCollectionComparison(p.Type))
+            ? "the generated comparison ignores map and set order and uses twin Float equality, which a saved assertion cannot reproduce"
+            : null;
+
+        bool NeedsCollectionComparison(CoreType type) =>
+            !TwinReplay.SupportsEquality(program, type) && TwinPromises.MayHoldDecimals(program, type);
+    }
+
     private static string TwinAssert(CoreProgram program, CoreType type, string fast, string simple) =>
         TwinPromises.MayHoldDecimals(program, type)
             ? "assert \"{" + fast + "}\" == \"{" + simple + "}\""
