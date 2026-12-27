@@ -10,12 +10,14 @@ project and check the commands against the database.
 
 ```sh
 sqlite3 shop.db < structure.sql
-agni add Microsoft.Data.Sqlite
+agni add Microsoft.Data.Sqlite --version 11.0.1
 export DATABASE_URL="sqlite:$PWD/shop.db"
 agni database check main.agni
 ```
 
-A person reviews the commands before approving them and running the program.
+Review the listed commands before approving them. If you are using an AI agent,
+review and run the approval command yourself. Agni refuses to run unchecked or
+unapproved commands.
 
 ```sh
 agni contracts main.agni

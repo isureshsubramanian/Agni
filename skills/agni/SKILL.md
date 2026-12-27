@@ -61,6 +61,9 @@ grammar seem to differ, the grammar and `agni check` decide.
 
 ## A first program
 
+Install the [.NET 11 SDK](https://dotnet.microsoft.com/download) from Microsoft and install Agni with
+`dotnet tool install -g Agni`. Save this example as `double.agni`.
+
 ```agni
 // Doubles a number.
 fn double(n: Int) -> Int {
@@ -79,10 +82,12 @@ test "doubles" {
 }
 ```
 
+```sh
+agni run double.agni
+agni test double.agni
 ```
-agni run double.agni      prints: total is 42, count is 1
-agni test double.agni     runs the test "doubles"
-```
+
+The program prints `total is 42, count is 1`. The test run reports one passing test, `doubles`.
 
 ## The rules of writing
 
@@ -310,8 +315,12 @@ fn main() -> Int {
 
 ```agni
 async fn main() {
-    let text = await load()      // see "Waiting: async and await" in LANGUAGE.md
+    let text = await load()
     print(text)
+}
+
+async fn load() -> Text {
+    return "ready"
 }
 ```
 
@@ -355,6 +364,10 @@ A `not sure` here is never a bug report: the promise is still checked every time
 ## Tests
 
 ```agni
+fn square(n: Int) -> Int {
+    return n * n
+}
+
 test "squares a negative number" {
     assert square(-3) == 9
 }
@@ -373,7 +386,7 @@ test "squares a negative number" {
 |---|---|
 | `agni new` | Give a project name. Creates its folder with `agni.toml`, `main.agni`, `.gitignore`, `.vscode/tasks.json`, `.vscode/launch.json`, `.vscode/settings.json`, `.vscode/extensions.json` and `.github/workflows/agni.yml`. An existing folder must be empty. With `agni new --lib shop`, `shop.agni` replaces `main.agni` and holds one `pub fn` with one test, `agni.toml` adds `kind = "library"`, `authors` and `description`, the scaffold omits `.vscode/launch.json`, and `.vscode/tasks.json` has no `agni run` task (build, test and verify stay). The library workflow also runs `agni build shop.agni --pack`. |
 | `agni build` | Make a native program for this system: `bin/<name>`, or `bin/<name>.exe` on Windows. It needs no .NET where it runs. A library (`kind = "library"`) gives a .NET DLL instead. When the system's linker is missing, the message says what to install. A package that makes code or looks up names while it runs is refused; `agni run` still runs it. Use `--pack` to write a NuGet package for a library. Use `--no-cache` to bypass the proof cache. For MSBuild and debuggers, `--msbuild` writes a .NET DLL, selects MSBuild's diagnostic format and resolves source paths relative to Agni’s working directory (the `.agniproj` folder under Agni.Sdk). In MSBuild mode, `--assembly-name <name>` sets the program DLL name (class names still come from the file names), and `--get-target-name` prints the DLL stem without building and requires both preceding options. MSBuild mode and JSON output are mutually exclusive. |
-| `agni run` | Give one `.agni` file to compile and run. The program takes no extra command-line arguments. |
+| `agni run` | Give one `.agni` file to compile into a private temporary folder and run. The program takes no extra command-line arguments. |
 | `agni test` | Give one file and optionally a case-sensitive substring of a test name. It runs the tests of that file and of the program's own files it uses through `use`, directly or indirectly, each file once; tests inside packages never run. When the tests come from more than one file, each file's results follow a line `Tests in <file>:`, and in JSON each test names its `file`. Use `--generated` to generate inputs for promises and twins (one call per eligible parameterless function, including `main`). The report says whether `main` was called and flags inputs that exceed 10,000 nested calls. When most sampled inputs fail a `requires` line, Agni tries for 100 valid runs in at most 2,000 ordinary samples per function. If time expires, it reports how many ran for the interrupted function. Use `--seed <n>` to change their starting seed (default 1), and `--save` with generated tests to save repeatable twin failures. Use `--time-limit <duration>` for the whole run (1 second to 24 hours, such as `30s`, `5m` or `1h`, default 10 minutes). The catalog lists `--feature <id>` for selecting a feature and `--changed` for selecting affected tests. Both currently report that they are unavailable in this CLI. |
 | `agni fmt` | Rewrite a file in the standard layout. Use `--check` to report the first difference without writing. |
 | `agni check` | Check a file and summarize its promise verdicts. It also warns about an example a person answered no to (`AGNI3048`) and about changed JSON names (`AGNI3049`). Use `--report <file>` for SARIF 2.1.0 (a report never overwrites a program, approval or project file) and `--no-cache` to bypass the proof cache. |

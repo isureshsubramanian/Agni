@@ -38,7 +38,7 @@ library's signatures. For `set` and `add`, completion offers the required
 ## Run and debug
 
 **Run This File** and the extension's **Agni: Run This File** F5 configuration
-use `agni run`, which compiles and runs in memory. For breakpoints, use the
+use `agni run`, which compiles into a temporary folder and runs. For breakpoints, use the
 C# `coreclr` launch configuration created by `agni new`. Its pre-launch task
 runs `agni build main.agni --msbuild` and launches `bin/main.dll`.
 The default build task produces a native executable, which runs without .NET.

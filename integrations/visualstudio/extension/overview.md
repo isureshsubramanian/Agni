@@ -56,7 +56,7 @@ server offers completion and hover for `get`, `set`, `add` and `remove` on a
 
 ## Run and debug
 
-**Run This File** uses `agni run`, which compiles and runs in memory.
+**Run This File** uses `agni run`, which compiles into a temporary folder and runs.
 `agni build main.agni` produces a native executable in `bin` that runs without
 .NET. To produce a managed DLL for a .NET debugger, run
 `agni build main.agni --msbuild`.

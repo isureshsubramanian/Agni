@@ -34,11 +34,9 @@ From this folder:
 ```
 agni run main.agni                     # reads good.conf and broken.conf
 agni verify --all-proved main.agni     # proves main.agni and the two modules it uses
-agni test text_scan.agni               # each file's tests are run on their own
-agni test config.agni
-agni test text_scan.agni --generated   # made-up inputs against every promise
+agni test main.agni                     # includes tests in both imported modules
+agni test text_scan.agni --generated   # exercises eligible functions with generated inputs
 agni fmt --check config.agni
 ```
 
-`agni test` and `agni test --generated` run only the tests in the file you name, so run them on
-each file.
+To run the written tests for one module, name that module. Agni also follows its local `use` lines.

@@ -20,13 +20,13 @@ What it shows:
   rule before handing a product's stock to `apply_to`, whose `requires` needs it.
   Remove that check and `agni verify` shows a stock that breaks the promise.
 
-Run it from this folder, with `agni` installed in the folder above:
+Run it from this folder, with `agni` on your PATH:
 
 ```sh
-../tool/agni check main.agni
-../tool/agni verify --all-proved main.agni
-../tool/agni test main.agni
-../tool/agni run main.agni
+agni check main.agni
+agni verify --all-proved main.agni
+agni test main.agni
+agni run main.agni
 ```
 
 `agni verify` reports 21 of 21 promises, 10 of 10 arithmetic checks and 7 of 7 range fit checks

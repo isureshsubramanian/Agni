@@ -6,7 +6,7 @@ It starts the same language server as the [VS Code extension](../vscode), from `
 
 The Marketplace overview covers [SQL](extension/overview.md#database-code) and
 [Redis](extension/overview.md#redis-code) colouring, hover and completion.
-**Run This File** uses the in-memory runner. Build a managed debug target
+**Run This File** uses `agni run`. Build a managed debug target
 with `agni build main.agni --msbuild`, or run `agni build main.agni` to build
 a native executable.
 

@@ -35,7 +35,7 @@ The version lives in one place, `Version` in `Directory.Build.props` (now `1.6.0
 ## Starting a release
 
 In the platform test runs,
-verify the native executable can start without .NET, `run` and `test` work in memory,
+verify the native executable can start without .NET, `run` and `test` work,
 and the managed debug build still produces a DLL.
 
 First run every test on macOS, Linux and Windows, on exactly the commit to release. On a Mac, from a clean checkout, with the names of a Linux and a Windows machine you can reach over SSH:

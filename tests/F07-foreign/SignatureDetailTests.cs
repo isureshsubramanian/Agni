@@ -50,9 +50,11 @@ internal static class SignatureDetailTests
                     using ReferenceSet references = await ReferenceSet.OpenAsync(kit.Folder, token).ConfigureAwait(false);
                     const string type = "System.Text.Json.JsonDocument";
                     MemberLookupResult result = ForeignLookup.FindMembers(references, type, "ParseAsync");
-                    Check.True(!result.Found && result.Problem is not null, "ParseAsync needs an external assembly");
-                    Check.Contains(type + ".ParseAsync", result.Problem!);
-                    Check.Contains("reference assembly", result.Problem!);
+                    Check.True(result.Found && result.SignatureProblem is null, "a type of a missing library keeps its written name");
+                    Check.True(result.Members.All(static m => m.Parameters[0].Type is NamedType { FullName: "System.IO.Stream" }), "the first parameter");
+                    const string needs = "foreign \"System.Text.Json.JsonDocument\" {\n    fn ParseAsync(a: Text, b: Text, c: Text) -> Text\n}\n";
+                    Diagnostic refused = Checker.Check(Parser.Parse(new SourceFile("needs.agni", needs)), references).AllDiagnostics.Single();
+                    Check.Equal(DiagnosticCodes.ForeignNoMatchingOverload.Code, refused.Code, refused.Message);
                     const string source = "foreign \"System.Text.Json.JsonDocument\" {\n    type Doc\n}\n";
                     CheckedFile file = Checker.Check(Parser.Parse(new SourceFile("unused.agni", source)), references);
                     Check.True(!file.AllDiagnostics.Any(), DiagnosticText.Format(file.AllDiagnostics));

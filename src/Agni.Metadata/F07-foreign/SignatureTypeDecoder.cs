@@ -48,8 +48,11 @@ internal sealed class SignatureTypeDecoder(ReferenceSet references, LibraryFile 
         TypeLocation? location = references.Resolve(writtenAssembly, key);
         if (location is null)
         {
-            LibraryFile source = references.Library(writtenAssembly)
-                ?? throw new UnreadableSignatureException($"the reference assembly '{writtenAssembly}' is missing");
+            if (references.Library(writtenAssembly) is not { } source)
+            {
+                return new NamedType(key.Namespace, key.Name, writtenAssembly, KindFromRaw(rawTypeKind));
+            }
+
             string reason = ReferenceSet.ForwardingAssembly(source, key) is null ? "type" : "forwarded type";
             throw new UnreadableSignatureException($"the {reason} '{key.FullName}' from '{writtenAssembly}' could not be resolved");
         }

@@ -28,8 +28,8 @@ internal static class SingleFileCommands
     {
         "database" => "Checks the commands in an Agni program using DATABASE_URL and writes agni.database.json when they fit.",
         "check" => "Checks one file for errors and writes nothing. When the file has promises, it also says how many were proved; agni verify gives the reasons.",
-        "build" => "Makes a program for this system and writes it into a bin folder next to the file: bin/name, or bin/name.exe on Windows. The people who run it need no .NET. A file a package needs beside the program, such as the SQLite engine, is written there too. Nothing is written when the file has errors." + StrictBuild.Detail + LibraryBuild.Detail,
-        "run" => "Builds into a temporary folder and runs the program. Nothing may follow the file name, because Agni programs cannot read extra words yet. The exit code is the program's own: 0, the number main gives back, or 70 when Agni stopped the program. Ctrl+C gives 130. "
+        "build" => "Builds a Native AOT executable for this system in bin/name, or bin/name.exe on Windows. The people who run it need no .NET. Keep any companion files named by the build beside the executable. Nothing is written when the file has errors." + StrictBuild.Detail + LibraryBuild.Detail,
+        "run" => "Compiles into a private temporary folder, runs the program and deletes the folder. Give one .agni file. Agni programs cannot read extra words yet. The exit code is the program's own: 0, the number main gives back, or 70 when Agni stopped the program. Ctrl+C gives 130. "
             + "When a broken promise stops the program and name.baseline.json exists, that promise is flagged for re-review in it until a person clears it with --clear <function>.",
         "fmt" => "Rewrites the file in the one standard layout. A file with syntax errors is left as it is. With --check nothing is changed: it gives 0 when the file is already in the standard layout and 1 when it is not.",
         "test" => TestCommand.Detail,
