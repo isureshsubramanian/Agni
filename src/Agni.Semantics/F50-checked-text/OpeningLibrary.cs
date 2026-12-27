@@ -7,6 +7,8 @@ internal sealed record OpeningLibrary(string Package, IHandleOpening Declaration
     private static readonly Lazy<OpeningLibrary[]> Known = new(() =>
         [.. TextLibraries.TrustedNames.Select(Load).OfType<OpeningLibrary>()]);
 
+    public static OpeningLibrary? Of(string package) => Known.Value.FirstOrDefault(opening => opening.Package == package);
+
     public static OpeningLibrary? Named(string module) => Known.Value.FirstOrDefault(opening => opening.Declaration.ModuleName == module);
 
     public static OpeningLibrary? Owner(FunctionSymbol function) => Known.Value.FirstOrDefault(opening => ReferenceEquals(opening.Function, function));

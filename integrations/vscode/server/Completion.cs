@@ -137,15 +137,9 @@ internal static class Completion
     {
         if (dot > 0 && index.TokenAt(dot - 1) is { } token && token.Span.End == dot)
         {
-            if (index.HandleModuleOf(token) is { } library)
+            if (index.HandleModuleOf(token) is { } used)
             {
-                return
-                [
-                    new CompletionItem(library.Declaration.HandleName, TypeItem, "library handle"),
-                    new CompletionItem(library.Declaration.ErrorName, TypeItem, "library error"),
-                    new CompletionItem(library.Declaration.OpenName, FunctionItem, Describe.LibraryOpen(library)),
-                    new CompletionItem(library.Declaration.BlockName, KeywordItem, Describe.LibraryBlock(library)),
-                ];
+                return [.. LibraryMembers(used)];
             }
 
             if (index.ModuleOf(token) is { } module && index.Resolve(token) is null)
@@ -164,6 +158,26 @@ internal static class Completion
             .OrderByDescending(static node => node.Span.Length)
             .FirstOrDefault();
         return receiver is null || analysis.Program is null ? [] : [.. MembersOf(index.File.TypeOf(receiver)).DistinctBy(static item => item.Label)];
+    }
+
+    private static IEnumerable<CompletionItem> LibraryMembers(LibraryModule used)
+    {
+        HandleLibrary library = used.Library;
+        if (used.HoldsTypes)
+        {
+            yield return new CompletionItem(library.Declaration.HandleName, TypeItem, "library handle");
+            yield return new CompletionItem(library.Declaration.ErrorName, TypeItem, "library error");
+        }
+
+        if (used.Open is { } open)
+        {
+            yield return new CompletionItem(open.Name, FunctionItem, Describe.LibraryOpen(used, open));
+        }
+
+        if (used.HoldsTypes && library.Declaration.BlockName.Length > 0)
+        {
+            yield return new CompletionItem(library.Declaration.BlockName, KeywordItem, Describe.LibraryBlock(library));
+        }
     }
 
     private static IEnumerable<CompletionItem> MembersOf(AgniType type)
@@ -259,7 +273,7 @@ internal static class Completion
         items.AddRange(index.File.Functions.Select(static function => new CompletionItem(function.Name, FunctionItem, Describe.Signature(function))));
         items.AddRange(TypesOf(index.File, publicOnly: false));
         items.AddRange(index.Imports().Select(static name => new CompletionItem(name, ModuleItem, "module")));
-        items.AddRange(index.HandleLibraries.Select(static library => new CompletionItem(library.Declaration.ModuleName, ModuleItem, library.Package)));
+        items.AddRange(index.LibraryModules.Select(static library => new CompletionItem(library.Name, ModuleItem, library.Package)));
         items.AddRange(BuiltIns.Functions.Select(static function => new CompletionItem(function.Name, FunctionItem, Describe.Signature(function))));
         items.AddRange(AgniType.Named.Select(static type => new CompletionItem(type.Name, TypeItem, "built-in type")));
         items.AddRange(BuiltInTypeNames.Select(static name => new CompletionItem(name, TypeItem, "built-in type")));

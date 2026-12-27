@@ -39,19 +39,20 @@ internal static class Features
             return null;
         }
 
-        HandleLibrary library = qualified.Library;
+        LibraryModule module = qualified.Library;
+        HandleLibrary library = module.Library;
         if (ReferenceEquals(token, qualified.Module))
         {
-            return "use package \"" + library.Package + "\"";
+            return "use package \"" + module.Package + "\"";
         }
 
         string name = index.TextOf(token);
         return index.ParentOf(token)?.Kind switch
         {
-            SyntaxKind.TypeReference when name == library.Declaration.HandleName || name == library.Declaration.ErrorName =>
+            SyntaxKind.TypeReference when module.HoldsTypes && (name == library.Declaration.HandleName || name == library.Declaration.ErrorName) =>
                 library.Declaration.ModuleName + "." + name,
-            SyntaxKind.FieldAccessExpression when name == library.Declaration.OpenName => Describe.LibraryOpen(library),
-            SyntaxKind.LibraryBlockExpression when name == library.Declaration.BlockName => Describe.LibraryBlock(library),
+            SyntaxKind.FieldAccessExpression when module.Open is { } open && name == open.Name => Describe.LibraryOpen(module, open),
+            SyntaxKind.LibraryBlockExpression when module.HoldsTypes && name == library.Declaration.BlockName => Describe.LibraryBlock(library),
             _ => null,
         };
     }

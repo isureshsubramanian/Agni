@@ -225,8 +225,8 @@ async fn main() {
 
 ## Database access
 
-The [database guide](DATABASE.md#set-up-a-project) shows how to use Agni's own
-database library and how a person approves its commands.
+Use `Agni.Sql` for `sql.Database`, checked `sql"..."` commands and `sql.transaction`. Import a database-specific package in the file that opens the connection.
+The [database guide](DATABASE.md#set-up-a-project) lists the packages and explains how a person approves commands.
 
 ## JSON
 

@@ -4,6 +4,9 @@ The Agni extension for Visual Studio 2022 (17.14 or later) and 2026. What it doe
 
 It starts the same language server as the [VS Code extension](../vscode), from `../vscode/server`, and uses the same colour rules. Agni itself does not depend on anything here. This folder alone uses Microsoft's Visual Studio packages, which a Visual Studio extension cannot be built without; none of them is shipped inside it.
 
+See [Database code](extension/overview.md#database-code) for SQL colouring,
+hover and completion examples.
+
 ## Build and test
 
 On Windows, with the .NET 11 SDK:

@@ -33,8 +33,8 @@ to nuget.org and the advisory is made public with credit to you, unless you pref
 - **The tools harming your machine.** `agni` or `Agni.Sdk` writing, deleting or exposing files
   outside the project and its output folders, running code it should not, or sending data
   anywhere.
-- **The packages themselves.** A problem in `Agni`, `Agni.Runtime`, `Agni.Database` or `Agni.Sdk` as published on
-  nuget.org.
+- **The packages themselves.** A problem in `Agni`, `Agni.Runtime`, `Agni.Sdk`
+  or a bundled SQL library.
 
 A program that stops with a clear message, a "not sure" verdict, or a slow proof is not a security
 problem; please open a normal issue for those.

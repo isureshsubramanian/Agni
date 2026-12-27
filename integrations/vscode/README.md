@@ -19,6 +19,14 @@ language for .NET.
 
 Agni itself is inside the extension, so nothing else has to be installed.
 
+## Database code
+
+With `use package "Agni.Sql"`, completion after `sql.` offers `Database`,
+`DbError` and `transaction`. Import `Agni.Sqlite`, `Agni.Postgres` or
+`Agni.SqlServer` for `open` after `sqlite.`, `postgres.` or `sqlserver.`
+respectively. Hover over `sqlite.open()` for its signature or
+`sql.transaction` for the block form. SQL inside `sql"..."` has its own colours.
+
 ## Good to know
 
 - Mistakes update while you type. Verdicts come from a quick proof of the saved files, and

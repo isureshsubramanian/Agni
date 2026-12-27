@@ -29,11 +29,11 @@ internal static class NavigationTests
         string program = await shop.OpenAsync("main.agni", cancellationToken).ConfigureAwait(false);
         foreach ((string marker, string hover) in new[]
         {
-            ("await |database.open()", "use package \"Agni.Database\""),
-            ("database.|open()", "async fn database.open()"),
-            ("database.|transaction db", "await database.transaction handle { ... }"),
-            ("db: database.|Database", "database.Database"),
-            (", database.|DbError>", "database.DbError"),
+            ("await |sqlite.open()", "use package \"Agni.Sqlite\""),
+            ("sqlite.|open()", "async fn sqlite.open()"),
+            ("sql.|transaction db", "await sql.transaction handle { ... }"),
+            ("db: sql.|Database", "sql.Database"),
+            (", sql.|DbError>", "sql.DbError"),
         })
         {
             JsonNode? shown = await shop.RequestAsync("textDocument/hover", shop.At("main.agni", program, marker), cancellationToken).ConfigureAwait(false);
@@ -80,9 +80,9 @@ internal static class NavigationTests
         foreach ((string place, string[] expected) in new (string, string[])[]
         {
             ("let more = await db.|", ["read", "read_one", "change", "change_read", "change_many", "for_user", "with_limit"]),
-            ("await database.|open()", ["Database", "DbError", "open", "transaction"]),
-            ("await database.|transaction db", ["Database", "DbError", "open", "transaction"]),
-            ("db: database.|Database", ["Database", "DbError", "open", "transaction"]),
+            ("await sqlite.|open()", ["open"]),
+            ("await sql.|transaction db", ["Database", "DbError", "transaction"]),
+            ("db: sql.|Database", ["Database", "DbError", "transaction"]),
             ("sql\"sel|ect id", []),
         })
         {
@@ -101,11 +101,11 @@ internal static class NavigationTests
         await samples.OpenAsync("main.agni", cancellationToken, untrusted).ConfigureAwait(false);
         foreach ((string before, string line, string[] expected) in new (string, string, string[])[]
         {
-            (Drafts, "let n = await draft.|", ["add", "count", "last"]),
+            (Drafts, "let n = await draft.|", ["add", "add_many", "count", "last", "lines", "line_at", "find", "with_room"]),
             (Drafts, "let n = await drafts.|", ["Draft", "DraftError", "open", "together"]),
             ("use package \"Agni.Drafts\"\n\nrecord Pair {\n    x: Int\n    y: Int\n}\n\nfn go(drafts: Pair) {\n    ",
                 "let n = drafts.|", ["x", "y"]),
-            ("async fn go() {\n    ", "let n = await database.|", []),
+            ("async fn go() {\n    ", "let n = await sqlite.|", []),
         })
         {
             string text = before + line.Replace("|", string.Empty, StringComparison.Ordinal) + "\n}\n";

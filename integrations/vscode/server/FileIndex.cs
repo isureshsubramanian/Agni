@@ -10,14 +10,14 @@ internal sealed class FileIndex
 
     private readonly CheckedProgram _program;
 
-    private readonly HandleLibrary[] _handleLibraries;
+    private readonly LibraryModule[] _libraryModules;
 
     public FileIndex(CheckedProgram program, CheckedFile file)
     {
         _program = program;
         File = file;
-        _handleLibraries = [.. PackageUses.CollectWritten(file.Tree).Select(static use => use.Name).OfType<string>()
-            .Distinct(StringComparer.Ordinal).Select(HandleLibrary.Find).OfType<HandleLibrary>()];
+        _libraryModules = [.. PackageUses.CollectWritten(file.Tree).Select(static use => use.Name).OfType<string>()
+            .Distinct(StringComparer.Ordinal).Select(LibraryModule.Find).OfType<LibraryModule>()];
         Nodes = [.. file.Tree.Root.DescendantNodesAndSelf()];
         foreach (SyntaxNode node in Nodes)
         {
@@ -99,13 +99,13 @@ internal sealed class FileIndex
         return token.Kind == TokenKind.TypeName && HandleQualificationOf(token) is null ? TypeNamed(File, name) : null;
     }
 
-    public IEnumerable<HandleLibrary> HandleLibraries => _handleLibraries;
+    public IEnumerable<LibraryModule> LibraryModules => _libraryModules;
 
-    public HandleLibrary? HandleModuleOf(SyntaxToken token) =>
+    public LibraryModule? HandleModuleOf(SyntaxToken token) =>
         token.Kind == TokenKind.Name && Resolve(token) is null
-            ? _handleLibraries.FirstOrDefault(library => library.Declaration.ModuleName == TextOf(token)) : null;
+            ? _libraryModules.FirstOrDefault(library => library.Name == TextOf(token)) : null;
 
-    public (HandleLibrary Library, SyntaxToken Module)? HandleQualificationOf(SyntaxToken token)
+    public (LibraryModule Library, SyntaxToken Module)? HandleQualificationOf(SyntaxToken token)
     {
         SyntaxNode? parent = ParentOf(token);
         SyntaxToken? module = parent?.Kind switch

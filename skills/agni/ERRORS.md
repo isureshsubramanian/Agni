@@ -568,25 +568,25 @@ reports the codes of the first two tables. `AGNI3717` and `AGNI3718` are warning
 | `AGNI3711` | Run `agni database check <file>` after a command is new or changed. |
 | `AGNI3712` | Change the field or value type the message names, or convert the value in the command. |
 | `AGNI3713` | Run `agni database check <file>`; it shows the command that creates the table `agni_changes`. A person runs that command. |
-| `AGNI3714` | Pass the `database.Database` as a parameter, also instead of using it from outside an inline function. A function that opens it returns `Result<database.Database, database.DbError>`. |
-| `AGNI3715` | Get a `database.Database` from `await database.open()`. Do not make, compare or print one, and do not make a `database.DbError`. |
+| `AGNI3714` | Pass the `sql.Database` as a parameter, also instead of using it from outside an inline function. A function that opens it returns `Result<sql.Database, sql.DbError>`. |
+| `AGNI3715` | Get a `sql.Database` by awaiting `sqlite.open()`, `postgres.open()` or `sqlserver.open()` from the matching package. Do not make, compare or print one, and do not make a `sql.DbError`. |
 | `AGNI3716` | Give `with_limit` 1 to 3,600 seconds. |
 | `AGNI3717` | Read all the rows with one command before the loop, for example with `in ($1)` and a list. |
 | `AGNI3718` | Work in parts of at most 100,000 rows. |
 | `AGNI3719` | Read from the database before the `parallel` block and pass the rows in. |
 
-Inside and around `await database.transaction db { ... }?`:
+Inside and around `await sql.transaction db { ... }?`:
 
 | Code | Fix |
 |---|---|
-| `AGNI3730` | Write a local or a parameter of type `database.Database` after `database.transaction`. |
-| `AGNI3731` | Write `await` in front of `database.transaction`; the fix is safe. |
+| `AGNI3730` | Write a local or a parameter of type `sql.Database` after `sql.transaction`. |
+| `AGNI3731` | Write `await` in front of `sql.transaction`; the fix is safe. |
 | `AGNI3732` | If the program is meant to change data, write `changes = true` under `[database]`; for reads, leave the transaction out. |
 | `AGNI3733` | Keep one transaction: remove the inner one, or move it after the outer one. |
 | `AGNI3734` | Keep the answer in a `var` declared before the block and write `return`, `break` or `continue` after the block. |
 | `AGNI3735` | Do all other waiting before or after the block; inside, wait only for calls on its own database. |
-| `AGNI3736` | Handle a value that is not a `database.DbError` failure with `match`; `?` passes on only a `database.DbError`. |
-| `AGNI3737` | Use `for_user` and `with_limit` before the block, then write `database.transaction` with the database they give. |
+| `AGNI3736` | Handle a value that is not a `sql.DbError` failure with `match`; `?` passes on only a `sql.DbError`. |
+| `AGNI3737` | Use `for_user` and `with_limit` before the block, then write `sql.transaction` with the database they give. |
 
 `agni database check` reports `AGNI3740` to `AGNI3744` and writes no `agni.database.json` then:
 
@@ -609,7 +609,7 @@ Approval, project settings and database libraries:
 | `AGNI3767` | Write `changes = true` or `changes = false`, without quotes. |
 | `AGNI3768` | Keep one `[database]` section with both settings. |
 | `AGNI3769` | Remove the address, user name or password from `agni.toml`; a person sets `DATABASE_URL`. |
-| `AGNI3770`, `AGNI3771`, `AGNI3772` | Remove the `foreign` block, the `use package` line or the binding for the .NET database driver. Add `use package "Agni.Database"` and use `await database.open()` and `sql"..."`. |
+| `AGNI3770`, `AGNI3771`, `AGNI3772` | Remove the `foreign` block, the `use package` line or the binding for the .NET database driver. Use `Agni.Sql` for `sql"..."` and the matching [database package](DATABASE.md#set-up-a-project) to open the connection. |
 
 `AGNI3764` to `AGNI3769` are mistakes in `agni.toml`: they stop the command with exit code `2`.
 

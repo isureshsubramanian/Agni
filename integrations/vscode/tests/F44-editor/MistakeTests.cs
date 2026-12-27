@@ -68,7 +68,7 @@ internal static class MistakeTests
         string text = await editor.OpenAsync("main.agni", cancellationToken).ConfigureAwait(false);
         await editor.WaitForDiagnosticsAsync("main.agni", [], cancellationToken).ConfigureAwait(false);
         await editor.ChangeAsync("main.agni", text.Replace("from item where", "from items where", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
-        await editor.WaitForDiagnosticsAsync("main.agni", ["16 AGNI3711"], cancellationToken).ConfigureAwait(false);
+        await editor.WaitForDiagnosticsAsync("main.agni", ["17 AGNI3711"], cancellationToken).ConfigureAwait(false);
         await editor.ChangeAsync("main.agni", text, cancellationToken).ConfigureAwait(false);
         await editor.WaitForDiagnosticsAsync("main.agni", [], cancellationToken).ConfigureAwait(false);
         const string Answers = "agni.database.json";
@@ -86,7 +86,7 @@ internal static class MistakeTests
 
             var change = new JsonObject { ["uri"] = editor.UriOf(Answers), ["type"] = present ? 1 : 3 };
             await editor.NotifyAsync("workspace/didChangeWatchedFiles", new JsonObject { ["changes"] = new JsonArray(change) }, cancellationToken).ConfigureAwait(false);
-            await editor.WaitForDiagnosticsAsync("main.agni", present ? [] : ["16 AGNI3711"], cancellationToken).ConfigureAwait(false);
+            await editor.WaitForDiagnosticsAsync("main.agni", present ? [] : ["17 AGNI3711"], cancellationToken).ConfigureAwait(false);
         }
     }
 }

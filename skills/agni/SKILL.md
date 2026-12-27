@@ -29,7 +29,7 @@ message about a proof (a `not sure` reason, a Broken line, `NOT TESTED`), find i
 | [Programs of several files](LANGUAGE.md#programs-of-several-files) and [Refinement and twins](LANGUAGE.md#refinement-and-twins) | you use a neighboring module or write a twin |
 | [Calling .NET: `foreign`](LANGUAGE.md#calling-net-foreign) in `LANGUAGE.md` | you call a .NET method |
 | [Waiting: `async` and `await`](LANGUAGE.md#waiting-async-and-await) in `LANGUAGE.md` | a function waits for something slow |
-| [Database access](DATABASE.md#set-up-a-project) in `DATABASE.md` | you use `Agni.Database` or write a `sql"..."` command |
+| [Database access](DATABASE.md#set-up-a-project) in `DATABASE.md` | you use `Agni.Sql` for checked SQL or open a connection with `Agni.Sqlite`, `Agni.Postgres` or `Agni.SqlServer` |
 | [Reading and writing JSON](JSON.md#call-it) in `JSON.md` | you turn text into values with `from_json` or values into text with `to_json` |
 | [Absent values and failures](LANGUAGE.md#absent-values-and-failures-t-and-result) in `LANGUAGE.md` | you use `T?`, `Result`, `?` or `.unwrap()` |
 | [Records, choices and `match`](LANGUAGE.md#records-choices-and-match) in `LANGUAGE.md` | you write a `record`, a `choice` or a `match` |
