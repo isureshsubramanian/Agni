@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Agni.Sql;
 
@@ -12,9 +13,54 @@ public sealed partial class SqliteEngine : SqlEngine
 
     public override string Kind => "sqlite";
 
-    public override string DriverPackage => "Microsoft.Data.Sqlite";
+    private const string Package = "Microsoft.Data.Sqlite";
+    private const string FactoryType = "Microsoft.Data.Sqlite.SqliteFactory";
+    private const string ConnectionType = "Microsoft.Data.Sqlite.SqliteConnection";
+    private const string ExceptionType = "Microsoft.Data.Sqlite.SqliteException";
+    private const string RawPackage = "SQLitePCLRaw.core";
+    private const string RawType = "SQLitePCL.raw";
+    private const string InstanceField = "Instance";
+    private const string TimeoutSetter = "set_DefaultTimeout";
+    private const string HandleGetter = "get_Handle";
+    private const string InterruptMethod = "sqlite3_interrupt";
+    private const string CodeGetter = "get_SqliteErrorCode";
+    private const string ExtendedCodeGetter = "get_SqliteExtendedErrorCode";
 
-    protected override string DriverFactory => "Microsoft.Data.Sqlite.SqliteFactory";
+    private static readonly Lazy<DriverMembers> Driver = new(() => Instance.BindDriver());
+
+    public override string DriverPackage => Package;
+
+    protected override DbProviderFactory FindFactory() => Driver.Value.Factory;
+
+    [DynamicDependency(InstanceField, FactoryType, Package)]
+    [DynamicDependency(TimeoutSetter + "(System.Int32)", ConnectionType, Package)]
+    [DynamicDependency(HandleGetter + "()", ConnectionType, Package)]
+    [DynamicDependency(InterruptMethod + "(SQLitePCL.sqlite3)", RawType, RawPackage)]
+    [DynamicDependency(CodeGetter + "()", ExceptionType, Package)]
+    [DynamicDependency(ExtendedCodeGetter + "()", ExceptionType, Package)]
+    private DriverMembers BindDriver()
+    {
+        Type? factoryType = Type.GetType(FactoryType + ", " + Package);
+        if (factoryType is null && LoadDriverFromOutput(typeof(SqliteEngine).Assembly, Package))
+        {
+            factoryType = Type.GetType(FactoryType + ", " + Package);
+        }
+
+        var factory = factoryType?.GetField(InstanceField, BindingFlags.Public | BindingFlags.Static)?.GetValue(null) as DbProviderFactory
+            ?? throw MissingDriver(FactoryType + "." + InstanceField);
+        Type? connection = Type.GetType(ConnectionType + ", " + Package);
+        MethodInfo timeout = connection?.GetMethod(TimeoutSetter, [typeof(int)]) ?? throw MissingDriver(TimeoutSetter);
+        MethodInfo handle = connection?.GetMethod(HandleGetter, Type.EmptyTypes) ?? throw MissingDriver(HandleGetter);
+        MethodInfo interrupt = Type.GetType(RawType + ", " + RawPackage)
+            ?.GetMethod(InterruptMethod, BindingFlags.Public | BindingFlags.Static, [handle.ReturnType]) ?? throw MissingDriver(InterruptMethod);
+        Type? exception = Type.GetType(ExceptionType + ", " + Package);
+        MethodInfo code = exception?.GetMethod(CodeGetter, Type.EmptyTypes) ?? throw MissingDriver(CodeGetter);
+        MethodInfo extended = exception?.GetMethod(ExtendedCodeGetter, Type.EmptyTypes) ?? throw MissingDriver(ExtendedCodeGetter);
+        return new(factory, timeout, handle, interrupt, code, extended);
+    }
+
+    private sealed record DriverMembers(DbProviderFactory Factory, MethodInfo Timeout, MethodInfo Handle,
+        MethodInfo Interrupt, MethodInfo Code, MethodInfo ExtendedCode);
 
     protected override string Address(DatabaseDriver driver, string address, bool forReading)
     {
@@ -58,20 +104,15 @@ public sealed partial class SqliteEngine : SqlEngine
 
     public override CancellationTokenRegistration Interrupt(DbConnection connection, int seconds, CancellationToken cancellationToken)
     {
-        Type type = connection.GetType();
-        type.GetProperty("DefaultTimeout")?.SetValue(connection, seconds);
-        if (type.GetProperty("Handle")?.GetValue(connection) is not { } handle)
+        if (!IsPackageType(connection))
         {
             return default;
         }
 
-        MethodInfo? interrupt = handle.GetType().Assembly.GetType("SQLitePCL.raw")?.GetMethod("sqlite3_interrupt");
-        if (interrupt is null)
-        {
-            throw Stop("CannotConnect", "Install the SQLite driver with agni add Microsoft.Data.Sqlite.");
-        }
-
-        return cancellationToken.Register(() => interrupt.Invoke(null, [handle]));
+        DriverMembers members = Driver.Value;
+        members.Timeout.Invoke(connection, [seconds]);
+        object handle = members.Handle.Invoke(connection, null) ?? throw MissingDriver(HandleGetter);
+        return cancellationToken.Register(() => members.Interrupt.Invoke(null, [handle]));
     }
 
     protected override bool Offload => true;
@@ -86,10 +127,23 @@ public sealed partial class SqliteEngine : SqlEngine
     };
 
     protected override string? Classify(Exception exception, bool opening) =>
-        exception is DbException && ErrorNumber(exception, "SqliteErrorCode") is >= 0 and int code ? Lite(code) : null;
+        exception is DbException databaseError && PrimaryCode(databaseError) is >= 0 and int code ? Lite(code) : null;
 
     protected override string ErrorCode(Exception exception) =>
-        exception is DbException && ErrorNumber(exception, "SqliteExtendedErrorCode") is >= 0 and int code ? $" Database code {code}." : string.Empty;
+        IsPackageType(exception) && Driver.Value.ExtendedCode.DeclaringType!.IsInstanceOfType(exception)
+            ? $" Database code {(int)Driver.Value.ExtendedCode.Invoke(exception, null)!}."
+            : string.Empty;
+
+    private int PrimaryCode(DbException exception)
+    {
+        if (!IsPackageType(exception))
+        {
+            return exception.ErrorCode;
+        }
+
+        MethodInfo code = Driver.Value.Code;
+        return code.DeclaringType!.IsInstanceOfType(exception) ? (int)code.Invoke(exception, null)! : -1;
+    }
 
     private static string Lite(int code) => code switch
     {

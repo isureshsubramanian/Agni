@@ -41,10 +41,14 @@ public static partial class DatabaseStructure
         ArgumentNullException.ThrowIfNull(connection);
         using var clock = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         clock.CancelAfter(TimeSpan.FromSeconds(seconds));
-        using CancellationTokenRegistration interrupt = engine.Interrupt(connection, seconds, clock.Token);
         try
         {
+            using CancellationTokenRegistration interrupt = engine.Interrupt(connection, seconds, clock.Token);
             return await Describe(connection, engine, sent, isChange, values, alreadyChecked, clock.Token).ConfigureAwait(false);
+        }
+        catch (DatabaseProblem problem)
+        {
+            return (null, problem.Failure);
         }
         catch (OperationCanceledException) when (clock.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {

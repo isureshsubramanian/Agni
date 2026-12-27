@@ -1,5 +1,7 @@
 using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Reflection;
 using Agni.Sql;
 
 namespace Agni.Postgres;
@@ -12,9 +14,47 @@ public sealed partial class PostgresEngine : SqlEngine
 
     public override string Kind => "postgresql";
 
-    public override string DriverPackage => "Npgsql";
+    private const string Package = "Npgsql";
+    private const string FactoryType = "Npgsql.NpgsqlFactory";
+    private const string ParameterType = "Npgsql.NpgsqlParameter";
+    private const string ParameterKind = "NpgsqlTypes.NpgsqlDbType";
+    private const string ExceptionType = "Npgsql.PostgresException";
+    private const string InstanceField = "Instance";
+    private const string KindSetter = "set_NpgsqlDbType";
+    private const string UnknownKind = "Unknown";
+    private const string StateGetter = "get_SqlState";
 
-    protected override string DriverFactory => "Npgsql.NpgsqlFactory";
+    private static readonly Lazy<DriverMembers> Driver = new(() => Instance.BindDriver());
+
+    public override string DriverPackage => Package;
+
+    protected override DbProviderFactory FindFactory() => Driver.Value.Factory;
+
+    [DynamicDependency(InstanceField, FactoryType, Package)]
+    [DynamicDependency(KindSetter + "(" + ParameterKind + ")", ParameterType, Package)]
+    [DynamicDependency(UnknownKind, ParameterKind, Package)]
+    [DynamicDependency(StateGetter + "()", ExceptionType, Package)]
+    private DriverMembers BindDriver()
+    {
+        Type? factoryType = Type.GetType(FactoryType + ", " + Package);
+        if (factoryType is null && LoadDriverFromOutput(typeof(PostgresEngine).Assembly, Package))
+        {
+            factoryType = Type.GetType(FactoryType + ", " + Package);
+        }
+
+        var factory = factoryType?.GetField(InstanceField, BindingFlags.Public | BindingFlags.Static)?.GetValue(null) as DbProviderFactory
+            ?? throw MissingDriver(FactoryType + "." + InstanceField);
+        Type kind = Type.GetType(ParameterKind + ", " + Package) ?? throw MissingDriver(ParameterKind);
+        object unknown = kind.GetField(UnknownKind, BindingFlags.Public | BindingFlags.Static)?.GetValue(null) ?? throw MissingDriver(UnknownKind);
+        MethodInfo setter = Type.GetType(ParameterType + ", " + Package)
+            ?.GetMethod(KindSetter, [kind]) ?? throw MissingDriver(KindSetter);
+        _ = Type.GetType(ExceptionType + ", " + Package)
+            ?.GetMethod(StateGetter, BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly, Type.EmptyTypes)
+            ?? throw MissingDriver(StateGetter);
+        return new(factory, setter, unknown);
+    }
+
+    private sealed record DriverMembers(DbProviderFactory Factory, MethodInfo SetKind, object Unknown);
 
     protected override string Address(DatabaseDriver driver, string address, bool forReading)
     {
@@ -38,9 +78,10 @@ public sealed partial class PostgresEngine : SqlEngine
 
     protected override object? BindParameter(DbParameter parameter, string name, object? value)
     {
-        if (value is long whole && parameter.GetType().GetProperty("NpgsqlDbType") is { } kind)
+        if (value is long whole && IsPackageType(parameter))
         {
-            kind.SetValue(parameter, Enum.Parse(kind.PropertyType, "Unknown"));
+            DriverMembers members = Driver.Value;
+            members.SetKind.Invoke(parameter, [members.Unknown]);
             return whole.ToString(CultureInfo.InvariantCulture);
         }
 

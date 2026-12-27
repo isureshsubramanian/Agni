@@ -100,7 +100,7 @@ public sealed partial class SqlServerEngine
     [GeneratedRegex(@"\A[A-Za-z][A-Za-z0-9_]*(?: [A-Za-z][A-Za-z0-9_]*)*(?:\((?:[0-9]+(?:,\s*[0-9]+)?|max)\))?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SqlServerType();
 
-    protected override LibraryFailure? DescribeError(Exception exception) => ErrorNumber(exception, "Number") == 262
+    protected override LibraryFailure? DescribeError(Exception exception) => ServerNumber(exception) == 262
         ? new("NotAllowed", "The account in DATABASE_URL may not look at command plans, and Agni needs them to check commands. Ask a person to run 'grant showplan to' with the name of this account in the database. A program that only runs does not need this.")
         : null;
 }

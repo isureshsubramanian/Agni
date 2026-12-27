@@ -1,6 +1,4 @@
 using System.Data.Common;
-using System.Reflection;
-using System.Runtime.Loader;
 using Agni.Runtime;
 
 namespace Agni.Sql;
@@ -19,41 +17,24 @@ public sealed partial class DatabaseDriver
     {
         lock (Drivers)
         {
-            if (Drivers.TryGetValue(engine.Kind, out DbProviderFactory? driver))
-            {
-                return new DatabaseDriver(engine, driver);
-            }
-
-            string package = engine.DriverPackage;
             try
             {
-                var name = new AssemblyName(package);
-                AssemblyLoadContext context = AssemblyLoadContext.GetLoadContext(typeof(DatabaseDriver).Assembly)!;
-                Assembly library = Load(context, name);
-                if (library.GetType(engine.FactoryType, throwOnError: true)!.GetField("Instance")?.GetValue(null) is DbProviderFactory provider)
+                if (Drivers.TryGetValue(engine.Kind, out DbProviderFactory? driver))
                 {
-                    Drivers[engine.Kind] = provider;
-                    return new DatabaseDriver(engine, provider);
+                    if (engine.IsPackageFactory(driver))
+                    {
+                        _ = engine.LoadFactory();
+                    }
+
+                    return new DatabaseDriver(engine, driver);
                 }
+
+                return new DatabaseDriver(engine, engine.LoadFactory());
             }
             catch (Exception error) when (error is IOException or TypeLoadException or TypeInitializationException or BadImageFormatException)
             {
+                throw DatabaseErrors.Stop("CannotConnect", $"Install the database driver with agni add {engine.DriverPackage}. The driver could not be loaded.");
             }
-
-            throw DatabaseErrors.Stop("CannotConnect", $"Install the database driver with agni add {package}.");
-        }
-    }
-
-    private static Assembly Load(AssemblyLoadContext context, AssemblyName name)
-    {
-        try
-        {
-            return context.LoadFromAssemblyName(name);
-        }
-        catch (FileNotFoundException)
-        {
-            string path = Path.Combine(AppContext.BaseDirectory, name.Name + ".dll");
-            return context.LoadFromAssemblyPath(path);
         }
     }
 

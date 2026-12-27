@@ -200,8 +200,5 @@ internal sealed class PretendDatabase : DbProviderFactory
         protected override void SetParameter(string parameterName, DbParameter value) => SetParameter(IndexOf(parameterName), value);
     }
 
-    internal sealed class Failure(string message, int code) : DbException(message)
-    {
-        public int SqliteErrorCode { get; } = code;
-    }
+    internal sealed class Failure(string message, int code) : DbException(message, code);
 }

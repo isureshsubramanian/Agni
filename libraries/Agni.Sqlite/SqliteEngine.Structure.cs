@@ -31,7 +31,7 @@ public sealed partial class SqliteEngine
             {
                 found = await LiteColumns(look, cancellationToken).ConfigureAwait(false);
             }
-            catch (DbException exception) when (values > 0 && ErrorNumber(exception, "SqliteErrorCode") == LiteNeedsNumber)
+            catch (DbException exception) when (values > 0 && PrimaryCode(exception) == LiteNeedsNumber)
             {
                 HashSet<string> numbers = LiteLimitValues(look.CommandText);
                 foreach (DbParameter value in look.Parameters)

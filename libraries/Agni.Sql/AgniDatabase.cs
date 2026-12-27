@@ -67,24 +67,21 @@ public sealed partial class AgniDatabase : LibraryHandle
                     return new(null, StructureChanged());
                 }
 
-                try
+                string writes = driver.Address(address, readOnly: false);
+                string reads = driver.Address(address, readOnly: true);
+                DbTransaction? outer = null;
+                if (testing)
                 {
-                    string writes = driver.Address(address, readOnly: false);
-                    string reads = driver.Address(address, readOnly: true);
-                    DbTransaction? outer = null;
-                    if (testing)
-                    {
-                        outer = await BeginOuter(driver, connection, clock.Token).ConfigureAwait(false);
-                    }
+                    outer = await BeginOuter(driver, connection, clock.Token).ConfigureAwait(false);
+                }
 
-                    opened = new(new Session(driver, writes, reads, testing ? connection : null, outer));
-                    keepConnection = testing;
-                    return new(opened, null);
-                }
-                catch (Exception error) when (DatabaseErrors.Known(error))
-                {
-                    return new(null, DatabaseErrors.From(engine, error, clock.Token, opening: true));
-                }
+                opened = new(new Session(driver, writes, reads, testing ? connection : null, outer));
+                keepConnection = testing;
+                return new(opened, null);
+            }
+            catch (Exception error) when (DatabaseErrors.Known(error))
+            {
+                return new(null, DatabaseErrors.From(engine, error, clock.Token, opening: true));
             }
             finally
             {

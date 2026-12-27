@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Agni.Runtime;
 using Agni.Sql;
@@ -8,14 +9,88 @@ namespace Agni.SqlServer;
 
 public sealed partial class SqlServerEngine
 {
+    private const string Package = "Microsoft.Data.SqlClient";
+    private const string FactoryType = Package + ".SqlClientFactory";
+    private const string ExceptionType = Package + ".SqlException";
+    private const string BulkCopyType = Package + ".SqlBulkCopy";
+    private const string OptionsType = Package + ".SqlBulkCopyOptions";
+    private const string ConnectionType = Package + ".SqlConnection";
+    private const string TransactionType = Package + ".SqlTransaction";
+    private const string MappingType = Package + ".SqlBulkCopyColumnMappingCollection";
+    private const string InstanceField = "Instance";
+    private const string NumberGetter = "get_Number";
+    private const string CopyConstructor = ".ctor";
+    private const string CheckConstraints = "CheckConstraints";
+    private const string FireTriggers = "FireTriggers";
+    private const string KeepNulls = "KeepNulls";
+    private const string CountGetter = "get_RowsCopied64";
+    private const string DestinationSetter = "set_DestinationTableName";
+    private const string TimeoutSetter = "set_BulkCopyTimeout";
+    private const string StreamingSetter = "set_EnableStreaming";
+    private const string MappingsGetter = "get_ColumnMappings";
+    private const string AddMapping = "Add";
+    private const string WriteRows = "WriteToServerAsync";
+
+    private static readonly Lazy<DriverMembers> Driver = new(() => Instance.BindDriver());
+
+    [DynamicDependency(InstanceField, FactoryType, Package)]
+    [DynamicDependency(NumberGetter + "()", ExceptionType, Package)]
+    [DynamicDependency(CopyConstructor + "(" + ConnectionType + "," + OptionsType + "," + TransactionType + ")", BulkCopyType, Package)]
+    [DynamicDependency(CheckConstraints, OptionsType, Package)]
+    [DynamicDependency(FireTriggers, OptionsType, Package)]
+    [DynamicDependency(KeepNulls, OptionsType, Package)]
+    [DynamicDependency(CountGetter + "()", BulkCopyType, Package)]
+    [DynamicDependency(DestinationSetter + "(System.String)", BulkCopyType, Package)]
+    [DynamicDependency(TimeoutSetter + "(System.Int32)", BulkCopyType, Package)]
+    [DynamicDependency(StreamingSetter + "(System.Boolean)", BulkCopyType, Package)]
+    [DynamicDependency(MappingsGetter + "()", BulkCopyType, Package)]
+    [DynamicDependency(AddMapping + "(System.Int32,System.String)", MappingType, Package)]
+    [DynamicDependency(WriteRows + "(System.Data.Common.DbDataReader,System.Threading.CancellationToken)", BulkCopyType, Package)]
+    private DriverMembers BindDriver()
+    {
+        Type? factoryType = Type.GetType(FactoryType + ", " + Package);
+        if (factoryType is null && LoadDriverFromOutput(typeof(SqlServerEngine).Assembly, Package))
+        {
+            factoryType = Type.GetType(FactoryType + ", " + Package);
+        }
+
+        var factory = factoryType?.GetField(InstanceField, BindingFlags.Public | BindingFlags.Static)?.GetValue(null) as DbProviderFactory
+            ?? throw MissingDriver(FactoryType + "." + InstanceField);
+        MethodInfo number = Type.GetType(ExceptionType + ", " + Package)
+            ?.GetMethod(NumberGetter, Type.EmptyTypes) ?? throw MissingDriver(NumberGetter);
+        Type connection = Type.GetType(ConnectionType + ", " + Package) ?? throw MissingDriver(ConnectionType);
+        Type transaction = Type.GetType(TransactionType + ", " + Package) ?? throw MissingDriver(TransactionType);
+        Type options = Type.GetType(OptionsType + ", " + Package) ?? throw MissingDriver(OptionsType);
+        if (!Enum.TryParse(options, CheckConstraints + ", " + FireTriggers + ", " + KeepNulls, out object? flags))
+        {
+            throw MissingDriver(OptionsType);
+        }
+
+        Type copy = Type.GetType(BulkCopyType + ", " + Package) ?? throw MissingDriver(BulkCopyType);
+        ConstructorInfo constructor = copy.GetConstructor([connection, options, transaction])
+            ?? throw MissingDriver(BulkCopyType + "." + CopyConstructor);
+        MethodInfo count = copy.GetMethod(CountGetter, Type.EmptyTypes) ?? throw MissingDriver(CountGetter);
+        MethodInfo destination = copy.GetMethod(DestinationSetter, [typeof(string)]) ?? throw MissingDriver(DestinationSetter);
+        MethodInfo timeout = copy.GetMethod(TimeoutSetter, [typeof(int)]) ?? throw MissingDriver(TimeoutSetter);
+        MethodInfo streaming = copy.GetMethod(StreamingSetter, [typeof(bool)]) ?? throw MissingDriver(StreamingSetter);
+        MethodInfo mappings = copy.GetMethod(MappingsGetter, Type.EmptyTypes) ?? throw MissingDriver(MappingsGetter);
+        MethodInfo add = Type.GetType(MappingType + ", " + Package)
+            ?.GetMethod(AddMapping, [typeof(int), typeof(string)]) ?? throw MissingDriver(AddMapping);
+        MethodInfo write = copy.GetMethod(WriteRows, [typeof(DbDataReader), typeof(CancellationToken)]) ?? throw MissingDriver(WriteRows);
+        return new(factory, number, constructor, flags, count, destination, timeout, streaming, mappings, add, write);
+    }
+
+    private sealed record DriverMembers(DbProviderFactory Factory, MethodInfo Number, ConstructorInfo Copy, object Options,
+        MethodInfo Count, MethodInfo Destination, MethodInfo Timeout, MethodInfo Streaming, MethodInfo Mappings,
+        MethodInfo AddMapping, MethodInfo Write);
+
     protected override async Task<long?> LoadMany(DatabaseDriver driver, DbConnection connection, DbTransaction transaction, LibraryCommand command, IReadOnlyList<object?[]> rows, long most, int seconds, CancellationToken cancellationToken)
     {
         if (command.InsertTable is { } table && CanLoad(rows, command.InsertColumns.Count)
-            && connection.GetType().Assembly.GetType("Microsoft.Data.SqlClient.SqlBulkCopy") is { } copy
-            && copy.GetProperty("RowsCopied64") is { } count
+            && IsPackageType(connection)
             && !await FillsIdentity(driver, connection, transaction, table, command.InsertColumns, seconds, cancellationToken).ConfigureAwait(false))
         {
-            return await LoadServer(driver, connection, transaction, table, command.InsertColumns, rows, copy, count, seconds, cancellationToken).ConfigureAwait(false);
+            return await LoadServer(driver, connection, transaction, table, command.InsertColumns, rows, Driver.Value, seconds, cancellationToken).ConfigureAwait(false);
         }
 
         return null;
@@ -30,27 +105,24 @@ public sealed partial class SqlServerEngine
     }
 
     private static async Task<long> LoadServer(DatabaseDriver driver, DbConnection connection, DbTransaction transaction, string table,
-        IReadOnlyList<string> columns, IReadOnlyList<object?[]> rows, Type type, PropertyInfo count, int seconds, CancellationToken cancellationToken)
+        IReadOnlyList<string> columns, IReadOnlyList<object?[]> rows, DriverMembers members, int seconds, CancellationToken cancellationToken)
     {
-        Type options = type.Assembly.GetType("Microsoft.Data.SqlClient.SqlBulkCopyOptions", throwOnError: true)!;
-        object copy = Activator.CreateInstance(type, connection, Enum.Parse(options, "CheckConstraints, FireTriggers, KeepNulls"), transaction)!;
+        object copy = members.Copy.Invoke([connection, members.Options, transaction]);
         using IDisposable closing = (IDisposable)copy;
-        type.GetProperty("DestinationTableName")!.SetValue(copy, table);
-        type.GetProperty("BulkCopyTimeout")!.SetValue(copy, seconds);
-        type.GetProperty("EnableStreaming")!.SetValue(copy, true);
-        object mappings = type.GetProperty("ColumnMappings")!.GetValue(copy)!;
-        MethodInfo add = mappings.GetType().GetMethod("Add", [typeof(int), typeof(string)])!;
+        members.Destination.Invoke(copy, [table]);
+        members.Timeout.Invoke(copy, [seconds]);
+        members.Streaming.Invoke(copy, [true]);
+        object mappings = members.Mappings.Invoke(copy, null)!;
         for (int c = 0; c < columns.Count; c++)
         {
-            add.Invoke(mappings, [c, columns[c].Trim('[', ']', '"')]);
+            members.AddMapping.Invoke(mappings, [c, columns[c].Trim('[', ']', '"')]);
         }
 
         await using RowsAsReader reader = new(rows, columns.Count);
         try
         {
-            await ((Task)type.GetMethod("WriteToServerAsync", [typeof(DbDataReader), typeof(CancellationToken)])!
-                .Invoke(copy, BindingFlags.DoNotWrapExceptions, null, [reader, cancellationToken], null)!).ConfigureAwait(false);
-            return Changed((long)count.GetValue(copy)!);
+            await ((Task)members.Write.Invoke(copy, BindingFlags.DoNotWrapExceptions, null, [reader, cancellationToken], null)!).ConfigureAwait(false);
+            return Changed((long)members.Count.Invoke(copy, null)!);
         }
         catch (InvalidOperationException) when (connection.State == ConnectionState.Open && !cancellationToken.IsCancellationRequested)
         {
@@ -82,7 +154,15 @@ public sealed partial class SqlServerEngine
 
         public override bool IsDBNull(int ordinal) => rows[at][ordinal] is null;
 
-        public override Type GetFieldType(int ordinal) => rows.First(r => r[ordinal] is not null)[ordinal]!.GetType();
+        [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicFields)]
+        public override Type GetFieldType(int ordinal) => rows.First(r => r[ordinal] is not null)[ordinal] switch
+        {
+            long => typeof(long),
+            double => typeof(double),
+            bool => typeof(bool),
+            string => typeof(string),
+            _ => throw new NotSupportedException(),
+        };
 
         public override string GetName(int ordinal) => $"c{ordinal + 1}";
 
