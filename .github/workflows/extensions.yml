@@ -118,6 +118,15 @@ jobs:
             exit 1
           }
           Expand-Archive $file (Join-Path $env:RUNNER_TEMP 'buildtools')
+          # 18.12.1606 ships a newer Microsoft.Identity.Client than it asks for and cannot sign in without this redirect.
+          $bin = Join-Path $env:RUNNER_TEMP 'buildtools\tools\vssdk\bin'
+          $identity = [System.Reflection.AssemblyName]::GetAssemblyName("$bin\lib\Microsoft.Identity.Client.dll").Version
+          $config = "$bin\VsixPublisher.exe.config"
+          $text = [System.IO.File]::ReadAllText($config)
+          $at = $text.IndexOf('<dependentAssembly>')
+          if ($at -lt 0) { throw 'The settings of the upload tool are not as expected.' }
+          $redirect = "<dependentAssembly><assemblyIdentity name=`"Microsoft.Identity.Client`" publicKeyToken=`"0a613f4dd989e8ae`" culture=`"neutral`" /><bindingRedirect oldVersion=`"0.0.0.0-$identity`" newVersion=`"$identity`" /></dependentAssembly>"
+          [System.IO.File]::WriteAllText($config, $text.Insert($at, $redirect))
 
       - name: Publish (Trusted Publishing)
         shell: powershell
