@@ -611,7 +611,8 @@ internal static class CliCheckBuildTests
         using CliKit kit = CliKit.Open("help");
         ProcessResult result = await kit.AgniAsync(cancellationToken, "run", "--help").ConfigureAwait(false);
         Check.Equal(0, result.ExitCode, "exit code");
-        Check.Contains("Status: works on one .agni file", result.Output);
+        Check.Contains("Usage: agni run <file.agni>", result.Output);
+        Check.Contains("Compiles and runs the program in memory", result.Output);
         Check.Contains("70 when Agni stopped the program", result.Output);
         Check.Contains("Ctrl+C gives 130", result.Output);
     }

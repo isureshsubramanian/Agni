@@ -235,6 +235,7 @@ public static class AgniCommandLine
         text.AppendLine("agni - the Agni programming language for .NET");
         text.AppendLine();
         text.AppendLine("Usage: agni <command> [options]");
+        text.AppendLine("       agni --help");
         text.AppendLine("       agni <command> --help");
         text.AppendLine("       agni --version");
         text.AppendLine();
@@ -245,7 +246,7 @@ public static class AgniCommandLine
         }
 
         text.AppendLine();
-        text.AppendLine("Options for every command:");
+        text.AppendLine("Global options:");
         text.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  {CommandCatalog.Json.Name,-10} {CommandCatalog.Json.Description}");
         text.AppendLine("  --help     show help");
         text.AppendLine();
@@ -269,11 +270,8 @@ public static class AgniCommandLine
         }
 
         text.AppendLine(System.Globalization.CultureInfo.InvariantCulture, $"  {CommandCatalog.Json.Name,-18} {CommandCatalog.Json.Description}");
+        text.AppendLine("  --help             show help for this command");
         text.AppendLine();
-        text.AppendLine(command.Name is NewCommand.Name or AddCommand.Name or McpServer.Name ? "Status: built."
-            : SingleFileCommands.IsBuilt(command.Name)
-            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Status: works on one .agni file; the rest is not built yet.")
-            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Status: not built yet."));
         string? detail = command.Name == McpServer.Name ? McpServer.Detail : SingleFileCommands.Detail(command.Name);
         if (detail is not null)
         {

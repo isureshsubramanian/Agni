@@ -237,7 +237,7 @@ same program gives the same bytes on Windows, macOS and Linux.
 
 ### When C# makes a bad call
 
-A stop in Agni code that a C# app called does not close the app. The app gets an `AgniStopException` (from `Agni.Runtime`) with the reason in `Kind`, the place in `Location` and a message that starts with `Agni stopped this call: `. From an `async fn` it arrives at the `await`.
+A stop in Agni code that a C# app called does not close the app. The app gets an `AgniStopException` (from `Agni.Runtime`) with the reason in `Kind`, the place in `Location` and a message that starts with `Agni stopped this call: `. From an `async fn` it arrives at the `await`. The example assumes `pricing/orders.agni` exposes `pub fn share(amount: Int, people: Int) -> Int` with `requires people > 0`.
 
 ```csharp
 try

@@ -23,7 +23,7 @@ changes = true
 
 | `kind` | Import in Agni source | Open a connection | Install the driver |
 |---|---|---|---|
-| `sqlite` | `use package "Agni.Sqlite"` | `await sqlite.open()` | `agni add Microsoft.Data.Sqlite` |
+| `sqlite` | `use package "Agni.Sqlite"` | `await sqlite.open()` | `agni add Microsoft.Data.Sqlite --version 11.0.1` |
 | `postgresql` | `use package "Agni.Postgres"` | `await postgres.open()` | `agni add Npgsql` |
 | `sqlserver` | `use package "Agni.SqlServer"` | `await sqlserver.open()` | `agni add Microsoft.Data.SqlClient` |
 
@@ -32,6 +32,10 @@ the address and credentials out of the project and the source. For SQLite, use
 `sqlite:` followed by the path to the existing file. For a project that writes,
 include the `agni_changes` table in the database setup. The repository sample
 at `samples/database-shop/structure.sql` shows the SQLite table and its protections.
+
+To try this locally, follow the [database shop walkthrough](../../samples/database-shop/README.md).
+It starts with a fresh SQLite file and includes the schema, seed data, driver installation, command
+check and human approval.
 
 Then, from the project's folder:
 
@@ -65,7 +69,9 @@ person gives it once with `grant showplan to agni_app`. Running needs no more.
 ## Open the database and call it
 
 Call the database from an `async fn` and write `await` on calls that wait.
-Each database's `open()` gives `Result<sql.Database, sql.DbError>`. This example uses SQLite.
+Each database's `open()` gives `Result<sql.Database, sql.DbError>`. This example
+uses SQLite. Run `agni database check main.agni` with the configured database
+before opening it, even if this file only opens a connection.
 
 ```agni
 use package "Agni.Sql"
@@ -85,7 +91,7 @@ returns a compatible `Result`. The library creates `sql.DbError`. Its
 its message.
 
 Keep a `sql.Database` handle in a local value or pass it as a parameter.
-Return it as the success value of `Result<sql.Database, sql.DbError>` (`AGNI3714`).
+A function that returns a handle wraps it in `Result<sql.Database, sql.DbError>` (`AGNI3714`).
 
 ```agni
 use package "Agni.Sql"
@@ -132,6 +138,9 @@ async fn find_ids(db: sql.Database, ids: List<Int>) -> Result<List<Item>, sql.Db
 ```
 
 ## Write rows and use a transaction
+
+Add the following functions to a file that imports `Agni.Sql`. The examples assume
+your schema already has the tables and columns named in each command.
 
 `change` gives the number of rows changed as `Result<Int, sql.DbError>`. Use
 `change_read` when the command returns rows, with a result of

@@ -8,8 +8,8 @@ thought of. Agni checks all of them.
 
 In Agni you write ordinary code and, next to each function, the promises it keeps: what it
 needs from its caller and what it guarantees in return. Before your program runs, Agni tries
-to prove every promise for **every possible input**. When it cannot, it shows you the exact
-input that breaks it. Build standalone programs as native executables. Agni also builds managed .NET
+to prove every promise for **every input that meets its requirements**. When it confirms a break,
+it shows the input. A promise the prover cannot establish can remain `not sure`. Build standalone programs as native executables. Agni also builds managed .NET
 assemblies for debuggers and for libraries that C#, F# and other .NET languages can use.
 
 ## Try it in two minutes
@@ -77,7 +77,7 @@ projects. So most code ships on trust.
 
 ## Install
 
-1. Install the [.NET 11 SDK](https://dotnet.microsoft.com/download).
+1. Install the [.NET 11 SDK](https://dotnet.microsoft.com/download) from Microsoft.
 2. Install the `agni` command:
 
    ```sh
@@ -217,16 +217,16 @@ agni explain main.agni:7
 | Find mistakes quickly | `agni check main.agni` |
 | Prove every promise | `agni verify main.agni` |
 | Require everything proved (for CI) | `agni verify main.agni --all-proved` |
-| Refuse to build a program that may stop | `checks = "strict"` in `agni.toml`, then `agni build` |
+| Refuse to build a program that may stop | `checks = "strict"` in `agni.toml`, then `agni build main.agni` |
 | Run the program | `agni run main.agni` |
 | Run the tests | `agni test main.agni` |
 | Try generated inputs against promises and see whether `main` was called | `agni test main.agni --generated` |
 | Format the code | `agni fmt main.agni` |
-| Understand a result | `agni explain main.agni:12` |
+| Understand a result | `agni explain main.agni:7` |
 | List promises in plain words | `agni contracts main.agni` |
 | Build a Native AOT executable in `bin/` | `agni build main.agni` |
 | Build a managed DLL for a debugger | `agni build main.agni --msbuild` |
-| Add a NuGet package | `agni add Humanizer` |
+| Add a NuGet package | `agni add Humanizer --version 2.14.1` |
 | Check database commands against the database | `agni database check main.agni` |
 
 `agni run` and `agni test` compile and execute in memory. To deploy a standalone program,
@@ -266,14 +266,21 @@ fn main() {
 To use a NuGet package, add it to the project and declare it in your file:
 
 ```sh
-agni add Humanizer
+agni add Humanizer --version 2.14.1
 ```
 
 ```agni
 use package "Humanizer"
 
-foreign "Humanizer.NumberToWordsExtension" {
-    fn ToWords(number: Int) -> Text
+foreign "Humanizer.InflectorExtensions" {
+    fn Pluralize(word: Text, input_is_known_to_be_singular: Bool) -> Text?
+}
+
+fn main() {
+    match Pluralize("order", true) {
+        Some(plural) => print(plural)
+        None => print("no plural returned")
+    }
 }
 ```
 
@@ -372,7 +379,7 @@ fn read_order(body: Text) -> Result<Order, JsonError> {
 - **JSON names are watched.** In a file with an approval file, Agni warns when the JSON names of its
   `pub` types change, because other programs may rely on them.
 
-Programs that use JSON need .NET 11.0.1 or later. Everything else is in the
+Developing and running through the CLI with JSON requires .NET 11.0.1 or later. A native executable includes its runtime. Everything else is in the
 [JSON guide](skills/agni/JSON.md).
 
 ### How fast JSON is
@@ -394,7 +401,7 @@ Measured in December 2026 with the code of Agni 1.4.0 on the computer described 
 
 ## Using Agni from C# and `dotnet build`
 
-An Agni project is a .NET assembly like any other. Its public (`pub`) functions become static
+Agni libraries and projects built through `Agni.Sdk` produce managed assemblies. Their public (`pub`) functions become static
 methods in a namespace named after the project, so a project named `pricing` is called from
 C# as `Pricing.orders.total_cents(...)`. Calls from C# are checked against the function's
 `requires` lines at run time, so a promise cannot be bypassed from outside.
@@ -405,21 +412,23 @@ To build with the .NET tools you already use, add an `.agniproj` project file th
 
 ## Sharing a library
 
-Set `kind = "library"` in `agni.toml`, then:
+Set `kind = "library"` in `agni.toml` and supply `name`, `version`, `authors` and `description`.
+In `lib.agni`, declare the functions to share with `pub` and put an intent comment directly
+above each one. From the project directory, run:
 
 ```sh
 agni build lib.agni --pack
 ```
 
-This writes a NuGet package that carries the library's promises inside its assembly, with its
+This writes `bin/<name>.dll` and `bin/<name>.<version>.nupkg`. The NuGet package carries the library's promises inside its assembly, with its
 sources and proof certificates. Programs that use the library are checked against those
 promises, and `agni verify --libraries` re-checks the library from its packaged source.
 
 ## Samples
 
-The [`samples/`](samples/) folder has four complete projects. An invoice library with a C#
-caller, an inventory service and a config-file parser have every promise Proved. The fourth is
-a shop that uses a database.
+The [`samples/`](samples/) folder has five projects. Start with the invoice library and its C# caller,
+the inventory service or the config-file parser. The database shop uses local SQLite, and Redis visits
+uses a Redis server.
 
 ## Working with AI coding agents
 
@@ -528,8 +537,8 @@ it as the most serious kind of bug.
 
 Small challenges that show what Agni can do. Each takes a few minutes.
 
-- **Break it on purpose.** In `line_total`, remove the `requires discount_percent <= 100`
-  line and run `agni verify`. Which promise falls, and with what input?
+- **Break it on purpose.** In `line_total`, remove `discount_percent <= 100` from the
+  second `requires` line and run `agni verify main.agni`. Which promise falls, and with what input?
 - **Make it overflow.** Raise the `price_cents` limit to `9_000_000_000_000_000` and see which
   arithmetic check Agni can no longer prove.
 - **Prove a loop.** Write a function that adds up a list, promise `ensures result >= 0` for a

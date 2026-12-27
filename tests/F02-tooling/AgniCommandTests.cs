@@ -45,6 +45,21 @@ internal static class AgniCommandTests
     {
         (string Label, string[] Args, int ExitCode, Action<string, string>? CheckOutput)[] rows =
         [
+            ("build help describes standalone and managed output", ["build", "--help"], ExitCodes.Success, static (output, _) =>
+            {
+                Check.Contains("Native AOT", output);
+                Check.Contains("--msbuild", output);
+                Check.Contains(".NET DLL", output);
+            }),
+            ("run help describes in-memory execution", ["run", "--help"], ExitCodes.Success, static (output, _) =>
+            {
+                Check.Contains("in memory", output);
+                Check.DoesNotContain("temporary folder", output);
+            }),
+            ("top help shows the top-level help invocation", ["--help"], ExitCodes.Success, static (output, _) =>
+            {
+                Check.Contains("agni --help", output);
+            }),
             ("help lists every approved command", ["--help"], ExitCodes.Success, static (output, error) =>
             {
                 foreach (string name in CommandNames)
@@ -66,7 +81,8 @@ internal static class AgniCommandTests
                 Check.Contains("--changed", output);
                 Check.Contains("--generated", output);
                 Check.Contains("--json", output);
-                Check.Contains("Status: works on one .agni file; the rest is not built yet.", output);
+                Check.Contains("Usage: agni test <file.agni> [name filter]", output);
+                Check.Contains("each file once", output);
                 Check.DoesNotContain("F03", output);
             }),
             ("add help names the package and version option", ["add", "--help"], ExitCodes.Success, static (output, _) =>
@@ -74,7 +90,7 @@ internal static class AgniCommandTests
                 Check.Contains("Usage: agni add <name>", output);
                 Check.Contains("--version <v>", output);
                 Check.Contains("latest stable", output);
-                Check.Contains("Status: built.", output);
+                Check.Contains("--help", output);
             }),
             ("command help in json", ["verify", "--help", "--json"], ExitCodes.Success, static (output, _) =>
             {
@@ -176,7 +192,8 @@ internal static class AgniCommandTests
                 {
                     (int helpCode, string help, _) = await RunAsync(cancellationToken, built, "--help").ConfigureAwait(false);
                     Check.Equal(ExitCodes.Success, helpCode, built + " help exit code");
-                    Check.Contains("Status: works on one .agni file", help);
+                    Check.Contains($"Usage: agni {built} <file.agni", help);
+                    Check.DoesNotContain("not built yet.", help);
                 }
 
             }),
