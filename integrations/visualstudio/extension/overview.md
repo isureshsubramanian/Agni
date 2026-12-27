@@ -42,6 +42,12 @@ Verdicts are shown for saved files; they hide while a file has unsaved changes.
 
 ## What's new
 
+### 0.1.9
+
+- Now includes Agni 1.6.0. Ordinary Agni programs behave as before.
+- For C# apps that call Agni: a bad call no longer closes the whole app. The C# code gets an `AgniStopException` it can catch. Build your Agni libraries again with this version.
+- An unfinished `for` line no longer crashes one of the checks inside Agni.
+
 ### 0.1.8
 
 - Now includes Agni 1.5.2, which tightens database safety.
