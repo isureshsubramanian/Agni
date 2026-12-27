@@ -135,6 +135,8 @@ internal static class ProjectFileTests
         return Task.CompletedTask;
     }
 
+    private sealed class OlderRecord : global::Agni.Runtime.IAgniData;
+
     private static Task Only_known_warnings_and_new_dotnet_versions_pass(CancellationToken cancellationToken)
     {
         string[] libraries = [typeof(global::Agni.Runtime.SourceLocation).Assembly.Location, typeof(global::Agni.Sql.SqlEngine).Assembly.Location];
@@ -156,6 +158,9 @@ internal static class ProjectFileTests
         Check.Contains("main.agni calls something from .NET that looks up names or makes code", own);
         Check.True(own.EndsWith("It is this call: System.Reflection.Assembly.LoadFrom(String) (IL2026).", StringComparison.Ordinal), own);
 
+        Check.True(NativeBuild.IsFromOlderAgni(typeof(OlderRecord).Assembly.Location), "data without its description comes from an older Agni");
+        Check.True(!NativeBuild.IsFromOlderAgni(typeof(global::Agni.Runtime.SourceLocation).Assembly.Location), "Agni's own library");
+        Check.True(!NativeBuild.IsFromOlderAgni(typeof(object).Assembly.Location), "a library without Agni data");
         AcceptedWarning known = NativeWarnings.Accepted[0];
         Check.True(NativeWarnings.IsAccepted(new NativeWarning(known.Code, known.Member, "text", known.Library)), "a named warning passes");
         Check.True(!NativeWarnings.IsAccepted(new NativeWarning(known.Code, known.Member, "text", "Other")), "the same member elsewhere does not");

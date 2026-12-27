@@ -302,7 +302,7 @@ public static class AgniCompiler
 
         string[] directDatabasePackages = DirectDatabaseLibraries(program);
         string[] databasePackages = CombinedDatabaseLibraries(directDatabasePackages, libraries);
-        string[] databaseFiles = [.. databasePackages.Select(static name => name + ".dll")];
+        string[] bundledFiles = [.. HandleFiles(program, libraries).Where(static file => HandleLibrary.IsBundled(file[..^4]))];
         Version runtimeVersion = typeof(Agni.Runtime.LibraryHandle).Assembly.GetName().Version!;
         writer.Value.DatabaseDependencies = [.. databasePackages.Select(name => new LibraryIdentity(name, runtimeVersion, string.Empty, []))];
 
@@ -338,17 +338,17 @@ public static class AgniCompiler
             string stem = Path.GetFileNameWithoutExtension(staged.ProgramPath);
             string marker = stem + ".agni-database";
             string publishManifest = stem + ".agni-runtime-files";
-            if (databaseFiles.Length > 0)
+            if (bundledFiles.Length > 0)
             {
                 await OutputFiles.WriteAsync(outputFolder, async token =>
                 {
-                    await File.WriteAllLinesAsync(Path.Combine(staging, marker), databaseFiles, token).ConfigureAwait(false);
+                    await File.WriteAllLinesAsync(Path.Combine(staging, marker), bundledFiles, token).ConfigureAwait(false);
                     return true;
                 }, cancellationToken).ConfigureAwait(false);
             }
 
             List<string> remove = libraries.PortableRuntime.Count == 0 ? [PackageRuntime.ManifestName(staged.ProgramPath)] : [];
-            remove.AddRange(await UnusedDatabaseFilesAsync(publicationFolder, marker, databaseFiles, cancellationToken).ConfigureAwait(false));
+            remove.AddRange(await UnusedDatabaseFilesAsync(publicationFolder, marker, bundledFiles, cancellationToken).ConfigureAwait(false));
 
             if (options.WritePublishManifest && (assets.Count > 0 || handleFiles.Count > 0))
             {
@@ -418,7 +418,7 @@ public static class AgniCompiler
         string[] recorded = await File.ReadAllLinesAsync(path, cancellationToken).ConfigureAwait(false);
         return recorded.Length == 0
             ? ["Agni.Database.dll"]
-            : recorded.Intersect(HandleLibrary.DatabaseLibraries.Select(static name => name + ".dll"), StringComparer.Ordinal);
+            : recorded.Where(static file => file.EndsWith(".dll", StringComparison.Ordinal) && HandleLibrary.IsBundled(file[..^4]));
     }
 
     internal static async Task<IReadOnlyList<string>> CopyHandleLibrariesAsync(CoreProgram program, PackageLibrarySet libraries, string folder, CancellationToken cancellationToken)

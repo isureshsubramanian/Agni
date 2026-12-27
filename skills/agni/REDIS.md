@@ -59,7 +59,7 @@ name or a value.
 | `NotEncrypted` | the connection is not encrypted, or the certificate failed the check named in the message. A server that does not answer in TLS can give `TimeLimit` |
 | `CannotConnect` | the server cannot be reached, refused the sign-in or accepts no more connections |
 | `NotAllowed` | a name, text or lifetime is outside the limits, or the Redis user has no right for this call |
-| `Refused` | Redis refused, for example because its memory is full the stored value is not a whole number, or it is a Redis list or another type Agni does not use |
+| `Refused` | Redis refused, for example because its memory is full, the stored value is not a whole number, or it is a Redis list or another type Agni does not use |
 | `BadValue` | `get` found something that is not text or is larger than 1 MiB |
 | `Blocked` | all connections of the store were busy for 5 seconds |
 | `TimeLimit` | opening, or connecting again during a call, took more than 10 seconds, or a call more than 30 |

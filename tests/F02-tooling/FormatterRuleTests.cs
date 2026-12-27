@@ -138,6 +138,8 @@ internal static class FormatterRuleTests
             [
                 ("use package \"x\"\nuse other\n\nfn a() {}\n",
                     "use package \"x\"\n\n\nuse other\nfn a() {}\n"),
+                ("use package \"x\"\n\nrecord Order {\n    id: Int json \"itemId\"\n}\n",
+                    "use package\"x\"\nrecord Order {\n    id: Int json\"itemId\"\n}\n"),
             ]),
             ("blank lines inside blocks",
             [

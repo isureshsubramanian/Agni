@@ -145,7 +145,8 @@ internal sealed partial class TokenScanner
                 _pos++;
             }
 
-            if (At(_pos, '"') && TokenFacts.WordKind(_text.AsSpan(start, _pos - start)) == TokenKind.Name)
+            if (At(_pos, '"') && TokenFacts.WordKind(_text.AsSpan(start, _pos - start)) == TokenKind.Name
+                && _text.AsSpan(start, _pos - start) is not ("json" or "package"))
             {
                 ScanCheckedText();
                 return;

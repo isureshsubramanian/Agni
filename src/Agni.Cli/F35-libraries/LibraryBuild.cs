@@ -446,7 +446,7 @@ internal static class LibraryBuild
                         .ConfigureAwait(false);
                 }
 
-                string[] databaseFiles = [.. result.DatabasePackages.Select(static package => package + ".dll")];
+                string[] databaseFiles = [.. result.LibraryFiles.Where(static file => HandleLibrary.IsBundled(Path.GetFileNameWithoutExtension(file)))];
                 IReadOnlyList<string> remove = await AgniCompiler.UnusedDatabaseFilesAsync(folder,
                     Path.GetFileNameWithoutExtension(built.ProgramPath) + ".agni-database", databaseFiles, cancellationToken).ConfigureAwait(false);
                 CopyAllOrNothing(staging, folder, remove);

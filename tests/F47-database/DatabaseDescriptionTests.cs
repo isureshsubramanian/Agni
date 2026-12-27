@@ -48,6 +48,18 @@ internal static class DatabaseDescriptionTests
         }
 
         Check.Equal("select $1", DatabaseDescription.Read(FileWith(Command)).Description?.Commands[0].Sent);
+        foreach (string refusedNow in new[]
+        {
+            Command.Replace("select $1", "select 1; select 2", StringComparison.Ordinal),
+            Command.Replace("\"use\":\"read\"", "\"use\":\"change\"", StringComparison.Ordinal),
+            Command.Replace("\"use\":\"read\"", "\"use\":\"change\"", StringComparison.Ordinal).Replace("select $1", "insert into kept (a) select command from agni_changes", StringComparison.Ordinal),
+        })
+        {
+            var (kept, problem) = DatabaseDescription.Read(FileWith(refusedNow + "," + Command));
+            Check.True(problem is null, problem ?? refusedNow);
+            Check.Equal("select $1", kept!.Commands.Single().Written, "an entry that the rules refuse is left out");
+        }
+
         (string Text, string Problem)[] damaged =
         [
             ("", "invalid JSON"),
@@ -70,8 +82,6 @@ internal static class DatabaseDescriptionTests
             (FileWith(Command.Replace("\"sent\":\"select $1\"", "\"sent\":\"\\uD800\"", StringComparison.Ordinal)), "invalid JSON"),
             (FileWith(Command.Replace("\"sent\":\"select $1\"", "\"sent\":\"select $1 , 2\"", StringComparison.Ordinal)), "differs from the command"),
             (FileWith(Command.Replace("\"sent\":\"select $1\"", "\"sent\":\"delete from item where 1 = 1\"", StringComparison.Ordinal)), "differs from the command"),
-            (FileWith(Command.Replace("select $1", "select 1; select 2", StringComparison.Ordinal)), "differs from the command"),
-            (FileWith(Command.Replace("\"use\":\"read\"", "\"use\":\"change\"", StringComparison.Ordinal)), "differs from the command"),
             (FileWith(Command.Replace("\"use\":\"read\",", "\"use\":\"read\",\"extra\":true,", StringComparison.Ordinal)), "unknown key from the command entry"),
             (FileWith(Command.Replace("[\"bigint\"]", "[123]", StringComparison.Ordinal)), "value type as text"),
             (FileWith(Command.Replace("\"type\":\"bigint\",", "", StringComparison.Ordinal)), "missing type"),

@@ -213,6 +213,12 @@ internal static partial class SqlCommandTests
                 Check.Equal("$1", sql.Substring(problem!.Offset, problem.Length), sql);
             }
 
+            if (engine == DatabaseEngine.Postgres)
+            {
+                Check.Equal("delete from U & \"\\0061gni_changes\" where 1 = 1",
+                    SqlCommands.Check("delete from U&\"\\0061gni_changes\" where 1 = 1", SqlUse.Change, engine).Command?.Sent, "an escaped name is sent as an operator, never as a name");
+            }
+
             const string normalization = "select .5, 1 - -2, $02, $1 /\u002A comment \u002A/;";
             string values = engine == DatabaseEngine.Postgres ? "$2 , $1" : "@p2 , @p1";
             Check.Equal("select .5 , 1 - - 2 , " + values, SqlCommands.Check(normalization, SqlUse.Read, engine).Command?.Sent);

@@ -7,7 +7,7 @@ public static class CoreHandleNames
 {
     public const string BadRow = "BadRow";
 
-    public const string NotInterpreted = "The reference interpreter does not run calls of a library that keeps data so this part of the program was not run.";
+    public const string NotInterpreted = "The reference interpreter does not run calls of a library that keeps data, so this part of the program was not run.";
 }
 
 public static partial class CoreBuiltInData

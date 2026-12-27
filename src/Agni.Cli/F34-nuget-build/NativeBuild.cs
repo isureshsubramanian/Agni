@@ -1,3 +1,5 @@
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
 using Agni.Diagnostics;
 using Agni.Emit;
@@ -96,6 +98,11 @@ internal static class NativeBuild
                 return Refused(result, $"The package {package} brings a library named {name}, and Agni has one with the same name.");
             }
 
+            if (IsFromOlderAgni(library))
+            {
+                return Refused(result, $"The package {package} was made with an Agni version before 2.0.0, and such a package cannot go into a built program. Use a newer version of it, or pack it again with this version of Agni; agni run still runs the program.");
+            }
+
             File.Copy(library, Path.Combine(input, name), overwrite: true);
             owners[Path.GetFileNameWithoutExtension(name)] = package;
         }
@@ -167,6 +174,21 @@ internal static class NativeBuild
         }
 
         return null;
+    }
+
+    internal static bool IsFromOlderAgni(string library)
+    {
+        using FileStream stream = File.OpenRead(library);
+        using var image = new PEReader(stream);
+        if (!image.HasMetadata)
+        {
+            return false;
+        }
+
+        MetadataReader reader = image.GetMetadataReader();
+        bool Refers(string name) => reader.TypeReferences.Select(reader.GetTypeReference)
+            .Any(type => reader.StringComparer.Equals(type.Name, name) && reader.StringComparer.Equals(type.Namespace, "Agni.Runtime"));
+        return Refers("IAgniData") && !Refers("IAgniDataMetadata`1");
     }
 
     private static IEnumerable<(string Library, string Package)> LinkedPackages(ProjectPackages? packages)
