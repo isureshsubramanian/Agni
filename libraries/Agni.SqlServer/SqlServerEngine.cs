@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using System.Reflection;
 using Agni.Sql;
 
 namespace Agni.SqlServer;
@@ -12,9 +13,9 @@ public sealed partial class SqlServerEngine : SqlEngine
 
     public override string Kind => "sqlserver";
 
-    public override string DriverPackage => "Microsoft.Data.SqlClient";
+    public override string DriverPackage => Package;
 
-    protected override string DriverFactory => "Microsoft.Data.SqlClient.SqlClientFactory";
+    protected override DbProviderFactory FindFactory() => Driver.Value.Factory;
 
     protected override string Address(DatabaseDriver driver, string address, bool forReading)
     {
@@ -42,12 +43,21 @@ public sealed partial class SqlServerEngine : SqlEngine
     protected override Task ReleaseSavepoint(DbTransaction transaction, string mark, CancellationToken cancellationToken) => Task.CompletedTask;
 
     protected override string? Classify(Exception exception, bool opening) =>
-        IsServerError(exception) ? Server(ErrorNumber(exception, "Number"), opening) : null;
+        ServerNumber(exception) is int number ? Server(number, opening) : null;
 
     protected override string ErrorCode(Exception exception) =>
-        IsServerError(exception) ? $" Database code {ErrorNumber(exception, "Number")}." : string.Empty;
+        ServerNumber(exception) is int number ? $" Database code {number}." : string.Empty;
 
-    private static bool IsServerError(Exception exception) => exception is DbException && exception.GetType().Name == "SqlException";
+    private int? ServerNumber(Exception exception)
+    {
+        if (!IsPackageType(exception))
+        {
+            return null;
+        }
+
+        MethodInfo number = Driver.Value.Number;
+        return number.DeclaringType!.IsInstanceOfType(exception) ? (int)number.Invoke(exception, null)! : null;
+    }
 
     private static string Server(int number, bool opening) => number switch
     {

@@ -1,5 +1,11 @@
+using System.Buffers;
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
+using System.Text;
 using System.Text.Json;
 using Agni.Runtime;
 
@@ -11,7 +17,32 @@ public abstract partial class SqlEngine
 
     public abstract string DriverPackage { get; }
 
-    protected abstract string DriverFactory { get; }
+    protected virtual DbProviderFactory FindFactory() => throw MissingDriver("factory");
+
+    protected Exception MissingDriver(string member) =>
+        Stop("CannotConnect", $"Install the database driver with agni add {DriverPackage}. The required driver member {member} is unavailable.");
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification =
+        "The provider's BindDriver DynamicDependency attributes preserve the factory and every reflected member of a linked driver. This path loads a loose driver for ordinary .NET and Native AOT skips it.")]
+    protected static bool LoadDriverFromOutput(Assembly owner, string package)
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            return false;
+        }
+
+        string path = Path.Combine(AppContext.BaseDirectory, package + ".dll");
+        if (!File.Exists(path))
+        {
+            return false;
+        }
+
+        AssemblyLoadContext? context = AssemblyLoadContext.GetLoadContext(owner);
+        return context?.LoadFromAssemblyPath(path) is not null;
+    }
+
+    protected bool IsPackageType(object value) =>
+        string.Equals(value.GetType().Assembly.GetName().Name, DriverPackage, StringComparison.Ordinal);
 
     protected abstract string Address(DatabaseDriver driver, string address, bool forReading);
 
@@ -55,10 +86,35 @@ public abstract partial class SqlEngine
         if (value is long[] or string[])
         {
             parameter.DbType = DbType.String;
-            return JsonSerializer.Serialize(value);
+            return WriteArray(value);
         }
 
         return value;
+    }
+
+    private static string WriteArray(object value)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using var json = new Utf8JsonWriter(buffer);
+        json.WriteStartArray();
+        if (value is long[] numbers)
+        {
+            foreach (long number in numbers)
+            {
+                json.WriteNumberValue(number);
+            }
+        }
+        else
+        {
+            foreach (string? text in (string[])value)
+            {
+                json.WriteStringValue(text);
+            }
+        }
+
+        json.WriteEndArray();
+        json.Flush();
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 
     protected virtual async Task<long> CountChanges(DatabaseDriver driver, DbCommand command, CancellationToken cancellationToken) =>
@@ -104,7 +160,9 @@ public abstract partial class SqlEngine
 
     internal string Marker(int number) => ParameterMarker(number);
 
-    internal string FactoryType => DriverFactory;
+    internal DbProviderFactory LoadFactory() => FindFactory();
+
+    internal bool IsPackageFactory(DbProviderFactory factory) => IsPackageType(factory);
 
     internal DbParameter Parameter(DbProviderFactory factory, string name, object? value)
     {
@@ -147,9 +205,6 @@ public abstract partial class SqlEngine
     }
 
     protected static Exception Stop(string kind, string message) => DatabaseErrors.Stop(kind, message);
-
-    protected static int ErrorNumber(Exception exception, string property) =>
-        exception.GetType().GetProperty(property)?.GetValue(exception) is int code ? code : -1;
 
     protected static long Changed(long count) => count >= 0 ? count
         : throw DatabaseErrors.Stop("Other", "The database could not count the changed rows. Check the command.");

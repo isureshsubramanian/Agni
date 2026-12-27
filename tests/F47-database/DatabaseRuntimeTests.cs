@@ -225,6 +225,21 @@ internal static class DatabaseRuntimeTests
                 Check.Equal("[1,2]", (string)provider.Commands.First().Values[0]!);
                 Check.Equal("@p1", provider.Commands.First().Names[0]);
 
+                long[] extremes = [long.MinValue, 0, long.MaxValue];
+                string[] escaped = ["quote\"", "back\\slash", "\b\f\n\r\t\u0001", "café", "日本", "😀", "<>&'"];
+                (object value, string json)[] arrays =
+                [
+                    (Array.Empty<long>(), "[]"),
+                    (extremes, "[-9223372036854775808,0,9223372036854775807]"),
+                    (Array.Empty<string>(), "[]"),
+                    (escaped, """["quote\u0022","back\\slash","\b\f\n\r\t\u0001","caf\u00E9","\u65E5\u672C","\uD83D\uDE00","\u003C\u003E\u0026\u0027"]"""),
+                ];
+                DatabaseDriver driver = DatabaseDriver.For(SqliteEngine.Instance);
+                foreach ((object value, string json) in arrays)
+                {
+                    Check.Equal(json, driver.Parameter("@p1", value).Value);
+                }
+
                 AgniDatabase bound = (AgniDatabase)(await database.ForUser("tester").WithLimit(2).Begin().ConfigureAwait(false)).Handle;
                 Check.Equal("NotAllowed", (await bound.Begin().ConfigureAwait(false)).FailureKind);
                 Check.Equal(1L, (await bound.Change(Insert, new LibraryValues().AddInt(4), 1).ConfigureAwait(false)).Changed);
