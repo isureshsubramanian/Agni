@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -46,6 +47,9 @@ internal static class DatabaseApprovalTests
 
         """;
 
+    private static readonly string SplitShop = "use package \"Agni.Sqlite\"\n"
+        + TransactionKit.LibraryForm(Shop).Replace("open_database()", "sqlite.open()", StringComparison.Ordinal);
+
     private static readonly (string Label, Source[] Approved, Source[] Now, string[] Expected)[] Builds =
     [
         ("a command without any approval file", [], [new("app.agni", new Use("find", Find))],
@@ -68,9 +72,9 @@ internal static class DatabaseApprovalTests
         ("a command that runs its text value", [], [new("app.agni", new Use("search", "select cast(query_to_xml($1, true, false, '') as text) as x"))],
             ["Caution: it uses query_to_xml, which runs its text value as a query"]),
         ("a real program without any approval file", [], [new("app.agni") { Program = Shop }], ["is used by find.", "is used by save."]),
-        ("only the program changed, to the new form", [new("app.agni") { Program = Shop }], [new("app.agni") { Program = TransactionKit.LibraryForm(Shop) }], []),
+        ("only the program changed, to the new form", [new("app.agni") { Program = Shop }], [new("app.agni") { Program = SplitShop }], []),
         ("the new form and a changed command", [new("app.agni") { Program = Shop }],
-            [new("app.agni") { Program = TransactionKit.LibraryForm(Shop).Replace("id > $1", "id >= $1", StringComparison.Ordinal) }],
+            [new("app.agni") { Program = SplitShop.Replace("id > $1", "id >= $1", StringComparison.Ordinal) }],
             ["reads data and is used by find. Ask a person to read it and then run <approve app.agni>. The command: select id from item where id >= $1"]),
     ];
 
@@ -92,6 +96,25 @@ internal static class DatabaseApprovalTests
             {
                 Check.Equal("AGNI3755", diagnostic.Code, label);
                 Check.Contains(words, diagnostic.Message);
+            }
+
+            if (now is [{ Program: var changed }] && changed == SplitShop)
+            {
+                CheckedFile before = File(folder, approved.Single());
+                CheckedFile after = File(folder, now.Single());
+                using JsonDocument oldApproval = JsonDocument.Parse(Json(SheetBuilder.Build(before.Tree, checkedFile: before), forBaseline: true));
+                using JsonDocument newApproval = JsonDocument.Parse(Json(SheetBuilder.Build(after.Tree, checkedFile: after), forBaseline: true));
+                Check.Equal(oldApproval.RootElement.GetProperty("databaseCommands").GetRawText(),
+                    newApproval.RootElement.GetProperty("databaseCommands").GetRawText(), label);
+                CheckedCommand[] original = Commands(before);
+                CheckedCommand[] moved = Commands(after);
+                Check.Equal(original.Length, moved.Length, label);
+                foreach ((CheckedCommand oldCommand, CheckedCommand newCommand) in original.Zip(moved))
+                {
+                    Check.Equal(oldCommand.Written, newCommand.Written, label);
+                    Check.Equal(oldCommand.Sent, newCommand.Sent, label);
+                    Check.Equal(Fingerprint(oldCommand.Sent), Fingerprint(newCommand.Sent), label);
+                }
             }
 
             Directory.Delete(folder, recursive: true);
@@ -158,6 +181,11 @@ internal static class DatabaseApprovalTests
 
         Directory.Delete(folder, recursive: true);
     }
+
+    private static CheckedCommand[] Commands(CheckedFile file) =>
+        [.. file.HandleCalls.Values.Select(static call => call.Command).OfType<CheckedCommand>().OrderBy(static command => command.Written, StringComparer.Ordinal)];
+
+    private static string Fingerprint(string command) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(command)));
 
     private static Task<IReadOnlyList<Diagnostic>> CheckAsync(string folder, Source[] sources, CancellationToken cancellationToken) =>
         LibraryTextApprovals.CheckAsync([.. sources.Select(source => File(folder, source))], static path => $"<approve {Path.GetFileName(path)}>", cancellationToken);

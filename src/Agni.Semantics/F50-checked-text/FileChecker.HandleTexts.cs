@@ -14,7 +14,7 @@ internal sealed partial class FileChecker
 
     internal LibrarySettings? Database { get; init; }
 
-    private LibrarySettings? SettingsOf(HandleLibrary library) => Database is { } settings && settings.Package == library.Package ? settings : null;
+    private LibrarySettings? SettingsOf(HandleLibrary library) => Database is { } settings && (settings.Package == library.Package || (library.IsLegacy && settings.Package == HandleLibrary.DatabasePackage)) ? settings : null;
 
     private static bool MayChange(LibrarySettings settings) => settings.Values.GetValueOrDefault("changes") == "true";
 
@@ -110,7 +110,8 @@ internal sealed partial class FileChecker
             return;
         }
 
-        if (LibraryFor(WordOf(text)) is not { } library)
+        if ((asked.Library.IsLegacy && TextLibraries.Find(asked.Library.Package) is { } legacy && legacy.Word == WordOf(text)
+            ? legacy : LibraryFor(WordOf(text))) is not { } library)
         {
             ReportNoLibrary(text);
             return;

@@ -13,7 +13,7 @@ internal sealed partial class FileChecker
             return false;
         }
 
-        if (HandleLibrary.Find(HandleLibrary.DatabasePackage) is { } library)
+        if (HandleLibrary.LegacyDatabase is { } library)
         {
             ReportHandleTypeMade(token, arguments, library);
         }
@@ -187,7 +187,7 @@ internal sealed partial class FileChecker
         outer.RemoveAt(outer.Count - 1);
     }
 
-    private string ResultTextOf(AgniType handle) => HandleLibrary.Of(handle) is { } library
+    private static string ResultTextOf(AgniType handle) => HandleLibrary.Of(handle) is { } library
         ? $"Result<{TypeNameOf(library, library.Declaration.HandleName)}, {TypeNameOf(library, library.Declaration.ErrorName)}>"
         : $"Result<{handle}, Text>";
 

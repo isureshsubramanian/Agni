@@ -260,9 +260,10 @@ public static class AgniCompiler
         }
 
         string assemblyName = options.AssemblyName ?? programName;
-        if (string.Equals(options.Library?.AssemblyName ?? assemblyName, HandleLibrary.DatabasePackage, StringComparison.OrdinalIgnoreCase))
+        string outputAssembly = options.Library?.AssemblyName ?? assemblyName;
+        if (HandleLibrary.IsBundled(outputAssembly) || string.Equals(outputAssembly, HandleLibrary.DatabasePackage, StringComparison.OrdinalIgnoreCase))
         {
-            return Refused(diagnostics, ["Agni.Database is reserved for the bundled library. Choose a different assembly name."]);
+            return Refused(diagnostics, [$"{outputAssembly} is reserved for the bundled library. Choose a different assembly name."]);
         }
 
         if (CodeGenerator.LibraryNameClash(assemblyName, references) is { } clash)

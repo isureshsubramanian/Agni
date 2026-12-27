@@ -37,11 +37,12 @@ internal sealed partial class CodeGenBody
             case CoreHandleAction.Open:
                 string library = call.Package ?? Agni.Semantics.HandleLibrary.DatabasePackage;
                 _method.LoadText(library);
-                if (library == Agni.Semantics.HandleLibrary.DatabasePackage)
+                if (call.UsesOpeningSettings || call.Package is null)
                 {
                     Agni.Semantics.LibrarySettings settings = _context.Program.Database
-                        ?? throw new InvalidOperationException("The program opens a database, but it carries no database settings.");
-                    LoadTexts([settings.Values["kind"], settings.Saved ?? string.Empty]);
+                        ?? throw new InvalidOperationException("The program opens a library, but it carries no settings for it.");
+                    IEnumerable<string> keys = call.Package is null ? new[] { "kind" } : call.OpeningSettingNames;
+                    LoadTexts([.. keys.Select(key => settings.Values[key]), settings.Saved ?? string.Empty]);
                 }
                 else
                 {

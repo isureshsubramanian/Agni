@@ -6,26 +6,23 @@ namespace Agni.Semantics;
 
 internal sealed partial class FileChecker
 {
-    private const string DatabaseWord = "sql";
-
     private string WordOf(SyntaxNode text) => TextOf(text.FirstToken).Split('"')[0];
 
-    private ITextLibrary? LibraryFor(string word)
+    private ITextLibrary? LibraryFor(string word) =>
+        TextLibraries.TrustedNames.Where(HasPackage).Select(TextLibraries.Find).FirstOrDefault(library => library?.Word == word);
+
+    private void ReportNoLibrary(SyntaxNode text)
     {
-        IEnumerable<string> used = PackageUses.CollectWritten(_tree).Select(static use => use.Name).OfType<string>().Where(TextLibraries.IsTrusted);
-        if (!TextLibraries.NeedsUse && word == DatabaseWord)
+        string word = WordOf(text);
+        if (TextLibraries.TrustedNames.FirstOrDefault(name => TextLibraries.Find(name)?.Word == word) is { } package)
         {
-            used = used.Append(HandleLibrary.DatabasePackage);
+            ReportMissingUse(DiagnosticCodes.SqlCommandMisplaced, text.Span, package, $"{word}\"...\"");
+            return;
         }
 
-        return used.Distinct().Select(TextLibraries.Find).FirstOrDefault(library => library?.Word == word);
+        Report(DiagnosticCodes.SqlCommandMisplaced, text.Span,
+            $"No library in this file knows {word}\"...\". Name the library at the top of the file, or write an ordinary text.");
     }
-
-    private void ReportNoLibrary(SyntaxNode text) =>
-        Report(
-            DiagnosticCodes.SqlCommandMisplaced,
-            text.Span,
-            $"No library in this file knows {WordOf(text)}\"...\". Name the library at the top of the file, as in 'use package \"Agni.Database\"', or write an ordinary text.");
 
     private AgniType CheckTextAlone(SyntaxNode text)
     {

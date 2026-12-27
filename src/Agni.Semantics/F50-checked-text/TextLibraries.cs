@@ -14,11 +14,13 @@ internal static class TextLibraries
 
     private static readonly ConcurrentDictionary<string, Lazy<ITextLibrary?>> Loaded = new(StringComparer.Ordinal);
 
-    public static bool NeedsUse { get; } = Environment.GetEnvironmentVariable("AGNI_SAMPLE_NEEDS_USE") == "1";
+    private static readonly string[] Bundled = [HandleLibrary.SqlPackage, "Agni.Sqlite", "Agni.Postgres", "Agni.SqlServer"];
 
-    public static IReadOnlyList<string> TrustedNames => [HandleLibrary.DatabasePackage, .. TestLibraries.Keys];
+    public static IReadOnlyList<string> TrustedNames => [.. Bundled, .. TestLibraries.Keys];
 
-    public static bool IsTrusted(string name) => name == HandleLibrary.DatabasePackage || TestLibraries.ContainsKey(name);
+    public static bool IsTrusted(string name) => IsBundled(name, StringComparer.Ordinal) || TestLibraries.ContainsKey(name);
+
+    internal static bool IsBundled(string name, StringComparer comparer) => Bundled.Contains(name, comparer);
 
     public static ITextLibrary? Find(string name) =>
         IsTrusted(name) ? Loaded.GetOrAdd(name, static n => new Lazy<ITextLibrary?>(() => Load<ITextLibrary>(n))).Value : null;
@@ -37,7 +39,7 @@ internal static class TextLibraries
             return null;
         }
 
-        Type? found = Assembly.LoadFrom(path).GetExportedTypes().SingleOrDefault(static type => type.IsClass && typeof(T).IsAssignableFrom(type));
+        Type? found = Assembly.LoadFrom(path).GetExportedTypes().SingleOrDefault(static type => type.IsClass && !type.IsAbstract && typeof(T).IsAssignableFrom(type));
         return found is null ? null : (T?)Activator.CreateInstance(found);
     }
 

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <RootNamespace>Agni.Database.Checks</RootNamespace>
+    <RootNamespace>Agni.Sql.Checks</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Agni.CheckedText/Agni.CheckedText.csproj" />

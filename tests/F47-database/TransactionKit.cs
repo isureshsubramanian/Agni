@@ -1,5 +1,5 @@
 using Agni.Core;
-using Agni.Database.Checks;
+using Agni.Sql.Checks;
 using Agni.Diagnostics;
 using Agni.Semantics;
 using Agni.Syntax;
@@ -26,9 +26,9 @@ internal static class TransactionKit
         "use package \"Agni.Drafts\"\n\n" + Work(lines).Replace("db: Database", "d: drafts.Draft", StringComparison.Ordinal).Replace("DbError", "drafts.DraftError", StringComparison.Ordinal);
 
     public static string LibraryForm(string text) =>
-        "use package \"Agni.Database\"\n\n" + text.Replace("await transaction ", "await database.transaction ", StringComparison.Ordinal)
-            .Replace("db: Database", "db: database.Database", StringComparison.Ordinal).Replace("DbError", "database.DbError", StringComparison.Ordinal)
-            .Replace("open_database()", "database.open()", StringComparison.Ordinal);
+        "use package \"Agni.Sql\"\n\n" + text.Replace("await transaction ", "await sql.transaction ", StringComparison.Ordinal)
+            .Replace("db: Database", "db: sql.Database", StringComparison.Ordinal).Replace("DbError", "sql.DbError", StringComparison.Ordinal)
+            .Replace("Result<Database,", "Result<sql.Database,", StringComparison.Ordinal);
 
     public static string Run(string text, params string[] failures)
     {

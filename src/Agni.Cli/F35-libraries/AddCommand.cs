@@ -21,9 +21,9 @@ internal static class AddCommand
             return await RefuseAsync(["Use 'agni add <name> [--version <v>]' with one valid NuGet package name."]).ConfigureAwait(false);
         }
 
-        if (string.Equals(name, HandleLibrary.DatabasePackage, StringComparison.OrdinalIgnoreCase))
+        if (HandleLibrary.IsBundled(name) || string.Equals(name, HandleLibrary.DatabasePackage, StringComparison.OrdinalIgnoreCase))
         {
-            return await RefuseAsync(["Agni.Database comes with Agni. Write use package \"Agni.Database\" in your Agni source."]).ConfigureAwait(false);
+            return await RefuseAsync([$"{name} comes with Agni. Write use package \"{name}\" in your Agni source."]).ConfigureAwait(false);
         }
 
         if (version is not null && !ProjectFileReader.IsExactPackageVersion(version))

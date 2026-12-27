@@ -69,12 +69,11 @@ public static partial class CoreLowering
 
     private static IReadOnlyList<string> UsedHandleLibraries(CheckedFile file)
     {
-        IReadOnlyList<string> libraries = HandleLibrary.UsedBy(file.Tree);
-        bool database = PackageUses.CollectWritten(file.Tree).Any(static use => use.Name == HandleLibrary.DatabasePackage)
-            || file.HandleCalls.Values.Any(static call => call.Library.Package == HandleLibrary.DatabasePackage)
-            || file.Tree.Root.DescendantNodesAndSelf().Any(node =>
-                node.Kind == SyntaxKind.LibraryBlockExpression && ReferenceEquals(file.TypeOf(new LibraryBlockSyntax(node).Database), AgniType.Database));
-        return database ? [.. libraries, HandleLibrary.DatabasePackage] : libraries;
+        IEnumerable<string> libraries = HandleLibrary.UsedBy(file.Tree)
+            .Concat(file.HandleCalls.Values.Select(static call => call.RuntimePackage))
+            .Concat(file.HandleCalls.Values.Where(static call => call.IsOpening && !call.Library.IsLegacy).Select(static call => call.Library.Package));
+        bool legacyBlock = file.Tree.Root.DescendantNodesAndSelf().Any(node =>
+            node.Kind == SyntaxKind.LibraryBlockExpression && ReferenceEquals(file.TypeOf(new LibraryBlockSyntax(node).Database), AgniType.Database));
+        return [.. (legacyBlock ? libraries.Append(HandleLibrary.DatabasePackage) : libraries).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
 }
-

@@ -18,7 +18,7 @@ public sealed record CheckedCommand(string Written, string Sent, int Values, IRe
 
 public sealed record CheckedTextUse(string Written, bool Changes, TextSpan Span, IReadOnlyList<string> Values, IReadOnlyList<HandleField>? Fields)
 {
-    public string Package { get; init; } = HandleLibrary.DatabasePackage;
+    public string Package { get; init; } = HandleLibrary.SqlPackage;
 
     public string Function { get; init; } = string.Empty;
 }

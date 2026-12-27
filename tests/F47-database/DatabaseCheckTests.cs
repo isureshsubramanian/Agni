@@ -8,7 +8,7 @@ using System.Text.Json;
 using Agni.CheckedText;
 using Agni.Cli;
 using Agni.Database;
-using Agni.Database.Checks;
+using Agni.Sql.Checks;
 using Agni.Runtime;
 using Agni.Semantics;
 using Agni.TestRunner;
@@ -29,6 +29,10 @@ internal static class DatabaseCheckTests
             ("[database]\nkind = \"postgresql\"\nchanges = true\n[packages]\nExample = \"1.0.0\"", DatabaseEngine.Postgres, true, null, null),
             ("[packages]\nExample = \"1.0.0\"\n[database]\nchanges = false\nkind = \"sqlserver\"", DatabaseEngine.SqlServer, false, null, null),
             ("[packages]\nAgni.Database = \"1.0.0\"", null, false, "AGNI3603", "Remove the Agni.Database line"),
+            ("[packages]\nAgni.Sql = \"1.0.0\"", null, false, "AGNI3603", "Remove the Agni.Sql line"),
+            ("[packages]\nAgni.Sqlite = \"1.0.0\"", null, false, "AGNI3603", "Remove the Agni.Sqlite line"),
+            ("[packages]\nAgni.Postgres = \"1.0.0\"", null, false, "AGNI3603", "Remove the Agni.Postgres line"),
+            ("[packages]\nAgni.SqlServer = \"1.0.0\"", null, false, "AGNI3603", "Remove the Agni.SqlServer line"),
             ("[databse]", null, false, "AGNI3604", "[database]"),
             ("[database]", null, false, "AGNI3766", "Set kind"),
             ("[database]\nkind = \"PRIVATE\"", null, false, "AGNI3766", "sqlite"),
@@ -152,7 +156,7 @@ internal static class DatabaseCheckTests
             Check.Equal(2, factory.Statements.Count);
 
             factory.HasEverything = true;
-            await File.WriteAllTextAsync(source, "use package \"Agni.Database\"\n\nrecord Item { key: Int }\n\nasync fn find(db: database.Database) -> Result<List<Item>, database.DbError> {\n    return await db.read(sql\"select id from item where id in ($1)\", [1], most: 5)\n}\n\nfn main() {}\n", stop).ConfigureAwait(false);
+            await File.WriteAllTextAsync(source, "use package \"Agni.Sql\"\n\nrecord Item { key: Int }\n\nasync fn find(db: sql.Database) -> Result<List<Item>, sql.DbError> {\n    return await db.read(sql\"select id from item where id in ($1)\", [1], most: 5)\n}\n\nfn main() {}\n", stop).ConfigureAwait(false);
             foreach (string expected in (string[])["errors", "checked", "checked"])
             {
                 using var answer = new StringWriter(CultureInfo.InvariantCulture);

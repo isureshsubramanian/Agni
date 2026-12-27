@@ -256,7 +256,7 @@ internal static class SamplesKit
         ["AGNI3633"] = (3, 29, "unwrap"),
         ["AGNI3700"] = (2, 17, "open_database()"),
         ["AGNI3701"] = (4, 26, "\"select id, name from item where name = $1\""),
-        ["AGNI3702"] = (2, 19, "sql\"select 1\""),
+        ["AGNI3702"] = (4, 19, "sql\"select 1\""),
         ["AGNI3703"] = (4, 69, "{"),
         ["AGNI3704"] = (2, 32, "delete"),
         ["AGNI3705"] = (4, 25, "(sql\"select id, name from item where name = $1\", most: 100)"),
@@ -379,11 +379,11 @@ internal static class SamplesKit
                 await moduleKit.WriteAsync("agni.lock", locked, cancellationToken).ConfigureAwait(false);
             }
 
-            string descriptionFile = Path.Combine(dependencies, Agni.Database.Checks.DatabaseDescription.FileName);
+            string descriptionFile = Path.Combine(dependencies, Agni.Sql.Checks.DatabaseDescription.FileName);
             if (File.Exists(descriptionFile))
             {
                 string description = await File.ReadAllTextAsync(descriptionFile, cancellationToken).ConfigureAwait(false);
-                await moduleKit.WriteAsync(Agni.Database.Checks.DatabaseDescription.FileName, description, cancellationToken).ConfigureAwait(false);
+                await moduleKit.WriteAsync(Agni.Sql.Checks.DatabaseDescription.FileName, description, cancellationToken).ConfigureAwait(false);
             }
 
             string[] command = CodeOf(sampleName) == "AGNI3740" ? ["database", "check", sampleName, .. options]

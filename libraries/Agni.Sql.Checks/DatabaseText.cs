@@ -1,6 +1,6 @@
 using Agni.CheckedText;
 
-namespace Agni.Database.Checks;
+namespace Agni.Sql.Checks;
 
 public sealed class DatabaseText : ITextLibrary
 {
@@ -14,7 +14,7 @@ public sealed class DatabaseText : ITextLibrary
     {
         ArgumentNullException.ThrowIfNull(question);
         Dictionary<int, bool>? lists = question.Function == "change_many" ? null : ListsIn(question.Values);
-        (SqlCommandText? text, SqlProblem? problem) = SqlCommands.Check(question.Text, UseOf(question), EngineOf(question.Settings), lists);
+        (SqlCommandText? text, SqlProblem? problem) = SqlCommands.Check(question.Text, UseOf(question), RulesOf(question.Settings), lists);
         return text is null
             ? new TextAnswer(string.Empty, 0, new TextProblem(problem?.Message ?? "this command is not allowed", problem?.Offset ?? 0, problem?.Length ?? question.Text.Length))
             : new TextAnswer(text.Sent, text.Values, null)
@@ -43,7 +43,7 @@ public sealed class DatabaseText : ITextLibrary
             return [Whole(question, "unreadable", "The saved answer of the database cannot be read. Run {check} again.")];
         }
 
-        if (description.Engine != EngineOf(question.Settings))
+        if (description.Engine != RulesOf(question.Settings).Engine)
         {
             return [Whole(question, "other", $"{DatabaseDescription.FileName} was made for another kind of database than agni.toml names. Run {{check}} again.")];
         }
@@ -59,7 +59,7 @@ public sealed class DatabaseText : ITextLibrary
         {
             problems.Add(Whole(question, "new", "This command is new or changed, and it was not checked against the database yet. Run {check}."));
         }
-        else if (DatabaseFit.Problem(described, description.Engine, question.Values, question.Fields) is { } problem)
+        else if (DatabaseFit.Problem(described, RulesOf(question.Settings), question.Values, question.Fields) is { } problem)
         {
             problems.Add(Whole(question, "fit", problem));
         }
@@ -83,8 +83,8 @@ public sealed class DatabaseText : ITextLibrary
 
     internal static SqlUse UseOf(TextQuestion question) => question.Function.StartsWith("change", StringComparison.Ordinal) ? SqlUse.Change : SqlUse.Read;
 
-    internal static DatabaseEngine EngineOf(IReadOnlyDictionary<string, string> settings) =>
-        DatabaseDescription.EngineNamed(settings["kind"]) ?? throw new ArgumentException("The settings name no kind of database.", nameof(settings));
+    internal static SqlRules RulesOf(IReadOnlyDictionary<string, string> settings) =>
+        SqlRules.Find(settings["kind"]) ?? throw new ArgumentException("The settings name no kind of database.", nameof(settings));
 
     private static TextProblem Whole(TextQuestion question, string kind, string message) => new(message, 0, question.Text.Length) { Kind = kind };
 

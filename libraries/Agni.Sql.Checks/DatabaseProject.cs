@@ -1,6 +1,6 @@
 using Agni.CheckedText;
 
-namespace Agni.Database.Checks;
+namespace Agni.Sql.Checks;
 
 public sealed class DatabaseProject : IProjectLibrary
 {
@@ -26,7 +26,7 @@ public sealed class DatabaseProject : IProjectLibrary
         ArgumentNullException.ThrowIfNull(question);
         var problems = new List<SettingProblem>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        DatabaseEngine? engine = null;
+        SqlRules? rules = null;
         bool changes = false;
         for (int i = 0; i < question.Settings.Count; i++)
         {
@@ -46,8 +46,8 @@ public sealed class DatabaseProject : IProjectLibrary
             }
             else if (setting.Name == "kind")
             {
-                engine = setting.IsText ? DatabaseDescription.EngineNamed(setting.Value) : null;
-                if (engine is null)
+                rules = setting.IsText ? SqlRules.Find(setting.Value) : null;
+                if (rules is null)
                 {
                     problems.Add(new SettingProblem(KindInvalid, KindHint, SettingPlace.Value, i));
                 }
@@ -73,12 +73,12 @@ public sealed class DatabaseProject : IProjectLibrary
                 "A library cannot use a database. Remove [database] here and put it in the agni.toml of the program that uses the library.", SettingPlace.Section, -1));
         }
 
-        return engine is not { } known || problems.Count > 0
+        return rules is not { } known || problems.Count > 0
             ? new SettingsAnswer(problems, new Dictionary<string, string>())
-            : new SettingsAnswer([], new Dictionary<string, string> { ["kind"] = DatabaseDescription.KindName(known), ["changes"] = changes ? "true" : "false" })
+            : new SettingsAnswer([], new Dictionary<string, string> { ["kind"] = known.Kind, ["changes"] = changes ? "true" : "false" })
             {
-                Packages = [RunningDatabase.DriverPackage(known)],
-                NeedsCultures = known == DatabaseEngine.SqlServer,
+                Packages = [known.DriverPackage],
+                NeedsCultures = known.NeedsCultures,
             };
     }
 

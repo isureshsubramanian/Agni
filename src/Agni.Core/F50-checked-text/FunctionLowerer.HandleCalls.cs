@@ -31,7 +31,11 @@ internal sealed partial class FunctionLowerer
 
         if (call.Function is not { } function)
         {
-            CoreRead opening = WaitFor(new CoreHandleCall(CoreHandleAction.Open, null, null, null, null, CoreType.LibraryOpening, at) { Package = call.Library.Package }, expression.Span, into);
+            CoreRead opening = WaitFor(new CoreHandleCall(CoreHandleAction.Open, null, null, null, null, CoreType.LibraryOpening, at) {
+                Package = call.RuntimePackage,
+                UsesOpeningSettings = call.Library.Declaration.Section is not null,
+                OpeningSettingNames = call.OpeningSettingNames,
+            }, expression.Span, into);
             return Answered(result, opening, [], Part(CoreHandlePart.Opened, Names.TypeOf(result.Element!), at, opening), at, into);
         }
 
@@ -73,7 +77,7 @@ internal sealed partial class FunctionLowerer
         CoreRead answer = WaitFor(
             new CoreHandleCall(CoreHandleAction.Ask, call.Command, handle, values, most, CoreType.LibraryAnswer, at)
             {
-                Package = call.Library.Package,
+                Package = call.RuntimePackage,
                 Function = function.Name,
                 GivesRows = function.GivesRows,
                 Fields = FieldsOf(call),

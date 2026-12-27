@@ -9,20 +9,26 @@ public sealed class HandleLibrary
 {
     public const string DatabasePackage = "Agni.Database";
 
+    public const string SqlPackage = "Agni.Sql";
+
+    private static readonly Lazy<HandleLibrary?> Legacy = new(() => TextLibraries.Load<IHandleLibrary>(SqlPackage) is { } library ? new HandleLibrary(SqlPackage, library, legacy: true) : null);
+
+    public static HandleLibrary? LegacyDatabase => Legacy.Value;
+
     private static readonly ConcurrentDictionary<string, Lazy<HandleLibrary?>> Known = new(StringComparer.Ordinal);
 
     private static IEnumerable<HandleLibrary> Created => Known.Values.Where(static known => known.IsValueCreated).Select(static known => known.Value).OfType<HandleLibrary>();
 
     private readonly Dictionary<FunctionSymbol, HandleFunction> _declared = new(ReferenceEqualityComparer.Instance);
 
-    private HandleLibrary(string package, IHandleLibrary library)
+    private HandleLibrary(string package, IHandleLibrary library, bool legacy = false)
     {
         Package = package;
         Declaration = library;
-        bool database = package == DatabasePackage;
-        Handle = database ? AgniType.Database : AgniType.ForHandle(library.HandleName, this);
-        Error = database ? BuiltInTypes.DatabaseError : BuiltInTypes.MakeHandleError(library.ErrorName);
-        Open = database ? DatabaseFunctions.Open : Make(library.OpenName, BuiltInTypes.ResultOf(Handle, Error), waits: true, []);
+        IsLegacy = legacy;
+        Handle = legacy ? AgniType.Database : AgniType.ForHandle(library.HandleName, this);
+        Error = package == SqlPackage ? BuiltInTypes.DatabaseError : BuiltInTypes.MakeHandleError(library.ErrorName);
+        Open = legacy ? DatabaseFunctions.Open : library.OpenName.Length == 0 ? null : Make(library.OpenName, BuiltInTypes.ResultOf(Handle, Error), waits: true, []);
         Functions = [.. library.Functions.Select(Declare)];
     }
 
@@ -34,7 +40,9 @@ public sealed class HandleLibrary
 
     public AgniType Error { get; }
 
-    public FunctionSymbol Open { get; }
+    public bool IsLegacy { get; }
+
+    public FunctionSymbol? Open { get; }
 
     public IReadOnlyList<FunctionSymbol> Functions { get; }
 
@@ -55,18 +63,21 @@ public sealed class HandleLibrary
     public static HandleLibrary? Of(AgniType handle)
     {
         ArgumentNullException.ThrowIfNull(handle);
-        return handle.Library ?? (ReferenceEquals(handle, AgniType.Database) ? Find(DatabasePackage) : null);
+        return handle.Library ?? (ReferenceEquals(handle, AgniType.Database) ? LegacyDatabase : null);
     }
 
     public static HandleLibrary? Owner(Symbol? symbol) =>
         symbol is not FunctionSymbol { IsBuiltIn: true } function ? null
-        : ReferenceEquals(function, DatabaseFunctions.Open) ? Find(DatabasePackage)
-        : Created.FirstOrDefault(library => ReferenceEquals(library.Open, function) || library._declared.ContainsKey(function));
+        : ReferenceEquals(function, DatabaseFunctions.Open) ? LegacyDatabase
+        : OpeningLibrary.Owner(function)?.Handle ?? Created.Append(LegacyDatabase).OfType<HandleLibrary>()
+            .FirstOrDefault(library => ReferenceEquals(library.Open, function) || library._declared.ContainsKey(function));
+
+    public static bool IsBundled(string name) => TextLibraries.IsBundled(name, StringComparer.OrdinalIgnoreCase);
 
     public static bool AnyHasRowFunction(string name) => Created.Any(library => library.HasRowFunction(name));
 
     public static IReadOnlyList<string> UsedBy(SyntaxTree tree) =>
-        [.. PackageUses.CollectWritten(tree).Select(static use => use.Name).OfType<string>().Where(static name => name != DatabasePackage && Find(name) is not null).Distinct(StringComparer.Ordinal)];
+        [.. PackageUses.CollectWritten(tree).Select(static use => use.Name).OfType<string>().Where(static name => Find(name) is not null).Distinct(StringComparer.Ordinal)];
 
     public bool HasRowFunction(string name) => Declaration.Functions.Any(function => function.GivesRows && function.Name == name);
 
@@ -80,7 +91,7 @@ public sealed class HandleLibrary
         _ => true,
     };
 
-    private static FunctionSymbol Make(string name, AgniType result, bool waits, IReadOnlyList<HandleValue> values) => new(
+    internal static FunctionSymbol Make(string name, AgniType result, bool waits, IReadOnlyList<HandleValue> values) => new(
         name,
         [.. values.Select(static p => new ParameterSymbol(p.Name, TypeNamed(p.Type), ParameterMarker.None, null, default(TextSpan)))],
         result,

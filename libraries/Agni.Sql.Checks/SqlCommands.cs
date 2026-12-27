@@ -1,7 +1,8 @@
+using static Agni.Sql.Checks.SqlRules;
 using System.Globalization;
 using System.Text;
 
-namespace Agni.Database.Checks;
+namespace Agni.Sql.Checks;
 
 public enum DatabaseEngine
 {
@@ -42,10 +43,13 @@ public static partial class SqlCommands
 
     private const string ChangeLogTable = "agni_changes";
 
-    public static (SqlCommandText? Command, SqlProblem? Problem) Check(string written, SqlUse use, DatabaseEngine engine, IReadOnlyDictionary<int, bool>? listsOfNumbers = null)
+    public static (SqlCommandText? Command, SqlProblem? Problem) Check(string written, SqlUse use, DatabaseEngine engine, IReadOnlyDictionary<int, bool>? listsOfNumbers = null) =>
+        Check(written, use, For(engine), listsOfNumbers);
+
+    internal static (SqlCommandText? Command, SqlProblem? Problem) Check(string written, SqlUse use, SqlRules rules, IReadOnlyDictionary<int, bool>? listsOfNumbers = null)
     {
         ArgumentNullException.ThrowIfNull(written);
-        (List<Token> tokens, SqlProblem? problem) = Split(written, engine);
+        (List<Token> tokens, SqlProblem? problem) = Split(written, rules);
         if (problem is not null)
         {
             return (null, problem);
@@ -61,7 +65,7 @@ public static partial class SqlCommands
             return (null, new SqlProblem("Write a database command.", 0, written.Length));
         }
 
-        problem = CheckCommand(tokens, use, engine, out string verb);
+        problem = CheckCommand(tokens, use, rules, out string verb);
         int values = 0;
         problem ??= CheckValues(tokens, out values);
         if (problem is not null)
@@ -70,19 +74,19 @@ public static partial class SqlCommands
         }
 
         var insert = SimpleInsert(tokens);
-        if (listsOfNumbers is { Count: > 0 } && PutLists(tokens, engine, listsOfNumbers) is { } listProblem)
+        if (listsOfNumbers is { Count: > 0 } && PutLists(tokens, rules, listsOfNumbers) is { } listProblem)
         {
             return (null, listProblem);
         }
 
-        return (new SqlCommandText(written, Join(tokens, engine), values, verb)
+        return (new SqlCommandText(written, Join(tokens, rules), values, verb)
         {
             InsertTable = insert.Table,
             InsertColumns = insert.Columns,
         }, null);
     }
 
-    private static SqlProblem? CheckCommand(List<Token> tokens, SqlUse use, DatabaseEngine engine, out string verb)
+    private static SqlProblem? CheckCommand(List<Token> tokens, SqlUse use, SqlRules rules, out string verb)
     {
         string allowed = use == SqlUse.Read ? "Write a select command here." : "Write an insert, update or delete command here.";
         verb = string.Empty;
@@ -105,15 +109,9 @@ public static partial class SqlCommands
                 return At(token, "A read cannot take the next number of a sequence, because that changes the sequence. Take it inside an insert.");
             }
 
-            if (engine == DatabaseEngine.SqlServer && (IsWord(token, "nolock") || IsWord(token, "readuncommitted")))
+            if (rules.RefusedHint(token, i + 1 < tokens.Count ? tokens[i + 1] : null) is { } hint)
             {
-                return At(token, "Remove the hint that reads unsaved changes. Use READ_COMMITTED_SNAPSHOT in the database instead.");
-            }
-
-            if ((engine == DatabaseEngine.SqlServer && IsWord(token, "readpast"))
-                || (engine == DatabaseEngine.Postgres && IsWord(token, "skip") && i + 1 < tokens.Count && IsWord(tokens[i + 1], "locked")))
-            {
-                return At(token, "Remove the hint that skips rows being changed.");
+                return At(token, hint);
             }
         }
 
@@ -208,7 +206,7 @@ public static partial class SqlCommands
         return null;
     }
 
-    private static SqlProblem? PutLists(List<Token> tokens, DatabaseEngine engine, IReadOnlyDictionary<int, bool> lists)
+    private static SqlProblem? PutLists(List<Token> tokens, SqlRules rules, IReadOnlyDictionary<int, bool> lists)
     {
         for (int i = 0; i < tokens.Count; i++)
         {
@@ -224,33 +222,16 @@ public static partial class SqlCommands
                 return At(token, "Put the list marker alone inside the parentheses after IN.");
             }
 
-            if (engine == DatabaseEngine.Postgres)
+            if (rules.PutList(tokens, i, numbers))
             {
-                bool negated = i >= 3 && IsWord(tokens[i - 3], "not");
-                tokens[i - 2] = tokens[i - 2] with { Text = negated ? "<> all" : "= any" };
-                if (negated)
-                {
-                    tokens.RemoveAt(i - 3);
-                    i--;
-                }
-
-                continue;
+                i--;
             }
-
-            string number = token.Text;
-            tokens[i] = token with
-            {
-                Kind = TokenKind.Word,
-                Text = engine == DatabaseEngine.SqlServer
-                    ? $"select value from openjson ( @p{number} ) with ( value {(numbers ? "bigint" : "nvarchar ( max )")} '$' )"
-                    : $"select value from json_each ( @p{number} )",
-            };
         }
 
         return null;
     }
 
-    private static string Join(List<Token> tokens, DatabaseEngine engine)
+    private static string Join(List<Token> tokens, SqlRules rules)
     {
         StringBuilder result = new();
         for (int i = 0; i < tokens.Count; i++)
@@ -263,7 +244,7 @@ public static partial class SqlCommands
 
             if (token.Kind == TokenKind.Value)
             {
-                result.Append(engine == DatabaseEngine.Postgres ? "$" : "@p");
+                result.Append(rules.MarkerPrefix);
             }
 
             result.Append(token.Text);

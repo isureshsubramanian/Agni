@@ -1,4 +1,4 @@
-using Agni.Database.Checks;
+using Agni.Sql.Checks;
 using Agni.Diagnostics;
 using Agni.Semantics;
 using Agni.Syntax;
@@ -135,7 +135,8 @@ internal static class DatabaseSourceTests
         ])
         {
             cancellationToken.ThrowIfCancellationRequested();
-            wrong.Try(() => Refused(label, Function(body), Describing, code, underlined, message));
+            string source = (label == "a command as a value" ? "use package \"Agni.Sql\"\n" : string.Empty) + Function(body);
+            wrong.Try(() => Refused(label, source, Describing, code, underlined, message));
         }
 
         wrong.Report();
@@ -261,6 +262,38 @@ internal static class DatabaseSourceTests
             Check.Equal("select id from item", program.Files["store"].CheckedTexts.Single().Written, "the command of the other file");
             CheckedProgram without = await ProgramLoader.LoadAsync(main, cancellationToken).ConfigureAwait(false);
             Check.True(without.AllDiagnostics.All(static d => d.Code == DiagnosticCodes.DatabaseSectionMissing.Code) && without.HasErrors, DiagnosticText.Format(without.AllDiagnostics));
+
+            string splitStore = TransactionKit.LibraryForm(
+                await File.ReadAllTextAsync(Path.Combine(folder, "store.agni"), cancellationToken).ConfigureAwait(false));
+            const string Entry = """
+                use store
+                use package "Agni.Sqlite"
+
+                async fn main() {
+                    match await sqlite.open() {
+                        Ok(db) => print("{await store.load(db)}")
+                        Err(e) => print("{e}")
+                    }
+                }
+                """;
+            foreach (bool secondProvider in new[] { false, true })
+            {
+                string store = secondProvider ? "use package \"Agni.Postgres\"\n" + splitStore
+                    + "\nasync fn connect() { let opened = await postgres.open() }\n" : splitStore;
+                await File.WriteAllTextAsync(Path.Combine(folder, "store.agni"), store, cancellationToken).ConfigureAwait(false);
+                CheckedProgram split = await ProgramLoader.LoadAsync(main, Entry, cancellationToken, database: Describing).ConfigureAwait(false);
+                if (secondProvider)
+                {
+                    Diagnostic conflict = split.AllDiagnostics.Single(d => d.Message.Contains("opens both", StringComparison.Ordinal));
+                    Check.Contains("\"postgresql\" and \"sqlite\"", conflict.Message);
+                    Check.Equal("the other provider opens here", conflict.Related.Single().Label);
+                }
+                else
+                {
+                    Check.True(!split.HasErrors, DiagnosticText.Format(split.AllDiagnostics));
+                    Check.Equal("select id from item", split.Files["store"].CheckedTexts.Single().Written);
+                }
+            }
         }
         finally
         {
