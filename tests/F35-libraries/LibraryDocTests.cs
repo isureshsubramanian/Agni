@@ -16,6 +16,7 @@ internal static class LibraryDocTests
             ("JSON reference on standard output", Json_reference),
             ("library reference and verify use package verdicts", Library_verdicts),
             ("library approval records an unproved interface-dependent promise as Guarded", Library_approval),
+            ("a waiting function is shown as async in the reference and the contract sheet", Waiting_function),
         ];
         foreach ((string label, Func<string, CancellationToken, Task> checkCase) in rows)
         {
@@ -159,6 +160,25 @@ internal static class LibraryDocTests
         (int checkedCode, string output, string checkError) = await AgniAsync(cancellationToken, "check", path).ConfigureAwait(false);
         Check.Equal(ExitCodes.Success, checkedCode, checkError);
         Check.Contains("Promises: 2 of 5 promises proved;", output);
+    }
+
+    private static async Task Waiting_function(string folder, CancellationToken cancellationToken)
+    {
+        string path = Path.Combine(folder, "shop.agni");
+        await File.WriteAllTextAsync(path, LibraryCallerTests.WaitLibrary, cancellationToken).ConfigureAwait(false);
+        (int code, string json, string error) = await AgniAsync(cancellationToken, "doc", path, "--json").ConfigureAwait(false);
+        Check.Equal(ExitCodes.Success, code, error);
+        using JsonDocument reference = JsonDocument.Parse(json);
+        string?[] headers = [.. reference.RootElement.GetProperty("functions").EnumerateArray().Select(static f => f.GetProperty("header").GetString())];
+        Check.Contains("pub async fn later(n: Int) -> Int", string.Join('\n', headers));
+        Check.Contains("pub async fn pause()", string.Join('\n', headers));
+        (int written, _, string writeError) = await AgniAsync(cancellationToken, "doc", path).ConfigureAwait(false);
+        Check.Equal(ExitCodes.Success, written, writeError);
+        string markdown = await File.ReadAllTextAsync(Path.Combine(folder, "doc", "shop.md"), cancellationToken).ConfigureAwait(false);
+        Check.Contains("pub async fn later(n: Int) -> Int", markdown);
+        (int listed, string sheet, string listError) = await AgniAsync(cancellationToken, "contracts", path).ConfigureAwait(false);
+        Check.Equal(ExitCodes.Success, listed, listError);
+        Check.Contains("pub async fn later(n: Int) -> Int", sheet);
     }
 
     private static void CheckCostGuarded(JsonElement view)

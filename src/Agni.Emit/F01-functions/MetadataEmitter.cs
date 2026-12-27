@@ -586,6 +586,12 @@ internal sealed partial class MetadataEmitter
         return RuntimeOwnType("Agni.Runtime", "IAgniData");
     }
 
+    private EntityHandle LibraryErrorMarker()
+    {
+        AgniDataMarker();
+        return RuntimeOwnType("Agni.Runtime", "ILibraryError");
+    }
+
     private LibraryIdentity RuntimeLibrary() =>
         _program.Libraries.LibraryDefining("Agni.Runtime.ProgramStop")
             ?? throw new InvalidOperationException("The reference libraries do not define Agni.Runtime.ProgramStop.");

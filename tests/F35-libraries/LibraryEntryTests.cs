@@ -47,6 +47,10 @@ internal static class LibraryEntryTests
             fn Sleep(ms: Int)
         }
 
+        foreign "System.Threading.Tasks.Task" {
+            async fn Delay(milliseconds: Int)
+        }
+
         pub keeper Till {
             var cents: Int
             var notes: List<Text>
@@ -68,6 +72,27 @@ internal static class LibraryEntryTests
             Sleep(300)
             with till { till.cents = 77 }
             return 1
+        }
+
+        pub async fn later(n: Int) -> Int
+            requires n > 0
+        {
+            await Delay(1)
+            return n
+        }
+
+        pub async fn pause() {
+            await Delay(1)
+        }
+
+        pub async fn counts(n: Int) -> List<Int> {
+            await Delay(1)
+            return [n, n + 1]
+        }
+
+        pub async fn grow(n: Int) -> Int {
+            await Delay(1)
+            return n * 9223372036854775807
         }
 
         pub async fn both(till: Till, by: Text) -> Int {
@@ -102,6 +127,13 @@ internal static class LibraryEntryTests
         System.Console.WriteLine($"{entrylib.spend(till, "5")} {entrylib.shown(till)}");
         try { await entrylib.both(till, "abc"); }
         catch (AgniStopException stop) { System.Console.WriteLine($"{stop.Kind} {entrylib.shown(till)}"); }
+
+        await entrylib.pause();
+        System.Console.WriteLine($"{await entrylib.later(3L)} {(await entrylib.counts(4L)).Length}");
+        try { await entrylib.later(0L); }
+        catch (AgniStopException stop) { System.Console.WriteLine(stop.Kind); }
+        try { await entrylib.grow(3L); }
+        catch (AgniStopException stop) { System.Console.WriteLine(stop.Kind); }
         """;
 
     [Test]
@@ -185,6 +217,8 @@ internal static class LibraryEntryTests
                     Check.Equal(typeof(long), method.ReturnType, "Int result type");
                     Check.Equal(typeof(long), method.GetParameters().Single().ParameterType, "Int parameter type");
                     Check.Equal(7L, Invoke(library, "take", 7L), "library result");
+                    Check.Equal(typeof(Task<long>), PublicMethod(library, "later").ReturnType, "a waiting function gives a Task of its answer");
+                    Check.Equal(typeof(Task), PublicMethod(library, "pause").ReturnType, "a waiting function without an answer gives a Task");
                 }));
                 return Task.CompletedTask;
             }),
@@ -192,7 +226,7 @@ internal static class LibraryEntryTests
             ("C# changes a record through ref", token => RunConsoleAsync(kit.Folder, ChangesRecord, "9\n", stops: false, token)),
             ("C# catches a stop, and Agni has cleaned up", token => RunConsoleAsync(kit.Folder, Catches,
                 "Agni stopped this call: the caller broke the promise requires n < 10 of take at " + PlaceOf("take(") + "\nRequiresBroken 7\n"
-                + "ForeignFailed 10 [\"a\"]\n5 1 [\"a\", \"b\"]\nForeignFailed 77 [\"a\", \"b\"]\n", stops: false, token)),
+                + "ForeignFailed 10 [\"a\"]\n5 1 [\"a\", \"b\"]\nForeignFailed 77 [\"a\", \"b\"]\n3 2\nRequiresBroken\nOverflow\n", stops: false, token)),
         ];
 
         foreach (var row in rows)

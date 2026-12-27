@@ -5,6 +5,8 @@ using System.Text;
 
 namespace Agni.Runtime;
 
+internal interface ILibraryError;
+
 public static class ValueText
 {
     public const string ForeignErrorText = "a .NET method failed in ";
@@ -332,7 +334,7 @@ public static class ValueText
                 Writable = type.GetFields(BindingFlags.Instance | BindingFlags.Public).Any(static f => !f.IsInitOnly)
                     || type.GetProperties(BindingFlags.Instance | BindingFlags.Public).Any(static p => p.SetMethod is { IsPublic: true }),
                 IsForeignError = !isRuntime && name == "ForeignError" && names is ["method", "kind"],
-                IsLibraryError = !isRuntime && name == "DbError" && names is ["kind", "message"],
+                IsLibraryError = !isRuntime && typeof(ILibraryError).IsAssignableFrom(type) && names is ["kind", "message"],
             };
         }
 

@@ -98,6 +98,114 @@ internal static class LibraryCallerTests
 
         """;
 
+    internal static readonly string WaitLibrary = """
+        foreign "System.Threading.Tasks.Task" {
+            async fn Delay(milliseconds: Int)
+        }
+
+        pub record Ticket {
+            amount: Int
+        }
+
+        INTENT Waits, then returns the argument.
+        pub async fn later(n: Int) -> Int
+            requires n >= 0
+            ensures result == n
+        {
+            await Delay(1)
+            return n
+        }
+
+        INTENT Waits and gives nothing back.
+        pub async fn pause() {
+            await Delay(1)
+        }
+
+        INTENT Waits, then gives a list.
+        pub async fn counts(n: Int) -> List<Int> {
+            await Delay(1)
+            return [n, n + 1]
+        }
+
+        INTENT Waits, then gives a record.
+        pub async fn ticket_later(n: Int) -> Ticket {
+            await Delay(1)
+            return Ticket(amount: n)
+        }
+
+        INTENT Waits two times.
+        pub async fn twice(n: Int) -> Int {
+            let first = await later(n)
+            await Delay(1)
+            return first + await later(n)
+        }
+
+        INTENT Overflows after the wait.
+        pub async fn grow(n: Int) -> Int {
+            await Delay(1)
+            return n * 9223372036854775807
+        }
+
+        """.Replace("INTENT", new string('/', 2), StringComparison.Ordinal);
+
+    private const string WaitCaller = """
+        use package "Shop"
+
+        async fn main() {
+            let a = await shop.later(3)
+            await shop.pause()
+            let c = await shop.counts(a)
+            let t = await shop.ticket_later(a)
+            print("{a} {c.length} {t.amount} {await shop.twice(4)}")
+        }
+
+        """;
+
+    private const string WaitParallel = """
+        use package "Shop"
+
+        async fn main() {
+            let (a, b) = await parallel { shop.later(5), shop.twice(2) }
+            print("{a} {b}")
+        }
+
+        """;
+
+    private const string WaitCallerBroken = """
+        use package "Shop"
+
+        async fn main() {
+            let a = await shop.later(-1)
+            print("{a}")
+        }
+
+        """;
+
+    private const string WaitNoAwait = """
+        use package "Shop"
+
+        async fn main() {
+            let a = shop.later(3)
+            print("{a}")
+        }
+
+        """;
+
+    private const string WaitProved = """
+        use package "Shop"
+
+        async fn answer() -> Int
+            ensures result == 4
+        {
+            return await shop.later(4)
+        }
+
+        async fn main() {
+            print("{await answer()}")
+        }
+
+        """;
+
     private const string GeneratedRun = """
         use package "Shop"
 
@@ -615,6 +723,14 @@ internal static class LibraryCallerTests
             ("a package function that calls a visiting record counts as a visit", "use package \"Shop\"\n\nkeeper Counter {\n    var n: Int\n}\n\nrecord Provider: shop.Priced {\n    c: Counter\n\n    fn price() -> Int {\n        let k = c\n        return with k { k.n }\n    }\n}\n\nfn main() {\n    let c = Counter(n: 1)\n    let p = Provider(c: c)\n    print(\"{shop.cost(p)}\")\n    with c {\n        print(\"{shop.cost(p)}\")\n    }\n}\n", true, "check", 1, "AGNI3404"),
             ("a package value that hides a visiting record counts as a visit", "use package \"Shop\"\n\nkeeper Counter {\n    var n: Int\n}\n\nrecord Provider: shop.Priced {\n    c: Counter\n\n    fn price() -> Int {\n        let k = c\n        return with k { k.n }\n    }\n}\n\nfn main() {\n    let c = Counter(n: 1)\n    let hidden = shop.hide(Provider(c: c))\n    with c {\n        print(\"{hidden.label()}\")\n    }\n}\n", true, "check", 1, "AGNI3404"),
             ("a record that provides an interface is imported", InterfaceCaller, true, "run", 0, "3\n4\n"),
+            ("a waiting package function gives a value, nothing, a list and a record", WaitCaller, false, "run", 0, "3 2 3 8\n"),
+            ("a waiting package function runs inside a parallel block", WaitParallel, false, "run", 0, "5 4\n"),
+            ("a waiting package function stops inside the library", WaitCaller.Replace("let a = await shop.later(3)", "let a = await shop.grow(3)", StringComparison.Ordinal), false, "run", 70, "Agni stopped the program"),
+            ("a waiting package function stops when the caller breaks requires", WaitCallerBroken, false, "run", 70, "the caller broke the promise requires n >= 0 of shop.later at main.agni:"),
+            ("a waiting package function with a broken requires is Broken", WaitCallerBroken, false, "verify", 1, "Broken    shop.later  requires n >= 0"),
+            ("a waiting package function with a proved ensures proves the caller", WaitProved, true, "verify", 0, "Proved    main.answer  ensures result == 4"),
+            ("a waiting package function without await is refused", WaitNoAwait, false, "check", 1, "await"),
+            ("a waiting package function shows async in contracts", WaitProved, false, "verify", 0, "Proved    main.answer  ensures result == 4"),
         ];
         foreach (var row in rows)
         {
@@ -623,6 +739,7 @@ internal static class LibraryCallerTests
                 using CliKit kit = CliKit.Open("library-caller");
                 string source = row.Name switch
                 {
+                    _ when row.Name.StartsWith("a waiting package function", StringComparison.Ordinal) => WaitLibrary,
                     "re-verify a library with a failing call in a test" => Library
                         + "fn valid_call() -> Int { return keep(1) }\ntest \"requires\" { print(\"{keep(-1)}\") }\n",
                     "a package function without a promise may not finish" => Library
@@ -738,6 +855,14 @@ internal static class LibraryCallerTests
                     JsonElement promise = view.RootElement.GetProperty("contract").GetProperty("interfaces")[0]
                         .GetProperty("members")[0].GetProperty("promises")[0];
                     Check.Equal("Guarded", promise.GetProperty("verdict").GetString());
+                }
+
+                if (row.Name == "a waiting package function shows async in contracts")
+                {
+                    ProcessResult package = await kit.AgniAsync(ct, "contracts", Path.Combine("feed", "shop.1.0.0.nupkg")).ConfigureAwait(false);
+                    Check.Equal(0, package.ExitCode, package.Output + package.Error);
+                    Check.Contains("pub async fn later(n: Int) -> Int", package.Output);
+                    Check.Contains("pub async fn pause()", package.Output);
                 }
 
                 if (row.Name is "an unproved interface promise is listed" or "a direct record call lists an unproved inherited promise")
