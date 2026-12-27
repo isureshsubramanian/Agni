@@ -33,6 +33,7 @@ internal static class OptionsAndGroupTests
         const string FloatTest = "FloatAgreementTests.Binary64_agrees_on_one_million_seeded_samples_per_operation";
         Check.SameItems(
             [
+                "VerifyOptionsTests.Verify_all_proved_cases",
                 "BoundedSampleTests.A_path_within_the_bound_that_cannot_be_proved_is_never_Bounded",
                 FloatTest,
                 "TwinTests.Verify_twins",
