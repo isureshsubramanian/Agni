@@ -213,6 +213,13 @@ internal sealed class ProjectPackages
 
         Contracts = contracts;
         Reached = reached;
+        RestoredPackage? database = reached.Find(static p => p.Name.Equals(HandleLibrary.DatabasePackage, StringComparison.OrdinalIgnoreCase));
+        if (database is not null && !database.Version.Equals(LibraryBuild.RuntimeVersion(), StringComparison.OrdinalIgnoreCase))
+        {
+            return Refused(PackageLock.Problem(DiagnosticCodes.PackageVersionConflict, ShownPath, 1,
+                "A dependency needs a different version of Agni.Database. Use the matching version of Agni."));
+        }
+
         foreach (UsedLibrary contract in contracts)
         {
             string name = Path.GetFileNameWithoutExtension(contract.RuntimePath);
@@ -223,14 +230,15 @@ internal sealed class ProjectPackages
         }
 
         string[] runtimePaths = [.. runtime.Values.Order(StringComparer.Ordinal)];
-        Libraries.Use([.. references.Values.Select(static r => r.Path).Order(StringComparer.Ordinal)], runtimePaths);
+        Libraries.Use([.. references.Values.Select(static r => r.Path).Order(StringComparer.Ordinal)], runtimePaths, usesDatabase: database is not null);
         if (reached.SelectMany(static p => p.Assets).Any(static a => a.Rid is not null || a.Kind == "native"
             || (a.Kind == "runtime" && !a.Source.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))))
         {
             var copiedRuntime = runtimePaths.ToHashSet(StringComparer.Ordinal);
             Libraries.UsePortableRuntime([.. reached.Select(p => new PackageRuntimeGroup(p.Name, p.Version,
-                [.. p.Assets.Where(a => a.Rid is not null || a.Kind != "runtime"
-                    || !a.Source.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || copiedRuntime.Contains(a.Source))]))]);
+                [.. p.Assets.Where(a => !a.LocalPath.Equals(HandleLibrary.DatabasePackage + ".dll", StringComparison.OrdinalIgnoreCase)
+                    && (a.Rid is not null || a.Kind != "runtime"
+                        || !a.Source.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || copiedRuntime.Contains(a.Source)))]))]);
         }
 
         PackageRuntimeAsset[] here = [.. reached.SelectMany(static p => p.Assets).Where(static a => a.Rid is not null && RidOrder(a.Rid) >= 0)
@@ -272,6 +280,7 @@ internal sealed class ProjectPackages
         }
 
         names.Add(Path.GetFileNameWithoutExtension(AgniCompiler.RuntimeLibraryName));
+        names.Add(HandleLibrary.DatabasePackage);
         return names;
     }
 

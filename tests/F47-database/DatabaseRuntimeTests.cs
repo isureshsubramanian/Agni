@@ -59,13 +59,21 @@ internal static class DatabaseRuntimeTests
         foreach ((string name, string reason) in new[]
         {
             ("../Agni.Database", "not trusted"),
-            ("Agni.Days", "not beside Agni.Runtime"),
+            ("Agni.Days", "not trusted"),
+            ("Agni.Drafts", "not trusted"),
         })
         {
             LibraryOpening refused = await LibraryHandle.OpenLibrary(name, [], cancellationToken).ConfigureAwait(false);
             Check.Equal("LibraryMissing", refused.FailureKind);
             Check.Contains(reason, refused.FailureMessage);
         }
+
+        Check.True(Agni.Semantics.TextLibraries.Find("Agni.Days") is null, "the compiler refuses the sample by default");
+        Agni.Semantics.TextLibraries.TrustForTests("Agni.Days");
+        Check.Equal("day", Agni.Semantics.TextLibraries.Find("Agni.Days")?.Word, "tests can load the sample checker");
+        LibraryHandle.TrustForTests("Agni.Drafts");
+        LibraryOpening sample = await LibraryHandle.OpenLibrary("Agni.Drafts", [], cancellationToken).ConfigureAwait(false);
+        Check.True(!sample.Failed, sample.FailureMessage);
     }
 
     private static async Task<object> ConnectInFreshRuntime(string engine, string address, CancellationToken cancellationToken)

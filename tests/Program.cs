@@ -8,6 +8,14 @@ if (args is ["--cache-writer", string folder, string writer])
     return 0;
 }
 
+if (args is [Agni.Tests.Functions.CodeGenKit.SampleLibraryOption, string program])
+{
+    Agni.Runtime.LibraryHandle.TrustForTests("Agni.Drafts");
+    object? result = System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromAssemblyPath(program).EntryPoint!.Invoke(null, null);
+    return result is int code ? code : Environment.ExitCode;
+}
+
+Agni.Semantics.TextLibraries.TrustForTests("Agni.Drafts");
 return await TestHost.RunFromMainAsync(
     args,
     typeof(Program).Assembly,

@@ -8,15 +8,17 @@ internal static class TextLibraries
 {
     private static readonly TimeSpan Longest = TimeSpan.FromSeconds(10);
 
-    private static readonly string[] Trusted = ["Agni.Database", "Agni.Days", "Agni.Drafts"];
+    private static readonly ConcurrentDictionary<string, byte> TestLibraries = new(StringComparer.Ordinal);
+
+    internal static void TrustForTests(string name) => TestLibraries.TryAdd(name, 0);
 
     private static readonly ConcurrentDictionary<string, Lazy<ITextLibrary?>> Loaded = new(StringComparer.Ordinal);
 
     public static bool NeedsUse { get; } = Environment.GetEnvironmentVariable("AGNI_SAMPLE_NEEDS_USE") == "1";
 
-    public static IReadOnlyList<string> TrustedNames => Trusted;
+    public static IReadOnlyList<string> TrustedNames => [HandleLibrary.DatabasePackage, .. TestLibraries.Keys];
 
-    public static bool IsTrusted(string name) => Trusted.Contains(name, StringComparer.Ordinal);
+    public static bool IsTrusted(string name) => name == HandleLibrary.DatabasePackage || TestLibraries.ContainsKey(name);
 
     public static ITextLibrary? Find(string name) =>
         IsTrusted(name) ? Loaded.GetOrAdd(name, static n => new Lazy<ITextLibrary?>(() => Load<ITextLibrary>(n))).Value : null;

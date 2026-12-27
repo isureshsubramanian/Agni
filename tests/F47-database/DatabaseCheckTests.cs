@@ -28,6 +28,7 @@ internal static class DatabaseCheckTests
             ("[database]\nkind = \"sqlite\"", DatabaseEngine.Sqlite, false, null, null),
             ("[database]\nkind = \"postgresql\"\nchanges = true\n[packages]\nExample = \"1.0.0\"", DatabaseEngine.Postgres, true, null, null),
             ("[packages]\nExample = \"1.0.0\"\n[database]\nchanges = false\nkind = \"sqlserver\"", DatabaseEngine.SqlServer, false, null, null),
+            ("[packages]\nAgni.Database = \"1.0.0\"", null, false, "AGNI3603", "Remove the Agni.Database line"),
             ("[databse]", null, false, "AGNI3604", "[database]"),
             ("[database]", null, false, "AGNI3766", "Set kind"),
             ("[database]\nkind = \"PRIVATE\"", null, false, "AGNI3766", "sqlite"),

@@ -39,6 +39,11 @@ internal sealed partial class MetadataEmitter
             default, default, _metadata.GetOrAddString("<Module>"), default,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
 
+        if (_program.DatabaseDependency is { } database)
+        {
+            AssemblyReference(database);
+        }
+
         foreach (SourceDocument document in _program.Documents)
         {
             DocumentHandle handle = _pdb.AddDocument(

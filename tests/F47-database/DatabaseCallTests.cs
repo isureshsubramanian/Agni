@@ -360,7 +360,11 @@ internal static class DatabaseCallTests
             Check.True(texts.Contains(expected), "the program carries the text " + expected);
         }
 
-        await CodeGenKit.PrintsAsync("f50drafts", Drafts, "room for one: Full\n[Line(number: 1, line: \"apple\"), Line(number: 3, line: \"avocado\")]\nTooManyRows\nSome(Line(number: 2, line: \"pear\")) None\n3 of 3, last avocado\nBadRow\n", cancellationToken).ConfigureAwait(false);
+        using CodeGenKit sample = CodeGenKit.Open("f50drafts");
+        ProgramFiles drafts = await sample.CompileOrFailAsync(Drafts, "f50drafts.agni", cancellationToken).ConfigureAwait(false);
+        ProcessResult printed = await sample.RunAsync(drafts, cancellationToken, sampleLibrary: true).ConfigureAwait(false);
+        Check.Equal(0, printed.ExitCode, printed.Error);
+        Check.Equal("room for one: Full\n[Line(number: 1, line: \"apple\"), Line(number: 3, line: \"avocado\")]\nTooManyRows\nSome(Line(number: 2, line: \"pear\")) None\n3 of 3, last avocado\nBadRow\n", printed.Output, "what the program printed");
     }
 
     [Test]

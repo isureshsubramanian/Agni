@@ -563,6 +563,18 @@ internal static class LibraryPackTests
         byte[] again = await File.ReadAllBytesAsync(packagePath, cancellationToken).ConfigureAwait(false);
         Check.True(bytes.AsSpan().SequenceEqual(again), "the same input gives an identical package");
 
+        Check.True(!File.Exists(Path.Combine(kit.Folder, "bin", "Agni.Database.dll")), "plain pack has no database runtime");
+        Check.True(!package.Dependencies.Any(static dependency => dependency.Id == "Agni.Database"), "plain package has no database dependency");
+        await kit.WriteAsync("shop.agni", "use package \"Agni.Database\"\n\n" + Source, cancellationToken).ConfigureAwait(false);
+        ProcessResult withDatabase = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
+        Check.Equal(0, withDatabase.ExitCode, withDatabase.Output + withDatabase.Error);
+        Check.True(File.Exists(Path.Combine(kit.Folder, "bin", "Agni.Database.dll")), "pack copies the database runtime");
+        LibraryPackageRead databasePackage = LibraryPackages.Read(packagePath);
+        Check.True(databasePackage.IsValid, string.Join("; ", databasePackage.Problems));
+        string requiredRuntime = package.Dependencies.Single(static dependency => dependency.Id == "Agni.Runtime").Version;
+        Check.Equal("[" + requiredRuntime + "]",
+            databasePackage.Package!.Dependencies.Single(static dependency => dependency.Id == "Agni.Database").Version);
+
         byte[] broken = [.. bytes];
         broken[0] = (byte)'X';
         Check.True(LibraryPackages.Read(broken).Problems.Single().StartsWith("AGNI3626: ", StringComparison.Ordinal), "a damaged package is refused");

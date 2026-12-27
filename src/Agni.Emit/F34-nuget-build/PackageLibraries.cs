@@ -16,14 +16,17 @@ public sealed class PackageLibrarySet
         PortableRuntime = [.. packages];
     }
 
-    public bool IsEmpty => References.Count == 0 && Runtime.Count == 0 && PortableRuntime.Count == 0;
+    public bool UsesDatabase { get; private set; }
 
-    public void Use(IReadOnlyList<string> references, IReadOnlyList<string> runtime)
+    public bool IsEmpty => References.Count == 0 && Runtime.Count == 0 && PortableRuntime.Count == 0 && !UsesDatabase;
+
+    public void Use(IReadOnlyList<string> references, IReadOnlyList<string> runtime, bool usesDatabase = false)
     {
         ArgumentNullException.ThrowIfNull(references);
         ArgumentNullException.ThrowIfNull(runtime);
         References = [.. references];
         Runtime = [.. runtime];
+        UsesDatabase = usesDatabase;
         PortableRuntime = [];
     }
 }
@@ -64,7 +67,7 @@ public static class PackageLibraries
     internal static IReadOnlyList<string> CatalogLibraries(string runtimeLibraryPath, PackageLibrarySet libraries) =>
         [runtimeLibraryPath, .. libraries.References];
 
-    internal static async Task CopyRuntimeAsync(string outputFolder, string writeFolder, string programPath,
+    internal static async Task<IReadOnlyList<string>> CopyRuntimeAsync(string outputFolder, string writeFolder, string programPath,
         TargetProfile profile, PackageLibrarySet libraries, CancellationToken cancellationToken)
     {
         var files = libraries.Runtime.ToDictionary(static path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
@@ -88,10 +91,14 @@ public static class PackageLibraries
             await OutputFiles.CopyRuntimeAsync(source, Path.Combine(writeFolder, localPath), cancellationToken).ConfigureAwait(false);
         }
 
+        List<string> output = [.. files.Keys.Order(StringComparer.Ordinal)];
         if (libraries.PortableRuntime.Count > 0)
         {
             await PackageRuntime.WriteAsync(writeFolder, programPath, profile, libraries.PortableRuntime, cancellationToken).ConfigureAwait(false);
+            output.Add(PackageRuntime.ManifestName(programPath));
         }
+
+        return output;
     }
 }
 
