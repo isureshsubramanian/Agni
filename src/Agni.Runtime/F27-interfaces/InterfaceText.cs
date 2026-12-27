@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Agni.Runtime;
 
 public static class InterfaceText
@@ -6,27 +8,41 @@ public static class InterfaceText
 
     public static string FormatItem(object? value, bool quoteText) => ValueText.Write(value, quoteText);
 
+    public static string FormatOpaque(object? value) =>
+        ValueText.WriteInterface(value, quoteText: false, string.Empty, static (item, _) => HiddenName(item));
+
+    [RequiresUnreferencedCode("Formatting foreign aliases needs the implementing types' interface metadata.")]
     public static string Format(object? value, string aliases)
     {
         ArgumentNullException.ThrowIfNull(aliases);
-        return ValueText.WriteInterface(value, quoteText: false, aliases);
+        return ValueText.WriteInterface(value, quoteText: false, aliases, ForeignAlias);
     }
 
+    [RequiresUnreferencedCode("Formatting foreign aliases needs the implementing types' interface metadata.")]
     public static string FormatItem(object? value, bool quoteText, string aliases)
     {
         ArgumentNullException.ThrowIfNull(aliases);
-        return ValueText.WriteInterface(value, quoteText, aliases);
+        return ValueText.WriteInterface(value, quoteText, aliases, ForeignAlias);
     }
 
-    internal static string HiddenName(object? value, string aliases) => value switch
+    private static string HiddenName(object? value) => value switch
     {
         AgniKeeper => ShortName(value.GetType()),
         Delegate => "fn",
         ISequence => "Sequence",
         null => "null",
-        _ => ForeignName(value.GetType(), aliases),
+        _ => ShortName(value.GetType()),
     };
 
+    [RequiresUnreferencedCode("Formatting foreign aliases needs the implementing types' interface metadata.")]
+    private static string ForeignAlias(object? value, string aliases)
+    {
+        return value is null or AgniKeeper or Delegate or ISequence
+            ? HiddenName(value)
+            : ForeignName(value.GetType(), aliases);
+    }
+
+    [RequiresUnreferencedCode("Formatting foreign aliases needs the implementing types' interface metadata.")]
     private static string ForeignName(Type type, string aliases)
     {
         if (aliases.Length == 0)

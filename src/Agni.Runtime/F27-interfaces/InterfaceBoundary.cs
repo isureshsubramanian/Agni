@@ -24,22 +24,33 @@ public static class InterfaceBoundary
         "a .NET class " + (receiver?.GetType().FullName ?? "(null)") + " was given as " + iface
         + "; in Agni 1.0 only Agni records can implement an Agni interface";
 
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void AgniCallsNext(object? receiver, string iface, SourceLocation location)
+    {
+        CheckCall(receiver, iface, location);
+        t_agniReceiver = receiver;
+        t_agniCaller = RuntimeFeature.IsDynamicCodeSupported ? Assembly.GetCallingAssembly() : null;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void AgniCallsNextFrom(object? receiver, string iface, SourceLocation location, RuntimeTypeHandle caller)
+    {
+        CheckCall(receiver, iface, location);
+        t_agniReceiver = receiver;
+        t_agniCaller = RuntimeFeature.IsDynamicCodeSupported ? Assembly.GetCallingAssembly() : Type.GetTypeFromHandle(caller)?.Assembly;
+    }
+
+    private static void CheckCall(object? receiver, string iface, SourceLocation location)
     {
         if (receiver is not IAgniData)
         {
             ProgramStop.Stop(StopKind.RequiresBroken, location, DotNetImplementationDetails(receiver, iface));
-            return;
         }
 
         if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
         {
             ProgramStop.Stop(StopKind.CallsTooDeep, location, "a call through " + iface);
         }
-
-        t_agniReceiver = receiver;
-        t_agniCaller = Assembly.GetCallingAssembly();
     }
 
     public static void AgniCallDone()

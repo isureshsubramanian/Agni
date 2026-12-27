@@ -183,7 +183,7 @@ internal sealed partial class CodeGenBody
             case CoreOperation.ListPush:
                 WriteOperand(primitive.Arguments[0], quietFirst);
                 WriteExpression(primitive.Arguments[1]);
-                _method.Call(runtime.Method(owner, "Push", item));
+                CallChecked(runtime.Method(owner, "Push", item, _context.Library.SourceLocation), _markedSpan ?? primitive.Span);
                 return true;
             case CoreOperation.MapGet:
                 WriteOperand(primitive.Arguments[0], quiet: true);
@@ -199,7 +199,7 @@ internal sealed partial class CodeGenBody
                 WriteOperand(primitive.Arguments[0], quietFirst);
                 WriteExpression(primitive.Arguments[1]);
                 WriteExpression(primitive.Arguments[2]);
-                _method.Call(runtime.Method(owner, "Set", key, item));
+                CallChecked(runtime.Method(owner, "Set", key, item, _context.Library.SourceLocation), _markedSpan ?? primitive.Span);
                 return true;
         }
     }

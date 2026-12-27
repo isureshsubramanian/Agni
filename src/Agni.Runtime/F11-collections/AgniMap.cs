@@ -77,10 +77,12 @@ public sealed class AgniMap<TKey, TValue> : ISharedValue, TextBoundary.ICollecti
     public AgniOption<TValue> Get(TKey key) =>
         TryGet(key, out TValue value) ? new AgniSome<TValue>(value) : new AgniNone<TValue>();
 
-    public AgniMap<TKey, TValue> Set(TKey key, TValue value)
+    public AgniMap<TKey, TValue> Set(TKey key, TValue value) => Set(key, value, default);
+
+    public AgniMap<TKey, TValue> Set(TKey key, TValue value, SourceLocation location)
     {
         AgniMap<TKey, TValue> target = _shared ? Fork() : this;
-        target.Put(key, value);
+        target.Put(key, value, location);
         return target;
     }
 
@@ -203,11 +205,11 @@ public sealed class AgniMap<TKey, TValue> : ISharedValue, TextBoundary.ICollecti
         return (Interlocked.CompareExchange(ref _indexed, made, null) ?? made).Fork();
     }
 
-    private void Put(TKey key, TValue value)
+    private void Put(TKey key, TValue value, SourceLocation location = default)
     {
         if (Length >= SizeLimit.LargestCollection && !ContainsKey(key))
         {
-            SizeLimit.TooLarge("map", "keys", SizeLimit.LargestCollection);
+            SizeLimit.TooLarge("map", "keys", SizeLimit.LargestCollection, location);
         }
 
         if (_entries is null)

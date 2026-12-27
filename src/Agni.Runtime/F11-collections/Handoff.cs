@@ -14,7 +14,7 @@ public static class Handoff
         TextBoundary.IMemberItems => false,
         TextBoundary.ICollection or Delegate => true,
         ISequence => true,
-        IAgniData data => ValueText.ShapeOf(data.GetType()) is { } shape && (shape.HoldsReferences || shape.Writable),
+        IAgniData data => ValueText.ShapeOf(data) is { } shape && (shape.HoldsReferences || shape.Writable),
         _ => false,
     };
 
@@ -111,7 +111,7 @@ public static class Handoff
             if (type != _lastType)
             {
                 _lastType = type;
-                _lastShape = ValueText.ShapeOf(type);
+                _lastShape = ValueText.ShapeOf((IAgniData)value);
             }
 
             return _lastShape!;

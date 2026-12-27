@@ -3,6 +3,8 @@
     <RootNamespace>Agni.Runtime</RootNamespace>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsPackable>true</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+
     <PackageId>Agni.Runtime</PackageId>
     <Description>The runtime library that compiled Agni programs and libraries reference.</Description>
   </PropertyGroup>

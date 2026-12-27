@@ -91,14 +91,19 @@ public static partial class AgniText
         return text.Length + (found * growth);
     }
 
-    public static string Replace(string text, string part, string replacement, string where, SourceLocation location)
+    public static string Replace(string text, string part, string replacement, string where, SourceLocation location) =>
+        Replace(text, part, replacement, where, location, location);
+
+    public static string Replace(string text, string part, string replacement, string where, SourceLocation location, SourceLocation sizeLocation)
     {
         StopWhenEmpty(part, where, location);
-        StopWhenTooLong(ReplacedLength(text, part, replacement));
+        StopWhenTooLong(ReplacedLength(text, part, replacement), sizeLocation);
         return text.Replace(part, replacement, StringComparison.Ordinal);
     }
 
-    public static string Join(AgniList<string> parts, string separator)
+    public static string Join(AgniList<string> parts, string separator) => Join(parts, separator, default);
+
+    public static string Join(AgniList<string> parts, string separator, SourceLocation location)
     {
         ArgumentNullException.ThrowIfNull(parts);
         ArgumentNullException.ThrowIfNull(separator);
@@ -109,7 +114,7 @@ public static partial class AgniText
             pieces[i] = parts.ItemAt(i);
         }
 
-        StopWhenTooLong(JoinedLength(pieces, separator));
+        StopWhenTooLong(JoinedLength(pieces, separator), location);
         return string.Join(separator, pieces);
     }
 
@@ -239,11 +244,11 @@ public static partial class AgniText
         }
     }
 
-    private static void StopWhenTooLong(long length)
+    private static void StopWhenTooLong(long length, SourceLocation location)
     {
         if (length > SizeLimit.LargestText)
         {
-            SizeLimit.TooLarge("text", "UTF-16 code units", SizeLimit.LargestText);
+            SizeLimit.TooLarge("text", "UTF-16 code units", SizeLimit.LargestText, location);
         }
     }
 

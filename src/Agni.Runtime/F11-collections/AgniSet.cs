@@ -32,7 +32,9 @@ public sealed class AgniSet<T> : ISharedValue, TextBoundary.ICollection, TextBou
         _count = count;
     }
 
-    public AgniSet<T> Add(T item)
+    public AgniSet<T> Add(T item) => Add(item, default);
+
+    public AgniSet<T> Add(T item, SourceLocation location)
     {
         if (Contains(item))
         {
@@ -41,7 +43,7 @@ public sealed class AgniSet<T> : ISharedValue, TextBoundary.ICollection, TextBou
 
         if (_count >= SizeLimit.LargestCollection)
         {
-            SizeLimit.TooLarge("set", "items", SizeLimit.LargestCollection);
+            SizeLimit.TooLarge("set", "items", SizeLimit.LargestCollection, location);
         }
 
         if (!_store.IsWorn && _store.TryAdd(item, _version))

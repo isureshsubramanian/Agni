@@ -32,9 +32,20 @@ internal sealed partial class CodeGenBody
             parameters.Add(CodeGenerator.ClrTypeOf(argument.Type));
         }
 
-        if (CoreOperations.CanStop(primitive.Operation))
+        if (primitive.Operation == CoreOperation.TextJoin)
+        {
+            LoadLocation(_markedSpan ?? primitive.Span);
+            parameters.Add(_context.Library.SourceLocation);
+        }
+        else if (CoreOperations.CanStop(primitive.Operation))
         {
             LoadLocation(primitive.Span);
+            parameters.Add(_context.Library.SourceLocation);
+        }
+
+        if (primitive.Operation == CoreOperation.TextReplace)
+        {
+            LoadLocation(_markedSpan ?? primitive.Span);
             parameters.Add(_context.Library.SourceLocation);
         }
 

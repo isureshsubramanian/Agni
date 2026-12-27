@@ -88,6 +88,20 @@ internal static class RecordsRunTests
                 + "fn main() {\n    print(show(Box(item: \"a\")))\n    print(show(Box(item: [1, 2])))\n}\n",
                 "Box(item: \"a\")\nBox(item: [1, 2])\n"),
             (
+                "genericoption",
+                """
+                record Box<T> {
+                    item: T?
+                }
+
+                fn main() {
+                    let whole = Box(item: Some(1))
+                    let words = Box(item: Some("one"))
+                    print("{whole} {words} {whole == Box(item: Some(1))}")
+                }
+                """,
+                "Box(item: Some(1)) Box(item: Some(\"one\")) true\n"),
+            (
                 "deepcap",
                 "record Node {\n    n: Int\n    next: Node?\n}\n\nfn build(k: Int) -> Node {\n    var node = Node(n: 0, next: None)\n"
                 + "    for i in 1..k {\n        node = Node(n: i % 10, next: Some(node))\n    }\n    return node\n}\n\n"

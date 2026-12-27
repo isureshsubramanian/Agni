@@ -582,13 +582,17 @@ internal sealed partial class MetadataEmitter
 
     private EntityHandle AgniDataMarker()
     {
+        EnsureRuntimeAccess();
+        return RuntimeOwnType("Agni.Runtime", "IAgniData");
+    }
+
+    private void EnsureRuntimeAccess()
+    {
         if (!_runtimeAccess)
         {
             _runtimeAccess = true;
             AddRuntimeAccess();
         }
-
-        return RuntimeOwnType("Agni.Runtime", "IAgniData");
     }
 
     private EntityHandle LibraryErrorMarker()
