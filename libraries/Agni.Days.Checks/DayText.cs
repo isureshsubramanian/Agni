@@ -1,7 +1,7 @@
 using System.Globalization;
 using Agni.CheckedText;
 
-namespace Agni.Days;
+namespace Agni.Days.Checks;
 
 public sealed class DayText : ITextLibrary
 {

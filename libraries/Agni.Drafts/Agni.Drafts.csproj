@@ -3,7 +3,6 @@
     <RootNamespace>Agni.Drafts</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Agni.CheckedText/Agni.CheckedText.csproj" />
     <ProjectReference Include="../../src/Agni.Runtime/Agni.Runtime.csproj" />
   </ItemGroup>
 </Project>

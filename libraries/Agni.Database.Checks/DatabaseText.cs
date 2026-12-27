@@ -2,7 +2,7 @@ using System.Globalization;
 using Agni.CheckedText;
 using Agni.Semantics;
 
-namespace Agni.Database;
+namespace Agni.Database.Checks;
 
 public sealed class DatabaseText : ITextLibrary
 {

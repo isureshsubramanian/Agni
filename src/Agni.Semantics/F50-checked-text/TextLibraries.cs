@@ -32,7 +32,7 @@ internal static class TextLibraries
 
     internal static T? Load<T>(string name) where T : class
     {
-        string path = Path.Combine(AppContext.BaseDirectory, "libraries", name + ".dll");
+        string path = Path.Combine(AppContext.BaseDirectory, "libraries", name + ".Checks.dll");
         if (!File.Exists(path))
         {
             return null;

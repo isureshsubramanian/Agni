@@ -1,6 +1,6 @@
 using Agni.CheckedText;
 
-namespace Agni.Drafts;
+namespace Agni.Drafts.Checks;
 
 public sealed class DraftHandle : IHandleLibrary
 {

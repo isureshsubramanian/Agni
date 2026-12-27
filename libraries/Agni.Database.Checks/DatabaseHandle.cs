@@ -1,6 +1,6 @@
 using Agni.CheckedText;
 
-namespace Agni.Database;
+namespace Agni.Database.Checks;
 
 public sealed class DatabaseHandle : IHandleLibrary
 {

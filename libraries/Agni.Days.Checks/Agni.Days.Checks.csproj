@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <RootNamespace>Agni.Days</RootNamespace>
+    <RootNamespace>Agni.Days.Checks</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Agni.CheckedText/Agni.CheckedText.csproj" />
