@@ -71,7 +71,7 @@ internal static class LibraryViewTests
 
         foreach ((string folder, string expectedNamespace) in new[] { ("project", "Pricing"), ("loose", string.Empty) })
         {
-            ProcessResult built = await kit.AgniAsync(cancellationToken, "build", Path.Combine(folder, "orders.agni")).ConfigureAwait(false);
+            ProcessResult built = await kit.AgniAsync(cancellationToken, "build", Path.Combine(folder, "orders.agni"), "--msbuild").ConfigureAwait(false);
             Check.Equal(0, built.ExitCode, folder + " build " + built.Error);
             string program = Path.Combine(kit.Folder, folder, "bin", "orders.dll");
             WithAssembly(program, assembly =>

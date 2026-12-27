@@ -255,11 +255,12 @@ internal static class CacheCommandTests
             foreach (string command in (string[])["check", "build"])
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                ProcessResult none = await AgniAsync(root, NoBuildServer, cancellationToken, command, "fee.agni", "--no-cache").ConfigureAwait(false);
+                string[] words = command == "build" ? ["build", "fee.agni", "--msbuild"] : [command, "fee.agni"];
+                ProcessResult none = await AgniAsync(root, NoBuildServer, cancellationToken, [.. words, "--no-cache"]).ConfigureAwait(false);
                 byte[] plainProgram = await ProgramBytesAsync(root, command, cancellationToken).ConfigureAwait(false);
-                ProcessResult cold = await AgniAsync(root, NoBuildServer, cancellationToken, command, "fee.agni").ConfigureAwait(false);
+                ProcessResult cold = await AgniAsync(root, NoBuildServer, cancellationToken, words).ConfigureAwait(false);
                 int stored = Entries(Path.Combine(root, ".agni", "cache"));
-                ProcessResult warm = await AgniAsync(root, NoBuildServer, cancellationToken, command, "fee.agni").ConfigureAwait(false);
+                ProcessResult warm = await AgniAsync(root, NoBuildServer, cancellationToken, words).ConfigureAwait(false);
                 byte[] warmProgram = await ProgramBytesAsync(root, command, cancellationToken).ConfigureAwait(false);
                 Check.Equal(0, none.ExitCode, command + " succeeds: " + none.Error);
                 Check.True(stored > 0, command + " stored proofs");

@@ -155,6 +155,9 @@ internal static class DatabaseCheckTests
             Check.Contains("create table agni_changes", json.RootElement.GetProperty("setup")[0].GetString()!);
             Check.Contains("write-ahead log", json.RootElement.GetProperty("recommendation").GetString()!);
             Check.Equal("previous contents", await File.ReadAllTextAsync(description, stop).ConfigureAwait(false));
+            using var refused = new StringWriter(CultureInfo.InvariantCulture);
+            Check.True(await AgniCommandLine.RunAsync(["check", source], refused, refused, stop).ConfigureAwait(false) != ExitCodes.Success, "a damaged file is refused");
+            Check.Contains("damaged or was changed by hand", refused.ToString());
             Check.Equal(2, factory.Statements.Count);
 
             factory.HasEverything = true;

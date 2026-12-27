@@ -53,7 +53,7 @@ internal static class LemmaRunTests
         ProcessResult run = await kit.AgniAsync(cancellationToken, "run", "double.agni").ConfigureAwait(false);
         Check.Equal(0, run.ExitCode, "run exit code. " + run.Error);
         Check.Equal("42 42\n", run.Output, "run output");
-        ProcessResult build = await kit.AgniAsync(cancellationToken, "build", "double.agni").ConfigureAwait(false);
+        ProcessResult build = await kit.AgniAsync(cancellationToken, "build", "double.agni", "--msbuild").ConfigureAwait(false);
         Check.Equal(0, build.ExitCode, "build exit code. " + build.Error + build.Output);
     }
 }

@@ -16,10 +16,10 @@ public abstract class LibraryHandle
 
     public static async Task<LibraryOpening> OpenLibrary(string library, IReadOnlyList<string> settings, CancellationToken cancellationToken)
     {
-        bool provider = library is "Agni.Sqlite" or "Agni.Postgres" or "Agni.SqlServer";
-        if (!provider && library is not ("Agni.Sql" or "Agni.Redis") && !TestLibraries.ContainsKey(library))
+        bool provider = IsProvider(library);
+        if (!IsTrusted(library))
         {
-            return Unavailable("The requested library is not trusted.");
+            return Unavailable(NotTrusted);
         }
 
         Assembly runtime = typeof(LibraryHandle).Assembly;
@@ -52,14 +52,7 @@ public abstract class LibraryHandle
                 return Unavailable($"The library {library} has no part that runs.");
             }
 
-            LibraryTests.Scope? test = LibraryTests.Current;
-            LibraryOpening opening = await found.Open(settings, test is not null, cancellationToken).ConfigureAwait(false);
-            if (!opening.Failed)
-            {
-                test?.Opened(opening.Handle);
-            }
-
-            return opening;
+            return await StartAsync(found, settings, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -69,6 +62,58 @@ public abstract class LibraryHandle
         {
             return Unavailable($"The library {library} could not be loaded or started.");
         }
+    }
+
+    public static Task<LibraryOpening> OpenLinked(ILibraryStart start, string library, params string[] settings) =>
+        OpenLinked(start, library, settings, CancellationToken.None);
+
+    public static async Task<LibraryOpening> OpenLinked(ILibraryStart start, string library, IReadOnlyList<string> settings, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(start);
+        if (!IsTrusted(library))
+        {
+            return Unavailable(NotTrusted);
+        }
+
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Type type = start.GetType();
+            AssemblyName linked = type.Assembly.GetName();
+            if (type.FullName != library + ".LibraryStart" || linked.Name != library || linked.Version != typeof(LibraryHandle).Assembly.GetName().Version)
+            {
+                return Unavailable($"The library {library} does not match the name and version required by Agni.Runtime.");
+            }
+
+            return await StartAsync(start, settings, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return Unavailable($"The library {library} could not be started.");
+        }
+    }
+
+    private const string NotTrusted = "The requested library is not trusted.";
+
+    private static bool IsProvider(string library) => library is "Agni.Sqlite" or "Agni.Postgres" or "Agni.SqlServer";
+
+    private static bool IsTrusted(string library) =>
+        IsProvider(library) || library is "Agni.Sql" or "Agni.Redis" || TestLibraries.ContainsKey(library);
+
+    private static async Task<LibraryOpening> StartAsync(ILibraryStart start, IReadOnlyList<string> settings, CancellationToken cancellationToken)
+    {
+        LibraryTests.Scope? test = LibraryTests.Current;
+        LibraryOpening opening = await start.Open(settings, test is not null, cancellationToken).ConfigureAwait(false);
+        if (!opening.Failed)
+        {
+            test?.Opened(opening.Handle);
+        }
+
+        return opening;
     }
 
     private static (Assembly? Assembly, string? Failure) LoadBundled(

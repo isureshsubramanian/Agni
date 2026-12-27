@@ -274,7 +274,7 @@ public static partial class SqlCommands
         {
             char letter = written is >= '\uFF01' and <= '\uFF5E' ? (char)(written - 0xFEE0) : written;
             letter = char.ToLowerInvariant(letter);
-            if (letter != '_' && !char.IsLetterOrDigit(letter))
+            if (letter != '_' && !char.IsLetterOrDigit(letter) && !char.IsHighSurrogate(letter))
             {
                 continue;
             }
@@ -291,7 +291,8 @@ public static partial class SqlCommands
     }
 
     private static bool IsUnusualLatin(char letter) =>
-        letter is >= '\u00AA' and <= '\u02AF' or >= '\u1D00' and <= '\u1DBF' or >= '\u1E00' and <= '\u1EFF' or >= '\u2071' and <= '\u214F' or >= '\u24B6' and <= '\u24E9';
+        letter is >= '\u00AA' and <= '\u02AF' or >= '\u1D00' and <= '\u1DBF' or >= '\u1E00' and <= '\u1EFF' or >= '\u2071' and <= '\u214F' or >= '\u24B6' and <= '\u24E9'
+            or >= '\u2C60' and <= '\u2C7F' or >= '\uA720' and <= '\uA7FF' or >= '\uAB30' and <= '\uAB6F' or >= '\uD800' and <= '\uDBFF';
 
     private static bool IsChange(Token token) => token.Kind == TokenKind.Word && ChangeVerbs.Contains(token.Text);
 

@@ -113,7 +113,7 @@ internal static class ModuleRunTests
             Check.Equal(0, approval.ExitCode, approval.Error);
         }
 
-        ProcessResult build = await kit.AgniAsync(cancellationToken, "build", "app.agni").ConfigureAwait(false);
+        ProcessResult build = await kit.AgniAsync(cancellationToken, "build", "app.agni", "--msbuild").ConfigureAwait(false);
         Check.Equal(0, build.ExitCode, build.Error);
         string dll = CheckAssembly(kit, assembly, ["app", .. imports.Select(i => i.Module)], hasMain: true);
         ProcessResult compiled = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [dll], kit.Folder, environment: null, cancellationToken)
@@ -158,8 +158,9 @@ internal static class ModuleRunTests
         await WriteAsync(kit, "use price\npub fn total() -> Int { return price.unit() * 2 }",
             [("price", "pub fn unit() -> Int { return 4 }")], cancellationToken).ConfigureAwait(false);
         ProcessResult build = await kit.AgniAsync(cancellationToken, "build", "app.agni").ConfigureAwait(false);
-        Check.Equal(0, build.ExitCode, build.Error);
-        CheckAssembly(kit, "app", ["app", "price"], hasMain: false);
+        Check.Equal(1, build.ExitCode, build.Error);
+        Check.Equal("app.agni has no main, so there is no program to build. Use agni check or agni test for a library.\n", build.Error, "a program needs main");
+        Check.True(!Directory.Exists(Path.Combine(kit.Folder, "bin")), "nothing built");
     }
 
     private static async Task<string> WriteAsync(CliKit kit, string entry, (string Module, string Source)[] imports,

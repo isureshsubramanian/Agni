@@ -50,6 +50,12 @@ internal static class ProjectTemplates
         + "      \"type\": \"process\",\n"
         + "      \"command\": \"agni\",\n"
         + $"      \"args\": [\"run\", \"{source}\"]\n"
+        + "    },\n"
+        + "    {\n"
+        + "      \"label\": \"agni build for debugging\",\n"
+        + "      \"type\": \"process\",\n"
+        + "      \"command\": \"agni\",\n"
+        + $"      \"args\": [\"build\", \"{source}\", \"--msbuild\"]\n"
         + "    },\n";
 
     public const string Launch =
@@ -61,7 +67,7 @@ internal static class ProjectTemplates
               "name": "Debug Agni program",
               "type": "coreclr",
               "request": "launch",
-              "preLaunchTask": "agni build",
+              "preLaunchTask": "agni build for debugging",
               "program": "${workspaceFolder}/bin/main.dll",
               "cwd": "${workspaceFolder}",
               "sourceFileMap": { "/_/": "${workspaceFolder}/" }

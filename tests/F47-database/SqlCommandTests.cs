@@ -99,6 +99,8 @@ internal static partial class SqlCommandTests
             (SqlUse.Change, "insert into my_agni_changes (at_ms) values ($1)", null),
             (SqlUse.Change, "update item set note = 'delete from agni_changes' where id = $1", null),
             (SqlUse.Change, "insert into 'agni_changes' (at_ms) values ($1)", "'agni_changes'"),
+            (SqlUse.Change, "delete from \"\uD835\uDC1Agni_changes\" where 1 = 1", "\"\uD835\uDC1Agni_changes\""),
+            (SqlUse.Change, "delete from \"agni_ch\uA7BAnges\" where 1 = 1", "\"agni_ch\uA7BAnges\""),
             (SqlUse.Change, "update only agni_changes set changed_by = $1 where 1 = 1", "agni_changes"),
             (SqlUse.Change, "delete top (1) agni_changes where 1 = 1", "agni_changes"),
             (SqlUse.Change, "with c as (select changed_by from agni_changes) delete from c where 1 = 1", "agni_changes"),

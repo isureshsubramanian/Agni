@@ -15,6 +15,8 @@ internal static class HandleCode
 
     public static ClrType Command { get; } = Named("LibraryCommand");
 
+    public static ClrType Start { get; } = Named("ILibraryStart");
+
     public static ClrType Lists { get; } = Named("LibraryLists");
 
     public static ClrType Texts { get; } = ClrType.ArrayOf(ClrType.AgniText);
@@ -35,16 +37,21 @@ internal sealed partial class CodeGenBody
         switch (call.Action)
         {
             case CoreHandleAction.Open:
-                _method.LoadText(call.Package ?? throw new InvalidOperationException("The library opening has no package."));
-                if (call.UsesOpeningSettings)
+                string opened = call.Package ?? throw new InvalidOperationException("The library opening has no package.");
+                Agni.Semantics.LibrarySettings? settings = call.UsesOpeningSettings
+                    ? _context.Program.Database ?? throw new InvalidOperationException("The program opens a library, but it carries no settings for it.")
+                    : null;
+                if (_context.LinksLibraries)
                 {
-                    Agni.Semantics.LibrarySettings settings = _context.Program.Database
-                        ?? throw new InvalidOperationException("The program opens a library, but it carries no settings for it.");
-                    LoadTexts([settings.Saved ?? string.Empty]);
+                    _method.NewObject(LinkedStart(opened));
                 }
-                else
+
+                _method.LoadText(opened);
+                LoadTexts(settings is null ? [] : [settings.Saved ?? string.Empty]);
+                if (_context.LinksLibraries)
                 {
-                    LoadTexts([]);
+                    _method.Call(runtime.Method(HandleCode.Handle, "OpenLinked", HandleCode.Start, ClrType.AgniText, HandleCode.Texts));
+                    break;
                 }
 
                 _method.Call(runtime.Method(HandleCode.Handle, "OpenLibrary", ClrType.AgniText, HandleCode.Texts));
@@ -62,6 +69,22 @@ internal sealed partial class CodeGenBody
                 _method.Call(runtime.Method(HandleCode.Handle, "Ask", ClrType.AgniText, HandleCode.Command, HandleCode.Values, ClrType.AgniInt));
                 break;
         }
+    }
+
+    private MethodTarget LinkedStart(string library)
+    {
+        if (!Agni.Semantics.HandleLibrary.IsBundled(library) && Agni.Semantics.HandleLibrary.Find(library) is null)
+        {
+            throw new InvalidOperationException("The library " + library + " is not one that Agni links into a program.");
+        }
+
+        Outcome<ClrType> start = _context.Catalog!.FindType(library + ".LibraryStart");
+        Outcome<MethodTarget> made = start.Succeeded
+            ? _context.Catalog.FindConstructor(start.Value, [])
+            : Outcome.Failed<MethodTarget>(string.Join(" ", start.Problems));
+        return made.Succeeded && start.Value.Library?.Name == library
+            ? made.Value
+            : throw new InvalidOperationException("The library " + library + " has no part that runs. " + string.Join(" ", made.Problems));
     }
 
     private static CoreExpression Needed(CoreExpression? part, CoreHandleCall call) =>

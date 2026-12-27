@@ -11,14 +11,14 @@ public static class ProjectLibraryFiles
             return null;
         }
 
-        string? saved = null;
+        string text;
         try
         {
-            saved = library.ReadSaved(File.ReadAllText(PathFor(project.Path, library)))
-                ?? throw new IOException($"Run agni {library.Section} check to rebuild {library.SavedName}.");
+            text = File.ReadAllText(PathFor(project.Path, library));
         }
         catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
         {
+            return new LibrarySettings(used.Package, used.Values, null);
         }
         catch (UnauthorizedAccessException)
         {
@@ -29,7 +29,9 @@ public static class ProjectLibraryFiles
             throw new IOException($"Check that Agni can read {library.SavedName}, then run agni {library.Section} check.");
         }
 
-        return new LibrarySettings(used.Package, used.Values, saved);
+        return library.ReadSaved(text) is { } saved
+            ? new LibrarySettings(used.Package, used.Values, saved)
+            : throw new IOException($"{library.SavedName} is damaged or was changed by hand, so Agni does not use it. Look at who changed it, then run agni {library.Section} check with each program of this folder.");
     }
 
     public static string PathFor(string projectPath, ProjectLibrary library)

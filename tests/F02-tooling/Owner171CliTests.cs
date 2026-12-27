@@ -220,7 +220,7 @@ internal static class Owner171CliTests
         await File.WriteAllBytesAsync(source, await File.ReadAllBytesAsync(CliKit.SamplePath("cli-stop.agni"), cancellationToken).ConfigureAwait(false), cancellationToken)
             .ConfigureAwait(false);
 
-        ProcessResult build = await kit.AgniAsync(cancellationToken, "build", "shop/cli-stop.agni").ConfigureAwait(false);
+        ProcessResult build = await kit.AgniAsync(cancellationToken, "build", "shop/cli-stop.agni", "--msbuild").ConfigureAwait(false);
         Check.Equal(0, build.ExitCode, "build exit code: " + build.Error);
         string pdbPath = Path.Combine(kit.Folder, "shop", "bin", "cli-stop.pdb");
         byte[] pdbBytes = await File.ReadAllBytesAsync(pdbPath, cancellationToken).ConfigureAwait(false);

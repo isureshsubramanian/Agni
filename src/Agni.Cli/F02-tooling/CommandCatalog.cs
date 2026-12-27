@@ -31,7 +31,7 @@ public static class CommandCatalog
         new("build", "compile a project", "F02", [
                 LibraryBuild.Pack,
                 ProofCache.NoCache,
-                new("--msbuild", null, "write diagnostics in MSBuild format; with kind = \"library\" and no such file, build the library from its entry file, the one .agni file in that folder that no other file there uses"),
+                new("--msbuild", null, "write a .NET DLL and diagnostics in MSBuild format, for the .NET build system and debuggers; with kind = \"library\" and no such file, build the library from its entry file, the one .agni file in that folder that no other file there uses"),
                 new("--assembly-name", "<name>", "set the program assembly name for an MSBuild build"),
                 new("--log-entry-file", null, "log the resolved input file during an SDK build; requires --msbuild"),
                 new("--get-target-name", null, "print the assembly name without building; requires --msbuild and --assembly-name"),

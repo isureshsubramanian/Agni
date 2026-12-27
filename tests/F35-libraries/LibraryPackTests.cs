@@ -685,7 +685,7 @@ internal static class LibraryPackTests
                 print("{shop.next(3)}")
             }
             """, cancellationToken).ConfigureAwait(false);
-        ProcessResult bought = await buyer.AgniAsync(cancellationToken, "build", "main.agni").ConfigureAwait(false);
+        ProcessResult bought = await buyer.AgniAsync(cancellationToken, "build", "main.agni", "--msbuild").ConfigureAwait(false);
         Check.Equal(0, bought.ExitCode, bought.Output + bought.Error);
         string buyerBin = Path.Combine(buyer.Folder, "bin");
         Check.SameItems(["Agni.Sql", "Agni.Postgres"],
@@ -706,7 +706,7 @@ internal static class LibraryPackTests
         await File.WriteAllBytesAsync(Path.Combine(feed, LibraryPackages.FileName("OldShop", "1.0.0")), oldShop, cancellationToken).ConfigureAwait(false);
         await buyer.WriteAsync("agni.toml", "name = \"buyer\"\n[packages]\nOldShop = \"1.0.0\"\n", cancellationToken).ConfigureAwait(false);
         await buyer.WriteAsync("main.agni", "use package \"OldShop\"\nfn main() {}\n", cancellationToken).ConfigureAwait(false);
-        ProcessResult mismatch = await buyer.AgniAsync(cancellationToken, "build", "main.agni").ConfigureAwait(false);
+        ProcessResult mismatch = await buyer.AgniAsync(cancellationToken, "build", "main.agni", "--msbuild").ConfigureAwait(false);
         Check.True(mismatch.ExitCode != 0, "an incompatible provider refuses the build");
         Check.Contains("needs a different version of Agni.Sqlite", mismatch.Error);
 

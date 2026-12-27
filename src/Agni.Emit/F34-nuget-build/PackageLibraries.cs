@@ -18,6 +18,8 @@ public sealed class PackageLibrarySet
 
     public IReadOnlyList<string> DatabasePackages { get; private set; } = [];
 
+    public bool NeedsCultures => PackageRuntime.NeedsCultures(PortableRuntime);
+
     public bool IsEmpty => References.Count == 0 && Runtime.Count == 0 && PortableRuntime.Count == 0 && DatabasePackages.Count == 0;
 
     public void Use(IReadOnlyList<string> references, IReadOnlyList<string> runtime, IReadOnlyList<string>? databasePackages = null)

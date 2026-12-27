@@ -47,7 +47,7 @@ internal static class StopReportTests
     {
         using CliKit kit = CliKit.Open("f33-stop-report-written");
         await CopyBankAsync(kit, cancellationToken).ConfigureAwait(false);
-        ProcessResult build = await kit.AgniAsync(cancellationToken, "build", Bank).ConfigureAwait(false);
+        ProcessResult build = await kit.AgniAsync(cancellationToken, "build", Bank, "--msbuild").ConfigureAwait(false);
         Check.Equal(0, build.ExitCode, "built: " + build.Error);
 
         ProcessResult quiet = await RunBuiltAsync(kit, null, cancellationToken).ConfigureAwait(false);

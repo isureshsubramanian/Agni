@@ -45,6 +45,8 @@ internal sealed class ProjectPackages
 
     public IReadOnlyList<UsedLibrary> Contracts { get; private set; } = [];
 
+    public IReadOnlyList<PackageRuntimeAsset> ForThisSystem { get; private set; } = [];
+
     public static IReadOnlyList<Diagnostic> CheckUses(IReadOnlyList<PackageUse> uses, ProjectFile? project)
     {
         ArgumentNullException.ThrowIfNull(uses);
@@ -268,6 +270,7 @@ internal sealed class ProjectPackages
 
         PackageRuntimeAsset[] here = [.. externalAssets.Where(static a => a.Rid is not null && RidOrder(a.Rid) >= 0)
             .OrderBy(static a => RidOrder(a.Rid!))];
+        ForThisSystem = here;
         ForeignLibraries.Register(
             [.. here.Where(static a => a.Kind == "runtime" && a.Source.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).Select(static a => a.Source), .. runtimePaths],
             here.Where(static a => a.Kind == "native").Select(static a => a.Source));
