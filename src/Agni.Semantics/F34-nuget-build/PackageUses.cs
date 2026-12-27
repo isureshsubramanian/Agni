@@ -22,7 +22,7 @@ public static class PackageUses
     }
 
     public static IReadOnlyList<PackageUse> Collect(SyntaxTree tree) =>
-        [.. CollectWritten(tree).Where(static use => use.Name is null || !DatabaseInterop.IsDatabaseLibrary(use.Name))];
+        [.. CollectWritten(tree).Where(static use => use.Name is null || (!DatabaseInterop.IsDatabaseLibrary(use.Name) && !TextLibraries.IsTrusted(use.Name)))];
 
     internal static IReadOnlyList<PackageUse> CollectWritten(SyntaxTree tree)
     {

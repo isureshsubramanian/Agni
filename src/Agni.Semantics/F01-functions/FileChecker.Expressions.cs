@@ -66,7 +66,7 @@ internal sealed partial class FileChecker
                 CheckTextHoles(expression);
                 return AgniType.Text;
             case SyntaxKind.SqlExpression:
-                return ReportCommandOutsideCall(expression);
+                return CheckTextAlone(expression);
             case SyntaxKind.NameExpression:
                 return CheckName(expression, expected);
             case SyntaxKind.ParenthesizedExpression:

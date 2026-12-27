@@ -28,6 +28,8 @@ internal sealed partial class FunctionLowerer
                 return Compute(Expression(expression), into);
             case SyntaxKind.LiteralExpression when _file.TypeOf(expression) == AgniType.Byte:
                 return new CoreConstant(CoreType.Byte, checked((byte)expression.ChildTokens().First().Token.IntegerValue), expression.Span);
+            case SyntaxKind.SqlExpression:
+                return new CoreConstant(CoreType.Text, expression.FirstToken.Token.TextValue ?? string.Empty, expression.Span);
             case SyntaxKind.LiteralExpression:
                 return Literal(expression.ChildTokens().First(), negated: false, expression.Span);
             case SyntaxKind.TextExpression:

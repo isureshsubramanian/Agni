@@ -25,4 +25,10 @@
     <ProjectReference Include="../Agni.Lock/Agni.Lock.csproj" />
     <ProjectReference Include="../Agni.Obligations/Agni.Obligations.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../libraries/Agni.Database/Agni.Database.csproj" ReferenceOutputAssembly="false" />
+    <None Include="$(ArtifactsPath)/bin/Agni.Database/$(Configuration.ToLowerInvariant())/Agni.Database.dll" Link="libraries/Agni.Database.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    <ProjectReference Include="../../libraries/Agni.Days/Agni.Days.csproj" ReferenceOutputAssembly="false" />
+    <None Include="$(ArtifactsPath)/bin/Agni.Days/$(Configuration.ToLowerInvariant())/Agni.Days.dll" Link="libraries/Agni.Days.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
 </Project>

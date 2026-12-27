@@ -1,4 +1,5 @@
 using System.Globalization;
+using Agni.CheckedText;
 using Agni.Diagnostics;
 using Agni.Syntax;
 
@@ -208,7 +209,21 @@ internal sealed partial class FileChecker
         }
 
         SqlUse use = changes ? SqlUse.Change : SqlUse.Read;
-        (SqlCommandText? text, SqlProblem? problem) = SqlCommands.Check(written, use, Database!.Engine, many ? null : ListsOfNumbers(types));
+        if (LibraryFor(WordOf(command)) is not { } library || library.Word != DatabaseWord)
+        {
+            ReportNoLibrary(command);
+            return answer;
+        }
+
+        var question = new TextQuestion(written, method.Name, [.. types.Select(static t => IsListValue(t) ? $"List<{t.Element!.Plain.Name}>" : string.Empty)], null,
+            new Dictionary<string, string> { ["kind"] = KindName(Database!.Engine) });
+        TextAnswer checkedText = TextLibraries.Check(library, question);
+        TextProblem? problem = checkedText.Problem;
+        SqlCommandText? text = problem is not null ? null : new SqlCommandText(written, checkedText.Sent, checkedText.Values, checkedText.Notes["verb"][0])
+        {
+            InsertTable = checkedText.Notes["table"] is [var table, ..] ? table : null,
+            InsertColumns = checkedText.Notes["columns"],
+        };
         if (text is null)
         {
             Report(
@@ -233,7 +248,7 @@ internal sealed partial class FileChecker
 
         IReadOnlyList<DatabaseField>? columns = many || kind == DatabaseCallKind.Change ? null : fields;
         _databaseCommands[call] = new DatabaseCommandUse(written, use, command.Span, sent, columns);
-        CheckAgainstDescription(command, written, use, sent, columns);
+        CheckAgainstDescription(command, library, question with { Values = sent, Fields = columns?.Select(static f => new TextField(f.Name, f.Type)).ToArray() });
         return answer;
     }
 
@@ -507,20 +522,6 @@ internal sealed partial class FileChecker
 
     private static bool IsListValue(AgniType type) => type is { Kind: TypeKind.List, Element.Plain.Kind: TypeKind.IntType or TypeKind.Text };
 
-    private static Dictionary<int, bool>? ListsOfNumbers(List<AgniType> types)
-    {
-        var lists = new Dictionary<int, bool>();
-        for (int i = 0; i < types.Count; i++)
-        {
-            if (IsListValue(types[i]))
-            {
-                lists.Add(i + 1, types[i].Element!.Plain.Kind == TypeKind.IntType);
-            }
-        }
-
-        return lists.Count == 0 ? null : lists;
-    }
-
     private void ReportValueCount(SyntaxNode call, AgniType? row, int wanted, int given)
     {
         string wantedText = wanted.ToString(CultureInfo.InvariantCulture);
@@ -539,7 +540,7 @@ internal sealed partial class FileChecker
                 : $"{marks}, but this call gives {number}.{(wanted == 0 ? string.Empty : " Give one value for each number, in that order.")}");
     }
 
-    private void CheckAgainstDescription(SyntaxNode command, string written, SqlUse use, IReadOnlyList<string> sent, IReadOnlyList<DatabaseField>? columns)
+    private void CheckAgainstDescription(SyntaxNode command, ITextLibrary library, TextQuestion question)
     {
         if (Database is not { IsDescribing: false } settings)
         {
@@ -562,27 +563,23 @@ internal sealed partial class FileChecker
             return;
         }
 
-        if (use == SqlUse.Change && !description.HasChangeRecord && !_changeRecordReported)
+        foreach (TextProblem problem in TextLibraries.CheckSaved(library, question, SavedText(description)))
         {
-            _changeRecordReported = true;
-            Report(
-                DiagnosticCodes.DatabaseChangeRecordMissing,
-                command.Span,
-                $"The database has no table for the record of changes, so this program may not change data yet. Run {RunDatabaseCheck}; it shows the command that creates the table.");
-        }
+            if (problem.Kind == "record" && _changeRecordReported)
+            {
+                continue;
+            }
 
-        if (description.Find(written, use) is not { } described)
-        {
+            _changeRecordReported |= problem.Kind == "record";
             Report(
-                DiagnosticCodes.DatabaseCommandNotDescribed,
+                problem.Kind switch
+                {
+                    "record" => DiagnosticCodes.DatabaseChangeRecordMissing,
+                    "new" => DiagnosticCodes.DatabaseCommandNotDescribed,
+                    _ => DiagnosticCodes.DatabaseCommandDoesNotFit,
+                },
                 command.Span,
-                $"This command is new or changed, and it was not checked against the database yet. Run {RunDatabaseCheck}.");
-            return;
-        }
-
-        if (DatabaseFit.Problem(described, settings.Engine, sent, columns) is { } problem)
-        {
-            Report(DiagnosticCodes.DatabaseCommandDoesNotFit, command.Span, AsSentence(problem));
+                AsSentence(problem.Message.Replace("{check}", RunDatabaseCheck, StringComparison.Ordinal)));
         }
     }
 
@@ -596,7 +593,7 @@ internal sealed partial class FileChecker
     {
         TextSpan whole = command.FirstToken.Span;
         int end = whole.End - 1;
-        int start = StepOver(whole.Start + "sql\"".Length, offset, end);
+        int start = StepOver(whole.Start + WordOf(command).Length + 1, offset, end);
         return start >= end ? command.Span : TextSpan.FromBounds(start, StepOver(start, Math.Max(1, length), end));
     }
 

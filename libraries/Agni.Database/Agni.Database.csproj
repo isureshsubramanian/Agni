@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Agni.Database</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Agni.Semantics/F47-database/SqlCommands*.cs;../../src/Agni.Semantics/F47-database/DatabaseFit.cs;../../src/Agni.Semantics/F47-database/DatabaseDescription*.cs" LinkBase="FromCompiler" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Agni.CheckedText/Agni.CheckedText.csproj" />
+  </ItemGroup>
+</Project>
