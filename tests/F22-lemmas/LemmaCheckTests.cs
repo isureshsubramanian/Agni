@@ -113,6 +113,12 @@ internal static class LemmaCheckTests
                 Diagnostic error = BodyRejectedWith("    let a = 1\n    calc { a <= a + 1 >= a }", DiagnosticCodes.CalcStep);
                 Check.Equal(">=", Underlined(error), "underlined");
             }),
+            ("decimal operands", static async rowToken =>
+            {
+                await Task.Yield();
+                CheckedFile file = CheckBody("    let a = 0.5\n    calc { a == a }");
+                Check.True(file.AllDiagnostics.Any(static d => d.Code == DiagnosticCodes.CalcStep.Code), "AGNI3183 is reported: " + Codes(file));
+            }),
             ("text operands", static async rowToken =>
             {
                 await Task.Yield();

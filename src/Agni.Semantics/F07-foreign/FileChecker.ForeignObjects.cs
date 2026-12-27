@@ -272,6 +272,19 @@ internal sealed partial class FileChecker
             {
                 Report(DiagnosticCodes.ForeignObjectInClosure, expression.Span, "An inline function cannot capture an opaque .NET object.");
             }
+            else if (captures.FirstOrDefault(c => CollectionTypes.ContainsSequence(c.Type)) is { } sequence)
+            {
+                Report(DiagnosticCodes.ForeignObjectInClosure, expression.Span, $"An inline function cannot use the sequence '{sequence.Name}' from outside it. Collect it into a list first with '.to_list()', or give it to a named function.");
+            }
+            else if (captures.FirstOrDefault(c => HoldsDatabase(c.Type)) is { } database)
+            {
+                Report(DiagnosticCodes.DatabaseMisplaced, expression.Span, $"An inline function cannot use the database '{database.Name}' from outside it. Write a named function that takes the Database as a parameter.");
+            }
+
+            foreach (Symbol captured in captures)
+            {
+                RecordParallelInterfaceUse(expression, captured.Type, inline: true);
+            }
         }
     }
 

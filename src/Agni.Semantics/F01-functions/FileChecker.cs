@@ -116,11 +116,12 @@ internal sealed partial class FileChecker
         ReportChangedParameterLists();
         _diagnostics.RemoveAll(_returnedBranchValues.Contains);
 
-        var result = new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { GenericTypeRequirements = _genericRules, ParallelProviders = _parallelProviders, ParallelInterfaceUses = _parallelInterfaceUses, Effects = _effects, OwnershipLaps = _ownershipLaps, Visits = _visitReasons, Bindings = _bindings, ForeignTypeNames = [.. _foreignObjects.Where(entry => entry.Value is not null)
+        var result = new CheckedFile(_tree, _functions, _tests, _types, _symbols, _diagnostics) { GenericTypeRequirements = _genericRules, ParallelProviders = _parallelProviders, ParallelInterfaceUses = _parallelInterfaceUses, Effects = _effects, OwnershipLaps = _ownershipLaps, Visits = _visitReasons, VisitCalls = _visitCalls, VisitUses = _visitUses, Bindings = _bindings, ForeignTypeNames = [.. _foreignObjects.Where(entry => entry.Value is not null)
             .Select(entry => (new ForeignSyntax(entry.Key).TypeNameText!, entry.Value!.Name))], JsonCalls = _jsonCalls, DataTypes = [.. _dataTypes.Values], Interfaces = [.. _interfaces.Values], TypeArguments = _typeArguments, GenericComparisons = _genericComparisons, RangeTypes = [.. _rangeTypes.Values.OrderBy(r => r.Declaration!.Span.Start)], RangeChecks = _rangeChecks, RangeCheckedAbove = _rangeCheckedAbove, RangeConversions = _rangeConversions, Captures = _captures, SnapshotLoops = _snapshotLoops, ParallelItemTypes = _parallelItemTypes, LetPatternSymbols = _letPatternSymbols, DatabaseCalls = _databaseCalls, DatabaseSettings = Database, DatabaseUsers = _databaseUsers, DatabaseCommands = [.. _databaseCommands.Values.OrderBy(static c => c.Span.Start)] };
         if (_fileScope.Modules is null)
         {
             ParallelInterfaces.Check([result], _cancellationToken);
+            KeeperInterfaces.Check([result], _cancellationToken);
         }
 
         return result;

@@ -415,6 +415,7 @@ This program prints `0`, `2`, and `4` on separate lines, then `again: 0, 2, 4`.
 - Sequences have no equality or text form. You cannot compare them with `==` or `!=`, print them directly, interpolate them into text, or use them as the source of `forall` or `exists`. These equality and printing restrictions also apply to values such as a list containing sequences.
 - A sequence loop may have an `invariant`. It cannot have a `decreases` line or change the sequence variable it is reading. Use another binding or change that variable after the loop.
 - The only sequence method is `.to_list()`, which takes no arguments.
+- Parallel items cannot share a sequence (`AGNI3613`), because each item would run its body again on the same values. Collect it with `.to_list()` before the block, or make the sequence inside the item.
 
 See [The mistakes you will meet most](ERRORS.md#the-mistakes-you-will-meet-most) for the sequence diagnostics and fixes.
 
@@ -496,6 +497,10 @@ fn main() {
 - An inline function may read `let` values and parameters around it. It may not read or change
   a `var`, a `mut` parameter or an `owned` parameter of the function around it (`AGNI2905`):
   copy the value into a `let` first.
+- An inline function may later run in parallel work, so it cannot use a `Database` (`AGNI3714`), a
+  .NET object or a sequence (`AGNI3618`) from outside it, also when it is a value of a type
+  parameter `T` or sits in a record or an interface value. Write a named function that takes the
+  value as a parameter; a sequence can also be collected with `.to_list()` first.
 - A generic function passed by name takes its types from where it goes: `apply(xs, same)` works,
   `let f = same` does not (`AGNI2906`); write `let f: fn(Int) -> Int = same`.
 - Not yet: `mut` or `owned` parameters in a function value, passing a function that has `requires`
@@ -627,9 +632,11 @@ async fn main() {
     by taking it apart with `match`, or from an inline function inside the `with` (`AGNI3400`);
   - `await`, `parallel` or `yield` inside a `with` (`AGNI3403`): wait before the visit and pass
     the value in a `let`;
-  - a `with` inside a `with`, or a call of a function that visits a keeper, directly, through
+  - a `with` inside a `with`, or a call of a function that visits a keeper, directly, in its promise lines, through
     other calls or through an interface, inside a `with` or a keeper's function (`AGNI3404`):
-    name all the keepers in one `with a, b`;
+    name all the keepers in one `with a, b`. Reading a sequence there counts as a visit when any sequence
+    function of the program visits a keeper (in `for x in count_up(3)`, only when `count_up` does): collect it before.
+    A package function that takes an interface value counts as calling your records that provide the package's interfaces, and so does an interface value it gives back;
   - a promise or loop `invariant` that reads a keeper (`AGNI3405`), or calls a function that
     visits one (`AGNI2800`, "visits the keeper stock"); only the keeper's own `invariant` lines
     and its own functions' promises read its fields;

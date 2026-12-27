@@ -45,6 +45,9 @@ internal sealed class FormatLayout
     private int _level;
     private FormatItem? _previous;
     private int _gapStart;
+    private Gap? _beforeDropped;
+
+    private bool _droppedComma;
     private bool _lastWasComma;
     private bool _previousTopLevelWasUse;
 
@@ -116,17 +119,46 @@ internal sealed class FormatLayout
             || (previous.Role == ItemRole.InlineOpen && next.Role == ItemRole.InlineClose);
     }
 
+    private static bool HasComment(Gap gap) => gap.EndOfLineComment is not null || gap.Lines.Exists(static line => line is not null);
+
+    private static Gap Join(Gap before, Gap after)
+    {
+        int last = before.Lines.FindLastIndex(static line => line is not null);
+        List<string?> lines = [.. before.Lines.Take(last + 1)];
+        if (after.EndOfLineComment is not null)
+        {
+            lines.Add(after.EndOfLineComment);
+        }
+
+        lines.AddRange(after.Lines);
+        return new Gap(before.EndOfLineComment, lines, HasBreak: true);
+    }
+
     private void Place(FormatItem item)
     {
+        Gap gap = ReadGap(_gapStart, item.Start, _previous is not null);
+        if (_beforeDropped is not null)
+        {
+            gap = Join(_beforeDropped, gap);
+            _beforeDropped = null;
+        }
+
+        if (_droppedComma && item.Kind == TokenKind.Greater && HasComment(gap))
+        {
+            _out.Append(',');
+        }
+
+        _droppedComma = item.Has(ItemFlags.DropComma);
+
         if (item.Has(ItemFlags.DropComma))
         {
+            _beforeDropped = HasComment(gap) ? gap : null;
             _gapStart = item.End;
             return;
         }
 
-        Gap gap = ReadGap(_gapStart, item.Start, _previous is not null);
         bool isEnd = item.Kind == TokenKind.EndOfFile;
-        bool forced = gap.EndOfLineComment is not null || gap.Lines.Exists(line => line is not null);
+        bool forced = HasComment(gap);
         Frame? multi = Top is { Kind: FrameKind.Multi } m ? m : null;
         bool itemStart = multi is { ExpectItem: true } && item.Role != ItemRole.MultiClose;
         if (item.Role == ItemRole.MultiClose && multi is { HasItems: true } && !_lastWasComma)

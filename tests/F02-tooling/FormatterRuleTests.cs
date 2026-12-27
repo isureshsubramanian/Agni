@@ -118,6 +118,14 @@ internal static class FormatterRuleTests
             [
                 ("fn f(a: List<List<Int>>, b: Map<Text, Int>?) -> Result<Int, Text> {\n    return Ok(1)\n}\n",
                     "fn f(a : List < List < Int > >,b:Map<Text,Int> ?)->Result < Int,Text >{\nreturn Ok(1)\n}\n"),
+                ("fn f(\n    a: List<Int, \u002F\u002F keep\n        \u002F\u002F both\n        >,\n) {}\n",
+                    "fn f(\na: List<Int \u002F\u002F keep\n, \u002F\u002F both\n>\n) {}\n"),
+                ("fn f() {\n    for (key \u002F\u002F keep\n        , item) in m {\n        use_it(key)\n    }\n}\n",
+                    "fn f() {\nfor (key \u002F\u002F keep\n, item) in m {\nuse_it(key)\n}\n}\n"),
+                ("record P {\n    m: Map<\n        Text,\n        Int, \u002F\u002F keep\n        >\n}\n",
+                    "record P {\nm: Map<\nText,\nInt, \u002F\u002F keep\n>\n}\n"),
+                ("record Mug: shop.Priced {\n    x: Int\n    y: List<List<Int>>\n}\n",
+                    "record Mug: shop.Priced { x: Int, y: List<List<Int,>> }\n"),
             ]),
             ("blank lines between declarations",
             [

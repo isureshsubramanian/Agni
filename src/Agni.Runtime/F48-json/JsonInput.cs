@@ -79,10 +79,9 @@ public sealed partial class JsonInput
         }
 
         _failures++;
-        _problems.Add((Where(), message));
-        if (_problems.Count == MostProblems)
+        if (_problems.Count < MostProblems)
         {
-            Halt(JsonMessages.DoesNotFit);
+            _problems.Add((Where(), message));
         }
     }
 
@@ -247,6 +246,65 @@ public sealed partial class JsonInput
         while (_stopped is null && _at.Depth > level);
     }
 
+    private void SkipChecked()
+    {
+        if (_at.Type is not (JsonTokenType.StartObject or JsonTokenType.StartArray))
+        {
+            return;
+        }
+
+        int outside = _open;
+        Enter(null).IsObject = _at.Type == JsonTokenType.StartObject;
+        while (_open > outside)
+        {
+            int inside = _open;
+            _open = outside;
+            Next();
+            if (_stopped is not null)
+            {
+                return;
+            }
+
+            _open = inside;
+            if (_at.Type is JsonTokenType.EndObject or JsonTokenType.EndArray)
+            {
+                _open--;
+                continue;
+            }
+
+            Frame frame = Top;
+            if (_at.Type == JsonTokenType.PropertyName)
+            {
+                frame.Count++;
+                CheckUnknownName(frame);
+                continue;
+            }
+
+            frame.Count += frame.IsObject ? 0 : 1;
+            if (_at.Type is JsonTokenType.StartObject or JsonTokenType.StartArray)
+            {
+                Enter(null).IsObject = _at.Type == JsonTokenType.StartObject;
+            }
+        }
+    }
+
+    private void CheckUnknownName(Frame frame)
+    {
+        string name = TextHere();
+        ShowName(frame, name);
+        if (!frame.Unknown.Add(name))
+        {
+            Report(JsonMessages.Twice);
+        }
+    }
+
+    private static void ShowName(Frame frame, string name)
+    {
+        bool shown = JsonText.IsShown(name);
+        frame.Name = shown ? name : null;
+        frame.Key = shown ? null : string.Create(CultureInfo.InvariantCulture, $"field {frame.Count}");
+    }
+
     private string TextHere()
     {
         if (!_at.Escaped)
@@ -300,6 +358,10 @@ public sealed partial class JsonInput
 
         public HashSet<string>? Keys { get; set; }
 
+        public HashSet<string> Unknown { get; private set; } = new(StringComparer.Ordinal);
+
+        public bool IsObject { get; set; }
+
         public string? Name { get; set; }
 
         public string? Key { get; set; }
@@ -314,6 +376,15 @@ public sealed partial class JsonInput
         {
             Fields = fields;
             Keys = null;
+            if (Unknown.Count > JsonText.MostFields)
+            {
+                Unknown = new HashSet<string>(StringComparer.Ordinal);
+            }
+            else
+            {
+                Unknown.Clear();
+            }
+
             Name = null;
             Key = null;
             EntryKey = string.Empty;

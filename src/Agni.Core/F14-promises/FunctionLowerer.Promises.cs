@@ -44,7 +44,7 @@ internal sealed partial class FunctionLowerer
             });
         }
 
-        promises.AddRange(DescribeRefinement(function, names));
+        promises.AddRange(DescribeRefinement(function, owner));
         return promises;
     }
 
@@ -170,7 +170,7 @@ internal sealed partial class FunctionLowerer
 
     private List<CoreExpression> CheckRequires(FunctionSymbol function, string owner, List<CoreExpression> arguments, TextSpan span, List<CoreStatement> into, IReadOnlyList<CoreType>? typeArguments = null)
     {
-        if (RefinementRequirements(function, typeArguments ?? []) is { } inherited)
+        if (RefinementRequirements(function, owner, typeArguments ?? []) is { } inherited)
         {
             return CheckRequires(arguments, span, into, [inherited]);
         }

@@ -224,6 +224,31 @@ internal static class KeeperCheckTests
                     Check.Equal(7, site.GetProperty("line").GetInt32());
                 }),
                 ("a private keeper in a public signature", async token => OnlyInProgram(await LoadAsync("private_keeper", token).ConfigureAwait(false), DiagnosticCodes.PublicSignaturePrivateType, "store.agni")),
+                ("a visit inside a visit, through an interface of another file", async token =>
+                {
+                    const string Quiet = "return 1";
+                    foreach ((string body, int exit) in (ValueTuple<string, int>[])[("return with c { c.n }", 1), (Quiet, 0)])
+                    {
+                        using Tooling.CliKit kit = Tooling.CliKit.Open("keeper-interface");
+                        await kit.WriteAsync("w.agni", "pub keeper Counter {\n    var n: Int\n}\n\n" + IntentLine + "pub interface Reader {\n    " + IntentLine + "    fn read(c: Counter) -> Int\n}\n", token).ConfigureAwait(false);
+                        await kit.WriteAsync("v.agni", "use w\n\nrecord Other {\n    fn read(c: w.Counter) -> Int {\n        return with c { c.n }\n    }\n}\n\nrecord Plain: w.Reader {\n    fn read(c: w.Counter) -> Int {\n        " + body + "\n    }\n}\n\n" + IntentLine + "pub fn make() -> w.Reader {\n    return Plain\n}\n", token).ConfigureAwait(false);
+                        string app = await kit.WriteAsync("app.agni", "use w\nuse v\n\nfn main() {\n    let c = w.Counter(n: 1)\n    let r = v.make()\n    with c {\n        print(\"{r.read(c)}\")\n    }\n}\n", token).ConfigureAwait(false);
+                        ProcessResult result = await kit.AgniAsync(token, "check", app).ConfigureAwait(false);
+                        Check.Equal(exit, result.ExitCode, body + ": " + result.Output + result.Error);
+                        Check.True(exit == 0 || result.Error.Contains("AGNI3404", StringComparison.Ordinal), result.Error);
+                    }
+                }),
+                ("a sequence that visits, read inside with", async token =>
+                {
+                    foreach ((string loop, int exit) in (ValueTuple<string, int>[])[("for _ in s {}", 1), ("let _ = s.to_list()", 1), ("let _ = first(s)", 1), ("for _ in f(c) {}", 1), ("for _ in quiet() {}", 0)])
+                    {
+                        using Tooling.CliKit kit = Tooling.CliKit.Open("keeper-sequence");
+                        string app = await kit.WriteAsync("app.agni", "keeper Counter {\n    var n: Int\n}\n\nfn drain(c: Counter) -> Seq<Int> {\n    with c {\n        c.n = 0\n    }\n    yield 1\n}\n\nfn quiet() -> Seq<Int> {\n    yield 1\n}\n\nfn first(s: Seq<Int>) -> Int\n    requires s.to_list().length == 1\n{\n    return 1\n}\n\nfn look(c: Counter, s: Seq<Int>) -> Int {\n    let f = " + (loop.Contains("f(c)", StringComparison.Ordinal) ? "drain" : "quiet") + "\n    with c {\n        c.n = 1\n        " + loop + "\n        return 100 / c.n\n    }\n}\n\nfn main() {\n    let c = Counter(n: 0)\n    print(\"{look(c, drain(c))}\")\n}\n", token).ConfigureAwait(false);
+                        ProcessResult result = await kit.AgniAsync(token, "check", app).ConfigureAwait(false);
+                        Check.Equal(exit, result.ExitCode, loop + ": " + result.Output + result.Error);
+                        Check.True(exit == 0 || result.Error.Contains("AGNI3404", StringComparison.Ordinal), result.Error);
+                    }
+                }),
                 ("an imported visiting function inside with", async token => OnlyInProgram(await LoadAsync("imported_visit", token).ConfigureAwait(false), DiagnosticCodes.NestedVisit, "app.agni")),
             ],
             cancellationToken).ConfigureAwait(false);

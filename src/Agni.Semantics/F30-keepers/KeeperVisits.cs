@@ -7,6 +7,10 @@ internal sealed partial class FileChecker
 {
     private readonly Dictionary<FunctionSymbol, string> _visitReasons = new(ReferenceEqualityComparer.Instance);
 
+    private readonly Dictionary<FunctionSymbol, IReadOnlyList<FunctionSymbol>> _visitCalls = new(ReferenceEqualityComparer.Instance);
+
+    private readonly List<VisitUse> _visitUses = [];
+
     private IEnumerable<(FunctionSymbol Function, string Reason)> DirectVisits()
     {
         foreach ((FunctionSymbol function, string reason) in _visitReasons)
@@ -41,6 +45,7 @@ internal sealed partial class FileChecker
         ReportKeepersTakenApart();
         foreach ((SyntaxNode use, FunctionSymbol function) in _functionValueUses)
         {
+            _visitUses.Add(new VisitUse(use.Span, function, VisitUseKind.FunctionValue, null));
             if (VisitReasonOf(function) is not { } reason
                 || _diagnostics.Exists(d => d.Location.File == _file && d.Location.Span.Start == use.Span.Start))
             {
@@ -50,7 +55,7 @@ internal sealed partial class FileChecker
             Report(
                 DiagnosticCodes.VisitInFunctionValue,
                 use.Span,
-                $"'{function.Name}' {reason}, so it cannot be passed as a value: a function value can be called from anywhere, even inside another visit. Call '{function.Name}' directly instead.",
+                KeeperInterfaces.ValueMessage(function, reason),
                 function.Declaration is null ? null : [Related(function, "the function is declared here")]);
         }
     }
@@ -73,15 +78,27 @@ internal sealed partial class FileChecker
     {
         foreach (SyntaxNode inline in _tree.Root.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.FunctionExpression))
         {
-            foreach (SyntaxNode call in inline.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.CallExpression))
+            foreach (SyntaxNode call in inline.DescendantNodesAndSelf().Where(n => n.Kind is SyntaxKind.CallExpression or SyntaxKind.ForStatement))
             {
-                if (!_symbols.TryGetValue(call, out Symbol? symbol) || symbol is not FunctionSymbol function || VisitReasonOf(function) is not { } reason)
+                if (SequenceReadIn(call) is { } read)
+                {
+                    _visitUses.Add(new VisitUse(read.Span, BuiltIns.SequenceRead, VisitUseKind.InlineFunction, null));
+                    continue;
+                }
+
+                if (!_symbols.TryGetValue(call, out Symbol? symbol) || symbol is not FunctionSymbol function)
                 {
                     continue;
                 }
 
                 SyntaxNode callee = call.ChildNodes().First();
                 TextSpan at = callee.Kind == SyntaxKind.FieldAccessExpression ? new FieldAccessSyntax(callee).Name.Span : callee.Span;
+                _visitUses.Add(new VisitUse(at, function, VisitUseKind.InlineFunction, null));
+                if (VisitReasonOf(function) is not { } reason)
+                {
+                    continue;
+                }
+
                 if (_diagnostics.Exists(d => d.Location.File == _file && d.Location.Span.Start == at.Start && d.Code == DiagnosticCodes.VisitInFunctionValue.Code))
                 {
                     continue;
@@ -90,7 +107,7 @@ internal sealed partial class FileChecker
                 Report(
                     DiagnosticCodes.VisitInFunctionValue,
                     at,
-                    $"An inline function value cannot call '{function.Name}', which {reason}: the inline function can be called from anywhere, even inside another visit. Call '{function.Name}' directly instead.");
+                    KeeperInterfaces.InlineMessage(function, reason));
             }
         }
     }
@@ -121,11 +138,13 @@ internal sealed partial class FileChecker
     {
         var calls = new Dictionary<FunctionSymbol, List<(FunctionSymbol Callee, string Label)>>(ReferenceEqualityComparer.Instance);
         MemberFunction[] members = [.. _dataTypes.Values.SelectMany(d => d.Members)];
-        IEnumerable<FunctionSymbol> declared = _functions.Concat(members.Where(m => !m.Owner.IsKeeper).Select(m => m.Function));
+        IEnumerable<FunctionSymbol> declared = _functions.Concat(members.Where(m => !m.Owner.IsKeeper).Select(m => m.Function))
+            .Concat(_interfaces.Values.SelectMany(static declared => declared.Members));
         foreach (FunctionSymbol function in declared)
         {
             if (function.Declaration is null || TreeReader.Block(function.Declaration) is not { } body)
             {
+                _visitCalls[function] = PromiseVisits(function);
                 continue;
             }
 
@@ -150,7 +169,8 @@ internal sealed partial class FileChecker
 
                 if (callee.InterfaceOwner is { } iface)
                 {
-                    foreach (MemberFunction implementation in members.Where(m => !m.Owner.IsKeeper && string.Equals(m.Function.Name, callee.Name, StringComparison.Ordinal)))
+                    called.Add((callee, callee.Name));
+                    foreach (MemberFunction implementation in KeeperInterfaces.Providers(_dataTypes.Values, callee))
                     {
                         called.Add((implementation.Function, $"{iface.Name}.{callee.Name}' through an interface, and '{implementation.QualifiedName}"));
                     }
@@ -162,6 +182,8 @@ internal sealed partial class FileChecker
             }
 
             calls[function] = called;
+            _visitCalls[function] = [.. called.Select(static c => c.Item1), .. PromiseVisits(function),
+                .. body.DescendantNodesAndSelf().Where(node => SequenceReadIn(node) is not null).Take(1).Select(static _ => BuiltIns.SequenceRead)];
         }
 
         bool changed = true;
@@ -205,16 +227,42 @@ internal sealed partial class FileChecker
             return null;
         }
 
-        foreach (MemberFunction implementation in _dataTypes.Values.Where(d => !d.IsKeeper).SelectMany(d => d.Members))
+        foreach (MemberFunction implementation in KeeperInterfaces.Providers(_dataTypes.Values, function))
         {
-            if (string.Equals(implementation.Function.Name, function.Name, StringComparison.Ordinal)
-                && _visitReasons.TryGetValue(implementation.Function, out string? inner))
+            if (_visitReasons.TryGetValue(implementation.Function, out string? inner))
             {
                 return $"is called through the interface '{iface.Name}', and '{implementation.QualifiedName}' {inner}";
             }
         }
 
         return null;
+    }
+
+    private FunctionSymbol[] PromiseVisits(FunctionSymbol function)
+    {
+        SyntaxNode[] nodes = [.. (function.Declaration?.ChildNodes() ?? []).Where(static part => part.Kind == SyntaxKind.Promise).SelectMany(static part => part.DescendantNodesAndSelf())];
+        return [.. function.InheritedPromises.Select(static promise => promise.Member).Distinct(),
+            .. nodes.Where(node => SequenceReadIn(node) is not null).Take(1).Select(static _ => BuiltIns.SequenceRead),
+            .. nodes.Select(node => _symbols.GetValueOrDefault(node)).OfType<FunctionSymbol>()];
+    }
+
+    private SyntaxNode? SequenceReadIn(SyntaxNode node)
+    {
+        SyntaxNode? source = node.Kind switch
+        {
+            SyntaxKind.ForStatement => new ForSyntax(node).Source,
+            SyntaxKind.CallExpression when _symbols.TryGetValue(node, out Symbol? symbol) && symbol is FunctionSymbol { IsBuiltIn: true, Name: BuiltIns.ToListName }
+                && node.ChildNodes().First() is { Kind: SyntaxKind.FieldAccessExpression } callee => TreeReader.FirstExpression(callee),
+            _ => null,
+        };
+        if (source is null || !_types.TryGetValue(source, out AgniType? type) || type.Kind != TypeKind.Seq)
+        {
+            return null;
+        }
+
+        SyntaxNode value = TreeReader.Unwrap(source);
+        return value.Kind == SyntaxKind.CallExpression && _symbols.TryGetValue(value, out Symbol? called)
+            && called is FunctionSymbol { ReturnType.Kind: TypeKind.Seq, ValueOf: null } ? null : source;
     }
 
     private string VisitReason(SyntaxNode visit)
@@ -252,16 +300,21 @@ internal sealed partial class FileChecker
                 continue;
             }
 
+            if (region is not null && !insideInline && SequenceReadIn(inner) is { } read)
+            {
+                _visitUses.Add(new VisitUse(read.Span, BuiltIns.SequenceRead, VisitUseKind.InsideVisit, region.Description));
+            }
+
             if (region is not null && !insideInline && inner.Kind == SyntaxKind.CallExpression
-                && _symbols.TryGetValue(inner, out Symbol? symbol) && symbol is FunctionSymbol function
-                && VisitReasonOf(function) is { } reason)
+                && _symbols.TryGetValue(inner, out Symbol? symbol) && symbol is FunctionSymbol function)
             {
                 SyntaxNode callee = inner.ChildNodes().First();
                 TextSpan at = callee.Kind == SyntaxKind.FieldAccessExpression ? new FieldAccessSyntax(callee).Name.Span : callee.Span;
-                Report(
-                    DiagnosticCodes.NestedVisit,
-                    at,
-                    $"'{function.Name}' {reason}, and this call is inside the visit of {region.Description}; a visit cannot contain another visit. Call it before or after the 'with' block.");
+                _visitUses.Add(new VisitUse(at, function, VisitUseKind.InsideVisit, region.Description));
+                if (VisitReasonOf(function) is { } reason)
+                {
+                    Report(DiagnosticCodes.NestedVisit, at, KeeperInterfaces.NestedMessage(function, reason, region.Description));
+                }
             }
 
             WalkVisits(inner, region, insideInline || inner.Kind == SyntaxKind.FunctionExpression);

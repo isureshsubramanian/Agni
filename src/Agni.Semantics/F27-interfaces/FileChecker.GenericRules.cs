@@ -13,6 +13,7 @@ internal enum GenericTypeRule
     ParallelCapture,
     ParallelStruct,
     ShowUnwrapError,
+    InlineCapture,
 }
 
 internal sealed record GenericTypeRequirement(AgniType Parameter, GenericTypeRule Rule, string Function, SourceLocation Origin, InterfaceSymbol? Provider = null);
@@ -27,7 +28,7 @@ internal sealed partial class FileChecker
     private readonly HashSet<SyntaxNode> _interfaceConversions =
         new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<(InterfaceSymbol Interface, AgniType Type)> _parallelProviders = [];
-    private readonly HashSet<(TextSpan Span, AgniType Type)> _parallelInterfaceUses = [];
+    private readonly HashSet<(TextSpan Span, AgniType Type, bool Inline)> _parallelInterfaceUses = [];
 
     private sealed class RequirementComparer : IEqualityComparer<GenericTypeRequirement>
     {
@@ -92,11 +93,11 @@ internal sealed partial class FileChecker
         RecordGenericRule(value, type, GenericTypeRule.ParallelCapture, iface);
     }
 
-    private void RecordParallelInterfaceUse(SyntaxNode expression, AgniType type)
+    private void RecordParallelInterfaceUse(SyntaxNode expression, AgniType type, bool inline = false)
     {
         if (CollectionTypes.ContainsInterface(type))
         {
-            _parallelInterfaceUses.Add((expression.Span, type));
+            _parallelInterfaceUses.Add((expression.Span, type, inline));
         }
     }
 
@@ -150,11 +151,12 @@ internal sealed partial class FileChecker
     private static bool FindRulePart(AgniType type, GenericTypeRule rule, Func<AgniType, bool> matches) =>
         rule == GenericTypeRule.ReplaceKeeper ? matches(type) :
         CollectionTypes.Find(type, matches, new HashSet<AgniType>(ReferenceEqualityComparer.Instance),
-            includeSequenceItems: rule is GenericTypeRule.PrintForeignObject or GenericTypeRule.ParallelCapture or GenericTypeRule.ParallelStruct) is not null;
+            includeSequenceItems: rule is GenericTypeRule.PrintForeignObject or GenericTypeRule.ParallelCapture or GenericTypeRule.ParallelStruct or GenericTypeRule.InlineCapture) is not null;
 
     private static bool ViolatesRule(AgniType type, GenericTypeRule rule) => rule switch
     {
-        GenericTypeRule.PrintForeignObject or GenericTypeRule.ParallelCapture => CollectionTypes.ContainsForeignObject(type),
+        GenericTypeRule.PrintForeignObject => CollectionTypes.ContainsForeignObject(type),
+        GenericTypeRule.ParallelCapture or GenericTypeRule.InlineCapture => CollectionTypes.CannotShareWithTasks(type),
         GenericTypeRule.PrintSequence => CollectionTypes.ContainsSequence(type),
         GenericTypeRule.PrintKeeper => ContainsKeeper(type),
         GenericTypeRule.PrintFunction => CollectionTypes.CannotPrint(type),
@@ -172,6 +174,7 @@ internal sealed partial class FileChecker
         GenericTypeRule.PrintFunction => DiagnosticCodes.NotYetSupported,
         GenericTypeRule.ReplaceKeeper => DiagnosticCodes.KeeperAssignedWhole,
         GenericTypeRule.ShowUnwrapError => DiagnosticCodes.TypeMismatch,
+        GenericTypeRule.InlineCapture => DiagnosticCodes.ForeignObjectInClosure,
         _ => DiagnosticCodes.ForeignObjectInParallel,
     };
 
@@ -183,7 +186,8 @@ internal sealed partial class FileChecker
         GenericTypeRule.PrintFunction => "print a function value",
         GenericTypeRule.ReplaceKeeper => "replace a keeper as a whole",
         GenericTypeRule.ShowUnwrapError => "unwrap a Result whose error has no text form",
-        _ => "share an opaque .NET value with parallel work",
+        GenericTypeRule.InlineCapture => "keep a .NET object or a sequence in an inline function",
+        _ => "share an opaque .NET value or a sequence with parallel work",
     };
 
     private static string RuleAdvice(GenericTypeRule rule) => rule switch
@@ -193,6 +197,7 @@ internal sealed partial class FileChecker
         GenericTypeRule.PrintKeeper => "Read a plain value from the keeper with 'with' and print that.",
         GenericTypeRule.ReplaceKeeper => "Change the keeper's fields inside 'with'.",
         GenericTypeRule.ShowUnwrapError => "'.unwrap()' must be able to show the error when it stops. Use 'match' to handle the error instead.",
+        GenericTypeRule.InlineCapture => ParallelInterfaces.InlineAdvice,
         _ => ParallelInterfaces.Advice,
     };
 
@@ -264,9 +269,9 @@ internal sealed partial class FileChecker
 
                 if (!ViolatesRule(type, requirement.Rule))
                 {
-                    if (requirement.Rule == GenericTypeRule.ParallelCapture && CollectionTypes.ContainsInterface(type))
+                    if (requirement.Rule is GenericTypeRule.ParallelCapture or GenericTypeRule.InlineCapture && CollectionTypes.ContainsInterface(type))
                     {
-                        _parallelInterfaceUses.Add((use.Span, type));
+                        _parallelInterfaceUses.Add((use.Span, type, requirement.Rule == GenericTypeRule.InlineCapture));
                     }
 
                     continue;

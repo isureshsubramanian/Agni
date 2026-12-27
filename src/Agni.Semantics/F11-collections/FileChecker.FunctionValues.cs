@@ -285,6 +285,10 @@ internal sealed partial class FileChecker
         _body = outerBody;
         _finalStatementOfValueFunction = outerFinal;
         _promise = outerPromise;
+        foreach (Symbol captured in inline.Captures)
+        {
+            RecordGenericRule(node, captured.Type, GenericTypeRule.InlineCapture);
+        }
     }
 
     private void NoteNameUse(SyntaxNode at, Symbol symbol)

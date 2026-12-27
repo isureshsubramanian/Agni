@@ -25,6 +25,17 @@ internal static class ReviewCliMessageTests
                     Check.Equal(OperatingSystem.IsWindows() ? 0 : 2, result.ExitCode, result.Error);
                 }),
                 ("build and test refuse a file named like a dotnet library", Build_and_test_refuse_a_file_named_like_a_dotnet_library),
+                ("a file name no program can have", static async token =>
+                {
+                    using CliKit kit = CliKit.Open("review-file-name");
+                    await kit.WriteAsync("a;b.agni", new string('/', 2) + " Gives n.\npub fn same(n: Int) -> Int\n    ensures result == 1\n{\n    return n\n}\n\nfn main() {}\n", token).ConfigureAwait(false);
+                    ProcessResult build = await kit.AgniAsync(token, "build", "a;b.agni").ConfigureAwait(false);
+                    Check.Equal(1, build.ExitCode, "build exit code");
+                    Check.Contains("A program cannot be named 'a;b'", build.Error);
+                    ProcessResult verify = await kit.AgniAsync(token, "verify", "a;b.agni", "--compiled").ConfigureAwait(false);
+                    Check.Equal(1, verify.ExitCode, "verify exit code");
+                    Check.Contains("1 broken", verify.Output);
+                }),
                 ("run of a file named like a dotnet library does not crash", ReviewFoundTests.Run_of_a_file_named_like_a_dotnet_library_does_not_crash),
             ],
             cancellationToken);

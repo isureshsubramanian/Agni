@@ -48,10 +48,11 @@ internal sealed class RuntimeData
             return type.Arguments.Count == 0 ? made : made.Apply([.. type.Arguments.Select(CodeGenerator.ClrTypeOf)]);
         }
 
-        if (!_runtime.TryGetValue(type.Name, out DataTypeWriter? runtime))
+        string key = type.Name + " " + CodeGenerator.ClrTypeOf(type).Key;
+        if (!_runtime.TryGetValue(key, out DataTypeWriter? runtime))
         {
             runtime = MakeRuntime(type);
-            _runtime.Add(type.Name, runtime);
+            _runtime.Add(key, runtime);
         }
 
         return runtime.Case(caseName);

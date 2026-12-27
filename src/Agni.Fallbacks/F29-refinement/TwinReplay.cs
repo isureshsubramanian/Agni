@@ -23,8 +23,8 @@ internal static class TwinReplay
     public static async Task<TwinRun> CompareAsync(CoreProgram program, CoreFunction fast, CoreFunction simple, object[] values,
         CoreRunLimits limits, CancellationToken cancellationToken)
     {
-        CoreRunResult first = await CallAsync(program, fast, values, limits, cancellationToken).ConfigureAwait(false);
-        CoreRunResult second = await CallAsync(program, simple, values, limits, cancellationToken).ConfigureAwait(false);
+        CoreRunResult first = await CallAsync(program, fast, KeeperInputs.CopyAll(values), limits, cancellationToken).ConfigureAwait(false);
+        CoreRunResult second = await CallAsync(program, simple, KeeperInputs.CopyAll(values), limits, cancellationToken).ConfigureAwait(false);
         return Judge(fast, simple, first, second);
     }
 

@@ -40,7 +40,7 @@ public sealed partial class ProgramWriter
         ArgumentNullException.ThrowIfNull(profile);
         CheckName(assemblyName, nameof(assemblyName));
         ArgumentNullException.ThrowIfNull(version);
-        if (assemblyName.IndexOfAny(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) >= 0)
+        if (HasForbiddenCharacter(assemblyName))
         {
             throw new ArgumentException("The program name '" + assemblyName + "' cannot be used as a file name.", nameof(assemblyName));
         }
@@ -165,6 +165,8 @@ public sealed partial class ProgramWriter
         await File.WriteAllTextAsync(files.RuntimeConfigPath, image.RuntimeConfig, new UTF8Encoding(false), cancellationToken).ConfigureAwait(false);
         return files;
     }
+
+    internal static bool HasForbiddenCharacter(string name) => name.IndexOfAny(['/', '\\', ':', '*', '?', '"', '<', '>', '|', ';']) >= 0;
 
     internal static void CheckName(string name, string parameterName)
     {

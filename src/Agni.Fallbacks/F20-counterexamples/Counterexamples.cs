@@ -423,10 +423,13 @@ internal sealed partial class Replay
                 && made.Cases.FirstOrDefault(static c => c.Fields.Count == 1) is { } some =>
                 DeclaredTypeName(some.Fields[0].Type, shape.Argument(0)) + "?",
             CoreTypeKind.Choice when program.FindDataType(type.Name) is { Origin: CoreDataOrigin.Result, Cases.Count: 2 } res =>
-                "Result<" + DeclaredTypeName(res.Cases[0].Fields[0].Type, shape.Argument(0)) + ", " + DeclaredTypeName(res.Cases[1].Fields[0].Type, shape.Argument(1)) + ">",
+                "Result<" + DeclaredResultPart(res.Cases[0], shape.Argument(0)) + ", " + DeclaredResultPart(res.Cases[1], shape.Argument(1)) + ">",
             _ => program.ShownName(type.Name),
         };
     }
+
+    private string DeclaredResultPart(CoreCase part, CoreRangeShape? shape) =>
+        part.Fields.Count == 0 ? CoreType.Nothing.Name : DeclaredTypeName(part.Fields[0].Type, shape);
 
     public async Task<bool> BreakFromMainAsync(List<ObligationResult> results, IReadOnlySet<string>? only, CancellationToken cancellationToken)
     {
@@ -577,7 +580,8 @@ internal sealed partial class Replay
                 if (obligation.Check is { IsRangeFit: true } && check.Outcome == CoreRunOutcome.Stopped
                     && SameStop(obligation, requirementStop, check.TextIndexPromise))
                 {
-                    CounterexampleInput[] requirementInputs = [.. obligation.Inputs.SelectMany((input, i) => Listed(function, input, made[i]))];
+                    Generated[] writtenRequirement = SavedTest.Written(program, function, [.. made]);
+                    CounterexampleInput[] requirementInputs = [.. obligation.Inputs.SelectMany((input, i) => Listed(function, input, writtenRequirement[i]))];
                     return (new Counterexample(function.Name, requirementInputs, requirementStop), string.Empty);
                 }
 
@@ -609,7 +613,8 @@ internal sealed partial class Replay
             TwinRun pair = await TwinReplay.CompareAsync(program, function, simple, values, limits, cancellationToken).ConfigureAwait(false);
             shared.Made += 2;
             work += pair.Steps;
-            CounterexampleInput[] twinInputs = [.. function.Parameters.Select((p, i) => new CounterexampleInput(Shown(function, p), made[i].Text) { Source = SavedTest.Source(program, function, made[i]) })];
+            Generated[] writtenTwin = SavedTest.Written(program, function, [.. made]);
+            CounterexampleInput[] twinInputs = [.. function.Parameters.Select((p, i) => new CounterexampleInput(Shown(function, p), made[i].Text) { Source = writtenTwin[i].Source, Binding = writtenTwin[i].Binding })];
             return pair.Difference is { } difference
                 ? (new Counterexample(function.Name, twinInputs, difference)
                 {
@@ -622,7 +627,8 @@ internal sealed partial class Replay
         CoreRunResult run = await RunCandidateAsync(program, function, KeeperInputs.CopyAll(values), limits, cancellationToken).ConfigureAwait(false);
         work += run.Steps;
         string stop = (run.StopMessage ?? string.Empty).ReplaceLineEndings("\n").Trim();
-        CounterexampleInput[] inputs = [.. obligation.Inputs.SelectMany((input, i) => Listed(function, input, made[i]))];
+        Generated[] writtenInputs = SavedTest.Written(program, function, [.. made]);
+        CounterexampleInput[] inputs = [.. obligation.Inputs.SelectMany((input, i) => Listed(function, input, writtenInputs[i]))];
         if (run.Outcome == CoreRunOutcome.Stopped && SameStop(obligation, stop, run.TextIndexPromise))
         {
             return (new Counterexample(function.Name, inputs, stop), string.Empty);
@@ -928,15 +934,27 @@ internal sealed partial class Replay
             return (rule, where);
         }
 
-        if (value is CoreDataValue data && program.FindDataType(data.Type) is { } type && type.FindCase(data.Case) is { } made)
+        IReadOnlyList<object?> held = value switch
         {
-            for (int i = 0; i < data.Fields.Count && i < made.Fields.Count; i++)
+            CoreDataValue record => record.Fields,
+            CoreKeeperValue keeper => keeper.Fields,
+            _ => [],
+        };
+        CoreDataType? type = value switch
+        {
+            CoreDataValue record => program.FindDataType(record.Type),
+            CoreKeeperValue keeper => program.FindDataType(keeper.Type),
+            _ => null,
+        };
+        if (type is not null && (value is CoreDataValue data ? type.FindCase(data.Case) : type.Cases[0]) is { } made)
+        {
+            for (int i = 0; i < held.Count && i < made.Fields.Count; i++)
             {
                 CoreField field = made.Fields[i];
                 string inside = !type.IsChoice ? "field " + field.Name + " of " + where
                     : type.Origin is CoreDataOrigin.Option or CoreDataOrigin.Result ? "the value inside " + made.Name + " of " + where
                     : "field " + field.Name + " of case " + made.Name + " of " + where;
-                if (await BreaksRangeAsync(data.Fields[i], ValueMaker.ShapeOf(type, made, i, shape), inside, depth + 1, limits, cancellationToken).ConfigureAwait(false) is { } broken)
+                if (await BreaksRangeAsync(held[i], ValueMaker.ShapeOf(type, made, i, shape), inside, depth + 1, limits, cancellationToken).ConfigureAwait(false) is { } broken)
                 {
                     return broken;
                 }
@@ -1011,10 +1029,10 @@ internal sealed partial class Replay
         string name = Shown(function, input.Parameter);
         if (made.Value is CoreKeeperValue && input.Shape is DataInput { Data: { IsKeeper: true, Cases: [CoreCase fields, ..] } } && fields.Fields.Count == made.Parts.Count)
         {
-            return fields.Fields.Select((field, i) => new CounterexampleInput(name + "." + field.Name, made.Parts[i].Text) { Source = SavedTest.Source(program, function, made.Parts[i]) });
+            return fields.Fields.Select((field, i) => new CounterexampleInput(name + "." + field.Name, made.Parts[i].Text) { Source = SavedTest.PartSource(program, function, made.Parts[i]) });
         }
 
-        return [new CounterexampleInput(name, made.Text) { Source = SavedTest.Source(program, function, made) }];
+        return [new CounterexampleInput(name, made.Text) { Source = made.Source, Binding = made.Binding }];
     }
 
     private static string Shown(CoreFunction function, CoreLocal parameter) =>

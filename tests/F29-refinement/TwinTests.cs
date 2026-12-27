@@ -209,6 +209,45 @@ internal static class TwinTests
         CaseRows.RunAsync(
             [
                 ("R2 binary search", token => GeneratedAsync(ContainsSimple, ContainsFast, "tested", token)),
+                ("a promise with match when T is Nothing", async token =>
+                {
+                    const string Body = "handle<T>(r: Result<T, Text>, x: Int) -> Int";
+                    using CliKit kit = await OpenAsync("pub fn " + Body + "\n    requires match r {\n        Ok(_) => x >= 0\n        Err(_) => false\n    }\n    ensures result == x\n{\n    return x\n}\n", "pub fn " + Body + " {\n    return x\n}\n", token).ConfigureAwait(false);
+                    await kit.WriteAsync("main.agni", "use fast\n\nfn main() {\n    let saved: Result<Nothing, Text> = Ok()\n    print(\"{fast.handle(saved, 10)}\")\n}\n", token).ConfigureAwait(false);
+                    ProcessResult result = await kit.AgniAsync(token, "run", "main.agni").ConfigureAwait(false);
+                    Check.Equal("10\n", result.Output, result.Error);
+                }),
+                ("old of the simple module when T is Nothing", async token =>
+                {
+                    const string Head = "pub fn handle<A>(r: Result<A, Text>, mut n: Int) -> Int\n    ensures ";
+                    const string Body = "\n{\n    let was = n\n    n += 1\n    return was\n}\n";
+                    using CliKit kit = await OpenAsync(Head + "result == old(n)" + Body, Head + "result <= 100" + Body, token).ConfigureAwait(false);
+                    await kit.WriteAsync("main.agni", "use fast\n\nfn main() {\n    let ok: Result<Nothing, Text> = Ok()\n    var n = 3\n    print(\"{fast.handle(ok, mut n)}\")\n}\n", token).ConfigureAwait(false);
+                    ProcessResult result = await kit.AgniAsync(token, "run", "main.agni").ConfigureAwait(false);
+                    Check.Equal("3\n", result.Output, result.Error);
+                }),
+                ("a refining file with its own main runs", async token =>
+                {
+                    const string Same = "pub fn same(n: Int) -> Int {\n    return n\n}\n";
+                    using CliKit kit = await OpenAsync(Same, Same + "\nfn main() {\n    print(\"{same(4)}\")\n}\n", token).ConfigureAwait(false);
+                    ProcessResult result = await kit.AgniAsync(token, "run", "fast.agni").ConfigureAwait(false);
+                    Check.Equal("4\n", result.Output, result.Error);
+                }),
+                ("each twin gets its own keeper", async token =>
+                {
+                    const string Up = "pub fn up(c: types.Counter) -> Int {\n    with c {\n        c.n = c.n % 100 + 1\n        return c.n\n    }\n}\n";
+                    using CliKit kit = await OpenAsync(Up, Up, token).ConfigureAwait(false);
+                    await kit.WriteAsync("types.agni", Intent + "pub keeper Counter {\n    var n: Int\n}\n", token).ConfigureAwait(false);
+                    foreach (string file in (string[])["simple.agni", "fast.agni"])
+                    {
+                        string text = await File.ReadAllTextAsync(Path.Combine(kit.Folder, file), token).ConfigureAwait(false);
+                        await kit.WriteAsync(file, file[0] == 'f' ? text.Replace("refines simple", "refines simple\nuse types", StringComparison.Ordinal) : "use types\n\n" + text, token).ConfigureAwait(false);
+                    }
+
+                    ProcessResult result = await kit.AgniAsync(token, "test", "fast.agni", "--generated").ConfigureAwait(false);
+                    Check.Equal(0, result.ExitCode, result.Output + result.Error);
+                    Check.DoesNotContain("BROKEN", result.Output);
+                }),
                 ("R4 shrinks and only saves on request", SaveAsync),
                 ("mut parameter difference", token => GeneratedAsync(SameMut, DifferentMut, "broken", token)),
                 ("checks both return and mutable arguments", token => GeneratedAsync(

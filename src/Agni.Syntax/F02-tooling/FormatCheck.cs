@@ -38,7 +38,7 @@ internal static class FormatCheck
                 closesParallelGroup = parallelGroups.Pop() && token.Kind == TokenKind.CloseBrace;
             }
 
-            if ((closesParallelGroup || token.Kind is TokenKind.CloseParen or TokenKind.CloseBracket or TokenKind.Greater) && kept.Count > 0 && kept[^1].Kind == TokenKind.Comma)
+            if ((closesParallelGroup || token.Kind is TokenKind.CloseParen or TokenKind.CloseBracket or TokenKind.Greater or TokenKind.GreaterGreater) && kept.Count > 0 && kept[^1].Kind == TokenKind.Comma)
             {
                 kept.RemoveAt(kept.Count - 1);
             }
@@ -71,6 +71,7 @@ internal static class FormatCheck
                 case TokenKind.Greater:
                 case TokenKind.Comma:
                 case TokenKind.Colon:
+                case TokenKind.Dot:
                     continue;
                 default:
                     return false;

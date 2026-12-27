@@ -68,6 +68,8 @@ public static class BuiltIns
 
     public static IReadOnlyList<FunctionSymbol> Methods { get; } = [ToFloat, Round, ToInt, IsNaN, IsFinite];
 
+    internal static FunctionSymbol SequenceRead { get; } = Method("sequence", AgniType.Error, AgniType.Error);
+
     public static FunctionSymbol Unwrap { get; } = Method("unwrap", AgniType.Error, AgniType.Error);
 
     public static FunctionSymbol? FindMethod(string name, AgniType receiver)

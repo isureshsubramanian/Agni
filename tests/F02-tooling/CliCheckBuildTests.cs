@@ -535,7 +535,7 @@ internal static class CliCheckBuildTests
         FunctionRows.RunAsync<(string Label, Func<CancellationToken, Task> Verify)>(
             [
                 ("Missing or invalid files", A_missing_file_or_a_file_that_is_not_agni_is_a_usage_error),
-                ("Unavailable commands", Commands_that_are_not_built_still_answer_3),
+                ("Unavailable commands", Commands_without_a_file_are_usage_errors),
                 ("Help for built commands", Help_of_a_built_command_says_what_works),
             ],
             static row => row.Label,
@@ -559,7 +559,7 @@ internal static class CliCheckBuildTests
         Check.SameItems(["notes.txt"], kit.FileNames(), "nothing written");
     }
 
-    private static async Task Commands_that_are_not_built_still_answer_3(CancellationToken cancellationToken)
+    private static async Task Commands_without_a_file_are_usage_errors(CancellationToken cancellationToken)
     {
         using CliKit kit = CliKit.Open("not-built");
         await kit.CopySampleAsync("cli-hello.agni", cancellationToken).ConfigureAwait(false);
@@ -573,12 +573,10 @@ internal static class CliCheckBuildTests
         foreach (string[] line in lines)
         {
             ProcessResult result = await kit.AgniAsync(cancellationToken, line).ConfigureAwait(false);
-            Check.Equal(3, result.ExitCode, string.Join(' ', line));
-            Check.Contains("is not built yet", result.Error);
+            Check.Equal(2, result.ExitCode, string.Join(' ', line));
+            Check.Contains("needs an .agni file", result.Error);
         }
 
-        ProcessResult project = await kit.AgniAsync(cancellationToken, "build").ConfigureAwait(false);
-        Check.Contains("Today it works on one file, as in 'agni build hello.agni'.", project.Error);
         Check.True(!Directory.Exists(Path.Combine(kit.Folder, "bin")), "nothing built");
     }
 

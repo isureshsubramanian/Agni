@@ -139,6 +139,19 @@ internal sealed partial class CoreMachine
         }
     }
 
+    private static long HashData(object? value) => value switch
+    {
+        ImmutableList<object?> items => HashParts(items.Count, items),
+        CoreDataValue data => HashParts(StringComparer.Ordinal.GetHashCode(data.Case), data.Fields),
+        CoreMapValue map => map.Values.Aggregate((long)map.Values.Count,
+            static (hash, pair) => hash ^ ItemCounts.CombineItemHashes(HashData(pair.Key), HashData(pair.Value))),
+        CoreSetValue set => set.Members.Aggregate((long)set.Members.Count, static (hash, member) => hash ^ HashData(member)),
+        _ => AgniOrder.EqualityHash(value),
+    };
+
+    private static long HashParts(long start, IEnumerable<object?> parts) =>
+        parts.Aggregate(start, static (hash, part) => ItemCounts.CombineItemHashes(hash, HashData(part)));
+
     private bool EqualData(object left, object right) => (left, right) switch
     {
         (CoreDataValue a, CoreDataValue b) => a.Case == b.Case && a.Fields.Count == b.Fields.Count

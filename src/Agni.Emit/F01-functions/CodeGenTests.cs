@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Reflection.Metadata;
 using Agni.Core;
 using Agni.Diagnostics;
+using Agni.Semantics;
 
 namespace Agni.Emit;
 
@@ -53,11 +54,11 @@ public static class CodeGenTests
             ?? new Dictionary<string, SourceFile>(StringComparer.Ordinal) { [programName] = program.Source };
         foreach ((string module, SourceFile source) in sources)
         {
-            SourceDocument document = writer.AddDocument(DocumentPaths.Root + CoreProgram.ShownPath(source), source.Text);
-            classes.Add(module, writer.DefineStaticClass(string.Empty, module, document));
+            SourceDocument document = writer.AddDocument(CodeGenerator.WrittenName(DocumentPaths.Root + CoreProgram.ShownPath(source)), source.Text);
+            classes.Add(module, writer.DefineStaticClass(string.Empty, CodeGenerator.WrittenName(module), document));
         }
 
-        ClassWriter type = classes[program.Modules is null ? programName : CodeGenerator.ProgramNameFor(program.Source.Path)];
+        ClassWriter type = classes[program.Modules is null ? programName : ProgramLoader.ModuleNameFor(program.Source.Path)];
         Outcome<IReadOnlyDictionary<string, MethodTarget>> imports = LibraryLinks.Resolve(program, writer);
         if (!imports.Succeeded)
         {

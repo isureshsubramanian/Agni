@@ -34,6 +34,8 @@ public sealed record CounterexampleInput(string Name, string Text)
 {
     private readonly string? _source;
 
+    public string? Binding { get; init; }
+
     public string Source
     {
         get => _source ?? Text;

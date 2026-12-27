@@ -16,6 +16,7 @@ internal sealed partial class CodeGenBody
         bool constrained = call.Target.Type.Kind == CoreTypeKind.TypeParameter;
         WriteExpression(call.Target);
         LocalSlot? changed = null;
+        LocalSlot? marked = null;
         if (call.Target is CoreRef)
         {
             changed = _method.DeclareLocal(receiver, null);
@@ -25,12 +26,7 @@ internal sealed partial class CodeGenBody
             _method.Call(_context.Runtime.Method(ClrType.Runtime("Agni.Runtime", "InterfaceBoundary"), "CopyReceiver", ClrType.AnyObject));
             _method.UnboxAny(receiver);
             _method.StoreLocal(changed);
-            if (iface.IsPublic)
-            {
-                _method.LoadLocal(changed);
-                WriteAgniCallsNext(call, iface);
-            }
-
+            marked = changed;
             if (constrained)
             {
                 _method.LoadLocalAddress(changed);
@@ -44,24 +40,25 @@ internal sealed partial class CodeGenBody
         {
             LocalSlot held = _method.DeclareLocal(receiver, null);
             _method.StoreLocal(held);
-            if (iface.IsPublic)
-            {
-                _method.LoadLocal(held);
-                WriteAgniCallsNext(call, iface);
-            }
-
+            marked = held;
             _method.LoadLocalAddress(held);
         }
-
         else if (iface.IsPublic)
         {
+            marked = _method.DeclareLocal(receiver, null);
             _method.Emit(ILOpCode.Dup);
-            WriteAgniCallsNext(call, iface);
+            _method.StoreLocal(marked);
         }
 
         foreach (CoreExpression argument in call.Arguments)
         {
             WriteHandedOn(argument);
+        }
+
+        if (iface.IsPublic && marked is not null)
+        {
+            _method.LoadLocal(marked);
+            WriteAgniCallsNext(call, iface);
         }
 
         if (constrained)

@@ -14,6 +14,9 @@ internal sealed partial class FunctionLowerer
         }
 
         HashSet<AgniType> nothing = [.. function.TypeParameters.Where((_, i) => arguments[i] == CoreType.Nothing)];
+        HashSet<AgniType> withSimple = [.. nothing,
+            .. function.InheritedPromises.Where(static p => p.SimpleModule is not null).Select(static p => p.Member).Distinct()
+                .SelectMany(member => member.TypeParameters.Where((_, i) => arguments[i] == CoreType.Nothing))];
         string original = name;
         name += "$nothing$" + string.Join("$", function.TypeParameters.Where(nothing.Contains).Select(static t => t.Name));
         for (int i = 0; i < arguments.Length; i++)
@@ -25,7 +28,7 @@ internal sealed partial class FunctionLowerer
         }
 
         CheckedFile file = Names.FileOf(function) ?? _file;
-        CoreNames names = Names.WithNothing(nothing);
+        CoreNames names = Names.WithNothing(withSimple);
         if (_lifted.Specializations.TryAdd(name, (file, names)))
         {
             LiftedFunctions lifted = _lifted.WithNames(names);
@@ -36,9 +39,11 @@ internal sealed partial class FunctionLowerer
             {
                 int number = promise.IsRequires ? ++requires : ++ensures;
                 string helper = HelperName(name, !promise.IsRequires, number);
-                lifted.Functions.Add(new FunctionLowerer(file, lifted).LowerPromiseHelper(function, null, helper, promise));
+                lifted.Functions.Add(new FunctionLowerer(file, lifted).LowerPromiseHelper(
+                    function, null, helper, promise, refinementOldNodes: CoreLowering.RefinementOldNodes(file, function)));
             }
 
+            lifted.Functions.AddRange(CoreLowering.RefinementPromiseHelpers(file, function, lifted, name));
             _lifted.Functions.AddRange(lifted.Functions.Select(f =>
                 f.DeclaringModule is null ? f with { DeclaringModule = file.ModuleName } : f));
         }

@@ -173,7 +173,7 @@ fn fast_double(n: Int) -> Int
   makes the check provable.
 - `calc { a == b <= c }` proves each step on its own, then gives the fact from the first to the
   last term (`a <= c`). Use `==` with `<` and `<=`, or `==` with `>` and `>=`, not both
-  (`AGNI3183`); a term may start a new line. Whole-number terms use exact integer arithmetic. Float terms use binary64, with rounding at each operation.
+  (`AGNI3183`); a term may start a new line. The terms are whole numbers, in exact integer arithmetic. For Float write `assert a <= b` and `assert b < c`, one per line, in a lemma; they are binary64, with rounding at each operation.
 - `??` on a line of its own is a proof hole: `agni check` warns (`AGNI3184`) and `agni verify`
   prints the goal still to prove there and what is known. Write `??`, not `?` (`AGNI3185`).
 - `agni verify` lists each proof step after the arithmetic checks: `lemma call same_double(n)`,
@@ -606,8 +606,8 @@ arithmetic check is still checked every time the program runs.
 
 ## Decimal and text proofs
 
-Float proofs use the same binary64 operations as the program, including in lemmas and
-`calc`. Agni can prove signs, comparisons, ranges, and facts about NaN, infinities,
+Float proofs use the same binary64 operations as the program, including in lemmas
+(`calc` takes whole numbers only). Agni can prove signs, comparisons, ranges, and facts about NaN, infinities,
 and signed zero. Use `x == x` to exclude NaN or `x.is_finite()` to exclude NaN and
 both infinities. Give explicit bounds when intermediate results must stay finite.
 Even finite inputs can overflow. Both zeros compare equal, but their reciprocals

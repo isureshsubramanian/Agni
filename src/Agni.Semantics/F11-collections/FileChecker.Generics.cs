@@ -201,6 +201,14 @@ internal sealed partial class FileChecker
             }
         }
 
+        for (int j = 0; j < arguments.Length; j++)
+        {
+            if (function.Parameters[j].Marker == ParameterMarker.Mut && PeekHintType(TreeReader.FirstExpression(arguments[j])) is { IsError: false } changed)
+            {
+                Unify(function.Parameters[j].Type, changed, bindings, function.TypeParameters);
+            }
+        }
+
         var pending = new List<(ParameterSymbol Parameter, SyntaxNode Value, AgniType Type)>();
         for (int i = 0; i < arguments.Length; i++)
         {
@@ -241,7 +249,8 @@ internal sealed partial class FileChecker
             {
                 pending.Add((parameter, value, type));
             }
-            else if (ReportMutInterfaceArgument(argument, type, parameter, function, value, wanted))
+            else if (ReportMutInterfaceArgument(argument, type, parameter, function, value, wanted)
+                || ReportMutRangeArgument(argument, type, parameter, function, value, wanted))
             {
                 broken = true;
                 continue;

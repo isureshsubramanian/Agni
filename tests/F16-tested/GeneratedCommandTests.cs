@@ -44,6 +44,116 @@ internal static class GeneratedCommandTests
                 Check.Contains("FAIL  count generated failing input", again.Output);
                 Check.Contains("count broke its promise ensures result == items.length + 1", again.Output);
             }),
+            ("changed values keep their written types", async token =>
+            {
+                using TestKit kit = TestKit.Open("generated-typed-vars");
+                string path = Path.Combine(kit.Folder, "typed.agni");
+                await File.WriteAllTextAsync(path, """
+                    type Qty = Int where value >= 1 and value <= 10
+
+                    fn low(mut q: Qty) {
+                        q = 1
+                    }
+
+                    fn count(mut items: List<Int>, owned note: Text?, mut q: Qty) -> Int
+                        ensures result > 50
+                    {
+                        low(mut q)
+                        return items.length
+                    }
+                    """, token).ConfigureAwait(false);
+                ProcessResult verified = await kit.AgniAsync(token, "verify", "typed.agni", "--compiled", "--save").ConfigureAwait(false);
+                Check.Equal(1, verified.ExitCode, verified.Output + verified.Error);
+                string saved = await File.ReadAllTextAsync(path, token).ConfigureAwait(false);
+                Check.Contains("    var items: List<Int> = ", saved);
+                Check.Contains("    var note: Text? = ", saved);
+                Check.Contains("    var q: Qty = ", saved);
+            }),
+            ("a keeper inside a record is made whole and keeps its range rules", async token =>
+            {
+                using TestKit kit = TestKit.Open("generated-keeper-range");
+                await File.WriteAllTextAsync(Path.Combine(kit.Folder, "tank.agni"), """
+                    type Pct = Int where value >= 0 and value <= 100
+
+                    keeper Tank {
+                        var levels: List<Pct>
+                    }
+
+                    record Meter {
+                        tank: Tank
+                    }
+
+                    fn room(m: Meter) -> Int
+                        ensures result <= 100
+                    {
+                        let t = m.tank
+                        with t {
+                            var left = 0
+                            for x in t.levels {
+                                left = 100 / (101 - x)
+                            }
+                            return left
+                        }
+                    }
+                    """, token).ConfigureAwait(false);
+                foreach (string[] words in (string[][])[["verify", "tank.agni"], ["test", "tank.agni", "--generated"]])
+                {
+                    ProcessResult result = await kit.AgniAsync(token, words).ConfigureAwait(false);
+                    Check.Equal(0, result.ExitCode, result.Output + result.Error);
+                    Check.DoesNotContain("broken    ", result.Output.ToLowerInvariant());
+                }
+            }),
+            ("empty lists keep the types of generic records and interfaces", async token =>
+            {
+                using TestKit kit = TestKit.Open("generated-typed-empty");
+                string path = Path.Combine(kit.Folder, "typed.agni");
+                await File.WriteAllTextAsync(path, """
+                    interface Shape {
+                        fn area() -> Int
+                    }
+
+                    record Tile: Shape {
+                        fn area() -> Int {
+                            return 1
+                        }
+                    }
+
+                    record Box<T> {
+                        items: List<T>
+                    }
+
+                    type Qty = Int where value >= 1 and value <= 10
+
+                    record Held<T> {
+                        v: T
+                    }
+
+                    fn hold(mut h: Held<Qty>)
+                        ensures h.v > 10
+                    {
+                        h.v = 1
+                    }
+
+                    fn fill(mut b: Box<Int>)
+                        ensures b.items.length > 5
+                    {
+                        mut b.items.push(1)
+                    }
+
+                    fn collect<T: Shape>(mut xs: List<T>, x: T)
+                        ensures xs.length > 5
+                    {
+                        mut xs.push(x)
+                    }
+                    """, token).ConfigureAwait(false);
+                ProcessResult verified = await kit.AgniAsync(token, "verify", "typed.agni", "--compiled", "--save").ConfigureAwait(false);
+                Check.Equal(1, verified.ExitCode, verified.Output + verified.Error);
+                Check.Contains("3 broken", verified.Output);
+                string saved = await File.ReadAllTextAsync(path, token).ConfigureAwait(false);
+                Check.Contains("    var h: Held<Qty> = Held<Qty>(v: ", saved);
+                Check.Contains("    var b: Box<Int> = Box<Int>(items: [])", saved);
+                Check.Contains("    var xs: List<Tile> = []", saved);
+            }),
             ("no duplicate on rerun", A_second_run_does_not_save_the_same_test_twice),
             ("no ensures lines", A_file_without_ensures_lines_has_no_generated_tests),
             ("eligible main was called", static async token =>
@@ -281,7 +391,7 @@ internal static class GeneratedCommandTests
         ProcessResult generated = await kit.AgniAsync(cancellationToken, "test", "app.agni", "--generated").ConfigureAwait(false);
         string saved = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
         Check.Equal(1, generated.ExitCode, generated.Output + generated.Error);
-        Check.Contains("var loads = [goods.Full(b: goods.Box(n: 0))]\n    let _ = count(Own(n: 0), mut loads)", saved);
+        Check.Contains("var loads: List<goods.Load> = [goods.Full(b: goods.Box(n: 0))]\n    let _ = count(Own(n: 0), mut loads)", saved);
         ProcessResult again = await kit.AgniAsync(cancellationToken, "test", "app.agni").ConfigureAwait(false);
         Check.Contains("count broke its promise ensures result == 0", again.Output);
     }

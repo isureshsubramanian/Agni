@@ -52,6 +52,10 @@ internal static class FunctionValueTests
                     + "fn count<A, B>(xs: List<A>, ys: List<B>) -> Int {\n    return xs.length + ys.length\n}\n\n"
                     + WithMain("    let words = twice(\"hi\")\n    var rows = twice([1])\n    var row = rows[0]\n    mut row.push(2)\n    print(\"{words.length} {words[1]} {rows[0].length} {row.length} {count([1.5], words)}\")"),
                 "2 hi 1 2 3\n"),
+            ("genericplaces",
+                "fn one<T>(x: T) -> T? {\n    return Some(x)\n}\n\nfn two<A, T>(a: A, x: T) -> T? {\n    return Some(x)\n}\n\nfn fits<T>(x: T) -> Result<T, Text> {\n    return Ok(x)\n}\n\nfn wrong<A, T>(a: A, x: T) -> Result<A, T> {\n    return Err(x)\n}\n\nfn good<A, T>(a: A, x: T) -> Result<T, Text> {\n    return Ok(x)\n}\n\n"
+                    + WithMain("    print(\"{one(1)} {two(1, \"hi\")} {fits(2)} {wrong(1, 2.5)} {good(1, true)}\")"),
+                "Some(1) Some(\"hi\") Ok(2) Err(2.5) Ok(true)\n"),
             ("genericresult",
                 "fn at<T>(xs: List<T>, i: Int) -> Result<T, Text> {\n    if i < 0 or i >= xs.length {\n        return Err(\"no item {i}\")\n    }\n    return Ok(xs[i])\n}\n\n"
                     + WithMain("    let words = [\"a\"]\n    print(\"{at([1, 2], 1)} {at(words, 3)}\")"),

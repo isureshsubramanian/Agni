@@ -167,6 +167,7 @@ internal static class DatabaseSourceTests
             ("a type of the same name", "record DbError { text: Text }\n", DiagnosticCodes.TypeDeclaredTwice, "DbError"),
             ("in a promise", "fn fits(db: Database) -> Bool {\n    return true\n}\n\nfn f(db: Database) -> Int\n    requires fits(db.with_limit(1))\n{\n    return 1\n}\n", DiagnosticCodes.PromiseHasSideEffect, "with_limit"),
             ("captured in parallel", "async fn count(db: Database) -> Int {\n    return 1\n}\n\nasync fn f(db: Database) {\n    let (a, b) = await parallel { count(db), count(db) }\n    print(\"{a}{b}\")\n}\n", DiagnosticCodes.DatabaseInParallel, "db"),
+            ("kept in an inline function", "fn count(db: Database) -> Int {\n    let _ = db.for_user(\"ann\")\n    return 1\n}\n\nfn f(db: Database) {\n    let step = fn() -> Int { count(db) }\n    print(\"{step()}\")\n}\n", DiagnosticCodes.DatabaseMisplaced, "fn() -> Int { count(db) }"),
             ("waited for in parallel, inside a function", "async fn count() -> Int {\n    match await open_database() {\n        Ok(_) => return 1\n        Err(_) => return 0\n    }\n}\n\nasync fn f(xs: List<Int>) {\n    let all = await parallel for x in xs {\n        count()\n    }\n    print(\"{all}\")\n}\n", DiagnosticCodes.DatabaseInParallel, "count()"),
         ])
         {

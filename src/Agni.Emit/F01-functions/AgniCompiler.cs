@@ -118,7 +118,7 @@ public static class AgniCompiler
     }
 
     public static bool UsesModules(SyntaxTree tree) =>
-        tree.Root.ChildNodes().Any(node => node.Kind == SyntaxKind.UseLine && !node.ChildNodes().Any());
+        tree.Root.ChildNodes().Any(node => node.Kind == SyntaxKind.RefinesLine || (node.Kind == SyntaxKind.UseLine && !node.ChildNodes().Any()));
 
     public static Task<CheckedProgram> LoadProgramAsync(SourceFile entry, TargetProfile profile, string dotnetRoot, CancellationToken cancellationToken,
         IReadOnlyList<PackageContractModule>? contracts = null, IReadOnlyDictionary<string, string>? sources = null, DatabaseSettings? databaseSettings = null) =>
@@ -250,6 +250,11 @@ public static class AgniCompiler
 
         using ReferenceCatalog references = catalog.Value;
         string programName = CodeGenerator.ProgramNameFor(program.Main is { } main ? program.SourceOf(main).Path : program.Source.Path);
+        if (options.Library is null && options.AssemblyName is null && CodeGenerator.FileNameProblem(programName) is { } unusable)
+        {
+            return Refused(diagnostics, [unusable]);
+        }
+
         string assemblyName = options.AssemblyName ?? programName;
         if (CodeGenerator.LibraryNameClash(assemblyName, references) is { } clash)
         {
