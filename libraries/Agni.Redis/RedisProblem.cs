@@ -12,7 +12,7 @@ internal sealed class RedisProblem(string kind, string message) : Exception(mess
 
     internal static RedisProblem Refused() => new("Refused", "Redis refused the operation.");
 
-    internal static RedisProblem Blocked() => new("Blocked", "Redis was busy or the stored value changed during the operation.");
+    internal static RedisProblem Blocked() => new("Blocked", "All Redis connections were busy.");
 
     internal static RedisProblem NotAllowed() => new("NotAllowed", "The Redis function or its arguments are invalid.");
 

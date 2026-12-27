@@ -1,5 +1,4 @@
 using System.Buffers.Text;
-using System.Globalization;
 using System.Text;
 
 namespace Agni.Redis;
@@ -16,13 +15,12 @@ internal sealed class RedisWire(Stream stream)
 
     internal async Task SignInAsync(RedisAddress address, CancellationToken cancellationToken)
     {
-        await SendAsync(cancellationToken, "AUTH"u8.ToArray(), address.User, address.Password).ConfigureAwait(false);
+        await WriteAsync(Frame("AUTH"u8.ToArray(), address.User, address.Password), cancellationToken).ConfigureAwait(false);
         await StatusAsync("OK"u8.ToArray(), cancellationToken).ConfigureAwait(false);
     }
 
-    internal async Task<string?> GetAsync(byte[] key, CancellationToken cancellationToken)
+    internal async Task<string?> ReadGetAsync(CancellationToken cancellationToken)
     {
-        await SendAsync(cancellationToken, "GET"u8.ToArray(), key).ConfigureAwait(false);
         await HeaderAsync((byte)'$', cancellationToken).ConfigureAwait(false);
         long size = Number();
         if (size == -1)
@@ -50,15 +48,10 @@ internal sealed class RedisWire(Stream stream)
         }
     }
 
-    internal async Task SetAsync(byte[] key, byte[] value, long seconds, CancellationToken cancellationToken)
-    {
-        await SendAsync(cancellationToken, "SET"u8.ToArray(), key, value, "EX"u8.ToArray(), Decimal(seconds)).ConfigureAwait(false);
-        await StatusAsync("OK"u8.ToArray(), cancellationToken).ConfigureAwait(false);
-    }
+    internal Task ReadSetAsync(CancellationToken cancellationToken) => StatusAsync("OK"u8.ToArray(), cancellationToken);
 
-    internal async Task RemoveAsync(byte[] key, CancellationToken cancellationToken)
+    internal async Task ReadRemoveAsync(CancellationToken cancellationToken)
     {
-        await SendAsync(cancellationToken, "DEL"u8.ToArray(), key).ConfigureAwait(false);
         await HeaderAsync((byte)':', cancellationToken).ConfigureAwait(false);
         if (Number() is not (0 or 1))
         {
@@ -68,71 +61,73 @@ internal sealed class RedisWire(Stream stream)
         EndReply();
     }
 
-    internal async Task<long> AddAsync(byte[] key, long increment, long seconds, CancellationToken cancellationToken)
+    internal async Task<AddReply> ReadAddAsync(CancellationToken cancellationToken)
     {
-        await SendAsync(cancellationToken, "WATCH"u8.ToArray(), key).ConfigureAwait(false);
-        await StatusAsync("OK"u8.ToArray(), cancellationToken).ConfigureAwait(false);
-        string? before = await GetAsync(key, cancellationToken).ConfigureAwait(false);
-        long previous = 0;
-        if (before is not null &&
-            (!long.TryParse(before, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out previous) ||
-                !before.Equals(previous.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)))
-        {
-            throw RedisProblem.Refused();
-        }
+        await QueueStatusAsync("OK"u8.ToArray(), cancellationToken).ConfigureAwait(false);
+        await QueueStatusAsync("QUEUED"u8.ToArray(), cancellationToken).ConfigureAwait(false);
+        await QueueStatusAsync("QUEUED"u8.ToArray(), cancellationToken).ConfigureAwait(false);
 
-        long after;
-        try
-        {
-            after = checked(previous + increment);
-        }
-        catch (OverflowException)
-        {
-            throw RedisProblem.Refused();
-        }
-
-        await SendAsync(cancellationToken, "MULTI"u8.ToArray()).ConfigureAwait(false);
-        await StatusAsync("OK"u8.ToArray(), cancellationToken).ConfigureAwait(false);
-        byte[] value = Decimal(after);
-        byte[][] set = before is null
-            ? ["SET"u8.ToArray(), key, value, "EX"u8.ToArray(), Decimal(seconds), "NX"u8.ToArray()]
-            : ["SET"u8.ToArray(), key, value, "KEEPTTL"u8.ToArray(), "XX"u8.ToArray()];
-        await SendAsync(cancellationToken, set).ConfigureAwait(false);
-        await StatusAsync("QUEUED"u8.ToArray(), cancellationToken).ConfigureAwait(false);
-
-        await SendAsync(cancellationToken, "EXEC"u8.ToArray()).ConfigureAwait(false);
-        await HeaderAsync((byte)'*', cancellationToken).ConfigureAwait(false);
-        long entries = Number();
-        if (entries == -1)
-        {
-            EndReply();
-            throw RedisProblem.Blocked();
-        }
-
-        if (entries != 1)
+        if (await LineAsync(cancellationToken).ConfigureAwait(false) != '*' || Number() != 2)
         {
             throw RedisProblem.Protocol();
         }
 
-        byte kind = await LineAsync(cancellationToken).ConfigureAwait(false);
-        if (kind == '$' && Number() == -1)
+        byte set = await LineAsync(cancellationToken).ConfigureAwait(false);
+        bool setRefused = set == '-';
+        if (!setRefused && !(set == '+' && LineEquals("OK"u8)) && !(set == '$' && Number() == -1))
         {
-            EndReply();
-            throw RedisProblem.Blocked();
+            throw RedisProblem.Protocol();
         }
 
-        RequireStatus(kind, "OK"u8);
-        return after;
+        byte incrementKind = await LineAsync(cancellationToken).ConfigureAwait(false);
+        var result = incrementKind switch
+        {
+            (byte)':' => new AddReply(Number(), setRefused, !setRefused),
+            (byte)'-' => new AddReply(0, true, !setRefused &&
+                (LineEquals("ERR value is not an integer or out of range"u8) ||
+                 LineEquals("ERR increment or decrement would overflow"u8))),
+            _ => throw RedisProblem.Protocol(),
+        };
+        EndReply();
+        return result;
     }
+
+    internal readonly record struct AddReply(long Value, bool Refused, bool Reusable);
 
     private int LineLength { get; set; }
 
-    private static byte[] Decimal(long value) => Encoding.ASCII.GetBytes(value.ToString(CultureInfo.InvariantCulture));
+    internal static byte[] Decimal(long value)
+    {
+        Span<byte> digits = stackalloc byte[20];
+        _ = Utf8Formatter.TryFormat(value, digits, out int written);
+        return digits[..written].ToArray();
+    }
 
-    private async Task SendAsync(CancellationToken cancellationToken, params byte[][] parts)
+    internal static ReadOnlyMemory<byte> Frame(params byte[][] parts)
+    {
+        using var frame = new MemoryStream();
+        WriteFrame(frame, parts);
+        return frame.GetBuffer().AsMemory(0, (int)frame.Length);
+    }
+
+    internal static ReadOnlyMemory<byte> AddBlock(byte[] key, long increment, long seconds)
+    {
+        using var block = new MemoryStream();
+        WriteFrame(block, ["MULTI"u8.ToArray()]);
+        WriteFrame(block, ["SET"u8.ToArray(), key, "0"u8.ToArray(), "EX"u8.ToArray(), Decimal(seconds), "NX"u8.ToArray()]);
+        WriteFrame(block, ["INCRBY"u8.ToArray(), key, Decimal(increment)]);
+        WriteFrame(block, ["EXEC"u8.ToArray()]);
+        return block.GetBuffer().AsMemory(0, (int)block.Length);
+    }
+
+    internal ValueTask WriteAsync(ReadOnlyMemory<byte> frame, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using var frame = new MemoryStream();
+        return stream.WriteAsync(frame, cancellationToken);
+    }
+
+    private static void WriteFrame(MemoryStream frame, byte[][] parts)
+    {
         WriteLength(frame, (byte)'*', parts.Length);
         foreach (byte[] part in parts)
         {
@@ -140,8 +135,6 @@ internal sealed class RedisWire(Stream stream)
             frame.Write(part);
             frame.Write("\r\n"u8);
         }
-
-        await stream.WriteAsync(frame.GetBuffer().AsMemory(0, (int)frame.Length), cancellationToken).ConfigureAwait(false);
     }
 
     private static void WriteLength(MemoryStream frame, byte prefix, int length)
@@ -153,12 +146,10 @@ internal sealed class RedisWire(Stream stream)
         frame.Write("\r\n"u8);
     }
 
-    private async Task StatusAsync(byte[] expected, CancellationToken cancellationToken) =>
-        RequireStatus(await LineAsync(cancellationToken).ConfigureAwait(false), expected);
-
-    private void RequireStatus(byte kind, ReadOnlySpan<byte> expected)
+    private async Task StatusAsync(byte[] expected, CancellationToken cancellationToken)
     {
-        if (kind != '+' || !_line.AsSpan(0, LineLength).SequenceEqual(expected))
+        await HeaderAsync((byte)'+', cancellationToken).ConfigureAwait(false);
+        if (!LineEquals(expected))
         {
             throw RedisProblem.Protocol();
         }
@@ -166,9 +157,43 @@ internal sealed class RedisWire(Stream stream)
         EndReply();
     }
 
+    private async Task QueueStatusAsync(byte[] expected, CancellationToken cancellationToken)
+    {
+        byte kind = await LineAsync(cancellationToken).ConfigureAwait(false);
+        if (kind == '-')
+        {
+            throw RedisProblem.Refused();
+        }
+
+        if (kind != '+' || !LineEquals(expected))
+        {
+            throw RedisProblem.Protocol();
+        }
+    }
+
+    private bool LineEquals(ReadOnlySpan<byte> expected) => _line.AsSpan(0, LineLength).SequenceEqual(expected);
+
     private async Task HeaderAsync(byte expected, CancellationToken cancellationToken)
     {
-        if (await LineAsync(cancellationToken).ConfigureAwait(false) != expected)
+        byte kind = await LineAsync(cancellationToken).ConfigureAwait(false);
+        if (kind == '-')
+        {
+            EndReply();
+            ReadOnlySpan<byte> error = _line.AsSpan(0, LineLength);
+            if (error.StartsWith("NOPERM "u8))
+            {
+                throw new RedisProblem("NotAllowed", "Redis did not authorize the operation.");
+            }
+
+            if (error.StartsWith("WRONGPASS "u8) || error.StartsWith("NOAUTH "u8))
+            {
+                throw new RedisProblem("CannotConnect", "Redis sign-in failed.");
+            }
+
+            throw RedisProblem.Refused();
+        }
+
+        if (kind != expected)
         {
             throw RedisProblem.Protocol();
         }
@@ -214,7 +239,11 @@ internal sealed class RedisWire(Stream stream)
         LineLength = length;
         if (kind == '-')
         {
-            EndReply();
+            if (length == 0)
+            {
+                throw RedisProblem.Protocol();
+            }
+
             try
             {
                 _ = Utf8.GetCharCount(_line.AsSpan(0, length));
@@ -223,18 +252,6 @@ internal sealed class RedisWire(Stream stream)
             {
                 throw RedisProblem.Protocol();
             }
-
-            if (_line.AsSpan(0, length).StartsWith("NOPERM "u8))
-            {
-                throw new RedisProblem("NotAllowed", "Redis did not authorize the operation.");
-            }
-
-            if (_line.AsSpan(0, length).StartsWith("WRONGPASS "u8) || _line.AsSpan(0, length).StartsWith("NOAUTH "u8))
-            {
-                throw new RedisProblem("CannotConnect", "Redis sign-in failed.");
-            }
-
-            throw RedisProblem.Refused();
         }
 
         return kind;
