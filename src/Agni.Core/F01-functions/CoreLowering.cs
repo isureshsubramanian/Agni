@@ -58,7 +58,7 @@ public static partial class CoreLowering
             RangeTypes = [.. file.RangeTypes.Select(range => FunctionLowerer.DescribeRange(range, names))],
             Lemmas = lemmas,
             Database = file.DatabaseSettings,
-            HandleLibraries = HandleLibrary.UsedBy(file.Tree),
+            HandleLibraries = UsedHandleLibraries(file),
             Interfaces = DescribeInterfaces(file, names),
             ProvidedInterfaces = ProvidedInterfaces(file, names),
             InterfaceContracts = InterfaceContracts([file], names),
@@ -67,4 +67,13 @@ public static partial class CoreLowering
         };
     }
 
+    private static IReadOnlyList<string> UsedHandleLibraries(CheckedFile file)
+    {
+        IReadOnlyList<string> libraries = HandleLibrary.UsedBy(file.Tree);
+        bool database = file.HandleCalls.Values.Any(static call => call.Package is null or HandleLibrary.DatabasePackage)
+            || file.Tree.Root.DescendantNodesAndSelf().Any(node =>
+                node.Kind == SyntaxKind.LibraryBlockExpression && ReferenceEquals(file.TypeOf(new LibraryBlockSyntax(node).Database), AgniType.Database));
+        return database ? [.. libraries, HandleLibrary.DatabasePackage] : libraries;
+    }
 }
+

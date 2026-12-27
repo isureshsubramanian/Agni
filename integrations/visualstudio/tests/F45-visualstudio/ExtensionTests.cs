@@ -25,6 +25,7 @@ internal static class ExtensionTests
         {
             "Agni.VisualStudio.dll", "Agni.VisualStudio.pkgdef", "Agni.Language.pkgdef", "LICENSE.txt", "Resources/Agni-icon.png", "UnifiedSettings/registration.json",
             "Grammars/agni.tmLanguage.json", "Grammars/language-configuration.json", "Server/agni-language-server.dll", "Server/agni-language-server.runtimeconfig.json", "Server/agni.dll",
+            "Server/libraries/Agni.Database.Checks.dll", "Server/libraries/Agni.Days.Checks.dll", "Server/libraries/Agni.Drafts.Checks.dll", "Server/libraries/Agni.Drafts.dll",
         })
         {
             Check.True(files.Contains(needed, StringComparer.Ordinal), "The package has no " + needed + ".");

@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
 using Agni.Cli;
+using Agni.Database;
 using Agni.Runtime;
 using Agni.Semantics;
 using Agni.TestRunner;

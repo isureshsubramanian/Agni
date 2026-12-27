@@ -2,8 +2,9 @@ using System.Data.Common;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Security.Authentication;
+using Agni.Runtime;
 
-namespace Agni.Runtime;
+namespace Agni.Database;
 
 internal sealed class DatabaseProblem(LibraryFailure failure) : Exception(failure.Message)
 {

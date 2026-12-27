@@ -1,14 +1,15 @@
 using System.Data;
 using System.Data.Common;
 using System.Diagnostics;
+using Agni.Runtime;
 
-namespace Agni.Runtime;
+namespace Agni.Database;
 
 public sealed partial class AgniDatabase
 {
-    private async Task<LibraryAnswer> Run(LibraryCommand command, LibraryValues values, long most, bool reads, bool changes, bool many)
+    private Task<LibraryAnswer> Run(LibraryCommand command, LibraryValues values, long most, bool reads, bool changes, bool many)
     {
-        return await Timed(async stop =>
+        return Timed(async stop =>
         {
             if (binding is { } bound)
             {
@@ -76,7 +77,7 @@ public sealed partial class AgniDatabase
                     lease.Gate.Release();
                 }
             }
-        }, Failure).ConfigureAwait(false);
+        }, Failure);
     }
 
     private async Task<LibraryAnswer> ReadAlone(LibraryCommand command, LibraryValues values, long most, CancellationToken stop)
@@ -308,7 +309,7 @@ public sealed partial class AgniDatabase
             }
         }
 
-        internal async Task EndTest()
+        internal async Task EndTest(CancellationToken cancellationToken)
         {
             Lease? active;
             lock (testLock)
@@ -319,15 +320,15 @@ public sealed partial class AgniDatabase
 
             if (active is not null)
             {
-                await active.Abandon().ConfigureAwait(false);
+                await active.Abandon(cancellationToken).ConfigureAwait(false);
             }
 
-            await Turns!.Enter(CancellationToken.None).ConfigureAwait(false);
+            await Turns!.Enter(cancellationToken).ConfigureAwait(false);
             try
             {
                 try
                 {
-                    await Outer!.RollbackAsync().ConfigureAwait(false);
+                    await Outer!.RollbackAsync(cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception error) when (DatabaseErrors.Known(error))
                 {
@@ -355,7 +356,7 @@ public sealed partial class AgniDatabase
         {
             if (!Lease.Closed)
             {
-                ThreadPool.UnsafeQueueUserWorkItem(static async owned => await owned.Abandon().ConfigureAwait(false), Lease, preferLocal: false);
+                ThreadPool.UnsafeQueueUserWorkItem(static async owned => await owned.Abandon(CancellationToken.None).ConfigureAwait(false), Lease, preferLocal: false);
             }
         }
     }
@@ -372,12 +373,12 @@ public sealed partial class AgniDatabase
 
         internal void MarkFailed(LibraryFailure failure) => Interlocked.CompareExchange(ref failed, failure, null);
 
-        internal async Task Abandon()
+        internal async Task Abandon(CancellationToken cancellationToken)
         {
-            await Gate.WaitAsync().ConfigureAwait(false);
+            await Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-                await Finish(save: false, CancellationToken.None).ConfigureAwait(false);
+                await Finish(save: false, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
@@ -411,7 +412,7 @@ public sealed partial class AgniDatabase
                 }
                 else
                 {
-                    await Rollback().ConfigureAwait(false);
+                    await Rollback(CancellationToken.None).ConfigureAwait(false);
                 }
 
                 return save && Failed is { } failure ? Failure(failure) : new();
@@ -426,7 +427,7 @@ public sealed partial class AgniDatabase
 
                 try
                 {
-                    await Rollback().ConfigureAwait(false);
+                    await Rollback(CancellationToken.None).ConfigureAwait(false);
                 }
                 catch (Exception rollbackError) when (DatabaseErrors.Known(rollbackError))
                 {
@@ -446,18 +447,18 @@ public sealed partial class AgniDatabase
             }
         }
 
-        private async Task Rollback()
+        private async Task Rollback(CancellationToken cancellationToken)
         {
             if (session.Outer is null)
             {
-                await Transaction.RollbackAsync().ConfigureAwait(false);
+                await Transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
             }
             else
             {
-                await Transaction.RollbackAsync(mark).ConfigureAwait(false);
+                await Transaction.RollbackAsync(mark, cancellationToken).ConfigureAwait(false);
                 if (session.Driver.Engine != "sqlserver")
                 {
-                    await Transaction.ReleaseAsync(mark).ConfigureAwait(false);
+                    await Transaction.ReleaseAsync(mark, cancellationToken).ConfigureAwait(false);
                 }
             }
         }

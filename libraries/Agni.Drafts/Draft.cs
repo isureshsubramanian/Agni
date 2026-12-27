@@ -4,7 +4,7 @@ namespace Agni.Drafts;
 
 public sealed class LibraryStart : ILibraryStart
 {
-    public Task<LibraryOpening> Open() => Task.FromResult(new LibraryOpening(new Draft([], null), null));
+    public Task<LibraryOpening> Open(IReadOnlyList<string> settings, bool testing, CancellationToken cancellationToken) => Task.FromResult(new LibraryOpening(new Draft([], null), null));
 }
 
 internal sealed class Draft(List<string> lines, Draft? outer) : LibraryHandle

@@ -299,7 +299,7 @@ public static partial class CoreLowering
             RangeTypes = ranges,
             Database = program.Files.Values.Select(static file => file.DatabaseSettings).FirstOrDefault(static settings => settings is not null),
             InterfaceImplementations = implementations,
-            HandleLibraries = [.. program.Files.Values.SelectMany(static file => HandleLibrary.UsedBy(file.Tree)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+            HandleLibraries = [.. program.Files.Values.SelectMany(UsedHandleLibraries).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
             InterfaceContracts = contracts,
             LibraryInterfaceMembers = libraryInterfaces,
             InterfaceProviders = InterfaceProviders(program.Files.Values, names),

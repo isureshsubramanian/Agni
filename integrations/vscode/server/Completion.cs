@@ -135,8 +135,19 @@ internal static class Completion
 
     private static List<CompletionItem> AfterDot(FileIndex index, Analysis analysis, int dot)
     {
-        if (index.TokenAt(dot) is { } token && token.Span.End == dot)
+        if (dot > 0 && index.TokenAt(dot - 1) is { } token && token.Span.End == dot)
         {
+            if (index.HandleModuleOf(token) is { } library)
+            {
+                return
+                [
+                    new CompletionItem(library.Declaration.HandleName, TypeItem, "library handle"),
+                    new CompletionItem(library.Declaration.ErrorName, TypeItem, "library error"),
+                    new CompletionItem(library.Declaration.OpenName, FunctionItem, Describe.LibraryOpen(library)),
+                    new CompletionItem(library.Declaration.BlockName, KeywordItem, Describe.LibraryBlock(library)),
+                ];
+            }
+
             if (index.ModuleOf(token) is { } module && index.Resolve(token) is null)
             {
                 return [.. PublicOf(module)];
@@ -172,9 +183,9 @@ internal static class Completion
             }
         }
 
-        if (plain.Kind == TypeKind.Handle)
+        if (HandleLibrary.Of(plain) is { } library)
         {
-            foreach (FunctionSymbol method in DatabaseFunctions.Methods)
+            foreach (FunctionSymbol method in library.Functions)
             {
                 yield return method.ReturnType.IsError ? new CompletionItem(method.Name, MethodItem, null) : Method(method);
             }
@@ -248,6 +259,7 @@ internal static class Completion
         items.AddRange(index.File.Functions.Select(static function => new CompletionItem(function.Name, FunctionItem, Describe.Signature(function))));
         items.AddRange(TypesOf(index.File, publicOnly: false));
         items.AddRange(index.Imports().Select(static name => new CompletionItem(name, ModuleItem, "module")));
+        items.AddRange(index.HandleLibraries.Select(static library => new CompletionItem(library.Declaration.ModuleName, ModuleItem, library.Package)));
         items.AddRange(BuiltIns.Functions.Select(static function => new CompletionItem(function.Name, FunctionItem, Describe.Signature(function))));
         items.AddRange(AgniType.Named.Select(static type => new CompletionItem(type.Name, TypeItem, "built-in type")));
         items.AddRange(BuiltInTypeNames.Select(static name => new CompletionItem(name, TypeItem, "built-in type")));

@@ -1,4 +1,4 @@
-namespace Agni.Runtime;
+namespace Agni.Database;
 
 internal sealed class DatabaseTurns
 {

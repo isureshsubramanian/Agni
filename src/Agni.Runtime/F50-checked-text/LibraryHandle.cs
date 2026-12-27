@@ -1,30 +1,86 @@
 using System.Reflection;
+using System.Runtime.Loader;
 
 namespace Agni.Runtime;
-
-public interface ILibraryStart
-{
-    Task<LibraryOpening> Open();
-}
 
 public abstract class LibraryHandle
 {
     public virtual bool InBlock => false;
 
-    public static Task<LibraryOpening> OpenLibrary(string library)
+    public static Task<LibraryOpening> OpenLibrary(string library, params string[] settings) =>
+        OpenLibrary(library, settings, CancellationToken.None);
+
+    public static async Task<LibraryOpening> OpenLibrary(string library, IReadOnlyList<string> settings, CancellationToken cancellationToken)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(library);
-        string path = Path.Combine(AppContext.BaseDirectory, library + ".dll");
-        if (!File.Exists(path))
+        if (library is not ("Agni.Database" or "Agni.Days" or "Agni.Drafts"))
         {
-            return Task.FromResult(new LibraryOpening(null, new LibraryFailure("LibraryMissing", $"The library {library} is not beside the program.")));
+            return Unavailable("The requested library is not trusted.");
         }
 
-        Type? start = Assembly.LoadFrom(path).GetType(library + ".LibraryStart");
-        return start is not null && Activator.CreateInstance(start) is ILibraryStart found
-            ? found.Open()
-            : Task.FromResult(new LibraryOpening(null, new LibraryFailure("LibraryMissing", $"The library {library} has no part that runs.")));
+        Assembly runtime = typeof(LibraryHandle).Assembly;
+        string? folder = Path.GetDirectoryName(runtime.Location);
+        if (string.IsNullOrEmpty(folder))
+        {
+            return Unavailable("The runtime has no folder for libraries.");
+        }
+
+        string path = Path.Combine(folder, library + ".dll");
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!File.Exists(path))
+            {
+                return Unavailable($"The library {library} is not beside Agni.Runtime.");
+            }
+
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            {
+                return Unavailable($"The library {library} must be a file beside Agni.Runtime.");
+            }
+
+            AssemblyName identity = AssemblyName.GetAssemblyName(path);
+            if (identity.Name != library || identity.Version != runtime.GetName().Version)
+            {
+                return Unavailable($"The library {library} does not match the name and version required by Agni.Runtime.");
+            }
+
+            Assembly assembly = AssemblyLoadContext.GetLoadContext(runtime)!.LoadFromAssemblyPath(path);
+            if (!string.Equals(assembly.Location, path, StringComparison.Ordinal) ||
+                assembly.GetName().Name != library || assembly.GetName().Version != identity.Version)
+            {
+                return Unavailable($"The library {library} was not loaded from beside Agni.Runtime.");
+            }
+
+            Type? start = assembly.GetType(library + ".LibraryStart");
+            if (start is not { IsClass: true, IsPublic: true, IsAbstract: false } ||
+                !typeof(ILibraryStart).IsAssignableFrom(start) || start.GetConstructor(Type.EmptyTypes) is null ||
+                Activator.CreateInstance(start) is not ILibraryStart found)
+            {
+                return Unavailable($"The library {library} has no part that runs.");
+            }
+
+            LibraryTests.Scope? test = LibraryTests.Current;
+            LibraryOpening opening = await found.Open(settings, test is not null, cancellationToken).ConfigureAwait(false);
+            if (!opening.Failed)
+            {
+                test?.Opened(opening.Handle);
+            }
+
+            return opening;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return Unavailable($"The library {library} could not be loaded or started.");
+        }
     }
+
+    public virtual Task EndTestAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    private static LibraryOpening Unavailable(string message) => new(null, new LibraryFailure("LibraryMissing", message));
 
     public abstract Task<LibraryOpening> Begin();
 

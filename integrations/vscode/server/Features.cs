@@ -18,7 +18,8 @@ internal static class Features
         string? text = null;
         if (token.Kind is TokenKind.Name or TokenKind.TypeName)
         {
-            text = index.Resolve(token) is { } symbol ? Describe.Markdown(index, symbol)
+            text = LibraryHover(index, token) is { } library ? "```agni\n" + library + "\n```"
+                : index.Resolve(token) is { } symbol ? Describe.Markdown(index, symbol)
                 : index.ModuleOf(token) is { } module ? "```agni\nuse " + module.ModuleName + "\n```" : null;
         }
 
@@ -31,9 +32,33 @@ internal static class Features
         return text is null ? null : new { contents = new { kind = "markdown", value = text }, range = Places.Of(index.Source, token.Span) };
     }
 
+    private static string? LibraryHover(FileIndex index, SyntaxToken token)
+    {
+        if (index.HandleQualificationOf(token) is not { } qualified)
+        {
+            return null;
+        }
+
+        HandleLibrary library = qualified.Library;
+        if (ReferenceEquals(token, qualified.Module))
+        {
+            return "use package \"" + library.Package + "\"";
+        }
+
+        string name = index.TextOf(token);
+        return index.ParentOf(token)?.Kind switch
+        {
+            SyntaxKind.TypeReference when name == library.Declaration.HandleName || name == library.Declaration.ErrorName =>
+                library.Declaration.ModuleName + "." + name,
+            SyntaxKind.FieldAccessExpression when name == library.Declaration.OpenName => Describe.LibraryOpen(library),
+            SyntaxKind.LibraryBlockExpression when name == library.Declaration.BlockName => Describe.LibraryBlock(library),
+            _ => null,
+        };
+    }
+
     public static Place? Definition(Workspace workspace, FileIndex index, int offset)
     {
-        if (index.TokenAt(offset) is not { } token)
+        if (index.TokenAt(offset) is not { } token || index.HandleQualificationOf(token) is not null)
         {
             return null;
         }

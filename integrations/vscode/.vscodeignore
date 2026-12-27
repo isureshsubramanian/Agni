@@ -9,5 +9,6 @@
 !dist/extension.js
 !dist/server/*.dll
 !dist/server/*.json
+!dist/server/libraries/*.dll
 !dist/server/skills/**
 !images/icon.png

@@ -7,8 +7,6 @@ internal static class HandleCode
 {
     public static ClrType Database { get; } = Named("LibraryHandle");
 
-    public static ClrType OwnDatabase { get; } = Named("AgniDatabase");
-
     public static ClrType Opening { get; } = Named("LibraryOpening");
 
     public static ClrType Answer { get; } = Named("LibraryAnswer");
@@ -34,10 +32,6 @@ internal sealed partial class CodeGenBody
         RuntimeData runtime = _context.Runtime;
         switch (call.Action)
         {
-            case CoreHandleAction.Open when call.Package is { } package:
-                _method.LoadText(package);
-                _method.Call(runtime.Method(HandleCode.Database, "OpenLibrary", ClrType.AgniText));
-                break;
             case CoreHandleAction.Named:
                 WriteExpression(Needed(call.Database, call));
                 _method.LoadText(call.Function ?? throw new InvalidOperationException("The library call has no function name."));
@@ -45,11 +39,20 @@ internal sealed partial class CodeGenBody
                 _method.Call(runtime.Method(HandleCode.Database, "Ask", ClrType.AgniText, HandleCode.Values));
                 break;
             case CoreHandleAction.Open:
-                Agni.Semantics.DatabaseSettings settings = _context.Program.Database
-                    ?? throw new InvalidOperationException("The program opens a database, but it carries no database settings.");
-                _method.LoadText(CoreHandleNames.Engine(settings.Engine));
-                _method.LoadText(settings.Description?.ToText() ?? string.Empty);
-                _method.Call(runtime.Method(HandleCode.OwnDatabase, "Open", ClrType.AgniText, ClrType.AgniText));
+                string library = call.Package ?? Agni.Semantics.HandleLibrary.DatabasePackage;
+                _method.LoadText(library);
+                if (library == Agni.Semantics.HandleLibrary.DatabasePackage)
+                {
+                    Agni.Semantics.DatabaseSettings settings = _context.Program.Database
+                        ?? throw new InvalidOperationException("The program opens a database, but it carries no database settings.");
+                    LoadTexts([CoreHandleNames.Engine(settings.Engine), settings.Description?.ToText() ?? string.Empty]);
+                }
+                else
+                {
+                    LoadTexts([]);
+                }
+
+                _method.Call(runtime.Method(HandleCode.Database, "OpenLibrary", ClrType.AgniText, HandleCode.Texts));
                 break;
             case CoreHandleAction.Begin or CoreHandleAction.Save or CoreHandleAction.Undo:
                 WriteExpression(Needed(call.Database, call));
@@ -161,7 +164,7 @@ internal sealed partial class CodeGenBody
                     CoreHandlePart.Failed => "get_Failed",
                     CoreHandlePart.FailureKind => "get_FailureKind",
                     CoreHandlePart.FailureMessage => "get_FailureMessage",
-                    CoreHandlePart.Opened => "get_Database",
+                    CoreHandlePart.Opened => "get_Handle",
                     CoreHandlePart.Changed => "get_Changed",
                     CoreHandlePart.Count => "get_Count",
                     _ => throw new InvalidOperationException("The code generator does not know the database step " + value.Part + "."),

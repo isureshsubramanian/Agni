@@ -4,8 +4,9 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Xml;
 using System.Xml.Linq;
+using Agni.Runtime;
 
-namespace Agni.Runtime;
+namespace Agni.Database;
 
 public sealed record DatabaseColumn(string Name, string Type, bool MayBeEmpty);
 

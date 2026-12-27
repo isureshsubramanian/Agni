@@ -1,104 +1,8 @@
 using System.Data.Common;
 using System.Diagnostics;
+using Agni.Runtime;
 
-namespace Agni.Runtime;
-
-public sealed class LibraryFailure(string kind, string message)
-{
-    public string Kind { get; } = kind;
-
-    public string Message { get; } = message;
-}
-
-public sealed class LibraryCommand(string written, string sent, string verb, string? insertTable, string[] insertColumns, string[] columns)
-{
-    public string Written { get; } = written;
-
-    public string Sent { get; } = sent;
-
-    public string Verb { get; } = verb;
-
-    public string? InsertTable { get; } = insertTable;
-
-    public IReadOnlyList<string> InsertColumns { get; } = insertColumns;
-
-    public IReadOnlyList<string> Columns { get; } = columns;
-}
-
-public sealed class LibraryValues
-{
-    private readonly List<object?[]> _rows = [];
-    private readonly List<object?> _row = [];
-
-    public IReadOnlyList<object?[]> Rows => _rows;
-
-    public IReadOnlyList<object?> Row => _row;
-
-    public LibraryValues AddInt(long value) => Add(value);
-
-    public LibraryValues AddFloat(double value) => Add(value);
-
-    public LibraryValues AddBool(bool value) => Add(value);
-
-    public LibraryValues AddText(string value) => Add(value);
-
-    public LibraryValues AddNone() => Add(null);
-
-    public LibraryValues AddInts(long[] values) => Add(values);
-
-    public LibraryValues AddTexts(string[] values) => Add(values);
-
-    public LibraryValues EndRow()
-    {
-        _rows.Add([.. _row]);
-        _row.Clear();
-        return this;
-    }
-
-    private LibraryValues Add(object? value)
-    {
-        _row.Add(value);
-        return this;
-    }
-}
-
-public sealed class LibraryAnswer
-{
-    public LibraryFailure? Failure { get; init; }
-
-    public bool Failed => Failure is not null;
-
-    public long Changed { get; init; }
-
-    public IReadOnlyList<object?[]> Rows { get; init; } = [];
-
-    public long Count => Rows.Count;
-
-    public string FailureKind => Failure?.Kind ?? string.Empty;
-
-    public string FailureMessage => Failure?.Message ?? string.Empty;
-
-    public bool NoneAt(long row, long field) => Rows[(int)row][field] is null;
-
-    public long IntAt(long row, long field) => (long)Rows[(int)row][field]!;
-
-    public double FloatAt(long row, long field) => (double)Rows[(int)row][field]!;
-
-    public bool BoolAt(long row, long field) => (bool)Rows[(int)row][field]!;
-
-    public string TextAt(long row, long field) => (string)Rows[(int)row][field]!;
-}
-
-public sealed class LibraryOpening(LibraryHandle? database, LibraryFailure? failure)
-{
-    public bool Failed => failure is not null;
-
-    public string FailureKind => failure?.Kind ?? string.Empty;
-
-    public string FailureMessage => failure?.Message ?? string.Empty;
-
-    public LibraryHandle Database => database ?? throw new InvalidOperationException("The database was not opened.");
-}
+namespace Agni.Database;
 
 public sealed partial class AgniDatabase : LibraryHandle
 {
@@ -117,21 +21,18 @@ public sealed partial class AgniDatabase : LibraryHandle
         this.seconds = seconds;
     }
 
-    public static bool ForTests { get; set; }
-
-    public static async Task<LibraryOpening> Open(string engine, string description)
+    public static async Task<LibraryOpening> Open(string engine, string description, bool testing, CancellationToken cancellationToken)
     {
-        await Opening.WaitAsync().ConfigureAwait(false);
+        await Opening.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (opened is not null)
             {
-                return (opened.session.Outer is not null) == ForTests
+                return (opened.session.Outer is not null) == testing
                     ? new(opened, null)
                     : new(null, new("NotAllowed", "Open the database in the intended mode before running commands."));
             }
 
-            bool testing = ForTests;
             string variable = testing ? "DATABASE_TEST_URL" : "DATABASE_URL";
             string? address = Environment.GetEnvironmentVariable(variable);
             if (testing && !string.IsNullOrWhiteSpace(address) && DatabaseDriver.SameDatabase(engine, address, Environment.GetEnvironmentVariable("DATABASE_URL")))
@@ -149,7 +50,8 @@ public sealed partial class AgniDatabase : LibraryHandle
                 return new(null, StructureChanged());
             }
 
-            using var clock = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            using var clock = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            clock.CancelAfter(TimeSpan.FromSeconds(30));
             (DbConnection? connection, LibraryFailure? failure) = await ConnectForOpen(engine, address, clock.Token).ConfigureAwait(false);
             if (connection is null)
             {
@@ -199,7 +101,7 @@ public sealed partial class AgniDatabase : LibraryHandle
     }
 
     private static Task<(DbConnection? Connection, LibraryFailure? Failure)> ConnectForOpen(string engine, string address, CancellationToken stop) =>
-        engine == "sqlite" ? Task.Run(() => DatabaseDriver.Connect(engine, address, stop)) : DatabaseDriver.Connect(engine, address, stop);
+        engine == "sqlite" ? Task.Run(() => DatabaseDriver.Connect(engine, address, stop), CancellationToken.None) : DatabaseDriver.Connect(engine, address, stop);
 
     private static Task<bool> CheckStructure(DatabaseDriver driver, DbConnection connection, SavedDatabase saved, CancellationToken stop)
     {
@@ -208,13 +110,13 @@ public sealed partial class AgniDatabase : LibraryHandle
             return Task.FromResult(true);
         }
 
-        async Task<bool> Work()
+        async Task<bool> Work(CancellationToken cancellationToken)
         {
-            using var interrupt = driver.Interrupt(connection, 30, stop);
+            using var interrupt = driver.Interrupt(connection, 30, cancellationToken);
             foreach (SavedCommand command in saved.Commands)
             {
                 (DatabaseShape? shape, LibraryFailure? problem) = await DatabaseStructure.Describe(
-                    connection, driver.Engine, command.Sent, command.IsChange, command.Values.Length, alreadyChecked: true, stop).ConfigureAwait(false);
+                    connection, driver.Engine, command.Sent, command.IsChange, command.Values.Length, alreadyChecked: true, cancellationToken).ConfigureAwait(false);
                 if (problem is not null || shape is null || !command.Matches(shape))
                 {
                     return false;
@@ -224,30 +126,30 @@ public sealed partial class AgniDatabase : LibraryHandle
             return true;
         }
 
-        return driver.Engine == "sqlite" ? Task.Run(Work) : Work();
+        return driver.Engine == "sqlite" ? Task.Run(() => Work(stop), CancellationToken.None) : Work(stop);
     }
 
     private static Task<DbTransaction> BeginOuter(DatabaseDriver driver, DbConnection connection, CancellationToken stop)
     {
-        async Task<DbTransaction> Work()
+        async Task<DbTransaction> Work(CancellationToken cancellationToken)
         {
-            using var interrupt = driver.Interrupt(connection, 30, stop);
-            return await connection.BeginTransactionAsync(stop).ConfigureAwait(false);
+            using var interrupt = driver.Interrupt(connection, 30, cancellationToken);
+            return await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        return driver.Engine == "sqlite" ? Task.Run(Work) : Work();
+        return driver.Engine == "sqlite" ? Task.Run(() => Work(stop), CancellationToken.None) : Work(stop);
     }
 
-    public static async Task EndTest()
+    public static async Task EndTest(CancellationToken cancellationToken)
     {
-        await Opening.WaitAsync().ConfigureAwait(false);
+        await Opening.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (opened?.session.Outer is not null)
             {
                 Session current = opened.session;
                 opened = null;
-                await current.EndTest().ConfigureAwait(false);
+                await current.EndTest(cancellationToken).ConfigureAwait(false);
             }
         }
         finally
@@ -255,6 +157,8 @@ public sealed partial class AgniDatabase : LibraryHandle
             Opening.Release();
         }
     }
+
+    public override Task EndTestAsync(CancellationToken cancellationToken) => EndTest(cancellationToken);
 
     public override AgniDatabase ForUser(string user) => new(session, binding, user, seconds);
 
@@ -307,7 +211,7 @@ public sealed partial class AgniDatabase : LibraryHandle
 
         try
         {
-            return Engine == "sqlite" ? await Task.Run(() => work(clock.Token)).ConfigureAwait(false) : await work(clock.Token).ConfigureAwait(false);
+            return Engine == "sqlite" ? await Task.Run(() => work(clock.Token), CancellationToken.None).ConfigureAwait(false) : await work(clock.Token).ConfigureAwait(false);
         }
         catch (Exception error) when (DatabaseErrors.Known(error))
         {

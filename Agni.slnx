@@ -20,6 +20,9 @@
     <Project Path="src/Agni.Syntax/Agni.Syntax.csproj" />
     <Project Path="src/Agni.TestRunner/Agni.TestRunner.csproj" />
   </Folder>
+  <Folder Name="/libraries/">
+    <Project Path="libraries/Agni.Database/Agni.Database.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Agni.Tests.csproj" />
     <Project Path="tests/_fixtures/Planted/Planted.csproj" />

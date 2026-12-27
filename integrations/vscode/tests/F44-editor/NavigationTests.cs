@@ -24,6 +24,22 @@ internal static class NavigationTests
             JsonNode? place = await editor.RequestAsync("textDocument/definition", editor.At("main.agni", text, marker), cancellationToken).ConfigureAwait(false);
             Check.Equal(editor.UriOf(file) + " " + line, (string?)place?["uri"] + " " + ((int?)place?["range"]?["start"]?["line"] + 1), marker);
         }
+
+        await using EditorSession shop = await EditorSession.StartAsync("shop", cancellationToken).ConfigureAwait(false);
+        string program = await shop.OpenAsync("main.agni", cancellationToken).ConfigureAwait(false);
+        foreach ((string marker, string hover) in new[]
+        {
+            ("await |database.open()", "use package \"Agni.Database\""),
+            ("database.|open()", "async fn database.open()"),
+            ("database.|transaction db", "await database.transaction handle { ... }"),
+            ("db: database.|Database", "database.Database"),
+            (", database.|DbError>", "database.DbError"),
+        })
+        {
+            JsonNode? shown = await shop.RequestAsync("textDocument/hover", shop.At("main.agni", program, marker), cancellationToken).ConfigureAwait(false);
+            Check.Contains(hover, (string?)shown?["contents"]?["value"] ?? "nothing at " + marker);
+            Check.True(await shop.RequestAsync("textDocument/definition", shop.At("main.agni", program, marker), cancellationToken).ConfigureAwait(false) is null, marker);
+        }
     }
 
     [Test]
@@ -64,11 +80,30 @@ internal static class NavigationTests
         foreach ((string place, string[] expected) in new (string, string[])[]
         {
             ("let more = await db.|", ["read", "read_one", "change", "change_read", "change_many", "for_user", "with_limit"]),
+            ("await database.|open()", ["Database", "DbError", "open", "transaction"]),
+            ("await database.|transaction db", ["Database", "DbError", "open", "transaction"]),
+            ("db: database.|Database", ["Database", "DbError", "open", "transaction"]),
             ("sql\"sel|ect id", []),
         })
         {
             JsonNode? found = await shop.RequestAsync("textDocument/completion", shop.At("main.agni", program, place), cancellationToken).ConfigureAwait(false);
             Check.SameItems(expected, found!.AsArray().Select(static item => (string)item!["label"]!), place);
+        }
+
+        const string Drafts = "use package \"Agni.Drafts\"\n\nasync fn go(draft: drafts.Draft) {\n    ";
+        foreach ((string before, string line, string[] expected) in new (string, string, string[])[]
+        {
+            (Drafts, "let n = await draft.|", ["add", "count", "last"]),
+            (Drafts, "let n = await drafts.|", ["Draft", "DraftError", "open", "together"]),
+            ("use package \"Agni.Drafts\"\n\nrecord Pair {\n    x: Int\n    y: Int\n}\n\nfn go(drafts: Pair) {\n    ",
+                "let n = drafts.|", ["x", "y"]),
+            ("async fn go() {\n    ", "let n = await database.|", []),
+        })
+        {
+            string text = before + line.Replace("|", string.Empty, StringComparison.Ordinal) + "\n}\n";
+            await editor.ChangeAsync("main.agni", text, cancellationToken).ConfigureAwait(false);
+            JsonNode? found = await editor.RequestAsync("textDocument/completion", editor.At("main.agni", text, line), cancellationToken).ConfigureAwait(false);
+            Check.SameItems(expected, found!.AsArray().Select(static item => (string)item!["label"]!), line);
         }
 
         const string Read = "fn read(body: Text) -> Result<List<Int>, JsonError> {\n    return from_json(body)\n}\n\nfn told(error: JsonError) {\n    ";

@@ -14,7 +14,10 @@
           "include": "#comment"
         },
         {
-          "include": "#database"
+          "include": "#sql"
+        },
+        {
+          "include": "#checked-text"
         },
         {
           "include": "#text"
@@ -29,7 +32,7 @@
           "include": "#binding"
         },
         {
-          "include": "#transaction"
+          "include": "#library-block"
         },
         {
           "include": "#json"
@@ -89,7 +92,7 @@
         }
       ]
     },
-    "database": {
+    "sql": {
       "name": "meta.embedded.sql.agni",
       "begin": "\\b(sql)(\")",
       "end": "\"|(?=$)",
@@ -131,6 +134,35 @@
         {
           "name": "constant.numeric.sql.agni",
           "match": "\\b[0-9]+(?:\\.[0-9]+)?\\b"
+        }
+      ]
+    },
+    "checked-text": {
+      "name": "meta.checked-text.agni",
+      "begin": "\\b([a-z][a-z0-9_]*)(\")",
+      "end": "\"|(?=$)",
+      "beginCaptures": {
+        "1": {
+          "name": "storage.type.string.agni"
+        },
+        "2": {
+          "name": "string.quoted.double.agni punctuation.definition.string.begin.agni"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "string.quoted.double.agni punctuation.definition.string.end.agni"
+        }
+      },
+      "contentName": "string.quoted.double.agni",
+      "patterns": [
+        {
+          "name": "constant.character.escape.agni",
+          "match": "\\\\(?:[\"\\\\nt{}]|u\\{[0-9A-Fa-f]{1,6}\\})"
+        },
+        {
+          "name": "invalid.illegal.escape.agni",
+          "match": "\\\\."
         }
       ]
     },
@@ -249,9 +281,22 @@
         }
       }
     },
-    "transaction": {
-      "match": "\\b(transaction)(?=\\s+[A-Za-z_][A-Za-z0-9_]*\\s*\\{)",
-      "name": "keyword.control.agni"
+    "library-block": {
+      "match": "\\b(await)\\s+([a-z][a-z0-9_]*)(\\.)([a-z][a-z0-9_]*)(?=\\s+[a-z][a-z0-9_]*\\s*\\{)",
+      "captures": {
+        "1": {
+          "name": "keyword.control.agni"
+        },
+        "2": {
+          "name": "entity.name.namespace.agni"
+        },
+        "3": {
+          "name": "punctuation.accessor.agni"
+        },
+        "4": {
+          "name": "keyword.control.agni"
+        }
+      }
     },
     "json": {
       "match": "\\bjson(?=\\s+\")|\\bas\\s+text\\b",
@@ -301,7 +346,7 @@
       "patterns": [
         {
           "name": "support.type.agni",
-          "match": "\\b(?:Int|Float|Bool|Text|Byte|Nothing|List|Map|Set|Seq|Result|ForeignError|Database|DbError|JsonError|JsonProblem)\\b"
+          "match": "\\b(?:Int|Float|Bool|Text|Byte|Nothing|List|Map|Set|Seq|Result|ForeignError|JsonError|JsonProblem)\\b"
         },
         {
           "name": "entity.name.type.agni",

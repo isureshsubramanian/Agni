@@ -1,8 +1,9 @@
 using System.Data;
 using System.Data.Common;
 using System.Reflection;
+using Agni.Runtime;
 
-namespace Agni.Runtime;
+namespace Agni.Database;
 
 public sealed partial class AgniDatabase
 {

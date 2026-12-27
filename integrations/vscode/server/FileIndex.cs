@@ -10,10 +10,14 @@ internal sealed class FileIndex
 
     private readonly CheckedProgram _program;
 
+    private readonly HandleLibrary[] _handleLibraries;
+
     public FileIndex(CheckedProgram program, CheckedFile file)
     {
         _program = program;
         File = file;
+        _handleLibraries = [.. PackageUses.CollectWritten(file.Tree).Select(static use => use.Name).OfType<string>()
+            .Distinct(StringComparer.Ordinal).Select(HandleLibrary.Find).OfType<HandleLibrary>()];
         Nodes = [.. file.Tree.Root.DescendantNodesAndSelf()];
         foreach (SyntaxNode node in Nodes)
         {
@@ -92,7 +96,28 @@ internal sealed class FileIndex
             }
         }
 
-        return token.Kind == TokenKind.TypeName ? TypeNamed(File, name) : null;
+        return token.Kind == TokenKind.TypeName && HandleQualificationOf(token) is null ? TypeNamed(File, name) : null;
+    }
+
+    public IEnumerable<HandleLibrary> HandleLibraries => _handleLibraries;
+
+    public HandleLibrary? HandleModuleOf(SyntaxToken token) =>
+        token.Kind == TokenKind.Name && Resolve(token) is null
+            ? _handleLibraries.FirstOrDefault(library => library.Declaration.ModuleName == TextOf(token)) : null;
+
+    public (HandleLibrary Library, SyntaxToken Module)? HandleQualificationOf(SyntaxToken token)
+    {
+        SyntaxNode? parent = ParentOf(token);
+        SyntaxToken? module = parent?.Kind switch
+        {
+            SyntaxKind.TypeReference when parent.ChildToken(TokenKind.Dot) is not null => parent.FirstToken,
+            SyntaxKind.LibraryBlockExpression => new LibraryBlockSyntax(parent).Module,
+            SyntaxKind.FieldAccessExpression when parent.ChildNodes().FirstOrDefault() is { Kind: SyntaxKind.NameExpression } receiver => receiver.FirstToken,
+            SyntaxKind.NameExpression when ParentOf(parent) is { Kind: SyntaxKind.FieldAccessExpression } field
+                && ReferenceEquals(field.ChildNodes().FirstOrDefault(), parent) => token,
+            _ => null,
+        };
+        return module is not null && HandleModuleOf(module) is { } library ? (library, module) : null;
     }
 
     public CheckedFile? ModuleOf(SyntaxToken token)

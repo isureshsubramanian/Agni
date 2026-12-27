@@ -3,6 +3,7 @@ using System.Runtime.Loader;
 using Agni.Core;
 using Agni.Diagnostics;
 using Agni.Emit;
+using Agni.Database;
 using Agni.Runtime;
 using Agni.Semantics;
 using Agni.Syntax;
@@ -50,7 +51,12 @@ internal sealed class DatabaseCallKit : IDisposable
         ProgramPath = programPath;
         if (pretend is not null)
         {
-            Type driver = _context.LoadFromAssemblyPath(typeof(DatabaseDriver).Assembly.Location).GetType(typeof(DatabaseDriver).FullName!, throwOnError: true)!;
+            string runtime = Path.Combine(writer.Folder, "Agni.Runtime.dll");
+            string database = Path.Combine(writer.Folder, "Agni.Database.dll");
+            File.Copy(typeof(LibraryHandle).Assembly.Location, runtime);
+            File.Copy(typeof(DatabaseDriver).Assembly.Location, database);
+            _context.LoadFromAssemblyPath(runtime);
+            Type driver = _context.LoadFromAssemblyPath(database).GetType(typeof(DatabaseDriver).FullName!, throwOnError: true)!;
             driver.GetMethod(nameof(DatabaseDriver.Use))!.Invoke(null, ["postgresql", pretend]);
         }
 
@@ -64,7 +70,7 @@ internal sealed class DatabaseCallKit : IDisposable
 
     public static CoreProgram Lower(string source)
     {
-        CheckedFile file = Checker.Check(Parser.Parse(new SourceFile("shop.agni", Types + source)), null, Settings);
+        CheckedFile file = Checker.Check(Parser.Parse(new SourceFile("shop.agni", source.StartsWith("use package", StringComparison.Ordinal) ? source : Types + source)), null, Settings);
         Check.True(!file.HasErrors, "the program checks without errors:\n" + DiagnosticText.Format(file.AllDiagnostics));
         return CoreLowering.Lower(file);
     }

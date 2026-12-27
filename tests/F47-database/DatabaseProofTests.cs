@@ -123,7 +123,7 @@ internal static class DatabaseProofTests
                 ? await CoreInterpreter.RunMainAsync(program, output, null, cancellationToken).ConfigureAwait(false)
                 : await CoreInterpreter.RunTestAsync(program, test, output, null, cancellationToken).ConfigureAwait(false);
             Check.Equal(expected, output.Seen, "test database while running " + (test ?? "main"));
-            Check.True(!AgniDatabase.ForTests, "the test database is off after " + (test ?? "main"));
+            Check.True(!LibraryTests.IsActive, "the test database is off after " + (test ?? "main"));
         }
 
         using CodeGenKit kit = CodeGenKit.Open("database-tests");
@@ -132,8 +132,9 @@ internal static class DatabaseProofTests
             Source, "tested.agni", Path.Combine(kit.Folder, "tests"), TargetProfiles.Default, ProcessRun.DotnetRoot()!, WriterKit.RuntimeLibraryPath, cancellationToken).ConfigureAwait(false);
         foreach ((string path, bool expected) in new[] { (run.ProgramPath, false), (build.Files!.ProgramPath, true) })
         {
+            Check.True(!File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "Agni.Database.dll")), "programs without database calls do not ship the library");
             byte[] bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
-            Check.Equal(expected, bytes.AsSpan().IndexOf("DatabaseTests"u8) >= 0, "the test database in " + Path.GetFileName(path));
+            Check.Equal(expected, bytes.AsSpan().IndexOf("LibraryTests"u8) >= 0, "the test database in " + Path.GetFileName(path));
         }
 
         foreach ((string index, int code) in new[] { ("0", 0), ("1", 70) })
@@ -153,13 +154,13 @@ internal static class DatabaseProofTests
 
         public override void Write(string? value)
         {
-            Seen = AgniDatabase.ForTests;
+            Seen = LibraryTests.IsActive;
             base.Write(value);
         }
 
         public override void Write(char value)
         {
-            Seen = AgniDatabase.ForTests;
+            Seen = LibraryTests.IsActive;
             base.Write(value);
         }
     }

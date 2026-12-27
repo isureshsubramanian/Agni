@@ -5,6 +5,7 @@ using System.Reflection.PortableExecutable;
 using System.Runtime.CompilerServices;
 using Agni.Core;
 using Agni.Diagnostics;
+using Agni.Emit;
 using Agni.Runtime;
 using Agni.Semantics;
 using Agni.TestRunner;
@@ -208,20 +209,26 @@ internal static class DatabaseCallTests
             Check.Equal(step.Expected, (string?)await connected.CallAsync(step.Show, found).ConfigureAwait(false), "the result as text");
             Check.Equal(step.Events, string.Join(' ', pretend.Events), "what the database was asked to do");
         }))), cancellationToken).ConfigureAwait(false);
-        pretend.SaveError = null;
-        pretend.Events.Clear();
-        string stop = string.Empty;
-        try
+        string libraryForm = TransactionKit.LibraryForm(DatabaseCallKit.Types + Program + Checked)
+            .Replace("Result<Database,", "Result<database.Database,", StringComparison.Ordinal);
+        foreach (string source in new[] { Program + Checked, libraryForm })
         {
-            await connected.CallAsync("stop_in_block", 0L).ConfigureAwait(false);
-        }
-        catch (Exception caught) when (caught.GetType().Name == nameof(AgniStopException))
-        {
-            stop = caught.Message;
-        }
+            var provider = new PretendDatabase();
+            using DatabaseCallKit stopped = await DatabaseCallKit.ConnectAsync("f47stopped", DatabaseCallKit.Lower(source), provider, cancellationToken).ConfigureAwait(false);
+            provider.Events.Clear();
+            string stop = string.Empty;
+            try
+            {
+                await stopped.CallAsync("stop_in_block", 0L).ConfigureAwait(false);
+            }
+            catch (Exception caught) when (caught.GetType().Name == nameof(AgniStopException))
+            {
+                stop = caught.Message;
+            }
 
-        Check.Contains("Agni stopped this call: division by zero in 10 / 0", stop);
-        Check.Equal("open begin rollback close", string.Join(' ', pretend.Events), "the transaction is undone before the caller gets the error");
+            Check.Contains("Agni stopped this call: division by zero in 10 / 0", stop);
+            Check.Equal("open begin rollback close", string.Join(' ', provider.Events), "the transaction is undone before the caller gets the error");
+        }
     }
 
     [Test]
@@ -283,16 +290,16 @@ internal static class DatabaseCallTests
         using var pe = new PEReader(File.OpenRead(kit.ProgramPath));
         MetadataReader reader = pe.GetMetadataReader();
         string[] called = [.. reader.MemberReferences.Select(reader.GetMemberReference)
-            .Where(m => m.Parent.Kind == HandleKind.TypeReference && reader.GetString(reader.GetTypeReference((TypeReferenceHandle)m.Parent).Name) is nameof(AgniDatabase) or nameof(LibraryHandle))
+            .Where(m => m.Parent.Kind == HandleKind.TypeReference && reader.GetString(reader.GetTypeReference((TypeReferenceHandle)m.Parent).Name) == nameof(LibraryHandle))
             .Select(m => reader.GetString(m.Name)).Distinct().Order(StringComparer.Ordinal)];
-        Check.Equal("Begin Change ChangeMany ChangeRead Fail ForUser Open Read Save Undo WithLimit", string.Join(' ', called), "the runtime methods in use");
+        Check.Equal("Begin Change ChangeMany ChangeRead Fail ForUser OpenLibrary Read Save Undo WithLimit", string.Join(' ', called), "the runtime methods in use");
         var texts = new HashSet<string>(StringComparer.Ordinal);
         for (UserStringHandle handle = MetadataTokens.UserStringHandle(1); !handle.IsNil; handle = reader.GetNextHandle(handle))
         {
             texts.Add(reader.GetUserString(handle));
         }
 
-        foreach (string expected in new[] { "postgresql", "select id, name, price, weight, sold, \"limit\" from item where name = $1",
+        foreach (string expected in new[] { "Agni.Database", "postgresql", "select id, name, price, weight, sold, \"limit\" from item where name = $1",
             "select id , name , price , weight , sold , \"limit\" from item where name = $1", "insert into item ( name , price ) values ( $1 , $2 )",
             "update item set price = $1 , weight = $2 , sold = $3 , name = $4 , \"limit\" = $5 , note = $6 where id = any ( $7 ) and name = any ( $8 )", "insert", "item", "id:Int", "price:Int", "weight:Float?", "limit:Int?", "sold:Bool" })
         {
@@ -313,6 +320,10 @@ internal static class DatabaseCallTests
             Check.True(!modules.HasErrors, DiagnosticText.Format(modules.AllDiagnostics));
             CoreProgram program = CoreLowering.Lower(modules);
             Check.Equal(DatabaseEngine.Postgres, program.Database!.Engine, "the settings reach the program");
+            CompileResult build = await AgniCompiler.CompileAsync(modules, Path.Combine(folder, "out"), TargetProfiles.Default,
+                ProcessRun.DotnetRoot()!, allowLibrary: false, cancellationToken).ConfigureAwait(false);
+            Check.True(build.Succeeded, string.Join(" ", build.Problems));
+            Check.True(File.Exists(Path.Combine(Path.GetDirectoryName(build.Files!.ProgramPath)!, "Agni.Database.dll")), "a legacy database call ships the runtime library");
             using DatabaseCallKit kit = await DatabaseCallKit.CompileAsync("app", DatabaseCallKit.Answering(program), cancellationToken).ConfigureAwait(false);
             object? found = await kit.CallAsync("find", Rows([1L, "x", 101L, null, false, null]), "w").ConfigureAwait(false);
             Check.Equal("Err(row 1, column price: the value does not fit SalePrice where value <= 100)", (string?)await kit.CallAsync("show_items", found).ConfigureAwait(false), "a rule of another module");
