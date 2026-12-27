@@ -20,6 +20,15 @@ jobs:
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
           git -c http.extraheader="AUTHORIZATION: basic $auth" clone --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
 
+      - name: Stop unless every test passed on all three systems
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            echo "Start the release from a tag such as v1.0.0 (choose the tag under 'Use workflow from')."
+            exit 1
+          fi
+          bash eng/release-check.sh "$GITHUB_REF_NAME"
+
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json

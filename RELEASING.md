@@ -27,19 +27,26 @@ The version lives in one place, `Version` in `Directory.Build.props` (now `1.5.1
 
 ## Starting a release
 
-Either:
+First run every test on macOS, Linux and Windows, on exactly the commit to release. On a Mac, from a clean checkout, with the names of a Linux and a Windows machine you can reach over SSH:
 
-- push a tag: `git tag v1.5.1` then `git push origin v1.5.1`; or
+```
+eng/release-tests.sh <linux host> <windows host>
+```
+
+It copies the commit to each machine, builds it there and runs all tests. When every test passes on all three, it writes a record: one line per system with the counts and the commit. Then either:
+
+- push a tag that carries the record: `git tag -a v1.5.1 -F <record file>` then `git push origin v1.5.1`; or
 - start it by hand: on GitHub open **Actions → release → Run workflow** and pick the tag (for example `v1.5.1`) under "Use workflow from". Starting it from a branch stops with a message; a release always comes from a tag.
 
 The workflow then:
 
-1. checks out the tagged code and installs .NET 11 as `global.json` says;
-2. packs `Agni`, `Agni.Runtime` and `Agni.Sdk` in Release mode at the tag's version (the `.nupkg` packages and the `.snupkg` symbol packages);
-3. signs in to nuget.org through Trusted Publishing as `NUGET_USER`;
-4. pushes the packages and the symbol packages.
+1. checks out the tagged code, and stops before anything else unless the tag's record shows the same full run (at least 1,000 tests, none failed, cancelled or skipped) on all three systems for this commit (`eng/release-check.sh`);
+2. installs .NET 11 as `global.json` says;
+3. packs `Agni`, `Agni.Runtime` and `Agni.Sdk` in Release mode at the tag's version (the `.nupkg` packages and the `.snupkg` symbol packages);
+4. signs in to nuget.org through Trusted Publishing as `NUGET_USER`;
+5. pushes the packages and the symbol packages.
 
-It runs no tests. Run the release tests on your own machines before tagging.
+It runs no tests itself; it only reads the record. The record is plain text in the tag, so it guards against forgetting the full run, not against someone who writes a false one.
 
 A version can be published only once on nuget.org. If a release fails part-way, fix the cause and release under a new version (for example `v1.0.1`).
 
