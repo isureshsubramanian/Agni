@@ -28,6 +28,50 @@ internal static class SurvivingFunctionTests
                 ("fixed seed", Correct_functions_survive_with_a_fixed_seed),
                 ("repeatability", The_same_seed_gives_the_same_answer),
                 ("requires filter", Requires_lines_filter_the_inputs),
+                ("lookups with zero, one or two matches", static async token =>
+                {
+                    (string Type, string Declaration)[] types =
+                    [
+                        ("Int", ""),
+                        ("Text", ""),
+                        ("Bool", ""),
+                        ("Color", "choice Color { Red, Green, Blue }"),
+                        ("Label", "record Label { text: Text }"),
+                        ("Score", "type Score = Int where value >= -100 and value <= 100"),
+                    ];
+                    foreach ((string type, string declaration) in types)
+                    {
+                        string source = $$"""
+                            {{declaration}}
+                            fn count(items: List<{{type}}>, wanted: {{type}}) -> Int {
+                                var total = 0
+                                for item in items {
+                                    if item == wanted { total += 1 }
+                                }
+                                return total
+                            }
+
+                            fn valid(items: List<{{type}}>, wanted: {{type}}) -> Int
+                                requires items.length == 4
+                                ensures result >= 0 and result <= 4
+                            { return count(items, wanted) }
+                            """;
+                        GeneratedReport correct = await RunAsync(source, token).ConfigureAwait(false);
+                        Survives(correct, "valid");
+
+                        string probes = string.Join("\n\n", Enumerable.Range(0, 3).Select(matches => $$"""
+                            fn refuse_{{matches}}(items: List<{{type}}>, wanted: {{type}}) -> Int
+                                requires items.length == 4
+                                ensures result != {{matches}}
+                            { return count(items, wanted) }
+                            """));
+                        GeneratedReport observed = await RunAsync(source + "\n\n" + probes, token).ConfigureAwait(false);
+                        for (int matches = 0; matches < 3; matches++)
+                        {
+                            Caught(observed, "refuse_" + matches, "ensures result != " + matches);
+                        }
+                    }
+                }),
                 ("ordinary collection length cap", static async rowToken =>
                 {
                     const string source = "fn count(xs: List<Int>) -> Int\n    requires xs.length <= 10\n    ensures result != 9\n{\n    return xs.length\n}\n";

@@ -152,7 +152,7 @@ internal sealed partial class CoreMachine
     private static long HashParts(long start, IEnumerable<object?> parts) =>
         parts.Aggregate(start, static (hash, part) => ItemCounts.CombineItemHashes(hash, HashData(part)));
 
-    private bool EqualData(object left, object right) => (left, right) switch
+    private static bool EqualData(object left, object right) => (left, right) switch
     {
         (CoreDataValue a, CoreDataValue b) => a.Case == b.Case && a.Fields.Count == b.Fields.Count
             && a.Fields.Zip(b.Fields).All(pair => AgniOrder.Equal(pair.First, pair.Second, EqualData)),
