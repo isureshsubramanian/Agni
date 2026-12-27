@@ -4,7 +4,8 @@ namespace Agni.Semantics;
 
 internal static class ParallelInterfaces
 {
-    internal const string Advice = "Keep opaque .NET objects local to the task that uses them.";
+    internal const string Advice = "Keep opaque .NET objects local to the task that uses them, and collect a sequence with '.to_list()' first.";
+    internal const string InlineAdvice = "An inline function may later run in parallel work. Give the value to a named function instead.";
 
     internal static void Check(IReadOnlyCollection<CheckedFile> files, CancellationToken cancellationToken)
     {
@@ -13,7 +14,7 @@ internal static class ParallelInterfaces
         foreach ((InterfaceSymbol iface, AgniType type) in files.SelectMany(file => file.ParallelProviders))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (CollectionTypes.ContainsForeignObject(type))
+            if (CollectionTypes.CannotShareWithTasks(type))
             {
                 unsafeInterfaces.Add(iface);
             }
@@ -54,13 +55,15 @@ internal static class ParallelInterfaces
             var diagnostics = new List<Diagnostic>();
             var reported = new HashSet<TextSpan>(file.Diagnostics.Where(d => d.Code == DiagnosticCodes.ForeignObjectInParallel.Code)
                 .Select(d => d.Location.Span));
-            foreach ((TextSpan span, AgniType type) in file.ParallelInterfaceUses)
+            foreach ((TextSpan span, AgniType type, bool inline) in file.ParallelInterfaceUses)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (FindInterfaces(type, unsafeInterfaces.Contains) && reported.Add(span))
                 {
-                    diagnostics.Add(new Diagnostic(DiagnosticCodes.ForeignObjectInParallel.Code, Severity.Error,
-                        $"Parallel work cannot share '{type}' because an interface value can hold a record with an opaque .NET object. {Advice}",
+                    diagnostics.Add(new Diagnostic((inline ? DiagnosticCodes.ForeignObjectInClosure : DiagnosticCodes.ForeignObjectInParallel).Code, Severity.Error,
+                        inline
+                            ? $"An inline function cannot use '{type}' from outside it, because here that value can hold a record with a .NET object or a sequence. {InlineAdvice}"
+                            : $"Parallel work cannot share '{type}' because an interface value can hold a record with an opaque .NET object or a sequence. {Advice}",
                         new SourceLocation(file.Tree.File, span)));
                 }
             }

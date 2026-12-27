@@ -154,7 +154,7 @@ internal static class AgniCommandTests
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] rows =
         [
-            ("every unavailable command explains its status without a feature number", static async cancellationToken =>
+            ("every command without a file says that it needs one", static async cancellationToken =>
             {
                 var expected = new Dictionary<string, string>
                 {
@@ -166,9 +166,9 @@ internal static class AgniCommandTests
                 foreach ((string name, string feature) in expected)
                 {
                     (int code, string output, string error) = await RunAsync(cancellationToken, name).ConfigureAwait(false);
-                    Check.Equal(ExitCodes.NotBuiltYet, code, name + " exit code");
+                    Check.Equal(ExitCodes.Usage, code, name + " exit code");
                     Check.Equal(string.Empty, output, name + " standard output");
-                    Check.Contains($"'agni {name}' is not built yet.", error);
+                    Check.Contains($"'agni {name}' needs an .agni file, as in 'agni {name} hello.agni'.", error);
                     Check.True(!error.Contains(feature, StringComparison.Ordinal), name + " names no feature number");
                 }
 
@@ -177,7 +177,6 @@ internal static class AgniCommandTests
                     (int helpCode, string help, _) = await RunAsync(cancellationToken, built, "--help").ConfigureAwait(false);
                     Check.Equal(ExitCodes.Success, helpCode, built + " help exit code");
                     Check.Contains("Status: works on one .agni file", help);
-                    Check.Contains($"Today it works on one file, as in 'agni {built} hello.agni'.", (await RunAsync(cancellationToken, built).ConfigureAwait(false)).Err);
                 }
 
             }),
@@ -209,21 +208,21 @@ internal static class AgniCommandTests
                 Check.Equal(4, codes.Distinct().Count(), "distinct codes");
                 Check.Equal(3, ExitCodes.NotBuiltYet, "not built yet");
             }),
-            ("json answer for a command that is not built", static async cancellationToken =>
+            ("json answer for a command without a file", static async cancellationToken =>
             {
                 (int code, string output, string error) = await RunAsync(cancellationToken, "build", "--json").ConfigureAwait(false);
-                Check.Equal(ExitCodes.NotBuiltYet, code, "exit code");
+                Check.Equal(ExitCodes.Usage, code, "exit code");
                 Check.Equal(string.Empty, error, "standard error");
                 using JsonDocument doc = JsonDocument.Parse(output);
                 JsonElement root = doc.RootElement;
                 Check.Equal("build", root.GetProperty("command").GetString(), "command");
                 Check.True(!root.GetProperty("ok").GetBoolean(), "ok is false");
-                Check.Equal("not-available", root.GetProperty("status").GetString(), "status");
+                Check.Equal("usage-error", root.GetProperty("status").GetString(), "status");
                 Check.True(root.TryGetProperty("formatVersion", out JsonElement formatVersion) && formatVersion.GetInt32() > 0, "formatVersion present");
                 Check.True(root.TryGetProperty("diagnostics", out JsonElement diagnostics) && diagnostics.GetArrayLength() == 0, "diagnostics present and empty");
                 Check.True(!root.TryGetProperty("feature", out _), "feature omitted");
-                Check.Equal(3, root.GetProperty("exitCode").GetInt32(), "exitCode");
-                Check.Contains("not built yet", root.GetProperty("message").GetString()!);
+                Check.Equal(2, root.GetProperty("exitCode").GetInt32(), "exitCode");
+                Check.Contains("needs an .agni file", root.GetProperty("problems")[0].GetString()!);
             }),
             ("list bounds goals show the source expression", static async cancellationToken =>
             {
@@ -249,7 +248,7 @@ internal static class AgniCommandTests
                 using JsonDocument doc = JsonDocument.Parse(a);
                 Check.True(!doc.RootElement.TryGetProperty("feature", out _), "feature omitted");
             }),
-            ("documented options are accepted but still not built", static async cancellationToken =>
+            ("documented options are accepted but still need a file", static async cancellationToken =>
             {
                 string[][] lines =
                 [
@@ -264,7 +263,7 @@ internal static class AgniCommandTests
                 foreach (string[] line in lines)
                 {
                     (int code, _, _) = await RunAsync(cancellationToken, line).ConfigureAwait(false);
-                    Check.Equal(ExitCodes.NotBuiltYet, code, string.Join(' ', line));
+                    Check.Equal(ExitCodes.Usage, code, string.Join(' ', line));
                 }
 
                 (int specCode, _, string specError) = await RunAsync(cancellationToken, "spec", "missing.agni", "--second-opinion").ConfigureAwait(false);
@@ -451,6 +450,18 @@ internal static class AgniCommandTests
                 Check.Equal(string.Empty, output, "standard output");
                 Check.Contains("Cancelled.", error);
             }),
+            ("cancelled token gives one json answer", static async _ =>
+            {
+                using var cancelled = new CancellationTokenSource();
+                await cancelled.CancelAsync().ConfigureAwait(false);
+                (int code, string output, string error) = await RunAsync(cancelled.Token, "run", "--json").ConfigureAwait(false);
+                Check.Equal(ExitCodes.Cancelled, code, "exit code");
+                Check.Equal(string.Empty, error, "standard error");
+                using JsonDocument doc = JsonDocument.Parse(output);
+                Check.Equal("run", doc.RootElement.GetProperty("command").GetString(), "command");
+                Check.Equal("cancelled", doc.RootElement.GetProperty("status").GetString(), "status");
+                Check.Equal(ExitCodes.Cancelled, doc.RootElement.GetProperty("exitCode").GetInt32(), "exitCode");
+            }),
             ("cancelling while writing stops the command", static async _ =>
             {
                 using var cancelled = new CancellationTokenSource();
@@ -489,9 +500,9 @@ internal static class AgniCommandTests
             }),
             ("real program exit codes and json", static async cancellationToken =>
             {
-                ProcessResult notBuilt = await Agni.RunAsync(cancellationToken, "test", "--json").ConfigureAwait(false);
-                Check.Equal(3, notBuilt.ExitCode, "not built exit code");
-                using JsonDocument doc = JsonDocument.Parse(notBuilt.Output);
+                ProcessResult withoutFile = await Agni.RunAsync(cancellationToken, "test", "--json").ConfigureAwait(false);
+                Check.Equal(2, withoutFile.ExitCode, "exit code without a file");
+                using JsonDocument doc = JsonDocument.Parse(withoutFile.Output);
                 Check.True(!doc.RootElement.TryGetProperty("feature", out _), "feature omitted");
                 ProcessResult usage = await Agni.RunAsync(cancellationToken, "biuld").ConfigureAwait(false);
                 Check.Equal(2, usage.ExitCode, "usage exit code");

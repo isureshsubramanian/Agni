@@ -90,8 +90,10 @@ A `JsonError` has a `kind` and a list `problems`; each `JsonProblem` has a `plac
 A place looks like `lines[2].quantity` or `labels["gift"]`. A message never repeats the refused value,
 so it is safe to send back to the sender.
 
-Limits that cannot be changed: 32 levels, 200 fields in one object (199 in a case, where `kind` is one more). Comments, commas at the end,
-fields that are there twice, half characters and the characters reserved by Unicode are refused.
+Limits that cannot be changed: 32 levels, 200 fields in one object (199 in a case, where `kind` is one more). A `Map` is
+limited by `most:` instead, so it may have more than 200 entries. Comments, commas at the end, fields that are there twice,
+half characters and the characters reserved by Unicode are refused. All of this also holds inside a field that
+`ignore_unknown: true` skips, except the limit of 200 fields: what is skipped may have more.
 
 A record may have its own function called `to_json` or `from_json`. Inside that record the name then means
 the record's own function, so call the built-in one from a function outside the record.

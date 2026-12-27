@@ -60,6 +60,7 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
     `"command"` is `null` when the command is not known). Contracts treats `--examples` with
     `--answer`, and `--approve` with `--clear`, as usage errors.
   - a command that is not built yet: `not-available`
+  - any command stopped with Ctrl+C: `cancelled` (exit code `130`)
   - any command, when `agni` itself has a bug: `internal-error` (exit code `70`)
   - a command that could not write its output (a read-only folder, or a file another program is
     using): `not-written` with `"code": "AGNI3680"` (exit code `2`). This includes failures writing
@@ -67,7 +68,7 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
     reason. `doc` uses the same error code for file writes and writes its reference to standard
     output in JSON mode.
 
-The statuses `not-available`, `internal-error`, `not-written` and `not-created` include
+The statuses `not-available`, `cancelled`, `internal-error`, `not-written` and `not-created` include
 `"command"`, `"formatVersion"` and an empty `"diagnostics"` array. The command is `null`
 when it could not be identified.
 
@@ -368,12 +369,12 @@ problem: the code, then `agni.toml:line:column`, then the message.
 | `AGNI3610` | Compare a plain value obtained from a binding. This also applies to `same_items` on a list whose items contain opaque .NET objects. |
 | `AGNI3611` | Print a plain value obtained from a binding. |
 | `AGNI3612` | Keep opaque .NET objects out of promises. |
-| `AGNI3613` | Keep opaque .NET objects local to the task that uses them. |
+| `AGNI3613` | Keep opaque .NET objects local to the task that uses them. Collect a shared sequence with `.to_list()` before the parallel block. |
 | `AGNI3614` | Keep opaque .NET objects out of keeper rules. |
 | `AGNI3615` | Use the public instance accessor and its receiver and value parameters. |
 | `AGNI3616` | Keep opaque .NET objects out of type rules. |
 | `AGNI3617` | Declare one fresh name for a supported .NET class, interface, or non-generic boxable struct per foreign block. |
-| `AGNI3618` | Pass the object explicitly to a named function. |
+| `AGNI3618` | An inline function uses a .NET object or a sequence from outside it. Pass it explicitly to a named function; a sequence can also be collected with `.to_list()` first. |
 
 ## MSBuild
 
@@ -543,7 +544,7 @@ reports the codes of the first two tables. `AGNI3717` and `AGNI3718` are warning
 | `AGNI3711` | Run `agni database check <file>` after a command is new or changed. |
 | `AGNI3712` | Change the field or value type the message names, or convert the value in the command. |
 | `AGNI3713` | Run `agni database check <file>`; it shows the command that creates the table `agni_changes`. A person runs that command. |
-| `AGNI3714` | Pass the `Database` as a parameter. A function that opens it returns `Result<Database, DbError>`. |
+| `AGNI3714` | Pass the `Database` as a parameter, also instead of using it from outside an inline function. A function that opens it returns `Result<Database, DbError>`. |
 | `AGNI3715` | Get a `Database` from `open_database()`. Do not make, compare or print one, and do not make a `DbError`. |
 | `AGNI3716` | Give `with_limit` 1 to 3,600 seconds. |
 | `AGNI3717` | Read all the rows with one command before the loop, for example with `in ($1)` and a list. |

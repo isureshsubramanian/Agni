@@ -195,6 +195,21 @@ public static class CollectionTypes
     internal static bool ContainsInterface(AgniType type) =>
         Find(type, static t => t.Kind == TypeKind.Interface, new HashSet<AgniType>(ReferenceEqualityComparer.Instance)) is not null;
 
+    internal static IReadOnlyList<InterfaceSymbol> InterfacesIn(AgniType type)
+    {
+        var found = new List<InterfaceSymbol>();
+        _ = Find(type, t =>
+        {
+            if (t.Interface is { } declared)
+            {
+                found.Add(declared);
+            }
+
+            return false;
+        }, new HashSet<AgniType>(ReferenceEqualityComparer.Instance));
+        return found;
+    }
+
     public static bool MayPrintInterface(AgniType type)
     {
         ArgumentNullException.ThrowIfNull(type);
@@ -204,6 +219,8 @@ public static class CollectionTypes
 
     internal static bool ContainsForeignObject(AgniType type) =>
         Find(type, static t => t.Kind == TypeKind.ForeignObject, new HashSet<AgniType>(ReferenceEqualityComparer.Instance), includeSequenceItems: true) is not null;
+
+    internal static bool CannotShareWithTasks(AgniType type) => ContainsForeignObject(type) || ContainsSequence(type);
 
     internal static bool ContainsForeignStruct(AgniType type) =>
         Find(type, static t => t.ForeignClrValueType is not null, new HashSet<AgniType>(ReferenceEqualityComparer.Instance), includeSequenceItems: true) is not null;

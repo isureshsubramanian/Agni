@@ -95,10 +95,11 @@ internal static class EditCommand
         }
 
         var report = new Report(input.Json, output, error, path, EditInstruction.NameOf(instruction.Kind));
-        SyntaxTree tree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(path, source.Text)), cancellationToken).ConfigureAwait(false);
         CheckedFile? original = instruction.Kind == EditKind.RenameLocal
-            ? await ForeignCheck.CheckAsync(tree, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken, ProjectTarget.DatabaseSettings).ConfigureAwait(false)
+            ? (await ProgramCommands.LoadAsync(path, source.Text, cancellationToken).ConfigureAwait(false)).EntryFile
             : null;
+        SyntaxTree tree = original?.Tree
+            ?? await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(path, source.Text)), cancellationToken).ConfigureAwait(false);
         EditResult result = await DeepWork.RunAsync(
             () => StructuredEdit.Apply(tree, instruction, node => original?.SymbolOf(node)?.NameSpan), cancellationToken).ConfigureAwait(false);
         if (result.Problem is { } problem)
@@ -111,13 +112,12 @@ internal static class EditCommand
 
         string edited = result.Text!;
         var target = new SourceLocation(tree.File, result.Target);
-        SyntaxTree newTree = await DeepWork.RunAsync(() => Parser.Parse(new SourceFile(path, edited)), cancellationToken).ConfigureAwait(false);
-        (List<Diagnostic> newErrors, int newProblems) = await ErrorsAsync(newTree, cancellationToken).ConfigureAwait(false);
+        (List<Diagnostic> newErrors, int newProblems) = await ErrorsAsync(path, edited, cancellationToken).ConfigureAwait(false);
         string baseline = Baseline.PathFor(path);
         string shownBaseline = Path.GetFileName(baseline);
         if (newErrors.Count > 0 || newProblems > 0)
         {
-            (List<Diagnostic> oldErrors, int oldProblems) = await ErrorsAsync(tree, cancellationToken).ConfigureAwait(false);
+            (List<Diagnostic> oldErrors, int oldProblems) = await ErrorsAsync(path, source.Text, cancellationToken).ConfigureAwait(false);
             bool added = newProblems > oldProblems || AddedErrors(oldErrors, newErrors);
             if (!added && result.TouchesPromise && newErrors.Count > 0 && ApprovalLock.BaselineMayExist(baseline))
             {
@@ -128,7 +128,7 @@ internal static class EditCommand
             }
 
             string list = newErrors.Count == 0 ? "the edited program could not be compiled" : string.Join("; ", newErrors.Select(d =>
-                $"{d.Code} at line {d.Location.Start.Line.ToString(CultureInfo.InvariantCulture)} of the edited file: {d.Message}"));
+                $"{d.Code} at {Place(d, path)}: {d.Message}"));
             string effect = added ? "add" : "leave";
             string message = $"The edit ({result.Summary}) would {effect} errors that agni check would report, so it was not made: {list}";
             return await report.RefusedAsync([new Diagnostic(StructuredEdit.WouldAddErrorsCode, Severity.Error, message, target)], message, cancellationToken)
@@ -348,17 +348,26 @@ internal static class EditCommand
         return name;
     }
 
-    private static async Task<(List<Diagnostic> Errors, int Problems)> ErrorsAsync(SyntaxTree tree, CancellationToken cancellationToken)
+    private static async Task<(List<Diagnostic> Errors, int Problems)> ErrorsAsync(string path, string text, CancellationToken cancellationToken)
     {
-        CheckedFile checkedFile = await ForeignCheck.CheckAsync(tree, ProjectTarget.Current, SingleFileCommands.CompileRoot(), cancellationToken, ProjectTarget.DatabaseSettings).ConfigureAwait(false);
-        List<Diagnostic> errors = [.. checkedFile.AllDiagnostics.Where(d => d.Severity == Severity.Error)];
-        if (checkedFile.HasErrors || checkedFile.Main is null)
+        CheckedProgram program = await ProgramCommands.LoadAsync(path, text, cancellationToken).ConfigureAwait(false);
+        List<Diagnostic> errors = [.. program.AllDiagnostics.Where(d => d.Severity == Severity.Error)];
+        if (program.HasErrors || program.EntryFile.Main is null)
         {
             return (errors, 0);
         }
 
-        IReadOnlyList<string> problems = await DeepWork.RunAsync(() => CodeGenerator.CheckProgram(CoreLowering.Lower(checkedFile)), cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<string> problems = await DeepWork.RunAsync(
+            () => CodeGenerator.CheckProgram(CoreLowering.LowerProgram(program, cancellationToken)), cancellationToken).ConfigureAwait(false);
         return (errors, problems.Count);
+    }
+
+    private static string Place(Diagnostic diagnostic, string path)
+    {
+        string line = diagnostic.Location.Start.Line.ToString(CultureInfo.InvariantCulture);
+        return string.Equals(diagnostic.Location.File.Path, path, StringComparison.Ordinal)
+            ? $"line {line} of the edited file"
+            : $"line {line} of {ShownPaths.Diagnostic(diagnostic.Location.File.Path)}";
     }
 
     private static bool AddedErrors(IReadOnlyList<Diagnostic> before, IReadOnlyList<Diagnostic> after)

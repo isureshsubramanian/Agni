@@ -14,6 +14,7 @@ public sealed class JsonFields
 
     private readonly byte[][] _written;
     private readonly bool[] _optional;
+    private string? _oneOf;
 
     internal JsonFields(string described)
     {
@@ -28,6 +29,8 @@ public sealed class JsonFields
     public IReadOnlyList<string> Names { get; }
 
     internal bool HasKind { get; }
+
+    internal string OneOf => _oneOf ??= JsonMessages.OneOf(Names);
 
     internal bool IsOptional(int field) => _optional[field];
 

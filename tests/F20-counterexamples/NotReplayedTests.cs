@@ -30,6 +30,20 @@ internal static class NotReplayedTests
                     NotSure(report, "use_bump", "ensures result > n",
                         "a search also ran use_bump with (n = 0), (n = 1), (n = 2) and did not confirm a break");
                 }),
+                ("a Result without a value in Ok", static async token =>
+                {
+                    VerificationReport report = await VerifyAsync("""
+                        type Code = Int where value >= 1 and value <= 10
+                        fn inspect(r: Result<Nothing, List<Code>>) -> Int
+                            requires match r {
+                                Ok() => false
+                                Err(xs) => xs.length == 2000
+                            }
+                            ensures result == 1
+                        { return 0 }
+                        """, token).ConfigureAwait(false);
+                    NotSure(report, "inspect", "ensures result == 1", "Agni builds at most 1,000 items for a case");
+                }),
                 ("number next to a literal in a call argument", static async token =>
                 {
                     VerificationReport report = await VerifyAsync("""

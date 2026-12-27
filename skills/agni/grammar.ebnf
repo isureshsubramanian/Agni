@@ -311,8 +311,8 @@ mut_call      = "mut" postfix ;
 
 (* calc { a == b <= c } proves each step (a == b, then b <= c) on its own, then gives the fact from
    the first to the last term (a <= c). The steps all use == and either < and <= or > and >=;
-   a term may start a new line. Whole-number terms use exact integer arithmetic; Float terms use
-   binary64 with rounding at each operation. It never runs. *)
+   a term may start a new line. The terms are whole numbers, in exact integer arithmetic. It never
+   runs. *)
 calc          = "calc" "{" [ NL ] bit_or { [ NL ] ( "==" | "<" | "<=" | ">" | ">=" ) bit_or } [ NL ] "}" ;
 
 (* ?? is a proof hole: agni check and agni verify print what is still to prove there and what is

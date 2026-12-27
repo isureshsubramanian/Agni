@@ -54,6 +54,7 @@ internal static class ModuleCommandTests
                 ("list only the entry sheet", ContractSheetAsync),
                 ("lock separate baselines", BaselinesAsync),
                 ("format only the entry", FormatAsync),
+                ("edit the entry", EditAsync),
                 ("run the entry tests and the used files' tests", TestAsync),
                 ("build and run agree with the interpreter", RunAsync),
                 ("explain a line in the imported module within the whole program", ExplainModuleLineAsync),
@@ -106,7 +107,7 @@ internal static class ModuleCommandTests
     {
         using CliKit kit = await OpenAsync(cancellationToken).ConfigureAwait(false);
         await kit.WriteAsync("values.agni", Intent + "pub fn get_value(n: Int) -> Int {\n    return \"wrong\"\n}\n", cancellationToken).ConfigureAwait(false);
-        foreach (string command in (string[])["check", "build", "run", "test", "verify", "contracts", "fmt"])
+        foreach (string command in (string[])["check", "build", "run", "test", "verify", "contracts"])
         {
             ProcessResult result = await kit.AgniAsync(cancellationToken, command, "app.agni", "--json").ConfigureAwait(false);
             Check.Equal(1, result.ExitCode, command + " " + result.Error);
@@ -211,6 +212,20 @@ internal static class ModuleCommandTests
         Check.Equal(0, result.ExitCode, result.Error);
         Check.Contains("fn main()", await File.ReadAllTextAsync(Path.Combine(kit.Folder, "app.agni"), cancellationToken).ConfigureAwait(false));
         Check.Equal(Dependency, await File.ReadAllTextAsync(Path.Combine(kit.Folder, "values.agni"), cancellationToken).ConfigureAwait(false));
+        await kit.WriteAsync("values.agni", Intent + "pub fn get_value(n: Int) -> Int {\n    return \"wrong\"\n}\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult again = await kit.AgniAsync(cancellationToken, "fmt", "app.agni").ConfigureAwait(false);
+        Check.Equal(0, again.ExitCode, again.Error);
+        Check.Equal(string.Empty, again.Error);
+    }
+
+    private static async Task EditAsync(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        ProcessResult added = await kit.AgniAsync(cancellationToken, "edit", "app.agni", "add-line", "--fn", "from_module", "--text", "ensures result == result").ConfigureAwait(false);
+        Check.Equal(0, added.ExitCode, added.Error);
+        ProcessResult refused = await kit.AgniAsync(cancellationToken, "edit", "app.agni", "replace-body", "--fn", "from_module", "--text", "{ return values.missing(7) }").ConfigureAwait(false);
+        Check.Equal(1, refused.ExitCode, refused.Output);
+        Check.Contains("AGNI3383", refused.Error);
     }
 
     private static async Task TestAsync(CancellationToken cancellationToken)

@@ -41,6 +41,15 @@ internal static class OwnershipRunTests
              "fn inner(mut n: Int) {\n    n += 1\n}\n\nfn outer(mut n: Int) {\n    inner(mut n)\n    inner(mut n)\n    n *= 10\n}\n\n"
              + "fn main() {\n    var n = 1\n    outer(mut n)\n    print(\"{n}\")\n}\n",
              "30\n"),
+            ("a borrowed list or map handed on with owned",
+             "fn grow(owned xs: List<Int>) -> Int {\n    mut xs.push(9)\n    return xs.length\n}\n\nfn pass_on(xs: List<Int>) -> Int {\n    return grow(owned xs)\n}\n\nfn add(owned m: Map<Text, Int>) -> Int {\n    mut m.set(\"x\", 9)\n    return m.length\n}\n\nfn pass_map(m: Map<Text, Int>) -> Int {\n    return add(owned m)\n}\n\nfn main() {\n    let a = [1, 2]\n    let m = [\"y\": 1]\n    print(\"{pass_on(a)} {a} {pass_map(m)} {m.length}\")\n}\n",
+             "3 [1, 2] 2 1\n"),
+            ("two lists changed inside assert",
+             "fn put(mut xs: List<Int>, n: Int) -> Int {\n    mut xs.push(n)\n    return xs.length\n}\n\nfn main() {\n    var a = [1]\n    let before = a\n    var b = [2]\n    assert put(mut a, 7) == 2\n    assert put(mut b, 7) == 2\n    print(\"{before} {a} {b}\")\n}\n",
+             "[1] [1, 7] [2, 7]\n"),
+            ("one list given plain and owned in one call",
+             "fn both(a: List<Int>, owned b: List<Int>) -> Int {\n    mut b.push(9)\n    return a.length\n}\n\nfn main() {\n    let a = [1, 2]\n    print(\"{both(a, owned a)}\")\n}\n",
+             "2\n"),
             ("passon",
              Order + "fn add_line(mut order: Order, cents: Int) {\n    order.total += cents\n}\n\n"
              + "fn twice(mut order: Order) {\n    mut order.add(1)\n    add_line(mut order, 10)\n}\n\n"

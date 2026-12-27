@@ -32,6 +32,11 @@ internal sealed partial class FileChecker
 
             var a = RuleBounds(binary.Left, guards);
             var b = RuleBounds(binary.Right, guards);
+            if (a.Low > a.High || b.Low > b.High)
+            {
+                return;
+            }
+
             BigInteger min = type == AgniType.Byte ? 0 : long.MinValue;
             BigInteger max = type == AgniType.Byte ? 255 : long.MaxValue;
             bool safe = binary.Operator.Kind switch

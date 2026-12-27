@@ -113,7 +113,6 @@ internal sealed partial class FunctionLowerer
             RangeType = Names.Range(symbol.Type),
             RangeShape = Names.RangeShapeOf(symbol.Type),
             WrittenType = kind is CoreLocalKind.MutParameter or CoreLocalKind.OwnedParameter
-                && symbol.Type.Kind is TypeKind.Map or TypeKind.Set
                 && symbol.Declaration is { Kind: SyntaxKind.Parameter } parameter
                     ? Formatter.OneLine(_file.Tree, new ParameterSyntax(parameter).Type)
                     : null,

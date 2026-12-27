@@ -40,11 +40,16 @@ public sealed class CheckedFile
 
     internal IReadOnlyCollection<(InterfaceSymbol Interface, AgniType Type)> ParallelProviders { get; init; } = [];
 
-    internal IReadOnlyCollection<(TextSpan Span, AgniType Type)> ParallelInterfaceUses { get; init; } = [];
+    internal IReadOnlyCollection<(TextSpan Span, AgniType Type, bool Inline)> ParallelInterfaceUses { get; init; } = [];
+
 
     internal IReadOnlyDictionary<FunctionSymbol, string> Effects { get; init; } = new Dictionary<FunctionSymbol, string>();
 
     internal IReadOnlyDictionary<FunctionSymbol, string> Visits { get; init; } = new Dictionary<FunctionSymbol, string>();
+
+    internal IReadOnlyDictionary<FunctionSymbol, IReadOnlyList<FunctionSymbol>> VisitCalls { get; init; } = new Dictionary<FunctionSymbol, IReadOnlyList<FunctionSymbol>>();
+
+    internal IReadOnlyList<VisitUse> VisitUses { get; init; } = [];
 
     internal bool? EvaluateRule(RangeTypeSymbol range, object value) =>
         new RuleEvaluator(_symbols, _types).Holds(range.Rule, range.Value, value);

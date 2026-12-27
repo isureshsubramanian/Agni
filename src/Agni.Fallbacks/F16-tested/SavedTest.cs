@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using Agni.Core;
+using Agni.Obligations;
 
 namespace Agni.Fallbacks;
 
@@ -35,6 +37,7 @@ public static class SavedTest
 
     internal static (IReadOnlyList<string> Setup, string Call) CallOf(CoreFunction function, Generated[] inputs, CoreProgram? program)
     {
+        inputs = program is null ? inputs : Written(program, function, inputs);
         var setup = new List<string>();
         var arguments = new List<string>();
         string? receiver = null;
@@ -42,7 +45,7 @@ public static class SavedTest
         for (int i = 0; i < function.Parameters.Count; i++)
         {
             CoreLocal parameter = function.Parameters[i];
-            string text = program is null ? inputs[i].Source : Source(program, function, inputs[i]);
+            string text = inputs[i].Source;
             if (string.Equals(parameter.Name, SelfName, StringComparison.Ordinal))
             {
                 if (program is not null && KeeperInputs.IsKeeperFunction(program, function))
@@ -65,9 +68,7 @@ public static class SavedTest
                 continue;
             }
 
-            string binding = parameter.Type.Kind is CoreTypeKind.Map or CoreTypeKind.Set && !parameter.Type.HoldsTypeParameter
-                ? parameter.Name + ": " + (parameter.WrittenType ?? CollectionTypeSource(parameter.Type, parameter.RangeShape))
-                : parameter.Name;
+            string binding = (inputs[i].Binding ?? BindingType(parameter, null, [])) is { Length: > 0 } type ? parameter.Name + ": " + type : parameter.Name;
             switch (parameter.Kind)
             {
                 case CoreLocalKind.MutParameter:
@@ -91,15 +92,123 @@ public static class SavedTest
         return (setup, visited is null ? awaited : "with " + visited + " { " + awaited + " }");
     }
 
-    internal static string Source(CoreProgram program, CoreFunction function, Generated value) =>
-        program.Modules is null ? value.Source : SourceIn(program, program.ModuleAt(function.Span)?.Name, value);
-
-    private static string SourceIn(CoreProgram program, string? module, Generated value)
+    internal static Generated[] Written(CoreProgram program, CoreFunction function, IReadOnlyList<Generated> inputs)
     {
-        string[] parts = [.. value.Parts.Select(part => SourceIn(program, module, part))];
+        string? module = program.Modules is null ? null : program.ModuleAt(function.Span)?.Name;
+        Dictionary<string, string> standIns = StandIns(program, function, inputs, module);
+        return [.. inputs.Select((input, i) => input with
+        {
+            Source = program.Modules is null && !NeedsTypes(input) ? input.Source : SourceIn(program, module, input, standIns),
+            Binding = BindingType(function.Parameters[i], module, standIns) ?? string.Empty,
+        })];
+    }
+
+    private static Dictionary<string, string> StandIns(CoreProgram program, CoreFunction function, IReadOnlyList<Generated> inputs, string? module)
+    {
+        var chosen = new Dictionary<CoreType, CoreType>();
+        for (int i = 0; i < function.Parameters.Count; i++)
+        {
+            Find(function.Parameters[i].Type, inputs[i]);
+        }
+
+        foreach (CoreType open in function.TypeParameters.Concat(function.Parameters.SelectMany(static p => TypeParameters(p.Type))))
+        {
+            if (!chosen.ContainsKey(open) && InputShapes.ConcreteTypes(open, program).FirstOrDefault() is { } first)
+            {
+                chosen.Add(open, first);
+            }
+        }
+
+        return chosen.ToDictionary(static pair => KeyOf(pair.Key), pair => TypeSource(pair.Value, module), StringComparer.Ordinal);
+
+        void Find(CoreType type, Generated input)
+        {
+            if (type.Kind == CoreTypeKind.TypeParameter)
+            {
+                if (input.Type is { } actual)
+                {
+                    chosen.TryAdd(type, actual);
+                }
+
+                return;
+            }
+
+            for (int i = 0; i < input.Parts.Count; i++)
+            {
+                if (type.IsComposite)
+                {
+                    Find(type.Arguments[i % type.Arguments.Count], input.Parts[i]);
+                }
+                else if (input.Case is { } made)
+                {
+                    Find(made.Fields[i].Type, input.Parts[i]);
+                }
+            }
+        }
+    }
+
+    private static string KeyOf(CoreType parameter) => "$" + parameter.Position.ToString(CultureInfo.InvariantCulture) + parameter.Name;
+
+    private static string TypeSource(CoreType type, string? module) =>
+        type.IsData && !CoreBuiltInData.IsOption(type) && !CoreBuiltInData.IsResult(type)
+            ? Owner(type.Name, module) + type.Name.Split('<', 2)[0].Split('.')[^1] + ArgumentSource(type.Name, module, [])
+            : CollectionTypeSource(type, null);
+
+    private static string ArgumentSource(string type, string? module, Dictionary<string, string> standIns)
+    {
+        int start = type.IndexOf('<', StringComparison.Ordinal);
+        return start < 0 ? string.Empty : Regex.Replace(type[start..], @"[^<>,?()\s]+", part =>
+            part.Value[0] == '$' && !part.Value.StartsWith(Agni.Semantics.PackageContractModule.ModuleMark, StringComparison.Ordinal) ? standIns.GetValueOrDefault(part.Value, CoreType.IntType.Name)
+            : part.Value.Contains('.', StringComparison.Ordinal) ? Owner(part.Value, module) + part.Value.Split('.')[^1]
+            : part.Value);
+    }
+
+    private static bool NeedsTypes(Generated value) =>
+        MustNameTypes(value) || value.Parts.Any(NeedsTypes);
+
+    private static bool MustNameTypes(Generated value) =>
+        value.Data is { Origin: CoreDataOrigin.Declared, TypeArguments.Count: > 0 } data
+            && (value.Parts.Any(HoldsEmpty) || !Regex.IsMatch(data.Name[data.Name.IndexOf('<', StringComparison.Ordinal)..], @"^([<>,\s]|\b(Int|Text|Bool|Float|List|Map|Set)\b)*$"));
+
+    private static bool HoldsEmpty(Generated value) =>
+        value.Parts.Count == 0
+            ? value.Type is { Kind: CoreTypeKind.List or CoreTypeKind.Map or CoreTypeKind.Set } || value.Data is { TypeArguments.Count: > 0 }
+            : value.Parts.Any(HoldsEmpty);
+
+    private static string? BindingType(CoreLocal parameter, string? module, Dictionary<string, string> standIns)
+    {
+        if (parameter.RangeType is null && parameter.Type.Arguments.Count == 0
+            && parameter.Type.Kind is CoreTypeKind.IntType or CoreTypeKind.FloatType or CoreTypeKind.Bool or CoreTypeKind.Text or CoreTypeKind.Record or CoreTypeKind.Choice)
+        {
+            return null;
+        }
+
+        if (!parameter.Type.HoldsTypeParameter)
+        {
+            return parameter.WrittenType
+                ?? (parameter.Type.Kind is CoreTypeKind.Map or CoreTypeKind.Set ? CollectionTypeSource(parameter.Type, parameter.RangeShape) : null);
+        }
+
+        CoreType[] open = [.. TypeParameters(parameter.Type).Distinct()];
+        return parameter.WrittenType is { } written && open.All(type => standIns.ContainsKey(KeyOf(type)))
+            ? open.Aggregate(written, (text, type) => Regex.Replace(text, @"(?<![\w.])" + Regex.Escape(type.Name) + @"\b", _ => standIns[KeyOf(type)]))
+            : null;
+    }
+
+    private static IEnumerable<CoreType> TypeParameters(CoreType type) =>
+        type.Kind == CoreTypeKind.TypeParameter ? [type] : type.Arguments.SelectMany(TypeParameters);
+
+    internal static string PartSource(CoreProgram program, CoreFunction function, Generated part) =>
+        program.Modules is null ? part.Source : SourceIn(program, program.ModuleAt(function.Span)?.Name, part, []);
+
+    private static string SourceIn(CoreProgram program, string? module, Generated value, Dictionary<string, string> standIns)
+    {
+        string[] parts = [.. value.Parts.Select(part => SourceIn(program, module, part, standIns))];
         if (value is { Data: { } data, Case: { } made })
         {
-            return ValueMaker.DataSource(data, made with { Name = CaseName(data, made, module) }, parts);
+            string types = MustNameTypes(value)
+                ? ArgumentSource(data.Name, module, standIns) : string.Empty;
+            return ValueMaker.DataSource(data, made with { Name = CaseName(data, made, module) + types }, parts);
         }
 
         if (value is { Value: CoreKeeperValue keeper } && program.FindDataType(keeper.Type) is { Cases: [CoreCase fields, ..] })
@@ -145,11 +254,11 @@ public static class SavedTest
         };
     }
 
-    public static string Body(CoreFunction function, IReadOnlyList<string> inputs)
+    public static string Body(CoreFunction function, IReadOnlyList<CounterexampleInput> inputs)
     {
         ArgumentNullException.ThrowIfNull(function);
         ArgumentNullException.ThrowIfNull(inputs);
-        (IReadOnlyList<string> setup, string call) = CallOf(function, [.. inputs.Select(static text => new Generated(null, text))]);
+        (IReadOnlyList<string> setup, string call) = CallOf(function, [.. inputs.Select(static input => new Generated(null, input.Source) { Binding = input.Binding })]);
         string run = function.IsSequence ? "for _ in " + call + " {}"
             : function.ReturnType != CoreType.Nothing ? "let _ = " + call : call;
         return string.Concat(setup.Select(static line => "    " + line + "\n")) + "    " + run + "\n";
@@ -195,7 +304,7 @@ public static class SavedTest
             Parameters = [.. function.Parameters.Select((p, i) => p with { Name = Local(prefix + p.Name), WrittenType = fast.Parameters[i].WrittenType })],
         };
 
-        inputs = [.. inputs.Select(input => input with { Source = Source(program, fast, input) })];
+        inputs = Written(program, fast, inputs);
 
         CoreFunction fastCall = LocalsFor(fast, "fast_input_");
         CoreFunction simpleCall = LocalsFor(simple, "simple_input_");
@@ -237,7 +346,7 @@ public static class SavedTest
     }
 
     private static string TwinAssert(CoreProgram program, CoreType type, string fast, string simple) =>
-        Obligations.TwinPromises.MayHoldDecimals(program, type)
+        TwinPromises.MayHoldDecimals(program, type)
             ? "assert \"{" + fast + "}\" == \"{" + simple + "}\""
             : "assert " + fast + " == " + simple;
 

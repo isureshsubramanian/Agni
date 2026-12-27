@@ -190,12 +190,12 @@ internal sealed partial class FormatPlanner
                 break;
             case SyntaxKind.ArgumentList:
             case SyntaxKind.ParameterList:
-            case SyntaxKind.LetNameList:
             case SyntaxKind.LetPattern:
             case SyntaxKind.ListExpression:
             case SyntaxKind.MapExpression:
                 AnnotateGroup(node);
                 break;
+            case SyntaxKind.LetNameList:
             case SyntaxKind.ParenthesizedExpression:
                 AnnotateBrackets(node, TokenKind.OpenParen, TokenKind.CloseParen, ItemFlags.None);
                 break;

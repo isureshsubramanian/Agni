@@ -53,6 +53,47 @@ internal static class InterfaceRunTests
                 print("{worked(save(true))} {worked(save(false))}")
             }
             """, "true false\n", token)),
+        ("a pub interface call as the argument of another", token => AgreesAsync("""
+            pub interface Priced {
+                INTENT Returns the price for n units.
+                fn price(n: Int) -> Int
+            }
+            record Custom: Priced {
+                rule: fn(Int) -> Int
+                fn price(n: Int) -> Int { return rule(n) }
+            }
+            fn both<T: Priced>(x: T, y: T, n: Int) -> Int { return x.price(y.price(n)) }
+            fn main() {
+                let a: Priced = Custom(rule: fn(x: Int) -> Int { x * 2 })
+                let b: Priced = Custom(rule: fn(x: Int) -> Int { x + 1 })
+                print("{a.price(b.price(a.price(3)))}")
+                print("{both(Custom(rule: fn(x: Int) -> Int { x * 2 }), Custom(rule: fn(x: Int) -> Int { x + 1 }), 3)}")
+            }
+            """.Replace("INTENT", new string('/', 2), StringComparison.Ordinal), "14\n8\n", token)),
+        ("a promise with match when T is Nothing", token => AgreesAsync("""
+            fn handle<T>(r: Result<T, Text>, x: Int) -> Int
+                requires match r {
+                    Ok(_) => x >= 0
+                    Err(_) => false
+                }
+                ensures result == x
+            {
+                return x
+            }
+            fn main() {
+                let saved: Result<Nothing, Text> = Ok()
+                print("{handle(saved, 10)}")
+            }
+            """, "10\n", token)),
+        ("same items of lists, maps and sets in a generic function", token => AgreesAsync("""
+            fn same<T: Equal>(x: T, y: T) -> Bool {
+                return same_items([x], [y])
+            }
+            fn main() {
+                print("{same([1, 2], [1, 2])} {same([1, 2], [2, 1])}")
+                print("{same(["a": 1, "b": 2], ["b": 2, "a": 1])} {same(Set([1, 2]), Set([2, 1]))}")
+            }
+            """, "true false\ntrue true\n", token)),
         ("generic callback that gives nothing", token => AgreesAsync("""
             fn call<T>(f: fn() -> T) -> T { return f() }
             fn note() { print("called") }

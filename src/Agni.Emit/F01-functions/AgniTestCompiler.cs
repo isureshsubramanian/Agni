@@ -91,12 +91,14 @@ public static class AgniTestCompiler
         }
 
         using ReferenceCatalog references = catalog.Value;
-        if (CodeGenerator.LibraryNameClash(CodeGenerator.ProgramNameFor(fileName), references) is { } clash)
+        string fileProgram = CodeGenerator.ProgramNameFor(fileName);
+        string programName = CodeGenerator.FileNameProblem(fileProgram) is null ? fileProgram : CodeGenerator.ProgramNameFor(string.Empty);
+        if (CodeGenerator.LibraryNameClash(programName, references) is { } clash)
         {
             return Refuse(diagnostics, [clash]);
         }
 
-        Outcome<ProgramWriter> writer = await DeepWork.RunAsync(() => CodeGenTests.Generate(program, references, profile, CodeGenerator.ProgramNameFor(fileName)), cancellationToken).ConfigureAwait(false);
+        Outcome<ProgramWriter> writer = await DeepWork.RunAsync(() => CodeGenTests.Generate(program, references, profile, programName), cancellationToken).ConfigureAwait(false);
         if (!writer.Succeeded)
         {
             return Refuse(diagnostics, writer.Problems);

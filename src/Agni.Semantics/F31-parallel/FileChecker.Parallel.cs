@@ -208,6 +208,10 @@ internal sealed partial class FileChecker
             {
                 Report(DiagnosticCodes.CannotLoopOver, source.Span, "A 'parallel for' goes through the items of a list or a set; this is a sequence. Collect it into a list first.");
             }
+            else if (CollectionTypes.ContainsSequence(sourceType))
+            {
+                Report(DiagnosticCodes.ForeignObjectInParallel, source.Span, "A parallel loop cannot receive sequences from its source: two items can hold the same sequence, and each would run its body again on the same values. Collect them with '.to_list()' first.");
+            }
             else
             {
                 RecordParallelInterfaceUse(source, sourceType);
@@ -304,6 +308,13 @@ internal sealed partial class FileChecker
                         Report(DiagnosticCodes.ForeignObjectInParallel, name.Span, $"Parallel work cannot capture the opaque .NET object in '{symbol.Name}'.");
                     }
 
+                    reported.Add(symbol);
+                    continue;
+                }
+
+                if (CollectionTypes.ContainsSequence(symbol.Type))
+                {
+                    Report(DiagnosticCodes.ForeignObjectInParallel, name.Span, $"Parallel work cannot share the sequence in '{symbol.Name}': each task would run its body again, on the same values. Collect it into a list before the parallel block with '.to_list()'.");
                     reported.Add(symbol);
                     continue;
                 }

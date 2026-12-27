@@ -43,6 +43,7 @@ internal static class RuleStopTests
             new("expression Written", "type Written = Int where 2 * 3 > 0\n"),
             new("expression Float", "type Ratio = Float where value / 0.0 > 1.0\n"),
             new("expression GuardedShift", "type Valid = Int where value >= 0 and value <= 31 and value << value == 0\n"),
+            new("expression ImpossibleShift", "type Valid = Int where value >= 0 and value <= -3000000000 and (1 << value) > 0\n", DiagnosticCodes.RangeRuleNeverHolds),
             new("expression WrittenShiftZero", "type Valid = Int where value << 0 == 0\n"),
             new("expression WrittenShiftMax", "type Valid = Int where value >> 63 == 0\n"),
             new("expression WrittenRemainder", "type Valid = Int where value % 3 == 0\n"),

@@ -18,7 +18,7 @@ internal sealed partial class CodeGenBody
     private void WriteHandedOn(CoreExpression expression)
     {
         WriteExpression(expression);
-        if (_promiseRead)
+        if (_promiseRead && expression is not CoreRef)
         {
             Share(expression.Type);
         }
@@ -62,7 +62,7 @@ internal sealed partial class CodeGenBody
             CoreLocal? parameter = callee is not null && i < callee.Parameters.Count ? callee.Parameters[i] : null;
             bool quiet = callee is { IsPromise: true } || parameter is not null && parameter.Kind switch
             {
-                CoreLocalKind.OwnedParameter => true,
+                CoreLocalKind.OwnedParameter => !IsStillUsed(call.Arguments, i),
                 CoreLocalKind.Parameter => !hasReference && !parameter.Type.HoldsTypeParameter,
                 _ => false,
             };
@@ -78,6 +78,11 @@ internal sealed partial class CodeGenBody
             _method.Call(target);
         }
     }
+
+    private static bool IsStillUsed(IReadOnlyList<CoreExpression> arguments, int owned) =>
+        arguments[owned] is CoreRead given
+        && (given.Local.Kind == CoreLocalKind.Parameter
+            || arguments.Where((argument, i) => i != owned && argument is CoreRead other && ReferenceEquals(other.Local, given.Local)).Any());
 
     private static bool ChangesInPlace(CoreSet set) =>
         set.Value is CorePrimitive { Operation: CoreOperation.ListPush or CoreOperation.MapSet or CoreOperation.ListSet } change

@@ -180,6 +180,9 @@ internal static class EditRunTests
             .Replace("show(best: best)", "show(best: top)", StringComparison.Ordinal);
         Edited(run, expected);
         Check.Contains("renamed 'best' to 'top' in function pick (6 places)", run.Output);
+        const string Dotted = "fn size(xs: List<Int>) -> Int {\n    let n = xs.length\n    return n\n}\n";
+        EditRun dotted = await EditTextAsync("rename-dotted", Dotted, cancellationToken, "rename-local", "--fn", "size", "--name", "n", "--to", "length").ConfigureAwait(false);
+        Edited(dotted, "fn size(xs: List<Int>) -> Int {\n    let length = xs.length\n    return length\n}\n");
     }
 
     [Test]

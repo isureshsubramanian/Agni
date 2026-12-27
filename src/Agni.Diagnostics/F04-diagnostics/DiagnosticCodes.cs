@@ -1748,8 +1748,8 @@ public static class DiagnosticCodes
 
     public static readonly DiagnosticCodeInfo ForeignObjectInParallel = new(
         "AGNI3613",
-        "Opaque .NET object shared with parallel work",
-        "Keep opaque .NET objects local to the task that uses them.");
+        "Opaque .NET object or sequence shared with parallel work",
+        "Keep opaque .NET objects local to the task that uses them. Collect a shared sequence with .to_list() before the parallel block.");
 
     public static readonly DiagnosticCodeInfo ForeignObjectInKeeperRule = new(
         "AGNI3614",
@@ -1773,8 +1773,8 @@ public static class DiagnosticCodes
 
     public static readonly DiagnosticCodeInfo ForeignObjectInClosure = new(
         "AGNI3618",
-        "Opaque .NET object captured in an inline function",
-        "Pass the object explicitly to a named function.");
+        "Opaque .NET object or sequence captured in an inline function",
+        "Pass the value explicitly to a named function. A sequence can also be collected with .to_list() first.");
 
     public static readonly DiagnosticCodeInfo NoCacheNotApplicable = new(
         "AGNI3640",

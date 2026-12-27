@@ -23,6 +23,8 @@ internal sealed record Generated(object? Value, string Text)
     public CoreDataType? Data { get; init; }
 
     public CoreCase? Case { get; init; }
+
+    public string? Binding { get; init; }
 }
 
 internal sealed class CannotGenerateException(string reason) : Exception(reason);
@@ -93,7 +95,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
                 }
 
                 return Choices(type, program, seen, withErrors).Any() ? null
-                    : "no record providing " + (type.LimitExample ?? type).Name + " can be generated";
+                    : "no record providing " + Agni.Semantics.PackageContractModule.WithoutMark((type.LimitExample ?? type).Name) + " can be generated";
             case CoreTypeKind.TypeParameter:
                 return "it works for any type, and inputs for a type parameter are not generated yet";
             case CoreTypeKind.List or CoreTypeKind.Map or CoreTypeKind.Set:
@@ -685,7 +687,7 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
         CoreCase made = cases[random.Below(cases.Count)];
         Generated[] fields = [.. made.Fields.Select((f, i) => MakeRange(f.Type, size, depth + 1, ShapeOf(data, made, i, shape), fits))];
-        return data.IsKeeper ? OfKeeper(type, made, fields) : OfData(type, data, made, fields);
+        return OfData(type, data, made, fields);
     }
 
     private int CaseHeight(CoreCase made)
@@ -781,6 +783,11 @@ internal sealed class ValueMaker(CoreProgram program, SplitMix random)
 
     public static Generated OfData(CoreType type, CoreDataType data, CoreCase made, Generated[] fields)
     {
+        if (data.IsKeeper)
+        {
+            return OfKeeper(type, made, fields);
+        }
+
         var value = new CoreDataValue(type.Name, made.Name, [.. fields.Select(static f => f.Value)]);
         return new Generated(value, DataSource(data, made, [.. fields.Select(static f => f.Text)]))
         {

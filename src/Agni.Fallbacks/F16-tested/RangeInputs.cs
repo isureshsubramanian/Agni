@@ -75,6 +75,16 @@ internal static class RangeInputs
                 }
             }
         }
+        else if (value is CoreKeeperValue keeper && program.FindDataType(keeper.Type) is { } kept)
+        {
+            for (int i = 0; i < keeper.Fields.Count; i++)
+            {
+                if (!await ValueMeetsAsync(program, keeper.Fields[i], ValueMaker.ShapeOf(kept, kept.Cases[0], i, shape), limits, run, budget, false, cancellationToken).ConfigureAwait(false))
+                {
+                    return false;
+                }
+            }
+        }
         else if ((value as ImmutableList<object?> ?? CoreValues.SetItems(value)) is { } items)
         {
             bool isSet = value is not ImmutableList<object?>;

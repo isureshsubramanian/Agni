@@ -118,9 +118,14 @@ internal static class SingleFileCommands
             fileOperands = [fileOperands[1]];
         }
 
-        if (!IsBuilt(command.Name) || fileOperands.Count == 0)
+        if (!IsBuilt(command.Name))
         {
             return null;
+        }
+
+        if (fileOperands.Count == 0)
+        {
+            return await AgniCommandLine.ReportUsageAsync(CheckOperands(command.Name, fileOperands), input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         if (command.Name == "contracts" && PackageContractsCommand.Handles(fileOperands[0]))
@@ -130,9 +135,10 @@ internal static class SingleFileCommands
 
         if (command.Name == "edit")
         {
+            ProjectFound? editProject = null;
             if (File.Exists(fileOperands[0]))
             {
-                (ProjectFound? editProject, IReadOnlyList<string> editProblems) = await ProjectForAsync(fileOperands[0], cancellationToken).ConfigureAwait(false);
+                (editProject, IReadOnlyList<string> editProblems) = await ProjectForAsync(fileOperands[0], cancellationToken).ConfigureAwait(false);
                 if (editProblems.Count > 0)
                 {
                     return await AgniCommandLine.ReportUsageAsync(editProblems, input.Json, output, error, cancellationToken).ConfigureAwait(false);
@@ -144,7 +150,18 @@ internal static class SingleFileCommands
                 }
             }
 
-            return await EditCommand.RunAsync(input, output, error, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                return await EditCommand.RunAsync(input, output, error, cancellationToken).ConfigureAwait(false);
+            }
+            catch (PackageProblemsException refused)
+            {
+                return await ReportInputProblemsAsync(editProject?.FullPath ?? fileOperands[0], refused.Problems, false, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException && FileProblem.Find(exception) is null)
+            {
+                return await ReportInputProblemsAsync(fileOperands[0], [exception.Message], false, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         bool msbuild = command.Name == "build" && input.Options.ContainsKey("--msbuild");
@@ -302,7 +319,7 @@ internal static class SingleFileCommands
         }
 
         CheckedProgram? program = null;
-        if (command.Name is "check" or "build" or "run" or "test" or "verify" or "contracts" or "fmt" or "audit" or "spec" or "doc")
+        if (command.Name is "check" or "build" or "run" or "test" or "verify" or "contracts" or "audit" or "spec" or "doc")
         {
             try
             {
@@ -334,30 +351,6 @@ internal static class SingleFileCommands
             && program.Files.Values.All(file => file.Main is null || ProofCode.IsProofFile(file.Tree.File.Path)))
         {
             return await RefuseLibraryAsync(command.Name, source.Path, input.Json, output, error, cancellationToken).ConfigureAwait(false);
-        }
-
-        if (command.Name == "fmt" && program is not null)
-        {
-            Diagnostic[] imported = [.. program.AllDiagnostics.Where(d => d.Location.File != program.EntryFile.Tree.File)];
-            if (imported.Any(d => d.Severity == Severity.Error))
-            {
-                if (input.Json)
-                {
-                    await WriteFormatJsonAsync(output, source.Path, "not-formatted", false, ExitCodes.Failures,
-                        "An imported file has errors.", imported, cancellationToken).ConfigureAwait(false);
-                }
-                else
-                {
-                    await WriteDiagnosticsAsync(error, imported, [], cancellationToken).ConfigureAwait(false);
-                }
-
-                return ExitCodes.Failures;
-            }
-
-            if (!input.Json)
-            {
-                await WriteDiagnosticsAsync(error, imported, [], cancellationToken).ConfigureAwait(false);
-            }
         }
 
         return command.Name switch

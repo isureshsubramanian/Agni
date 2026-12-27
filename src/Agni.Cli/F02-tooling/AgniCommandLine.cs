@@ -57,6 +57,13 @@ public static class AgniCommandLine
         }
         catch (OperationCanceledException)
         {
+            if (CommandLineInput.AsksForJson(args))
+            {
+                string json = FailureJson(command ?? RunningCommand.Value, "cancelled", "Cancelled.", ExitCodes.Cancelled);
+                await output.WriteLineAsync(json.AsMemory(), CancellationToken.None).ConfigureAwait(false);
+                return ExitCodes.Cancelled;
+            }
+
             await error.WriteLineAsync("Cancelled.".AsMemory(), CancellationToken.None).ConfigureAwait(false);
             return ExitCodes.Cancelled;
         }

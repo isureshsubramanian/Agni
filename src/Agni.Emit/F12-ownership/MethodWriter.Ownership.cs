@@ -43,7 +43,8 @@ public sealed partial class MethodWriter
 
     private static ILOpCode IndirectOperation(ClrType type, bool store)
     {
-        if (type.Kind is ClrTypeKind.Defined or ClrTypeKind.GenericInstance || type.Equals(ClrType.AgniText) || CodeGenerator.IsFunctionValue(type))
+        if (type.Kind is ClrTypeKind.Defined or ClrTypeKind.GenericInstance || type.Equals(ClrType.AgniText) || type.Equals(ClrType.AnyObject)
+            || type is { Kind: ClrTypeKind.Named, IsValueType: false } || CodeGenerator.IsFunctionValue(type))
         {
             return store ? ILOpCode.Stind_ref : ILOpCode.Ldind_ref;
         }

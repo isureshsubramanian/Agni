@@ -191,12 +191,12 @@ internal sealed partial class Replay
                 continue;
             }
 
-            CoreRunResult run = call(screenFunction, values, Math.Min(Counterexamples.StepBudget, budget - steps));
+            CoreRunResult run = call(screenFunction, simple is null ? values : KeeperInputs.CopyAll(values), Math.Min(Counterexamples.StepBudget, budget - steps));
             tried.Add(string.Join(", ", obligation.Inputs.Select((input, i) => Shown(function, input.Parameter) + " = " + made[i].Text)));
             steps += run.Steps;
             if (simple is not null && simpleFunction is not null)
             {
-                CoreRunResult other = call(simpleFunction, values, Math.Min(Counterexamples.StepBudget, Math.Max(1, budget - steps)));
+                CoreRunResult other = call(simpleFunction, KeeperInputs.CopyAll(values), Math.Min(Counterexamples.StepBudget, Math.Max(1, budget - steps)));
                 steps += other.Steps;
                 if (TwinReplay.Judge(function, simple, run, other).Difference is not null)
                 {

@@ -31,6 +31,9 @@ public sealed class CheckedProgram
 
 public static class ProgramLoader
 {
+    public static string ModuleNameFor(string path) =>
+        string.Concat((Path.GetFileNameWithoutExtension(path) ?? string.Empty).Select(static c => char.IsControl(c) ? '?' : c));
+
     public static Task<CheckedProgram> LoadAsync(string entryPath, CancellationToken cancellationToken, ReferenceSet? references = null, DatabaseSettings? database = null) =>
         LoadAsync(entryPath, entryText: null, cancellationToken, references, database: database);
 
@@ -40,7 +43,7 @@ public static class ProgramLoader
         ArgumentException.ThrowIfNullOrWhiteSpace(entryPath);
         string path = ShownPaths.ExistingPath(entryPath);
         string folder = Path.GetDirectoryName(path)!;
-        string entryName = Path.GetFileNameWithoutExtension(path);
+        string entryName = ModuleNameFor(path);
         var checkedFiles = new Dictionary<string, CheckedFile>(StringComparer.Ordinal);
         var declarations = new Dictionary<SyntaxNode, CheckedFile>(ReferenceEqualityComparer.Instance);
         var contractModules = new Dictionary<string, PackageContractModule>(StringComparer.Ordinal);
@@ -213,6 +216,7 @@ public static class ProgramLoader
         CheckedFile entry = checkedFiles[entryName];
         CheckMainDeclarations(checkedFiles.Values.Prepend(entry).Distinct());
         ParallelInterfaces.Check(checkedFiles.Values, cancellationToken);
+        KeeperInterfaces.Check(checkedFiles.Values, cancellationToken);
         return new CheckedProgram(entry, checkedFiles, declarations) { Contracts = contractModules };
     }
 

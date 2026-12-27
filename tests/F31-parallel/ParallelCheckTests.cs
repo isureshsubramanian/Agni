@@ -117,6 +117,46 @@ internal static class ParallelCheckTests
                         Check.Contains("both", refused.Message);
                         Check.Contains("Builder", refused.Message);
                     }),
+                ("a generic inline function that keeps an opaque object", """
+                    foreign "System.Text.StringBuilder" {
+                        type Builder
+                        fn new() -> Builder
+                        fn Length(b: Builder) -> Int
+                    }
+                    fn size(b: Builder) -> Int { return Length(b) }
+                    fn put<T>(mut xs: List<fn() -> Int>, x: T, f: fn(T) -> Int) {
+                        mut xs.push(fn() -> Int { f(x) })
+                    }
+                    async fn go() -> Int {
+                        var steps: List<fn() -> Int> = []
+                        put(mut steps, new(), size)
+                        let step = steps[0]
+                        let (a, b) = await parallel { step(), step() }
+                        return a + b
+                    }
+                    """, static file => Check.Contains("Using 'put' with 'Builder'", Only(file, DiagnosticCodes.ForeignObjectInClosure).Message)),
+                ("a parallel loop over sequences", """
+                    fn one() -> Seq<Int> { yield 1 }
+                    async fn go() -> List<Int> {
+                        let s = one()
+                        return await parallel for x in [s, s] { x.to_list()[0] }
+                    }
+                    """, static file => Check.Contains("each would run its body again", Only(file, DiagnosticCodes.ForeignObjectInParallel).Message)),
+                ("a sequence shared by two tasks", """
+                    foreign "System.Text.StringBuilder" {
+                        type Builder
+                        fn new() -> Builder
+                        fn Length(b: Builder) -> Int
+                    }
+                    fn size(b: Builder) -> Int { return Length(b) }
+                    fn sizes(b: Builder) -> Seq<Int> { yield size(b) }
+                    fn first(xs: Seq<Int>) -> Int { return xs.to_list()[0] }
+                    async fn go() -> Int {
+                        let xs = sizes(new())
+                        let (a, _) = await parallel { first(xs), 1 }
+                        return a
+                    }
+                    """, static file => Check.Equal("xs", Underlined(Only(file, DiagnosticCodes.ForeignObjectInParallel)))),
                 ("opaque handle behind an interface capture", """
                     foreign "System.Text.StringBuilder" {
                         type Builder

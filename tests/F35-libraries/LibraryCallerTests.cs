@@ -438,6 +438,22 @@ internal static class LibraryCallerTests
 
         """.Replace("INTENT", new string('/', 2), StringComparison.Ordinal);
 
+    private static readonly string HidingLibrary = CallbackLibrary + """
+        record Hidden: Named {
+            p: Priced
+
+            fn label() -> Int {
+                return p.price()
+            }
+        }
+
+        INTENT Hides a priced value.
+        pub fn hide(p: Priced) -> Named {
+            return Hidden(p: p)
+        }
+
+        """.Replace("INTENT", new string('/', 2), StringComparison.Ordinal);
+
     private const string PackageCircle = """
         use package "Shop"
 
@@ -596,6 +612,8 @@ internal static class LibraryCallerTests
             ("a user record may not add a requires to a package interface member", BrokenMug.Replace("fn price() -> Int {", "fn price() -> Int\n        requires size > 0\n    {", StringComparison.Ordinal), true, "check", 1, "AGNI3502"),
             ("a broken requires names the package function", Caller.Replace("keep(4)", "keep(-1)", StringComparison.Ordinal), true, "run", 70, "the caller broke the promise requires n >= 0 of shop.keep at main.agni:"),
             ("contracts name package types and count library promises", RangeCaller + "fn take(q: shop.Qty) -> Int {\n    return q\n}\n", true, "contracts", 0, "shop.Qty is from 1 to 10\n"),
+            ("a package function that calls a visiting record counts as a visit", "use package \"Shop\"\n\nkeeper Counter {\n    var n: Int\n}\n\nrecord Provider: shop.Priced {\n    c: Counter\n\n    fn price() -> Int {\n        let k = c\n        return with k { k.n }\n    }\n}\n\nfn main() {\n    let c = Counter(n: 1)\n    let p = Provider(c: c)\n    print(\"{shop.cost(p)}\")\n    with c {\n        print(\"{shop.cost(p)}\")\n    }\n}\n", true, "check", 1, "AGNI3404"),
+            ("a package value that hides a visiting record counts as a visit", "use package \"Shop\"\n\nkeeper Counter {\n    var n: Int\n}\n\nrecord Provider: shop.Priced {\n    c: Counter\n\n    fn price() -> Int {\n        let k = c\n        return with k { k.n }\n    }\n}\n\nfn main() {\n    let c = Counter(n: 1)\n    let hidden = shop.hide(Provider(c: c))\n    with c {\n        print(\"{hidden.label()}\")\n    }\n}\n", true, "check", 1, "AGNI3404"),
             ("a record that provides an interface is imported", InterfaceCaller, true, "run", 0, "3\n4\n"),
         ];
         foreach (var row in rows)
@@ -617,6 +635,7 @@ internal static class LibraryCallerTests
                     "a direct record call cannot assume an unproved inherited promise" or "a direct record call lists an unproved inherited promise" => PublicUnsureInterfaceLibrary,
                     "a private provider returned by a public factory blocks interface proof"
                         or "a wrapper cannot publish an unproved dispatch assumption" => PrivateInterfaceLibrary,
+                    "a package value that hides a visiting record counts as a visit" => HidingLibrary,
                     _ when row.Source.Contains("record Provider: shop.Priced", StringComparison.Ordinal) => CallbackLibrary,
                     _ when row.Name.StartsWith("a far interface", StringComparison.Ordinal) => FarInterfaceLibrary,
                     "a direct record call uses a proved inherited promise" => InterfaceLibrary.Replace("    fn price() -> Int\n        ensures result >= 0\n    {", "    pub fn price() -> Int {", StringComparison.Ordinal),

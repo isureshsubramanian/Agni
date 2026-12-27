@@ -108,6 +108,8 @@ public sealed partial class JsonInput
             return false;
         }
 
+        Frame frame = Top;
+        frame.Count++;
         Next();
         if (_stopped is not null)
         {
@@ -120,15 +122,13 @@ public sealed partial class JsonInput
             return false;
         }
 
-        Frame frame = Top;
-        if (frame.Count == _most)
+        if (frame.Count > _most)
         {
             _open--;
             TooLarge(string.Create(CultureInfo.InvariantCulture, $"has more than {_most} items"));
             return false;
         }
 
-        frame.Count++;
         return true;
     }
 
@@ -265,23 +265,20 @@ public sealed partial class JsonInput
 
     private void SkipUnknown(Frame frame)
     {
-        string name = TextHere();
-        if (JsonText.IsShown(name))
+        if (_ignoreUnknown)
         {
-            frame.Name = name;
+            CheckUnknownName(frame);
+            Next();
+            SkipChecked();
         }
         else
         {
-            frame.Key = string.Create(CultureInfo.InvariantCulture, $"field {frame.Count}");
-        }
-
-        if (!_ignoreUnknown)
-        {
+            ShowName(frame, TextHere());
             Report(JsonMessages.Unknown);
+            Next();
+            Skip();
         }
 
-        Next();
-        Skip();
         frame.Name = null;
         frame.Key = null;
     }
@@ -311,7 +308,7 @@ public sealed partial class JsonInput
             return found;
         }
 
-        Wrong(JsonMessages.OneOf(names.Names));
+        Wrong(names.OneOf);
         return -1;
     }
 
@@ -367,7 +364,7 @@ public sealed partial class JsonInput
         ReportAt(JsonFieldNames.Kind, kinds switch
         {
             0 => JsonMessages.Missing,
-            1 => JsonMessages.OneOf(names.Names),
+            1 => names.OneOf,
             _ => JsonMessages.Twice,
         });
         return -1;

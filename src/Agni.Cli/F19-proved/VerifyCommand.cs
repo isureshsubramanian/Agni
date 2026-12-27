@@ -417,7 +417,7 @@ internal static class VerifyCommand
     private static async Task<Confirmation> ConfirmCaseAsync(
         CoreFunction function, Counterexample broken, bool save, Saving saving, CancellationToken cancellationToken)
     {
-        string body = broken.TwinBody ?? SavedTest.Body(function, [.. broken.Inputs.Select(static value => value.Source)]);
+        string body = broken.TwinBody ?? SavedTest.Body(function, broken.Inputs);
         string first = function.Name + " verify failing input";
         string name = first;
         for (int n = 2; saving.Taken.Contains(name); n++)

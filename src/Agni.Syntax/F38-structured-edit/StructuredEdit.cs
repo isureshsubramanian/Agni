@@ -268,7 +268,9 @@ public static class StructuredEdit
 
         var argumentLabels = function.DescendantNodesAndSelf().Where(n => n.Kind == SyntaxKind.Argument)
             .Select(n => new ArgumentSyntax(n).Label).OfType<SyntaxToken>().Select(t => t.Span).ToHashSet();
-        if (function.DescendantTokens().Any(t => t.Kind == TokenKind.Name && tree.TextOf(t) == to && !argumentLabels.Contains(t.Span))
+        SyntaxToken[] tokens = [.. function.DescendantTokens()];
+        if (tokens.Where((t, i) => t.Kind == TokenKind.Name && tree.TextOf(t) == to && !argumentLabels.Contains(t.Span)
+                && (i == 0 || tokens[i - 1].Kind != TokenKind.Dot)).Any()
             || Items(tree).Any(n => ItemName(tree, n) == to))
         {
             throw Fail(DoesNotFitCode, $"The name '{to}' is already used in {label} or by an item of the file; choose another name.", declared[0].Span);

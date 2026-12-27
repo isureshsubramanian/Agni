@@ -546,10 +546,11 @@ internal sealed partial class FileChecker
             + $"Convert it with '{range.Name}.{RangeTypeSymbol.ConversionName}(...)', which gives a Result, and handle the case where it does not keep the rule '{range.RuleText}'.",
             [Related(range, $"the rule of {range.Name} is here")]);
 
-    private bool ReportMutRangeArgument(SyntaxNode argument, AgniType type, ParameterSymbol parameter, FunctionSymbol function, SyntaxNode value)
+    private bool ReportMutRangeArgument(SyntaxNode argument, AgniType type, ParameterSymbol parameter, FunctionSymbol function, SyntaxNode value, AgniType? wanted = null)
     {
-        if (parameter.Marker != ParameterMarker.Mut || type.IsError || parameter.Type.IsError || type == parameter.Type
-            || (type.Kind != TypeKind.Range && parameter.Type.Kind != TypeKind.Range)
+        AgniType expected = wanted ?? parameter.Type;
+        if (parameter.Marker != ParameterMarker.Mut || type.IsError || expected.IsError || type == expected
+            || (type.Kind != TypeKind.Range && expected.Kind != TypeKind.Range)
             || new ArgumentSyntax(argument).Marker is not { IsMissing: false })
         {
             return false;
@@ -558,7 +559,7 @@ internal sealed partial class FileChecker
         Report(
             DiagnosticCodes.TypeMismatch,
             value.Span,
-            $"Parameter '{parameter.Name}' of '{function.Name}' is {parameter.Type} and is changed in place with 'mut', so the value given must already be {WithArticle(parameter.Type)}; this is {type}. "
+            $"Parameter '{parameter.Name}' of '{function.Name}' is {expected} and is changed in place with 'mut', so the value given must already be {WithArticle(expected)}; this is {type}. "
             + "A rule is checked when a value is handed over, which cannot happen for a value that is changed in place.");
         return true;
     }

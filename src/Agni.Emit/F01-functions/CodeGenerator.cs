@@ -1,5 +1,6 @@
 using Agni.Core;
 using Agni.Diagnostics;
+using Agni.Semantics;
 using RuntimeLocation = Agni.Runtime.SourceLocation;
 
 namespace Agni.Emit;
@@ -34,6 +35,22 @@ public static class CodeGenerator
             ? null
             : $"A program cannot be named like the .NET library '{clash.Name}'. Rename the file.";
     }
+
+    public static string? FileNameProblem(string programName)
+    {
+        ArgumentNullException.ThrowIfNull(programName);
+        if (programName.Any(char.IsControl))
+        {
+            return "The file name has a character that cannot be seen, so no program can be named like it. Rename the file.";
+        }
+
+        return ProgramWriter.HasForbiddenCharacter(programName)
+            ? $"A program cannot be named '{programName}': the name must not have any of / \\ : * ? \" < > | ;. Rename the file."
+            : null;
+    }
+
+    internal static string WrittenName(string name) =>
+        string.IsNullOrWhiteSpace(name) ? "?" : string.Concat(name.Select(static c => char.IsControl(c) ? '?' : c));
 
     public static IReadOnlyList<string> CheckProgram(CoreProgram program, bool allowLibrary = false)
     {
@@ -90,12 +107,12 @@ public static class CodeGenerator
             ?? new Dictionary<string, SourceFile>(StringComparer.Ordinal) { [programName] = program.Source };
         foreach ((string module, SourceFile source) in sources)
         {
-            SourceDocument document = writer.AddDocument(DocumentPaths.Root + ShownPath(source), source.Text);
-            classes.Add(module, writer.DefineStaticClass(writer.RootNamespace, module, document));
+            SourceDocument document = writer.AddDocument(WrittenName(DocumentPaths.Root + ShownPath(source)), source.Text);
+            classes.Add(module, writer.DefineStaticClass(writer.RootNamespace, WrittenName(module), document));
         }
 
         SourceFile host = program.Main is { } entryFunction ? program.SourceOf(entryFunction) : program.Source;
-        ClassWriter type = classes[program.Modules is null ? programName : ProgramNameFor(host.Path)];
+        ClassWriter type = classes[program.Modules is null ? programName : ProgramLoader.ModuleNameFor(host.Path)];
         Outcome<IReadOnlyDictionary<string, MethodTarget>> imports = LibraryLinks.Resolve(program, writer);
         if (!imports.Succeeded)
         {
