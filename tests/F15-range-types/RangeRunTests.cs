@@ -14,6 +14,61 @@ internal static class RangeRunTests
     {
         (string Name, string? Source, string Output)[] cases =
         [
+            ("generic range widening",
+                """
+                type Small = Int where value >= 0 and value <= 10
+                type Other = Int where value >= 20
+                record Pair<T> {
+                    first: T
+                    second: T
+                }
+                choice Either<T> {
+                    Both(first: T, second: T)
+                }
+                fn pick<T>(a: T, b: T) -> T { return b }
+                fn small_value() -> Small { return 4 }
+                async fn later<T>(a: T, b: T) -> T { return b }
+                async fn boxed<T>(a: T, b: T) -> List<T> { return [a, b] }
+                async fn main() {
+                    let small = small_value()
+                    let other: Other = 30
+                    let pair = Pair(first: small_value(), second: 50)
+                    let reverse = Pair(first: 50, second: small)
+                    let both = Both(first: small, second: 50)
+                    let late = await later(small, 50)
+                    let kept: List<Small> = await boxed(small, 7)
+                    print("{pick(small, 50)} {pick(50, small)} {pick(small, other)} {pick(other, small)}")
+                    print("{pair.second} {reverse.second} {both} {late} {kept.length}")
+                }
+                """, "50 4 30 4\n50 4 Both(first: 4, second: 50) 50 2\n"),
+            ("generic range destinations",
+                """
+                type Small = Int where value >= 0 and value <= 10
+                record Pair<T> {
+                    first: T
+                    second: T
+                }
+                fn pick<T: Ordered>(a: T, b: T) -> T { return b }
+                fn same<T>(a: T) -> T { return a }
+                fn with_option<T>(a: T, b: T?, c: T) -> T { return c }
+                fn boxed<T>(a: T, b: T) -> List<T> { return [a, b] }
+                fn wanted(a: Small) -> List<Small> { return boxed(a, 9) }
+                fn nested<T>(a: T, b: List<T?>) -> T { return a }
+                fn wrapped<T>(a: T, b: List<T>?, c: T) -> T { return c }
+                fn via_value<T>(a: T, transform: fn(T) -> T, b: T) -> T { return transform(b) }
+                fn main() {
+                    let small: Small = 4
+                    let typed: Pair<Small> = Pair(first: small, second: 6)
+                    let explicit = Pair<Small>(first: 7, second: small)
+                    let f: fn(Small, Small) -> Small = pick
+                    let items: List<Small?> = [Some(small)]
+                    let same_type: List<Small> = [pick(small, small)]
+                    let range: Small = pick(5, small)
+                    print("{typed.second} {explicit.first} {f(8, small)} {nested(7, items)}")
+                    print("{with_option(small, Some(small), 60)} {via_value(small, same, 50)}")
+                    print("{wanted(small)} {same_type} {range} {wrapped(small, Some(same_type), 7)}")
+                }
+                """, "6 7 4 7\n60 50\n[4, 9] [4] 4 7\n"),
             ("shop", null,
                 "3 cost 750\n1000 cost 250000\n"
                 + "refused: the value does not fit Quantity where " + Rule + "\n"

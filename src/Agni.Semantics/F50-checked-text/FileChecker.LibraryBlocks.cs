@@ -16,7 +16,7 @@ internal sealed partial class FileChecker
 
     private bool IsBlockHandle(Symbol symbol) => _blocks.Any(open => ReferenceEquals(open.Handle, symbol));
 
-    private AgniType CheckAwaitOrBlock(SyntaxNode expression, SyntaxToken op, SyntaxNode operand)
+    private AgniType CheckAwaitOrBlock(SyntaxNode expression, SyntaxToken op, SyntaxNode operand, AgniType? expected)
     {
         SyntaxNode target = TreeReader.Unwrap(operand);
         if (target.Kind == SyntaxKind.LibraryBlockExpression)
@@ -29,11 +29,11 @@ internal sealed partial class FileChecker
 
         if (!InBlock)
         {
-            return CheckAwait(expression, op, operand);
+            return CheckAwait(expression, op, operand, expected);
         }
 
         int reported = _diagnostics.Count;
-        AgniType type = CheckAwait(expression, op, operand);
+        AgniType type = CheckAwait(expression, op, operand, expected);
         if (_diagnostics.Count > reported || _blocks.Peek().Handle is null || IsCallInBlock(target, _blocks.Peek()))
         {
             return type;

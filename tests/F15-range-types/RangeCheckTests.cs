@@ -18,6 +18,25 @@ internal static class RangeCheckTests
                 ("function values", OwnerDecision328Tests.Function_value_entry_checks_follow_dotnet_boundaries),
                 ("outside data", Outside_data_given_straight_to_a_range_type_is_an_unchecked_conversion),
                 ("foreign return type", A_binding_that_gives_back_a_range_type_is_refused),
+                ("written type of an awaited module result", static async token =>
+                {
+                    using var kit = Agni.Tests.Tooling.CliKit.Open("generic-async-range");
+                    await kit.WriteAsync("picker.agni",
+                        IntentLine + "pub async fn boxed<T>(a: T, b: T) -> List<T> { return [a, b] }",
+                        token).ConfigureAwait(false);
+                    await kit.WriteAsync("main.agni", """
+                        use picker
+                        type Small = Int where value >= 0 and value <= 10
+                        async fn main() {
+                            let small: Small = 4
+                            let values: List<Small> = await picker.boxed(small, 7)
+                            print("{values.length}")
+                        }
+                        """, token).ConfigureAwait(false);
+                    ProcessResult run = await kit.AgniAsync(token, "run", "main.agni").ConfigureAwait(false);
+                    Check.Equal(0, run.ExitCode, run.Output + run.Error);
+                    Check.Equal("2\n", run.Output);
+                }),
             ], cancellationToken);
 
     private static async Task Outside_data_given_straight_to_a_range_type_is_an_unchecked_conversion(CancellationToken cancellationToken)
@@ -110,6 +129,105 @@ internal static class RangeCheckTests
             new("a generic function may change two variables of one range type",
                 Quantity + "fn main() {\n    var n: Quantity = 9\n    var q: Quantity = 5\n    swap(mut n, mut q)\n}\n\nfn swap<T>(mut a: T, mut b: T) {\n    let c = a\n    a = b\n    b = c\n}\n",
                 IncludeWarnings: true),
+            new("foreign generic range boundaries",
+                """
+                type Small = Int where value >= 0 and value <= 10
+                foreign "System.Collections.Generic.Queue`1" {
+                    type Queue<T>
+                    fn new<T>() -> Queue<T>
+                    fn Enqueue<T>(q: Queue<T>, item: T)
+                    fn Dequeue<T>(q: Queue<T>) -> T
+                }
+                fn pick<T>(a: T, b: T) -> T { return b }
+                fn main() {
+                    let small: Small = 4
+                    let q: Queue<Int> = new()
+                    Enqueue(q, small)
+                    let a = pick(small, Dequeue(q))
+                    Enqueue(q, small)
+                    let b = pick(Dequeue(q), small)
+                    print("{a} {b}")
+                }
+                """),
+            new("interface limit checks the widened argument",
+                Quantity + """
+                interface Counted { fn count() -> Int }
+                fn pick<T: Counted>(a: T, b: T) -> T { return b }
+                fn main() {
+                    let q: Quantity = 5
+                    let _ = pick(q, 0)
+                }
+                """, DiagnosticCodes.TypeArgumentLacksLimit, Message: "The type 'Int' does not provide the limit 'Counted'"),
+            new("generic same range stays narrow",
+                Quantity + """
+                fn pick<T>(a: T, b: T) -> T { return b }
+                fn main() {
+                    let q: Quantity = 5
+                    var kept = pick(q, q)
+                    kept = 0
+                    print("{kept}")
+                }
+                """, DiagnosticCodes.WrittenValueBreaksRule, Underlined: "0"),
+            new("generic annotated record checks its fields",
+                Quantity + """
+                record Pair<T> {
+                    first: T
+                    second: T
+                }
+                fn main() {
+                    let q: Quantity = 5
+                    let pair: Pair<Quantity> = Pair(first: 0, second: q)
+                    print("{pair}")
+                }
+                """, DiagnosticCodes.WrittenValueBreaksRule, Underlined: "0"),
+            new("generic mut field keeps its range",
+                Quantity + """
+                record Stock {
+                    count: Quantity
+                }
+                fn put<T>(src: T, mut dst: T) { dst = src }
+                fn main() {
+                    var stock = Stock(count: 5)
+                    put(0, mut stock.count)
+                    print("{stock}")
+                }
+                """, DiagnosticCodes.WrittenValueBreaksRule, Underlined: "0"),
+            new("generic nested lists remain invariant",
+                Quantity + """
+                fn use_both<T>(a: List<T?>, b: List<T?>) {}
+                fn main() {
+                    let narrow: List<Quantity?> = [Some(5)]
+                    let plain: List<Int?> = [Some(5)]
+                    use_both(plain, narrow)
+                }
+                """, DiagnosticCodes.TypeMismatch, Message: "List<Int?>, but this is List<Quantity?>"),
+            new("generic sets remain invariant",
+                Quantity + """
+                fn use_both<T>(a: T, b: T) {}
+                fn main() {
+                    let narrow: Set<Quantity> = Set([5])
+                    let plain: Set<Int> = Set([5])
+                    use_both(narrow, plain)
+                }
+                """, DiagnosticCodes.TypeMismatch, Message: "Set<Quantity>, but this is Set<Int>"),
+            new("generic map values remain invariant",
+                Quantity + """
+                fn use_both<T>(a: Map<Int, T>, b: Map<Int, T>) {}
+                fn main() {
+                    let narrow: Map<Int, Quantity> = [5: 5]
+                    let plain: Map<Int, Int> = [5: 5]
+                    use_both(narrow, plain)
+                }
+                """, DiagnosticCodes.TypeMismatch, Message: "Map<Int, Quantity>, but this is Map<Int, Int>"),
+            new("generic results remain invariant",
+                Quantity + """
+                fn use_both<T>(a: Result<T, Text>, b: Result<T, Text>) {}
+                fn main() {
+                    let narrow: Result<Quantity, Text> = Ok(5)
+                    let plain: Result<Int, Text> = Err("failed")
+                    use_both(narrow, plain)
+                }
+                """, DiagnosticCodes.TypeMismatch, Message: "Result<Quantity, Text>, but this is Result<Int, Text>"),
             new("list element mismatch",
                 Quantity + "fn main() {\n    let plain: List<Int> = [1, 2]\n    let qs: List<Quantity> = plain\n    print(\"{qs.length}\")\n}\n", DiagnosticCodes.TypeMismatch,
                 IncludeWarnings: true,

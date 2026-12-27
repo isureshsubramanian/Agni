@@ -325,7 +325,7 @@ internal sealed partial class FileChecker
 
         if (op.Kind == TokenKind.AwaitKeyword)
         {
-            return CheckAwaitOrBlock(expression, op, operand);
+            return CheckAwaitOrBlock(expression, op, operand, expected);
         }
 
         AgniType type = CheckValue(operand).Plain;
