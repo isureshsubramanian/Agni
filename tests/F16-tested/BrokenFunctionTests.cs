@@ -58,6 +58,25 @@ internal static class BrokenFunctionTests
                     Check.Equal(CoreRunOutcome.Stopped, (await RunSavedAsync(source, broken, token).ConfigureAwait(false)).Outcome,
                         "the saved test repeats the failure");
                 }),
+                ("two matches of a text with a fixed length", static async token =>
+                {
+                    const string source = """
+                        fn count_matches(items: List<Text>, wanted: Text) -> Int
+                            requires items.length == 5 and wanted.length == 3
+                            ensures result != 2
+                        {
+                            var hits = 0
+                            for item in items {
+                                if item == wanted { hits += 1 }
+                            }
+                            return hits
+                        }
+                        """;
+                    foreach (ulong seed in new ulong[] { 1, 7, 91 })
+                    {
+                        Caught(await RunAsync(source, token, Options with { Seed = seed }).ConfigureAwait(false), "count_matches", "ensures result != 2");
+                    }
+                }),
                 ("positions of repeated items without a lookup argument", static async token =>
                 {
                     string source = string.Join("\n\n", Enumerable.Range(0, 3).Select(start => $$"""

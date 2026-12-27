@@ -6,7 +6,7 @@ public static partial class GeneratedTests
 {
     private const int RepeatInterval = 4;
 
-    private sealed record RepeatTarget(int List, int? Item, int[] Lengths);
+    private sealed record RepeatTarget(int List, int? Item, int?[][] Plans);
 
     private static RepeatTarget[] RepeatTargets(CoreProgram program, CoreFunction function, List<int?[]> explicitLengths)
     {
@@ -19,20 +19,21 @@ public static partial class GeneratedTests
                 continue;
             }
 
-            int[] lengths = [.. explicitLengths.Select(plan => plan[list]).OfType<int>()
-                .Where(static length => length is >= 2 and <= MostPlannedLength).Distinct()];
+            int at = list;
+            int?[][] plans = [.. explicitLengths.Where(plan => plan[at] is >= 2 and <= MostPlannedLength
+                && plan.All(static length => length is null or <= MostOrdinaryLength))];
             int before = targets.Count;
             for (int item = 0; item < function.Parameters.Count; item++)
             {
                 if (item != list && function.Parameters[item].Type == type.Arguments[0])
                 {
-                    targets.Add(new RepeatTarget(list, item, lengths));
+                    targets.Add(new RepeatTarget(list, item, plans));
                 }
             }
 
             if (targets.Count == before)
             {
-                targets.Add(new RepeatTarget(list, null, lengths));
+                targets.Add(new RepeatTarget(list, null, plans));
             }
         }
 
@@ -47,8 +48,7 @@ public static partial class GeneratedTests
             return;
         }
 
-        int count = target.Lengths.Length > 0 ? target.Lengths[round % target.Lengths.Length]
-            : lengths[target.List] ?? Math.Max(4, list.Parts.Count);
+        int count = lengths[target.List] ?? Math.Max(4, list.Parts.Count);
         if (count < 2)
         {
             return;
@@ -62,7 +62,9 @@ public static partial class GeneratedTests
             1 => (count - 2) / 2,
             _ => count - 2,
         };
-        Generated repeated = items[start];
+        Generated repeated = target.Item is int fixedSlot && lengths[fixedSlot] is int needed && InputLength(items[start]) != needed
+            ? inputs[fixedSlot] : items[start];
+        items[start] = repeated;
         items[start + 1] = repeated;
         if (target.Item is not int slot)
         {

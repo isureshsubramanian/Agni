@@ -369,6 +369,11 @@ public static partial class GeneratedTests
             int repeat = attempts / RepeatInterval;
             RepeatTarget? target = !explicitLength && repeatTargets.Length > 0 && attempts % RepeatInterval == RepeatInterval - 1
                 ? repeatTargets[repeat % repeatTargets.Length] : null;
+            if (target is { Plans.Length: > 0 })
+            {
+                int?[] plan = target.Plans[repeat / repeatTargets.Length % target.Plans.Length];
+                lengths = [.. lengths.Select((length, i) => plan[i] ?? length)];
+            }
 
             Generated[] inputs;
             var rangeBudget = hasRangeMembers ? new RangeInputs.CollectionBudget(limits.StepBudget) : null;
