@@ -91,6 +91,14 @@ internal static class NavigationTests
         }
 
         const string Drafts = "use package \"Agni.Drafts\"\n\nasync fn go(draft: drafts.Draft) {\n    ";
+        const string DraftMember = "let n = await drafts.|";
+        string untrusted = Drafts + DraftMember.Replace("|", string.Empty, StringComparison.Ordinal) + "\n}\n";
+        await editor.ChangeAsync("main.agni", untrusted, cancellationToken).ConfigureAwait(false);
+        JsonNode? rejected = await editor.RequestAsync("textDocument/completion", editor.At("main.agni", untrusted, DraftMember), cancellationToken).ConfigureAwait(false);
+        Check.SameItems([], rejected!.AsArray(), "production server refuses the sample library");
+
+        await using EditorSession samples = await EditorSession.StartAsync(null, cancellationToken, sampleLibrary: true).ConfigureAwait(false);
+        await samples.OpenAsync("main.agni", cancellationToken, untrusted).ConfigureAwait(false);
         foreach ((string before, string line, string[] expected) in new (string, string, string[])[]
         {
             (Drafts, "let n = await draft.|", ["add", "count", "last"]),
@@ -101,8 +109,8 @@ internal static class NavigationTests
         })
         {
             string text = before + line.Replace("|", string.Empty, StringComparison.Ordinal) + "\n}\n";
-            await editor.ChangeAsync("main.agni", text, cancellationToken).ConfigureAwait(false);
-            JsonNode? found = await editor.RequestAsync("textDocument/completion", editor.At("main.agni", text, line), cancellationToken).ConfigureAwait(false);
+            await samples.ChangeAsync("main.agni", text, cancellationToken).ConfigureAwait(false);
+            JsonNode? found = await samples.RequestAsync("textDocument/completion", samples.At("main.agni", text, line), cancellationToken).ConfigureAwait(false);
             Check.SameItems(expected, found!.AsArray().Select(static item => (string)item!["label"]!), line);
         }
 

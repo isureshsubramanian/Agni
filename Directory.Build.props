@@ -13,13 +13,13 @@
     <UseArtifactsOutput>true</UseArtifactsOutput>
     <ArtifactsPath>$(MSBuildThisFileDirectory)artifacts</ArtifactsPath>
   </PropertyGroup>
-  <!-- Packages (D-504). The one version of Agni, Agni.Runtime and Agni.Sdk; the release workflow passes the tag's version instead. -->
+  <!-- Packages (D-504). The one version of Agni, Agni.Runtime, Agni.Database and Agni.Sdk; the release workflow passes the tag's version instead. -->
   <PropertyGroup>
     <Version>1.6.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Agni.Cli' Or '$(MSBuildProjectName)' == 'Agni.Runtime' Or '$(MSBuildProjectName)' == 'Agni.Sdk'">
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Agni.Cli' Or '$(MSBuildProjectName)' == 'Agni.Runtime' Or '$(MSBuildProjectName)' == 'Agni.Sdk' Or '$(MSBuildProjectName)' == 'Agni.Database'">
     <Authors>Agni contributors</Authors>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <!-- The repository's web address: nuget.org links to it as the source repository and the project website. -->

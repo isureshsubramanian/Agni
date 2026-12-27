@@ -14,6 +14,7 @@
     <ProjectReference Include="../src/Agni.Algebra/Agni.Algebra.csproj" />
     <ProjectReference Include="../src/Agni.Diagnostics/Agni.Diagnostics.csproj" />
     <ProjectReference Include="../src/Agni.Cli/Agni.Cli.csproj" />
+    <ProjectReference Include="../src/Agni.Sdk/Agni.Sdk.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
     <ProjectReference Include="../src/Agni.Core/Agni.Core.csproj" />
     <ProjectReference Include="../src/Agni.Emit/Agni.Emit.csproj" />
     <ProjectReference Include="../src/Agni.Fallbacks/Agni.Fallbacks.csproj" />
@@ -38,7 +39,7 @@
     <ProjectReference Include="../libraries/Agni.Days.Checks/Agni.Days.Checks.csproj" ReferenceOutputAssembly="false" />
     <None Include="$(ArtifactsPath)/bin/Agni.Days.Checks/$(Configuration.ToLowerInvariant())/Agni.Days.Checks.dll" Link="libraries/Agni.Days.Checks.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <ProjectReference Include="../libraries/Agni.Drafts.Checks/Agni.Drafts.Checks.csproj" ReferenceOutputAssembly="false" />
-    <ProjectReference Include="../libraries/Agni.Drafts/Agni.Drafts.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../libraries/Agni.Drafts/Agni.Drafts.csproj" />
     <None Include="$(ArtifactsPath)/bin/Agni.Drafts.Checks/$(Configuration.ToLowerInvariant())/Agni.Drafts.Checks.dll" Link="libraries/Agni.Drafts.Checks.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <None Include="$(ArtifactsPath)/bin/Agni.Drafts/$(Configuration.ToLowerInvariant())/Agni.Drafts.dll" Link="libraries/Agni.Drafts.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>

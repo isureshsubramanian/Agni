@@ -20,13 +20,13 @@ internal static class LibraryBuild
 {
     public const string PackOption = "--pack";
 
-    public static readonly OptionInfo Pack = new(PackOption, null, "with kind = \"library\" in agni.toml, also write the NuGet package bin/<name>.<version>.nupkg");
+    public static readonly OptionInfo Pack = new(PackOption, null, "write the NuGet package bin/<name>.<version>.nupkg for kind = \"library\". You can also use agni pack");
 
     public const string Detail =
         " In a project whose agni.toml says kind = \"library\", agni build builds a library instead: no main is needed, the output is bin/<name>.dll beside agni.toml, "
         + "named after the project, and agni build first runs agni verify so that the library contract (every pub function's promises with their verdicts) "
         + "is stored inside the DLL as the resource Agni.Contract.json. With --pack it also writes bin/<name>.<version>.nupkg, a NuGet package holding the DLL, "
-        + "a .nuspec that depends on Agni.Runtime and on each package of [packages], the library's .agni files under agni/source/ and, under agni/certificates/, "
+        + "a .nuspec that depends on Agni.Runtime, Agni.Database when used, and each package of [packages], the library's .agni files under agni/source/ and, under agni/certificates/, "
         + "one file for each goal of a Proved promise with its kernel certificate. The same input gives the same package bytes. "
         + "A Broken verdict outside a test block makes agni build refuse the library with AGNI3630 and write nothing into bin/.";
 
@@ -240,7 +240,7 @@ internal static class LibraryBuild
     private const string TransactionPrefix = ".agni-pack-";
     private const string CleanupPrefix = ".agni-pack-cleanup-";
 
-    private static void CopyAllOrNothing(string staging, string folder)
+    private static void CopyAllOrNothing(string staging, string folder, IReadOnlyList<string> remove)
     {
         Directory.CreateDirectory(folder);
         string transaction = Path.Combine(folder, TransactionPrefix + Guid.NewGuid().ToString("N"));
@@ -265,12 +265,12 @@ internal static class LibraryBuild
             }
 
             Directory.CreateDirectory(Path.Combine(transaction, "backing-up"));
-            foreach (var file in files)
+            foreach (string name in files.Select(static file => file.Name).Concat(remove))
             {
-                string target = Path.Combine(folder, file.Name);
+                string target = Path.Combine(folder, name);
                 if (File.Exists(target))
                 {
-                    File.Move(target, Path.Combine(backup, file.Name));
+                    File.Move(target, Path.Combine(backup, name));
                 }
             }
 
@@ -411,6 +411,7 @@ internal static class LibraryBuild
             NamespaceName = ProjectTarget.Namespace,
             Library = library,
             RuntimeFolder = pack ? folder : null,
+            WritePublishManifest = msbuild,
         };
         CompileResult result = await AgniCompiler.CompileAsync(
             checkedProgram, staging, ProjectTarget.Current, options, SingleFileCommands.CompileRoot(), allowLibrary: true, cancellationToken).ConfigureAwait(false);
@@ -431,7 +432,7 @@ internal static class LibraryBuild
         {
             try
             {
-                string stagedPackage = await WritePackageAsync(project, name, checkedProgram, built.ProgramPath, staging, certificates, cancellationToken).ConfigureAwait(false);
+                string stagedPackage = await WritePackageAsync(project, name, checkedProgram, built.ProgramPath, staging, result.UsesDatabase, certificates, cancellationToken).ConfigureAwait(false);
                 (IReadOnlyList<string> problems, IReadOnlyList<Diagnostic> diagnostics) =
                     await CheckPackImportAsync(project, checkedProgram, stagedPackage, built.ProgramPath, cancellationToken).ConfigureAwait(false);
                 if (diagnostics.Count > 0)
@@ -445,7 +446,9 @@ internal static class LibraryBuild
                         .ConfigureAwait(false);
                 }
 
-                CopyAllOrNothing(staging, folder);
+                IReadOnlyList<string> remove = result.UsesDatabase ? [] :
+                    AgniCompiler.UnusedDatabaseFiles(folder, Path.GetFileNameWithoutExtension(built.ProgramPath) + ".agni-database");
+                CopyAllOrNothing(staging, folder, remove);
 
                 string Moved(string path) => Path.Combine(folder, Path.GetFileName(path));
                 built = new ProgramFiles(Moved(built.ProgramPath), Moved(built.PdbPath), Moved(built.RuntimeConfigPath));
@@ -724,13 +727,14 @@ internal static class LibraryBuild
     }
 
     private static async Task<string> WritePackageAsync(
-        ProjectPackages project, string name, CheckedProgram checkedProgram, string libraryPath, string folder, LibraryPackageFile[] certificates, CancellationToken cancellationToken)
+        ProjectPackages project, string name, CheckedProgram checkedProgram, string libraryPath, string folder, bool usesDatabase, LibraryPackageFile[] certificates, CancellationToken cancellationToken)
     {
         string version = project.Project.Version!;
         byte[] library = await File.ReadAllBytesAsync(libraryPath, cancellationToken).ConfigureAwait(false);
         LibraryPackageDependency[] dependencies =
         [
             new("Agni.Runtime", RuntimeVersion()),
+            .. (usesDatabase ? new[] { new LibraryPackageDependency(HandleLibrary.DatabasePackage, "[" + RuntimeVersion() + "]") } : []),
             .. project.Project.Packages.Select(p => new LibraryPackageDependency(p.Name,
                 project.Contracts.Any(c => string.Equals(c.Module.Package, p.Name, StringComparison.OrdinalIgnoreCase))
                     ? "[" + p.Version + "]" : p.Version))

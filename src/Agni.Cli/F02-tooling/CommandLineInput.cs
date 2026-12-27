@@ -44,7 +44,14 @@ public sealed record CommandLineInput(
             else if (!commandSeen && !arg.StartsWith('-'))
             {
                 commandSeen = true;
-                command = CommandCatalog.Find(arg);
+                string commandName = arg;
+                if (arg == "pack")
+                {
+                    commandName = "build";
+                    options[LibraryBuild.PackOption] = null;
+                }
+
+                command = CommandCatalog.Find(commandName);
                 if (command is null)
                 {
                     string? suggestion = CommandCatalog.Suggest(arg);

@@ -788,6 +788,7 @@ internal static class SingleFileCommands
             Libraries = ProjectTarget.Project?.Libraries,
             CertificateStore = store,
             AssemblyName = assemblyName,
+            WritePublishManifest = assemblyName is not null,
             LockPath = lockPath,
             Waiting = waiting,
         };

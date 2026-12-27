@@ -1,9 +1,10 @@
 # Releasing Agni
 
-Agni ships as three NuGet packages, always at the same version:
+Agni ships as four NuGet packages, always at the same version:
 
 - `Agni`: the `agni` command, installed with `dotnet tool install -g Agni`.
 - `Agni.Runtime`: the library that compiled Agni programs and libraries use.
+- `Agni.Database`: the runtime for programs and libraries that use the database. It requires the exact matching version of `Agni.Runtime`.
 - `Agni.Sdk`: lets `dotnet build` build `.agniproj` projects. It carries its own copy of the compiler.
 
 They are published to nuget.org by one GitHub Actions workflow, `.github/workflows/release.yml`. It runs only when you start a release. Ordinary pushes, branches and pull requests never run it, and nothing else in the repository runs on GitHub.
@@ -23,7 +24,7 @@ The workflow uses nuget.org **Trusted Publishing**: instead of a stored password
 
 ## Choosing the version
 
-The version lives in one place, `Version` in `Directory.Build.props` (now `1.6.0`). A release uses the version in the tag instead, so `v1.0.0` publishes 1.0.0 and `v1.1.0-preview.1` publishes 1.1.0-preview.1. Keep `Directory.Build.props` in step with the last release so local builds report the same version. Libraries packed with `agni build --pack` depend on `Agni.Runtime` at this same version.
+The version lives in one place, `Version` in `Directory.Build.props` (now `1.6.0`). A release uses the version in the tag instead, so `v1.0.0` publishes 1.0.0 and `v1.1.0-preview.1` publishes 1.1.0-preview.1. Keep `Directory.Build.props` in step with the last release so local builds report the same version. Libraries packed with `agni build --pack` depend on `Agni.Runtime` at this same version. Libraries that use the database also depend on the exact matching version of `Agni.Database`.
 
 ## Starting a release
 
@@ -42,7 +43,7 @@ The workflow then:
 
 1. checks out the tagged code, and stops before anything else unless the tag's record shows the same full run (at least 1,000 tests, none failed, cancelled or skipped) on all three systems for this commit (`eng/release-check.sh`);
 2. installs .NET 11 as `global.json` says;
-3. packs `Agni`, `Agni.Runtime` and `Agni.Sdk` in Release mode at the tag's version (the `.nupkg` packages and the `.snupkg` symbol packages);
+3. runs `eng/release-pack.sh` to pack `Agni`, `Agni.Runtime`, `Agni.Database` and `Agni.Sdk` in Release mode at the tag's version (the `.nupkg` packages and the `.snupkg` symbol packages where supported);
 4. signs in to nuget.org through Trusted Publishing as `NUGET_USER`;
 5. pushes the packages and the symbol packages.
 

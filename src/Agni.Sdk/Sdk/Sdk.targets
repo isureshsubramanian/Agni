@@ -71,8 +71,58 @@
     </ItemGroup>
   </Target>
 
+  <Target Name="_AgniGetRuntimeFiles" DependsOnTargets="_AgniResolveTarget">
+    <ReadLinesFromFile File="$(_AgniOutputStem).agni-runtime-files" Condition="Exists('$(_AgniOutputStem).agni-runtime-files')">
+      <Output TaskParameter="Lines" ItemName="_AgniRuntimeFile" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <_AgniRuntimeFile Update="@(_AgniRuntimeFile)">
+        <TargetPath>%(Identity)</TargetPath>
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </_AgniRuntimeFile>
+      <_AgniRuntimeAsset Include="@(_AgniRuntimeFile->'$(MSBuildProjectDirectory)/bin/%(Identity)')" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="GetCopyToOutputDirectoryItems" DependsOnTargets="_AgniGetRuntimeFiles" Returns="@(_AgniRuntimeAsset)" />
+
+  <Target Name="GetCopyToPublishDirectoryItems" DependsOnTargets="_AgniGetRuntimeFiles" Returns="@(_AgniRuntimeAsset)" />
+
+  <Target Name="_AgniBuildForPublish" DependsOnTargets="Build" Condition="'$(NoBuild)' != 'true'" />
+
+  <Target Name="Publish" DependsOnTargets="_AgniBuildForPublish;GetTargetPath;_AgniGetRuntimeFiles">
+    <Error Condition="!Exists('$(TargetPath)')" Text="Build this Agni project before publishing it." />
+    <Error Condition="'$(PublishSingleFile)' == 'true' And Exists('$(_AgniOutputStem).agni-database')"
+           Text="Agni.Database requires folder-based publishing. Publish without the single-file option." />
+    <Error Condition="'$(PublishSingleFile)' == 'true'"
+           Text="Agni.Sdk publishes to a folder. Publish without the single-file option." />
+    <PropertyGroup>
+      <PublishDir Condition="'$(PublishDir)' == ''">$(MSBuildProjectDirectory)/bin/publish</PublishDir>
+      <_AgniPublishFolder>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)'))</_AgniPublishFolder>
+    </PropertyGroup>
+    <ItemGroup>
+      <_AgniPublishFile Include="@(_AgniTargetPath);$(_AgniOutputStem).pdb;$(_AgniOutputStem).runtimeconfig.json" />
+      <_AgniPublishFile Include="$(MSBuildProjectDirectory)/bin/Agni.Database.dll;$(_AgniOutputStem).agni-database"
+                        Condition="Exists('$(_AgniOutputStem).agni-database')" />
+      <_AgniOtherPublishedDatabaseMarker Include="$(_AgniPublishFolder)*.agni-database"
+                                        Exclude="$(_AgniPublishFolder)$(_AgniTargetName).agni-database" />
+    </ItemGroup>
+    <Delete Files="$(_AgniPublishFolder)Agni.Database.dll"
+            Condition="!Exists('$(_AgniOutputStem).agni-database') And Exists('$(_AgniPublishFolder)$(_AgniTargetName).agni-database') And '@(_AgniOtherPublishedDatabaseMarker)' == ''" />
+    <Delete Files="$(_AgniPublishFolder)$(_AgniTargetName).agni-database" Condition="!Exists('$(_AgniOutputStem).agni-database')" />
+    <Copy SourceFiles="@(_AgniPublishFile)" DestinationFolder="$(_AgniPublishFolder)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(_AgniRuntimeAsset)" DestinationFiles="@(_AgniRuntimeAsset->'$(_AgniPublishFolder)%(TargetPath)')"
+          SkipUnchangedFiles="true" />
+  </Target>
+
   <Target Name="Clean" DependsOnTargets="_AgniResolveTarget">
-    <Delete Files="$(TargetPath);$(_AgniOutputStem).pdb;$(_AgniOutputStem).runtimeconfig.json;$(MSBuildProjectDirectory)/bin/Agni.Runtime.dll" />
+    <ItemGroup>
+      <_AgniOtherDatabaseMarker Include="$(MSBuildProjectDirectory)/bin/*.agni-database" Exclude="$(_AgniOutputStem).agni-database" />
+    </ItemGroup>
+    <Delete Files="$(MSBuildProjectDirectory)/bin/Agni.Database.dll"
+            Condition="Exists('$(_AgniOutputStem).agni-database') And '@(_AgniOtherDatabaseMarker)' == ''" />
+    <Delete Files="$(_AgniOutputStem).agni-database;$(_AgniOutputStem).agni-runtime-files;$(_AgniOutputStem).deps.json;$(TargetPath);$(_AgniOutputStem).pdb;$(_AgniOutputStem).runtimeconfig.json;$(MSBuildProjectDirectory)/bin/Agni.Runtime.dll" />
   </Target>
 
   <Target Name="Rebuild" DependsOnTargets="Clean;Build" Returns="@(_AgniTargetPath)" />

@@ -5,6 +5,10 @@ namespace Agni.Runtime;
 
 public abstract class LibraryHandle
 {
+    internal static void TrustForTests(string library) => TestLibraries.TryAdd(library, 0);
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> TestLibraries = new(StringComparer.Ordinal);
+
     public virtual bool InBlock => false;
 
     public static Task<LibraryOpening> OpenLibrary(string library, params string[] settings) =>
@@ -12,7 +16,7 @@ public abstract class LibraryHandle
 
     public static async Task<LibraryOpening> OpenLibrary(string library, IReadOnlyList<string> settings, CancellationToken cancellationToken)
     {
-        if (library is not ("Agni.Database" or "Agni.Days" or "Agni.Drafts"))
+        if (library != "Agni.Database" && !TestLibraries.ContainsKey(library))
         {
             return Unavailable("The requested library is not trusted.");
         }
@@ -21,7 +25,7 @@ public abstract class LibraryHandle
         string? folder = Path.GetDirectoryName(runtime.Location);
         if (string.IsNullOrEmpty(folder))
         {
-            return Unavailable("The runtime has no folder for libraries.");
+            return Unavailable("Publish without the single-file option to use this library.");
         }
 
         string path = Path.Combine(folder, library + ".dll");

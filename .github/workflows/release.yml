@@ -50,12 +50,7 @@ jobs:
 
       - name: Pack
         shell: bash
-        run: |
-          for project in src/Agni.Cli/Agni.Cli.csproj src/Agni.Runtime/Agni.Runtime.csproj src/Agni.Sdk/Agni.Sdk.csproj; do
-            dotnet pack "$project" -c Release -o packages \
-              -p:Version=${{ steps.version.outputs.version }} \
-              -p:ContinuousIntegrationBuild=true
-          done
+        run: bash eng/release-pack.sh "${{ steps.version.outputs.version }}"
 
       - name: Sign in to nuget.org (Trusted Publishing)
         id: login

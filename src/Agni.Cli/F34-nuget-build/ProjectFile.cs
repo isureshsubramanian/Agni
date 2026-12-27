@@ -580,6 +580,13 @@ public static partial class ProjectFileReader
             return;
         }
 
+        if (string.Equals(name, Agni.Semantics.HandleLibrary.DatabasePackage, StringComparison.OrdinalIgnoreCase))
+        {
+            state.Add(DiagnosticCodes.ProjectFileValueNotText, keyStart, keyEnd,
+                "Remove the Agni.Database line under [packages]. Agni.Database comes with Agni.");
+            return;
+        }
+
         if (state.PackageLines.TryGetValue(name, out int earlier))
         {
             state.Add(DiagnosticCodes.ProjectFileWrittenTwice, keyStart, keyEnd,

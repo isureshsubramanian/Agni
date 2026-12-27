@@ -67,15 +67,12 @@ internal static class OutputFiles
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    public static void Commit(string staging, string outputFolder, string? remove = null)
+    public static void Commit(string staging, string outputFolder, IReadOnlyList<string> remove)
     {
         string[] staged = Guard(outputFolder, () =>
             Directory.EnumerateFiles(staging, "*", SearchOption.AllDirectories)
                 .Select(path => Path.GetRelativePath(staging, path)).Order(StringComparer.Ordinal).ToArray());
-        if (remove is not null && File.Exists(Path.Combine(outputFolder, remove)))
-        {
-            staged = [.. staged, remove];
-        }
+        staged = [.. staged, .. remove.Where(name => File.Exists(Path.Combine(outputFolder, name)))];
         string journal = Path.Combine(staging, ".prepare");
         string pending = Path.Combine(staging, Pending);
         string current = outputFolder;
@@ -91,7 +88,7 @@ internal static class OutputFiles
 
                 string entry = Path.Combine(journal, name);
                 Directory.CreateDirectory(entry);
-                if (string.Equals(name, remove, StringComparison.Ordinal))
+                if (remove.Contains(name, StringComparer.Ordinal))
                 {
                     File.WriteAllText(Path.Combine(entry, Deleted), string.Empty);
                 }
@@ -110,7 +107,7 @@ internal static class OutputFiles
                     File.Move(current, Path.Combine(pending, name, Previous));
                 }
 
-                if (!string.Equals(name, remove, StringComparison.Ordinal))
+                if (!remove.Contains(name, StringComparer.Ordinal))
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(current)!);
                     File.Move(Path.Combine(staging, name), current);

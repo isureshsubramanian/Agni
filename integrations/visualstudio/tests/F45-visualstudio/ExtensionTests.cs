@@ -25,12 +25,14 @@ internal static class ExtensionTests
         {
             "Agni.VisualStudio.dll", "Agni.VisualStudio.pkgdef", "Agni.Language.pkgdef", "LICENSE.txt", "Resources/Agni-icon.png", "UnifiedSettings/registration.json",
             "Grammars/agni.tmLanguage.json", "Grammars/language-configuration.json", "Server/agni-language-server.dll", "Server/agni-language-server.runtimeconfig.json", "Server/agni.dll",
-            "Server/libraries/Agni.Database.Checks.dll", "Server/libraries/Agni.Days.Checks.dll", "Server/libraries/Agni.Drafts.Checks.dll", "Server/libraries/Agni.Drafts.dll",
+            "Server/libraries/Agni.Database.Checks.dll", "Server/libraries/Agni.Database.dll",
         })
         {
             Check.True(files.Contains(needed, StringComparer.Ordinal), "The package has no " + needed + ".");
         }
 
+        Check.SameItems([], files.Where(static file => file.Contains("Agni.Drafts", StringComparison.Ordinal)
+            || file.Contains("Agni.Days", StringComparison.Ordinal)), "test libraries");
         Check.SameItems([], files.Where(static file => file.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase)), "debug files");
         JsonNode colours = JsonNode.Parse(await TextAsync(package, "Grammars/agni.tmLanguage.json", cancellationToken).ConfigureAwait(false))!;
         Check.Equal("agni", (string?)colours["fileTypes"]?[0], "the file type of the colour rules");

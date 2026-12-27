@@ -26,6 +26,8 @@ public sealed class CompileResult
 
     public string? RuntimeLibraryPath { get; }
 
+    public bool UsesDatabase { get; init; }
+
     public bool Succeeded => Files is not null;
 }
 
@@ -48,6 +50,8 @@ public sealed record CompileOptions
     public Action? Waiting { get; init; }
 
     public string? RuntimeFolder { get; init; }
+
+    public bool WritePublishManifest { get; init; }
 }
 
 public sealed record LibraryOutput(string AssemblyName, IReadOnlyList<EmbeddedResource> Resources);
@@ -256,6 +260,11 @@ public static class AgniCompiler
         }
 
         string assemblyName = options.AssemblyName ?? programName;
+        if (string.Equals(options.Library?.AssemblyName ?? assemblyName, HandleLibrary.DatabasePackage, StringComparison.OrdinalIgnoreCase))
+        {
+            return Refused(diagnostics, ["Agni.Database is reserved for the bundled library. Choose a different assembly name."]);
+        }
+
         if (CodeGenerator.LibraryNameClash(assemblyName, references) is { } clash)
         {
             return Refused(diagnostics, [options.AssemblyName is null
@@ -280,6 +289,13 @@ public static class AgniCompiler
             writer.Value.AddResource(resource.Name, resource.Content);
         }
 
+        bool usesDatabase = program.HandleLibraries.Contains(HandleLibrary.DatabasePackage, StringComparer.Ordinal) || libraries.UsesDatabase;
+        if (usesDatabase)
+        {
+            writer.Value.DatabaseDependency = new LibraryIdentity(HandleLibrary.DatabasePackage,
+                typeof(Agni.Runtime.LibraryHandle).Assembly.GetName().Version!, string.Empty, []);
+        }
+
         writer.Value.OldestVersion = JsonCode.OldestVersion(program);
         writer.Value.InvariantGlobalization = !PackageRuntime.NeedsCultures(libraries.PortableRuntime);
         string publicationFolder = OutputLock.ResolveOutputFolder(outputFolder);
@@ -302,14 +318,45 @@ public static class AgniCompiler
                 await OutputFiles.CopyRuntimeAsync(runtimeLibraryPath, Path.Combine(staging, RuntimeLibraryName), cancellationToken).ConfigureAwait(false);
             }
 
-            CopyHandleLibraries(program, staging);
-            await PackageLibraries.CopyRuntimeAsync(publicationFolder, staging, staged.ProgramPath, profile, libraries, cancellationToken).ConfigureAwait(false);
-            OutputFiles.Commit(staging, publicationFolder, libraries.PortableRuntime.Count == 0 ? PackageRuntime.ManifestName(staged.ProgramPath) : null);
+            await CopyHandleLibrariesAsync(program, libraries, staging, cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<string> assets = await PackageLibraries.CopyRuntimeAsync(publicationFolder, staging, staged.ProgramPath, profile, libraries, cancellationToken).ConfigureAwait(false);
+            string stem = Path.GetFileNameWithoutExtension(staged.ProgramPath);
+            string marker = stem + ".agni-database";
+            string publishManifest = stem + ".agni-runtime-files";
+            if (usesDatabase)
+            {
+                await OutputFiles.WriteAsync(outputFolder, async token =>
+                {
+                    await File.WriteAllTextAsync(Path.Combine(staging, marker), string.Empty, token).ConfigureAwait(false);
+                    return true;
+                }, cancellationToken).ConfigureAwait(false);
+            }
+
+            List<string> remove = libraries.PortableRuntime.Count == 0 ? [PackageRuntime.ManifestName(staged.ProgramPath)] : [];
+            if (!usesDatabase)
+            {
+                remove.AddRange(UnusedDatabaseFiles(publicationFolder, marker));
+            }
+
+            if (options.WritePublishManifest && assets.Count > 0)
+            {
+                await OutputFiles.WriteAsync(outputFolder, async token =>
+                {
+                    await File.WriteAllLinesAsync(Path.Combine(staging, publishManifest), assets, token).ConfigureAwait(false);
+                    return true;
+                }, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                remove.Add(publishManifest);
+            }
+
+            OutputFiles.Commit(staging, publicationFolder, remove);
             var files = new ProgramFiles(
                 Path.Combine(outputFolder, Path.GetFileName(staged.ProgramPath)),
                 Path.Combine(outputFolder, Path.GetFileName(staged.PdbPath)),
                 Path.Combine(outputFolder, Path.GetFileName(staged.RuntimeConfigPath)));
-            return new CompileResult(diagnostics, [], files, runtimeCopy);
+            return new CompileResult(diagnostics, [], files, runtimeCopy) { UsesDatabase = usesDatabase };
         }
         catch (Exception exception) when (exception is RuntimeAssetReadException or PackageRuntimeConflictException)
         {
@@ -321,11 +368,30 @@ public static class AgniCompiler
         }
     }
 
-    internal static void CopyHandleLibraries(CoreProgram program, string folder)
+    public static IReadOnlyList<string> UnusedDatabaseFiles(string folder, string marker)
     {
-        foreach (string name in program.HandleLibraries)
+        if (!File.Exists(Path.Combine(folder, marker)))
         {
-            File.Copy(Path.Combine(AppContext.BaseDirectory, "libraries", name + ".dll"), Path.Combine(folder, name + ".dll"), overwrite: true);
+            return [];
+        }
+
+        bool shared = Directory.EnumerateFiles(folder, "*.agni-database")
+            .Any(path => !string.Equals(Path.GetFileName(path), marker, StringComparison.Ordinal));
+        return shared ? [marker] : [marker, HandleLibrary.DatabasePackage + ".dll"];
+    }
+
+    internal static async Task CopyHandleLibrariesAsync(CoreProgram program, PackageLibrarySet libraries, string folder, CancellationToken cancellationToken)
+    {
+        HashSet<string> names = new(program.HandleLibraries, StringComparer.Ordinal);
+        if (libraries.UsesDatabase)
+        {
+            names.Add(HandleLibrary.DatabasePackage);
+        }
+
+        foreach (string name in names.Order(StringComparer.Ordinal))
+        {
+            await OutputFiles.CopyRuntimeAsync(Path.Combine(AppContext.BaseDirectory, "libraries", name + ".dll"),
+                Path.Combine(folder, name + ".dll"), cancellationToken).ConfigureAwait(false);
         }
     }
 

@@ -7,6 +7,7 @@
     <Description>The runtime library that compiled Agni programs and libraries reference.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Agni.Tests" />
     <None Include="README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 </Project>
