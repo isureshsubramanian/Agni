@@ -42,6 +42,13 @@ Verdicts are shown for saved files; they hide while a file has unsaved changes.
 
 ## What's new
 
+### 0.1.6
+
+- Now includes Agni 1.5.0.
+- **Verify Promises in This File** finds two more kinds of mistakes that would stop a program: `.unwrap()` on a value that is not there, and an exit code of `main` outside 0 to 255.
+- With `checks = "strict"` in `agni.toml`, **Run This File** refuses a program as long as one place in it may stop it, and lists each place with the reason.
+- Corrects two cases where a check gave a wrong answer in functions with very many paths, such as 11 `if`s in a row.
+
 ### 0.1.5
 
 - Now includes Agni 1.4.1.
