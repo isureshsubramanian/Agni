@@ -320,7 +320,7 @@ public static class AgniCompiler
                 await OutputFiles.CopyRuntimeAsync(runtimeLibraryPath, Path.Combine(staging, RuntimeLibraryName), cancellationToken).ConfigureAwait(false);
             }
 
-            await CopyHandleLibrariesAsync(program, libraries, staging, cancellationToken).ConfigureAwait(false);
+            IReadOnlyList<string> handleFiles = await CopyHandleLibrariesAsync(program, libraries, staging, cancellationToken).ConfigureAwait(false);
             IReadOnlyList<string> assets = await PackageLibraries.CopyRuntimeAsync(publicationFolder, staging, staged.ProgramPath, profile, libraries, cancellationToken).ConfigureAwait(false);
             string stem = Path.GetFileNameWithoutExtension(staged.ProgramPath);
             string marker = stem + ".agni-database";
@@ -337,11 +337,11 @@ public static class AgniCompiler
             List<string> remove = libraries.PortableRuntime.Count == 0 ? [PackageRuntime.ManifestName(staged.ProgramPath)] : [];
             remove.AddRange(await UnusedDatabaseFilesAsync(publicationFolder, marker, databaseFiles, cancellationToken).ConfigureAwait(false));
 
-            if (options.WritePublishManifest && (assets.Count > 0 || usesDatabase))
+            if (options.WritePublishManifest && (assets.Count > 0 || handleFiles.Count > 0))
             {
                 await OutputFiles.WriteAsync(outputFolder, async token =>
                 {
-                    await File.WriteAllLinesAsync(Path.Combine(staging, publishManifest), assets.Concat(databaseFiles), token).ConfigureAwait(false);
+                    await File.WriteAllLinesAsync(Path.Combine(staging, publishManifest), assets.Concat(handleFiles), token).ConfigureAwait(false);
                     return true;
                 }, cancellationToken).ConfigureAwait(false);
             }
@@ -403,17 +403,21 @@ public static class AgniCompiler
             : recorded.Where(static name => HandleLibrary.DatabaseLibraries.Contains(Path.GetFileNameWithoutExtension(name), StringComparer.Ordinal)).Distinct(StringComparer.Ordinal);
     }
 
-    internal static async Task CopyHandleLibrariesAsync(CoreProgram program, PackageLibrarySet libraries, string folder, CancellationToken cancellationToken)
+    internal static async Task<IReadOnlyList<string>> CopyHandleLibrariesAsync(CoreProgram program, PackageLibrarySet libraries, string folder, CancellationToken cancellationToken)
     {
-        IEnumerable<string> names = program.HandleLibraries
+        string[] files = [.. program.HandleLibraries
             .Where(static name => name != HandleLibrary.DatabasePackage)
-            .Union(DatabaseLibraries(program, libraries), StringComparer.Ordinal);
+            .Union(DatabaseLibraries(program, libraries), StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .Select(static name => name + ".dll")];
 
-        foreach (string name in names.Order(StringComparer.Ordinal))
+        foreach (string file in files)
         {
-            await OutputFiles.CopyRuntimeAsync(Path.Combine(AppContext.BaseDirectory, "libraries", name + ".dll"),
-                Path.Combine(folder, name + ".dll"), cancellationToken).ConfigureAwait(false);
+            await OutputFiles.CopyRuntimeAsync(Path.Combine(AppContext.BaseDirectory, "libraries", file),
+                Path.Combine(folder, file), cancellationToken).ConfigureAwait(false);
         }
+
+        return files;
     }
 
     private static string[] DatabaseLibraries(CoreProgram program, PackageLibrarySet libraries)

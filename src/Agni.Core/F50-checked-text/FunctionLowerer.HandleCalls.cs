@@ -90,15 +90,25 @@ internal sealed partial class FunctionLowerer
         }
 
         var first = new CoreConstant(CoreType.IntType, 0L, at);
-        return Answered(
-            result,
-            answer,
-            [],
-            function.Answer == HandleAnswer.Count
-                ? Part(CoreHandlePart.Changed, CoreType.IntType, at, answer)
-                : Part(CoreHandlePart.Value, Names.TypeOf(result.Element!), at, answer, first, first),
-            at,
-            into);
+        if (function.Answer == HandleAnswer.OptionalText)
+        {
+            CoreType option = Names.TypeOf(result.Element!);
+            CoreLocal optional = Temporary(option, at);
+            var read = new CoreIf(
+                Part(CoreHandlePart.IsNone, CoreType.Bool, at, answer, first, first),
+                [Set(optional, new CoreConstruct(option, BuiltInTypes.None, [], at), at)],
+                [Set(optional, new CoreConstruct(option, BuiltInTypes.Some, [Part(CoreHandlePart.Value, CoreType.Text, at, answer, first, first)], at), at)],
+                at);
+            return Answered(result, answer, [read], new CoreRead(optional, at), at, into);
+        }
+
+        CoreExpression? value = function.Answer switch
+        {
+            HandleAnswer.Empty => null,
+            HandleAnswer.Count => Part(CoreHandlePart.Changed, CoreType.IntType, at, answer),
+            _ => Part(CoreHandlePart.Value, Names.TypeOf(result.Element!), at, answer, first, first),
+        };
+        return Answered(result, answer, [], value, at, into);
     }
 
     private static bool HasRowRules(SyntaxNode node, HandleCall call) =>
@@ -161,11 +171,11 @@ internal sealed partial class FunctionLowerer
     private static CoreConstruct CallFailed(CoreType result, CoreExpression kind, CoreExpression message, TextSpan at) =>
         new(result, BuiltInTypes.Err, [new CoreConstruct(result.Arguments[1], result.Arguments[1].Name, [kind, message], at)], at);
 
-    private CoreRead Answered(AgniType type, CoreRead answer, List<CoreStatement> steps, CoreExpression value, TextSpan at, List<CoreStatement> into)
+    private CoreRead Answered(AgniType type, CoreRead answer, List<CoreStatement> steps, CoreExpression? value, TextSpan at, List<CoreStatement> into)
     {
         CoreType result = Names.TypeOf(type);
         CoreLocal given = Temporary(result, at);
-        steps.Add(Set(given, new CoreConstruct(result, BuiltInTypes.Ok, [value], at), at));
+        steps.Add(Set(given, new CoreConstruct(result, BuiltInTypes.Ok, value is null ? [] : [value], at), at));
         FinishAnswer(given, answer, steps, at, into);
         return new CoreRead(given, at);
     }

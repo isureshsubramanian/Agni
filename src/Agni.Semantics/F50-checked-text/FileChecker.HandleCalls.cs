@@ -108,7 +108,7 @@ internal sealed partial class FileChecker
             SyntaxNode[] given = declared.HasMost ? [.. arguments.Where(a => !IsLabelledMost(a))] : arguments;
             CheckArguments(asked.Call, asked.Function, given, asked.Call.ChildNode(SyntaxKind.ArgumentList));
             values.AddRange(given.Select(TreeReader.FirstExpression).OfType<SyntaxNode>());
-            CheckValueRanges(declared, values);
+            CheckHandleArguments(declared, given);
         }
 
         SyntaxNode? most = declared.HasMost ? CheckMost(asked, arguments) : null;
@@ -150,11 +150,31 @@ internal sealed partial class FileChecker
         return answer;
     }
 
-    private void CheckValueRanges(HandleFunction declared, List<SyntaxNode> values)
+    private void CheckHandleArguments(HandleFunction declared, SyntaxNode[] arguments)
     {
-        for (int i = 0; i < values.Count && i < declared.Values.Count; i++)
+        if (arguments.Length != declared.Values.Count)
         {
-            if (declared.Values[i].Range is not { } range || WrittenNumber(values[i]) is not { } written)
+            return;
+        }
+
+        for (int i = 0; i < arguments.Length; i++)
+        {
+            SyntaxNode argument = arguments[i];
+            if (TreeReader.FirstExpression(argument) is not { } value)
+            {
+                continue;
+            }
+
+            HandleValue parameter = declared.Values[i];
+            if (parameter.RequiresLabel && LabelOf(argument) is null)
+            {
+                string label = parameter.Name + ":";
+                Report(DiagnosticCodes.ArgumentNameMismatch, argument.Span,
+                    $"Write '{label}' before this argument to '{declared.Name}'.",
+                    fixes: [new SuggestedFix($"Add '{label}'", [new TextEdit(Location(new TextSpan(argument.Span.Start, 0)), label + " ")], isMachineSafe: true)]);
+            }
+
+            if (parameter.Range is not { } range || WrittenNumber(value) is not { } written)
             {
                 continue;
             }
@@ -162,11 +182,11 @@ internal sealed partial class FileChecker
             BigInteger number = written.Negative ? -(BigInteger)written.Value : written.Value;
             if (number < range.Least)
             {
-                Report(DiagnosticCodes.DatabaseLimitWrong, values[i].Span, range.TooSmall);
+                Report(DiagnosticCodes.DatabaseLimitWrong, value.Span, range.TooSmall);
             }
             else if (number > range.Most)
             {
-                Report(DiagnosticCodes.DatabaseLimitWrong, values[i].Span, range.TooLarge);
+                Report(DiagnosticCodes.DatabaseLimitWrong, value.Span, range.TooLarge);
             }
         }
     }

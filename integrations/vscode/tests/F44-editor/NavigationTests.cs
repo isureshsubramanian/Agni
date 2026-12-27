@@ -101,6 +101,8 @@ internal static class NavigationTests
         await samples.OpenAsync("main.agni", cancellationToken, untrusted).ConfigureAwait(false);
         foreach ((string before, string line, string[] expected) in new (string, string, string[])[]
         {
+            ("use package \"Agni.Redis\"\n\nasync fn go(store: redis.Redis) {\n    ", "let n = await redis.|", ["Redis", "RedisError", "open"]),
+            ("use package \"Agni.Redis\"\n\nasync fn go(store: redis.Redis) {\n    ", "let n = await store.|", ["get", "set", "add", "remove"]),
             (Drafts, "let n = await draft.|", ["add", "add_many", "count", "last", "lines", "line_at", "find", "with_room"]),
             (Drafts, "let n = await drafts.|", ["Draft", "DraftError", "open", "together"]),
             ("use package \"Agni.Drafts\"\n\nrecord Pair {\n    x: Int\n    y: Int\n}\n\nfn go(drafts: Pair) {\n    ",

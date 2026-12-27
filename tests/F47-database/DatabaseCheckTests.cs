@@ -31,6 +31,7 @@ internal static class DatabaseCheckTests
             ("[packages]\nExample = \"1.0.0\"\n[database]\nchanges = false\nkind = \"sqlserver\"", DatabaseEngine.SqlServer, false, null, null),
             ("[packages]\nAgni.Database = \"1.0.0\"", null, false, "AGNI3603", "Remove the Agni.Database line"),
             ("[packages]\nAgni.Sql = \"1.0.0\"", null, false, "AGNI3603", "Remove the Agni.Sql line"),
+            ("[packages]\nAgni.Redis = \"1.0.0\"", null, false, "AGNI3603", "Remove the Agni.Redis line"),
             ("[packages]\nAgni.Sqlite = \"1.0.0\"", null, false, "AGNI3603", "Remove the Agni.Sqlite line"),
             ("[packages]\nAgni.Postgres = \"1.0.0\"", null, false, "AGNI3603", "Remove the Agni.Postgres line"),
             ("[packages]\nAgni.SqlServer = \"1.0.0\"", null, false, "AGNI3603", "Remove the Agni.SqlServer line"),

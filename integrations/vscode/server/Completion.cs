@@ -174,9 +174,9 @@ internal static class Completion
             yield return new CompletionItem(open.Name, FunctionItem, Describe.LibraryOpen(used, open));
         }
 
-        if (used.HoldsTypes && library.Declaration.BlockName.Length > 0)
+        if (used.HoldsTypes && library.Declaration.BlockName is { Length: > 0 } block)
         {
-            yield return new CompletionItem(library.Declaration.BlockName, KeywordItem, Describe.LibraryBlock(library));
+            yield return new CompletionItem(block, KeywordItem, Describe.LibraryBlock(library));
         }
     }
 

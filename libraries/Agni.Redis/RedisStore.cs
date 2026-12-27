@@ -87,7 +87,10 @@ public sealed class RedisStore : LibraryHandle, IDisposable
     public override LibraryHandle Choose(string name, LibraryValues values) =>
         throw new InvalidOperationException("Redis does not offer handle selection.");
 
-    protected override Task<LibraryAnswer> Answer(string name, LibraryCommand command, LibraryValues values, long most)
+    protected override Task<LibraryAnswer> Answer(string name, LibraryCommand command, LibraryValues values, long most) =>
+        Answer(name, command, values, most, CancellationToken.None);
+
+    protected override Task<LibraryAnswer> Answer(string name, LibraryCommand command, LibraryValues values, long most, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(values);
         if (values.Rows.Count != 0)
@@ -97,10 +100,10 @@ public sealed class RedisStore : LibraryHandle, IDisposable
 
         return name switch
         {
-            "get" when values.Row is [string key] => Get(key, CancellationToken.None),
-            "set" when values.Row is [string key, string text, long seconds] => Set(key, text, seconds, CancellationToken.None),
-            "add" when values.Row is [string key, long increment, long seconds] => Add(key, increment, seconds, CancellationToken.None),
-            "remove" when values.Row is [string key] => Remove(key, CancellationToken.None),
+            "get" when values.Row is [string key] => Get(key, cancellationToken),
+            "set" when values.Row is [string key, string text, long seconds] => Set(key, text, seconds, cancellationToken),
+            "add" when values.Row is [string key, long increment, long seconds] => Add(key, increment, seconds, cancellationToken),
+            "remove" when values.Row is [string key] => Remove(key, cancellationToken),
             _ => Rejected(),
         };
     }

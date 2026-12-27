@@ -2,14 +2,24 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using Agni.Diagnostics;
+using Agni.Emit;
 using Agni.Redis;
 using Agni.Runtime;
+using Agni.Semantics;
+using Agni.Syntax;
 using Agni.TestRunner;
+using Agni.Tests.Database;
+using Agni.Tests.Foundation;
+using Agni.Tests.Functions;
+using Agni.Tests.Tooling;
 
 namespace Agni.Tests.DatabaseGroup;
 
 internal static class RedisTests
 {
+    private const string Import = "use package \"Agni.Redis\"\n";
+
     private const string Address = "redis://u:p@127.0.0.1:6379";
     private const string Key = "key\r\nDEL next";
     private const string Value = "é\r\n*2\0";
@@ -76,6 +86,48 @@ internal static class RedisTests
             Check.True(session.Closed, row.label);
         }
 
+        string source = await File.ReadAllTextAsync(Path.Combine(Repo.Root, "samples", "redis-visits", "main.agni"), cancellationToken).ConfigureAwait(false);
+        using CodeGenKit compiler = CodeGenKit.Open("redis-visits");
+        CompileResult compiled = await compiler.CompileAsync(source, "redis.agni", cancellationToken).ConfigureAwait(false);
+        Check.True(compiled.Succeeded, DiagnosticText.Format(compiled.Diagnostics) + string.Join(" ", compiled.Problems));
+        Check.True(!compiled.UsesDatabase, "A Redis-only program has no database dependency.");
+        Check.SameItems(["Agni.Redis.dll", "Agni.Runtime.dll"],
+            Directory.EnumerateFiles(compiler.OutputFolder, "Agni.*.dll").Select(Path.GetFileName).Order(StringComparer.Ordinal));
+
+        using CliKit cli = CliKit.Open("redis-test");
+        await cli.WriteAsync("redis.agni", source + """
+
+            test "redis is refused" {
+                match await redis.open() {
+                    Ok(_) => { assert false }
+                    Err(problem) => {
+                        assert problem.kind == "NotAllowed"
+                        assert problem.message == "Redis cannot open a live connection inside an Agni test."
+                    }
+                }
+            }
+            """, cancellationToken).ConfigureAwait(false);
+        ProcessResult tested = await cli.AgniAsync(cancellationToken, "test", "redis.agni").ConfigureAwait(false);
+        Check.Equal(0, tested.ExitCode, tested.Output + tested.Error);
+        Check.Contains("PASS  redis is refused", tested.Output);
+
+        using DatabaseCallKit compiledCalls = await DatabaseCallKit.CompileAsync(
+            "redis-answers", DatabaseCallKit.Lower(source + """
+
+            fn show_visit(found: Result<Int, redis.RedisError>) -> Text {
+                return "{found}"
+            }
+            """), cancellationToken).ConfigureAwait(false);
+        foreach (string get in new[] { Bulk("ann"), "$-1\r\n" })
+        {
+            var server = new PretendServer(new Script([Auth, Reply("+OK\r\n", "SET", "last", "ann", "EX", "3600"), Reply(get, "GET", "last"),
+                AddStep("*2\r\n+OK\r\n:1\r\n", key: "visits", seconds: "86400")]));
+            using RedisStore store = await server.OpenAsync(cancellationToken).ConfigureAwait(false);
+            object? result = await compiledCalls.CallAsync("visits", store, "ann").ConfigureAwait(false);
+            Check.Equal("Ok(1)", (string?)await compiledCalls.CallAsync("show_visit", result).ConfigureAwait(false));
+            Check.Equal(1, server.Opened);
+        }
+
         string largestKey = new('é', 256);
         string largestValue = new('é', 524288);
         var boundary = new Script([Auth, Reply(Bulk(largestValue), "GET", largestKey)]);
@@ -102,6 +154,51 @@ internal static class RedisTests
     [Test]
     private static async Task Redis_rejects_invalid_boundaries_and_replies(CancellationToken cancellationToken)
     {
+        const string Method = "async fn visit(store: redis.Redis) {\n";
+        (string source, DiagnosticCodeInfo code, string hint)[] refused =
+        [
+            (Method + "    let found = await store.set(\"last\", \"ann\", 1)\n}\n", DiagnosticCodes.ArgumentNameMismatch, "Add 'seconds:'"),
+            (Method + "    let found = await store.set(\"last\", 1, seconds: 1)\n}\n", DiagnosticCodes.TypeMismatch, "Text"),
+            (Method + "    let found = await store.add(\"visits\", \"one\", seconds: 1)\n}\n", DiagnosticCodes.TypeMismatch, "Int"),
+            (Method + "    let found = await store.set(\"last\", \"ann\", seconds: 0)\n}\n", DiagnosticCodes.DatabaseLimitWrong, "at least 1 second"),
+            (Method + "    let found = await store.add(\"visits\", 1, seconds: 31_536_001)\n}\n", DiagnosticCodes.DatabaseLimitWrong, "at most 31,536,000 seconds"),
+            (Method + "    await store.set(\"last\", \"ann\", seconds: 1)\n}\n", DiagnosticCodes.ResultIgnored, "Result<Nothing, RedisError>"),
+            (Method + "    let found = await store.read()\n}\n", DiagnosticCodes.UnknownName, "has no function 'read'"),
+            (Method + "    let found = await redis.transaction store {}\n}\n", DiagnosticCodes.UnknownName, "has no block 'transaction'"),
+            ("record Saved { store: redis.Redis }\n", DiagnosticCodes.DatabaseMisplaced, "can only be a parameter"),
+            ("fn main() { let redis = 1 }\n", DiagnosticCodes.ModuleNameConflict, "already the name of a library"),
+            ("use package \"Agni.Sql\"\nasync fn wrong(store: sql.Database) { let found = await store.get(\"key\") }\n",
+                DiagnosticCodes.UnknownName, "has no function 'get'"),
+        ];
+        foreach (var row in refused)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            CheckedFile file = Checker.Check(Parser.Parse(new SourceFile("redis.agni", Import + row.source)), null, DatabaseCallKit.Settings);
+            Diagnostic? diagnostic = file.AllDiagnostics.FirstOrDefault(d => d.Code == row.code.Code
+                && (d.Message.Contains(row.hint, StringComparison.Ordinal) || d.Fixes.Any(f => f.Title == row.hint)));
+            Check.True(diagnostic is not null, DiagnosticText.Format(file.AllDiagnostics));
+        }
+
+        using (CliKit cli = CliKit.Open("redis-module"))
+        {
+            string path = await cli.WriteAsync("main.agni", "use redis\n" + Import + "fn main() {}\n", cancellationToken).ConfigureAwait(false);
+            await cli.WriteAsync("redis.agni", "fn work() {}\n", cancellationToken).ConfigureAwait(false);
+            Agni.Semantics.CheckedProgram files = await ProgramLoader.LoadAsync(path, cancellationToken).ConfigureAwait(false);
+            Check.True(files.AllDiagnostics.Any(d => d.Code == DiagnosticCodes.ModuleNameConflict.Code), DiagnosticText.Format(files.AllDiagnostics));
+        }
+
+        const string Both = """
+            use package "Agni.Sql"
+            use package "Agni.Redis"
+
+            async fn read(store: redis.Redis, db: sql.Database) -> Result<Int, redis.RedisError> {
+                let sql_handle = db.with_limit(2)
+                return await store.add("visits", 1, seconds: 1)
+            }
+            """;
+        CheckedFile mixed = Checker.Check(Parser.Parse(new SourceFile("both.agni", Both)), null, DatabaseCallKit.Settings);
+        Check.True(!mixed.HasErrors, DiagnosticText.Format(mixed.AllDiagnostics));
+
         (string label, string address, string failure)[] addresses =
         [
             ("missing address", "", "NoAddress"),
@@ -219,7 +316,8 @@ internal static class RedisTests
                 commandLimit: mode == "timeout" ? TimeSpan.FromMilliseconds(300) : TimeSpan.FromSeconds(10),
                 waitLimit: TimeSpan.FromMilliseconds(100)).ConfigureAwait(false);
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            Task<LibraryAnswer>[] calls = [.. held.Select(_ => store.Get(Key, stop.Token))];
+            Task<LibraryAnswer>[] calls = [.. held.Select(_ =>
+                store.Ask("get", new LibraryCommand("", "", [], []), new LibraryValues().AddText(Key), 1, stop.Token))];
             await Task.WhenAll(held.Select(static stream => stream.Stalled.Task)).WaitAsync(cancellationToken).ConfigureAwait(false);
             if (mode == "timeout")
             {
@@ -362,9 +460,9 @@ internal static class RedisTests
     }
 
     private static Step AddStep(string response, string queued = "+OK\r\n+QUEUED\r\n+QUEUED\r\n",
-        string increment = "1") =>
-        new([.. Frame("MULTI"), .. Frame("SET", Key, "0", "EX", "1", "NX"),
-            .. Frame("INCRBY", Key, increment), .. Frame("EXEC")], Bytes(queued + response));
+        string increment = "1", string key = Key, string seconds = "1") =>
+        new([.. Frame("MULTI"), .. Frame("SET", key, "0", "EX", seconds, "NX"),
+            .. Frame("INCRBY", key, increment), .. Frame("EXEC")], Bytes(queued + response));
 
     private static Step Reply(string response, params string[] request) => new(Frame(request), Bytes(response));
 
