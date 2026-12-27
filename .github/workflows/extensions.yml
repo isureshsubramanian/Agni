@@ -105,8 +105,9 @@ jobs:
       - name: Get Microsoft's upload tool
         shell: powershell
         env:
-          TOOL_VERSION: 18.13.1091
-          TOOL_SHA256: f6c274341770a5b1ae8ab12122157c37b6df5d6e03cc44e28e9efdb7aa737207
+          # 18.13.1091 fails uploads with VS30063.
+          TOOL_VERSION: 18.12.1606
+          TOOL_SHA256: e0e10656ae1c838d82e1ed68b71c880fb7b9f314698607e581e355a0772eaa6e
         run: |
           $ErrorActionPreference = 'Stop'
           $ProgressPreference = 'SilentlyContinue'
@@ -122,5 +123,35 @@ jobs:
         shell: powershell
         working-directory: integrations/visualstudio/extension
         run: |
-          & "$env:RUNNER_TEMP\buildtools\tools\vssdk\bin\VsixPublisher.exe" publish -payload bin\Release\net472\Agni.VisualStudio.vsix -publishManifest publishManifest.json -oidc
+          $ErrorActionPreference = 'Stop'
+          $publisher = (Get-Content publishManifest.json -Raw | ConvertFrom-Json).publisher
+          if ([string]::IsNullOrWhiteSpace($publisher) -or -not $env:ACTIONS_ID_TOKEN_REQUEST_URL -or -not $env:ACTIONS_ID_TOKEN_REQUEST_TOKEN) {
+            throw 'Trusted publishing requires a publisher and GitHub OIDC permissions.'
+          }
+          $uri = [System.UriBuilder]::new($env:ACTIONS_ID_TOKEN_REQUEST_URL)
+          $query = @($uri.Query.TrimStart('?') -split '&' | Where-Object { $_ -and $_ -notmatch '^audience=' })
+          $uri.Query = ($query + 'audience=marketplace.visualstudio.com') -join '&'
+          try {
+            $oidc = Invoke-RestMethod -Method Get -Uri $uri.Uri.AbsoluteUri -Headers @{
+              Authorization = ('Bearer ' + $env:ACTIONS_ID_TOKEN_REQUEST_TOKEN)
+              Accept = 'application/json'
+            }
+          } catch {
+            throw 'GitHub OIDC token request failed.'
+          }
+          if ([string]::IsNullOrWhiteSpace($oidc.value)) { throw 'GitHub OIDC token request returned no token.' }
+          Write-Host "::add-mask::$($oidc.value)"
+          # 18.12.1606's native -oidc exchange omits the required API version.
+          try {
+            $exchange = Invoke-RestMethod -Method Post -Uri 'https://marketplace.visualstudio.com/_apis/gallery/token?api-version=7.2-preview.1' -Headers @{
+              Authorization = "FederatedToken $($oidc.value)"
+              Accept = 'application/json'
+              'X-Market-CI-Provider' = 'github-actions'
+            } -ContentType 'application/json' -Body (@{ publisherName = $publisher } | ConvertTo-Json -Compress)
+          } catch {
+            throw 'Marketplace OIDC token exchange failed. Check the trusted publishing policy.'
+          }
+          if ([string]::IsNullOrWhiteSpace($exchange.credential)) { throw 'Marketplace OIDC token exchange returned no credential.' }
+          Write-Host "::add-mask::$($exchange.credential)"
+          & "$env:RUNNER_TEMP\buildtools\tools\vssdk\bin\VsixPublisher.exe" publish -payload bin\Release\net472\Agni.VisualStudio.vsix -publishManifest publishManifest.json -personalAccessToken $exchange.credential
           exit $LASTEXITCODE
