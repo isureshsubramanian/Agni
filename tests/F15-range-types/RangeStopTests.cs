@@ -10,6 +10,30 @@ internal static class RangeStopTests
     {
         (string Name, string Source, string Output, string Stop)[] cases =
         [
+            ("widened generic result",
+                Quantity + """
+                fn pick<T>(a: T, b: T) -> T { return b }
+                fn get(a: Quantity, b: Int) -> Quantity {
+                    print("before return")
+                    return @pick(a, b)
+                }
+                fn main() {
+                    print("{get(4, 0)}")
+                }
+                """, "before return\n", DoesNotFit("Quantity", Rule)),
+            ("explicit generic field",
+                Quantity + """
+                record Pair<T> {
+                    first: T
+                    second: T
+                }
+                fn make(a: Quantity, b: Int) -> Pair<Quantity> {
+                    return Pair<Quantity>(first: a, second: @b)
+                }
+                fn main() {
+                    print("{make(4, 0)}")
+                }
+                """, string.Empty, DoesNotFit("Quantity", Rule)),
             ("let",
                 Quantity + "fn main() {\n    let fine: Quantity = 3\n    print(\"{fine}\")\n    let n = fine - 3\n    let q: Quantity = @n\n    print(\"never {q}\")\n}\n",
                 "3\n",

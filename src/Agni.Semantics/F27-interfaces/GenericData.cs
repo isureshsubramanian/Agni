@@ -550,10 +550,17 @@ internal sealed partial class FileChecker
         return ResolveGenericData(made.Owner, callee, list);
     }
 
-    private AgniType CheckGenericConstruction(SyntaxNode call, SyntaxNode callee, CaseSymbol made, SyntaxNode[] arguments, AgniType? expectedHint = null)
+    private AgniType CheckGenericConstruction(SyntaxNode call, SyntaxNode callee, CaseSymbol made, SyntaxNode[] arguments, AgniType? expected)
     {
         var bindings = new Dictionary<AgniType, AgniType>(ReferenceEqualityComparer.Instance);
+        var rangeBindings = new GenericRangeBindings([]);
         IReadOnlyList<AgniType> parameters = made.Owner.TypeParameters;
+        if (expected is { IsError: false })
+        {
+            Unify(made.Owner.Type, expected, rangeBindings.Written, parameters);
+        }
+
+        AgniType? expectedHint = expected ?? _genericValueHint;
         SyntaxNode? argumentList = call.ChildNode(SyntaxKind.ArgumentList);
         var hintBindings = new Dictionary<AgniType, AgniType>(ReferenceEqualityComparer.Instance);
         if (expectedHint is { IsError: false })
@@ -581,7 +588,7 @@ internal sealed partial class FileChecker
         int before = _diagnostics.Count;
         bool broken = false;
         bool orderReported = false;
-        var given = new List<(SyntaxNode Value, FieldSymbol Field, AgniType Actual)>();
+        var given = new List<(SyntaxNode Value, FieldSymbol Field, AgniType? Actual)>();
         for (int i = 0; i < arguments.Length; i++)
         {
             var argument = new ArgumentSyntax(arguments[i]);
@@ -593,6 +600,13 @@ internal sealed partial class FileChecker
             foreach (var (param, bound) in bindings)
             {
                 hintBindings[param] = bound;
+            }
+
+            if (wanted is not null && !orderReported && _diagnostics.Count == beforeLabel
+                && DeferGenericContext(argument.Value, field.Type, wanted, bindings, rangeBindings))
+            {
+                given.Add((argument.Value, field, null));
+                continue;
             }
 
             AgniType? slotHint = SubstituteHint(field.Type, hintBindings, parameters);
@@ -613,14 +627,14 @@ internal sealed partial class FileChecker
                 wanted ?? slotHint,
                 constructionContext,
                 null,
-                () => CheckValue(argument.Value, wanted));
+                () => CheckValue(argument.Value, GenericSlotContext(argument.Value, field.Type, wanted, rangeBindings)));
             if (orderReported || _diagnostics.Count != beforeLabel || actual.IsError)
             {
                 broken = true;
                 continue;
             }
 
-            Unify(field.Type, actual, bindings, parameters);
+            Unify(field.Type, actual, bindings, parameters, rangeBindings);
             given.Add((argument.Value, field, actual));
         }
 
@@ -635,10 +649,11 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
-        foreach ((SyntaxNode value, FieldSymbol field, AgniType actual) in given)
+        foreach (var (value, field, checkedType) in given)
         {
             AgniType? wanted = Substitute(field.Type, bindings, parameters, out _);
-            if (wanted is not null && !ExpectType(wanted, actual, value, $"Field '{field.Name}' of '{made.Name}' is {wanted}"))
+            AgniType actual = checkedType ?? CheckValue(value, wanted);
+            if (actual.IsError || (wanted is not null && !ExpectType(wanted, actual, value, $"Field '{field.Name}' of '{made.Name}' is {wanted}")))
             {
                 return AgniType.Error;
             }

@@ -26,6 +26,16 @@ internal static class ProverPointsTests
         await Task.Yield();
         CheckProofCases(
             [
+                new("an inferred generic result cannot supply the range rule after widening",
+                    Quantity + """
+                    fn pick<T>(a: T, b: T) -> T { return b }
+                    fn plain(q: Quantity) -> Int
+                        ensures result >= 1
+                    {
+                        return pick(q, 0)
+                    }
+                    """,
+                    [new("plain", "ensures result >= 1", string.Empty)], Replay: true),
                 new("parameters and base types",
                     Quantity + "type Few = Quantity where value <= 10\n\n"
                     + "fn total(q: Quantity) -> Int\n    ensures result >= 3 and result <= 3000\n{\n    return q * 3\n}\n\n"

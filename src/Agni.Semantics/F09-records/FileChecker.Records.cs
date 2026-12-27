@@ -602,7 +602,7 @@ internal sealed partial class FileChecker
 
         if (explicitType is null && made.Owner.TypeParameters.Count > 0)
         {
-            return CheckGenericConstruction(call, callee, made, arguments, expected ?? _genericValueHint);
+            return CheckGenericConstruction(call, callee, made, arguments, expected);
         }
 
         bool orderReported = false;
