@@ -15,9 +15,9 @@ internal sealed partial class FileChecker
         {
             if (package.Name == HandleLibrary.DatabasePackage)
             {
-                var fix = new SuggestedFix("Use the shared SQL library", [new TextEdit(package.Location, $"\"{HandleLibrary.SqlPackage}\"")], isMachineSafe: false);
-                Report(DiagnosticCodes.DatabasePackageUse, package.Location.Span,
-                    $"'{HandleLibrary.DatabasePackage}' has been split. Use '{HandleLibrary.SqlPackage}' for commands and types, and import the configured provider to open a connection.", fixes: [fix]);
+                SyntaxNode line = _tree.Root.ChildNodes().First(node => node.Kind == SyntaxKind.UseLine
+                    && node.ChildNodes().FirstOrDefault()?.Span == package.Location.Span);
+                _databaseMigrations.Add(new(line.Span, "Replace the former 'Agni.Database' package with the split libraries.", string.Empty));
             }
             else if (package.Name is { } name && DatabaseInterop.IsDatabaseLibrary(name))
             {

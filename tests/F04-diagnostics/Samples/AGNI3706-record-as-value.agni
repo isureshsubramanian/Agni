@@ -1,6 +1,8 @@
+use package "Agni.Sql"
+
 record Item { id: Int, name: Text }
 
-async fn remove_item(db: Database, item: Item) -> Result<Int, DbError> {
+async fn remove_item(db: sql.Database, item: Item) -> Result<Int, sql.DbError> {
     return await db.change(sql"delete from item where id = $1", item, most: 1)
 }
 

@@ -102,6 +102,7 @@ internal sealed partial class FileChecker
         CheckNothingInstantiations();
         CheckHandleRules();
 
+        ReportDatabaseMigrations();
         RenameBySymbol();
         AddLabelRenames();
         ReportMisspelledDeclarations();
@@ -416,7 +417,7 @@ internal sealed partial class FileChecker
 
         if (typeReference.ChildToken(TokenKind.Dot) is not null)
         {
-            AgniType qualified = ResolveHandleType(typeReference) ?? ResolveModuleType(typeReference, nameToken);
+            AgniType qualified = ResolveOldQualifiedType(typeReference) ?? ResolveHandleType(typeReference) ?? ResolveModuleType(typeReference, nameToken);
             return TreeReader.Has(typeReference, TokenKind.Question) ? MayBeAbsentType(typeReference, qualified) : qualified;
         }
 
@@ -453,11 +454,6 @@ internal sealed partial class FileChecker
         if (string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal))
         {
             return BuiltInTypes.ForeignError;
-        }
-
-        if (IsDatabaseTypeName(name))
-        {
-            return string.Equals(name, DatabaseTypes.DatabaseName, StringComparison.Ordinal) ? AgniType.Database : BuiltInTypes.DatabaseError;
         }
 
         if (IsJsonTypeName(name))
@@ -500,6 +496,11 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        if (NoteOldType(nameToken.Span, name))
+        {
+            return AgniType.Error;
+        }
+
         string? capitalised = argumentList is null
             ? AgniType.Named.Select(t => t.Name).Concat(LaterFeatureTypes)
                 .FirstOrDefault(known => string.Equals(known, name, StringComparison.OrdinalIgnoreCase))
@@ -519,7 +520,7 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
-        IReadOnlyList<string> closest = NameDistance.Closest(name, AgniType.Named.Select(t => t.Name).Concat(LaterFeatureTypes).Append(DatabaseTypes.DatabaseName).Concat(_dataTypes.Keys).Concat(_rangeTypes.Keys).Concat(_interfaces.Keys));
+        IReadOnlyList<string> closest = NameDistance.Closest(name, AgniType.Named.Select(t => t.Name).Concat(LaterFeatureTypes).Concat(_dataTypes.Keys).Concat(_rangeTypes.Keys).Concat(_interfaces.Keys));
         string message = $"There is no type named '{name}'.";
         SuggestedFix? fix = null;
         if (closest.Count == 1)

@@ -231,7 +231,7 @@ internal sealed class OwnershipFlow
             case SyntaxKind.WithExpression:
                 return Visit(expression, state);
             case SyntaxKind.LibraryBlockExpression:
-                return Transaction(expression, state);
+                return LibraryBlock(expression, state);
             case SyntaxKind.TryExpression:
                 return Try(expression, state);
             case SyntaxKind.FunctionExpression:
@@ -258,11 +258,11 @@ internal sealed class OwnershipFlow
         }
     }
 
-    private FlowState? Transaction(SyntaxNode transaction, FlowState state)
+    private FlowState? LibraryBlock(SyntaxNode block, FlowState state)
     {
-        var syntax = new LibraryBlockSyntax(transaction);
+        var syntax = new LibraryBlockSyntax(block);
         var failures = new List<FlowState?>();
-        FlowState? before = Value(syntax.Database, state);
+        FlowState? before = Value(syntax.Handle, state);
         failures.Add(before?.Copy());
         _blocks.Push(failures);
         FlowState? end = Block(syntax.Body, before);

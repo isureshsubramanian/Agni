@@ -14,7 +14,7 @@ internal sealed partial class FileChecker
 
     internal LibrarySettings? Database { get; init; }
 
-    private LibrarySettings? SettingsOf(HandleLibrary library) => Database is { } settings && (settings.Package == library.Package || (library.IsLegacy && settings.Package == HandleLibrary.DatabasePackage)) ? settings : null;
+    private LibrarySettings? SettingsOf(HandleLibrary library) => Database is { } settings && settings.Package == library.Package ? settings : null;
 
     private static bool MayChange(LibrarySettings settings) => settings.Values.GetValueOrDefault("changes") == "true";
 
@@ -39,7 +39,7 @@ internal sealed partial class FileChecker
 
     private AgniType ReportCommandOutsideCall(SyntaxNode command, ITextLibrary library)
     {
-        HandleLibrary? owner = UsableHandleLibraries.FirstOrDefault(used => ReferenceEquals(TextLibraries.Find(used.Package), library));
+        HandleLibrary? owner = HandleLibraries.FirstOrDefault(used => ReferenceEquals(TextLibraries.Find(used.Package), library));
         string example = owner?.Declaration is { } declared && declared.Functions.FirstOrDefault(static f => f.TakesText) is { } function
             ? $" Write it as the first thing given to {An(declared.Subject)} function, as in '{declared.ExampleName}.{ExampleOf(function)}'."
             : string.Empty;
@@ -110,8 +110,7 @@ internal sealed partial class FileChecker
             return;
         }
 
-        if ((asked.Library.IsLegacy && TextLibraries.Find(asked.Library.Package) is { } legacy && legacy.Word == WordOf(text)
-            ? legacy : LibraryFor(WordOf(text))) is not { } library)
+        if (LibraryFor(WordOf(text)) is not { } library)
         {
             ReportNoLibrary(text);
             return;

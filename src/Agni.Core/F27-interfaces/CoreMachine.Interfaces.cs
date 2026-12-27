@@ -110,7 +110,7 @@ internal sealed partial class CoreMachine
                 return;
             }
 
-            if (type.Origin == CoreDataOrigin.DatabaseError)
+            if (type.Origin == CoreDataOrigin.LibraryError)
             {
                 text.Append((string?)record.Fields[CoreBuiltInData.LibraryErrorMessage]);
                 return;

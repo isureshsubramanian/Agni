@@ -77,14 +77,19 @@ internal sealed partial class FileChecker
         return type;
     }
 
-    private string ShownBlock(LibraryBlockSyntax block) => (block.Module is { } module ? TextOf(module) + "." : string.Empty) + TextOf(block.Keyword);
+    private string ShownBlock(LibraryBlockSyntax block) => $"{TextOf(block.Module)}.{TextOf(block.Keyword)}";
 
     private string BlockSubject(LibraryBlockSyntax block) =>
-        (block.Module is null ? HandleLibrary.LegacyDatabase : HandleLibraryNamed(block.Module))?.Declaration.Subject ?? "library";
+        HandleLibraryNamed(block.Module)?.Declaration.Subject ?? "library";
 
     private AgniType CheckLibraryBlock(SyntaxNode node)
     {
         var syntax = new LibraryBlockSyntax(node);
+        if (TextOf(syntax.Module) == "database" && AvailableModule(syntax.Module) && TextOf(syntax.Keyword) == "transaction")
+        {
+            return NoteOldBlock(node, syntax.Module.Span.Start, syntax.Keyword.Span.End);
+        }
+
         TextSpan word = syntax.Keyword.Span;
         string shown = ShownBlock(syntax);
         string subject = BlockSubject(syntax);
@@ -94,12 +99,12 @@ internal sealed partial class FileChecker
             Report(
                 DiagnosticCodes.TransactionWithoutAwait,
                 word,
-                $"A '{shown}' block waits for the {subject}, so it is written with 'await' in front: 'await {shown} {TextOf(syntax.Database)} {{ ... }}?'.",
-                fixes: [new SuggestedFix($"Write 'await' in front of '{shown}'", [new TextEdit(Location(new TextSpan((syntax.Module ?? syntax.Keyword).Span.Start, 0)), "await ")], isMachineSafe: true)]);
+                $"A '{shown}' block waits for the {subject}, so it is written with 'await' in front: 'await {shown} {TextOf(syntax.Handle)} {{ ... }}?'.",
+                fixes: [new SuggestedFix($"Write 'await' in front of '{shown}'", [new TextEdit(Location(new TextSpan(syntax.Module.Span.Start, 0)), "await ")], isMachineSafe: true)]);
         }
 
         HandleLibrary? library = BlockLibrary(syntax);
-        Symbol? handle = library is null ? null : CheckBlockHandle(syntax.Database, library, shown);
+        Symbol? handle = library is null ? null : CheckBlockHandle(syntax.Handle, library, shown);
         if (_blocks.Count > 0)
         {
             Report(
@@ -120,7 +125,7 @@ internal sealed partial class FileChecker
         bool headerFits = _diagnostics.Count == reported && handle is not null;
         if (syntax.Body.Kind == SyntaxKind.Block && _body is { } body)
         {
-            _blocks.Push(new OpenBlock(handle, TextOf(syntax.Database), shown, subject, word, _inlineFunctions.Count, _parallelTasks.Count, body.LoopDepth, result));
+            _blocks.Push(new OpenBlock(handle, TextOf(syntax.Handle), shown, subject, word, _inlineFunctions.Count, _parallelTasks.Count, body.LoopDepth, result));
             CheckStatements(syntax.Body);
             _blocks.Pop();
         }
@@ -136,8 +141,7 @@ internal sealed partial class FileChecker
             return null;
         }
 
-        bool matchingHandle = ReferenceEquals(type, library.Handle)
-            || (ReferenceEquals(type, AgniType.Database) && library.Package == HandleLibrary.SqlPackage);
+        bool matchingHandle = ReferenceEquals(type, library.Handle);
         if (matchingHandle && symbol is LocalSymbol or ParameterSymbol)
         {
             return symbol;

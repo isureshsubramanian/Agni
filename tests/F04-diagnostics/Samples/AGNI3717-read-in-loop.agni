@@ -1,6 +1,8 @@
+use package "Agni.Sql"
+
 record Item { id: Int, name: Text }
 
-async fn count_found(db: Database, ids: List<Int>) -> Result<Int, DbError> {
+async fn count_found(db: sql.Database, ids: List<Int>) -> Result<Int, sql.DbError> {
     var found = 0
     for id in ids {
         let item: Item? = await db.read_one(sql"select id, name from item where id = $1", id)?

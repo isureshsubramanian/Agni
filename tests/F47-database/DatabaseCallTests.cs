@@ -19,28 +19,28 @@ namespace Agni.Tests.Database;
 internal static class DatabaseCallTests
 {
     private const string Program = """
-        async fn connect(db: Database) -> Result<Database, DbError> {
-            return await open_database()
+        async fn connect(db: sql.Database) -> Result<sql.Database, sql.DbError> {
+            return await postgres.open()
         }
 
-        async fn find(db: Database, word: Text) -> Result<List<Item>, DbError> {
+        async fn find(db: sql.Database, word: Text) -> Result<List<Item>, sql.DbError> {
             return await db.read(sql"select id, name, price, weight, sold, \"limit\" from item where name = $1", word, most: 100)
         }
 
-        async fn add(db: Database, word: Text) -> Result<List<Added>, DbError> {
+        async fn add(db: sql.Database, word: Text) -> Result<List<Added>, sql.DbError> {
             let made: List<Added> = await db.change_read(sql"insert into item (name) values ($1) returning id, name", word, most: 5)?
             return Ok(made)
         }
 
-        async fn one(db: Database, id: Int) -> Result<Item?, DbError> {
+        async fn one(db: sql.Database, id: Int) -> Result<Item?, sql.DbError> {
             return await db.read_one(sql"select id, name, price, weight, sold, \"limit\" from item where id = $1", id)
         }
 
-        async fn change(db: Database, a: Int, e: Price?, f: Text?, g: List<Price>, most: Int) -> Result<Int, DbError> {
+        async fn change(db: sql.Database, a: Int, e: Price?, f: Text?, g: List<Price>, most: Int) -> Result<Int, sql.DbError> {
             return await db.change(sql"update item set price = $1, weight = $2, sold = $3, name = $4, \"limit\" = $5, note = $6 where id in ($7) and name in ($8)", a, 2.5, true, "ann", e, f, g, ["x", "y"], most: most)
         }
 
-        async fn change_none(db: Database) -> Result<Int, DbError> {
+        async fn change_none(db: sql.Database) -> Result<Int, sql.DbError> {
             let no_price: Price? = None
             let no_note: Text? = None
             let ids: List<Int> = []
@@ -48,38 +48,38 @@ internal static class DatabaseCallTests
             return await db.change(sql"update item set price = $1, weight = $2, sold = $3, name = $4, \"limit\" = $5, note = $6 where id in ($7) and name in ($8)", 1, 2.5, false, "", no_price, no_note, ids, names, most: 9)
         }
 
-        async fn load(db: Database, items: List<NewItem>) -> Result<Int, DbError> {
+        async fn load(db: sql.Database, items: List<NewItem>) -> Result<Int, sql.DbError> {
             return await db.change_many(sql"insert into item (name, price) values ($1, $2)", items, most: 1000)
         }
 
-        async fn load_two(db: Database) -> Result<Int, DbError> {
+        async fn load_two(db: sql.Database) -> Result<Int, sql.DbError> {
             return await load(db, [NewItem(name: "a", price: Some(5)), NewItem(name: "b", price: None)])
         }
 
-        async fn chosen(db: Database, word: Text) -> Result<List<Item>, DbError> {
+        async fn chosen(db: sql.Database, word: Text) -> Result<List<Item>, sql.DbError> {
             return await db.for_user("ann").with_limit(120).read(sql"select id, name, price, weight, sold, \"limit\" from item where name = $1", word, most: 100)
         }
 
-        fn show_items(found: Result<List<Item>, DbError>) -> Text {
+        fn show_items(found: Result<List<Item>, sql.DbError>) -> Text {
             return "{found}"
         }
 
-        fn show_added(found: Result<List<Added>, DbError>) -> Text {
+        fn show_added(found: Result<List<Added>, sql.DbError>) -> Text {
             return "{found}"
         }
 
-        fn show_one(found: Result<Item?, DbError>) -> Text {
+        fn show_one(found: Result<Item?, sql.DbError>) -> Text {
             return "{found}"
         }
 
-        fn show_count(found: Result<Int, DbError>) -> Text {
+        fn show_count(found: Result<Int, sql.DbError>) -> Text {
             return match found {
                 Ok(n) => "changed {n}"
                 Err(problem) => "{problem.kind}: {problem}"
             }
         }
 
-        fn show_connected(found: Result<Database, DbError>) -> Text {
+        fn show_connected(found: Result<sql.Database, sql.DbError>) -> Text {
             return match found {
                 Ok(_) => "connected"
                 Err(problem) => "no connection: {problem}"
@@ -143,20 +143,20 @@ internal static class DatabaseCallTests
         """;
 
     private const string Checked = """
-        async fn connect_now() -> Result<Database, DbError> {
-            return await open_database()
+        async fn connect_now() -> Result<sql.Database, sql.DbError> {
+            return await postgres.open()
         }
 
-        async fn add_checked() -> Result<List<Item>, DbError> {
-            let db = await open_database()?
+        async fn add_checked() -> Result<List<Item>, sql.DbError> {
+            let db = await postgres.open()?
             return await db.change_read(sql"insert into item (name) values ($1) returning id, name, price, weight, sold, \"limit\"", "pen", most: 5)
         }
 
-        async fn add_in_block() -> Result<Int, DbError> {
-            let db = await open_database()?
+        async fn add_in_block() -> Result<Int, sql.DbError> {
+            let db = await postgres.open()?
             var seen = 0
-            await transaction db {
-                let found: Result<List<Item>, DbError> = await db.change_read(sql"insert into item (name) values ($1) returning id, name, price, weight, sold, \"limit\"", "pen", most: 5)
+            await sql.transaction db {
+                let found: Result<List<Item>, sql.DbError> = await db.change_read(sql"insert into item (name) values ($1) returning id, name, price, weight, sold, \"limit\"", "pen", most: 5)
                 match found {
                     Ok(_) => { seen = 2 }
                     Err(_) => { seen = 1 }
@@ -165,11 +165,11 @@ internal static class DatabaseCallTests
             return Ok(seen)
         }
 
-        async fn read_in_block() -> Result<Int, DbError> {
-            let db = await open_database()?
+        async fn read_in_block() -> Result<Int, sql.DbError> {
+            let db = await postgres.open()?
             var seen = 0
-            await transaction db {
-                let found: Result<List<Item>, DbError> = await db.read(sql"select id, name, price, weight, sold, \"limit\" from item where name = $1", "pen", most: 5)
+            await sql.transaction db {
+                let found: Result<List<Item>, sql.DbError> = await db.read(sql"select id, name, price, weight, sold, \"limit\" from item where name = $1", "pen", most: 5)
                 match found {
                     Ok(_) => { seen = 2 }
                     Err(_) => { seen = 1 }
@@ -178,9 +178,9 @@ internal static class DatabaseCallTests
             return Ok(seen)
         }
 
-        async fn stop_in_block(n: Int) -> Result<Int, DbError> {
-            let db = await open_database()?
-            await transaction db {
+        async fn stop_in_block(n: Int) -> Result<Int, sql.DbError> {
+            let db = await postgres.open()?
+            await sql.transaction db {
                 let _ = await db.change(sql"update item set sold = true where 1 = 1", most: 5)?
                 let halves = 10 / n
                 let _ = await db.change(sql"update item set sold = false where 1 = 1", most: 5 + halves)?
@@ -188,11 +188,11 @@ internal static class DatabaseCallTests
             return Ok(1)
         }
 
-        async fn one_in_block() -> Result<Int, DbError> {
-            let db = await open_database()?
+        async fn one_in_block() -> Result<Int, sql.DbError> {
+            let db = await postgres.open()?
             var seen = 0
-            await transaction db {
-                let found: Result<Item?, DbError> = await db.read_one(sql"select id, name, price, weight, sold, \"limit\" from item where id = $1", 1)
+            await sql.transaction db {
+                let found: Result<Item?, sql.DbError> = await db.read_one(sql"select id, name, price, weight, sold, \"limit\" from item where id = $1", 1)
                 match found {
                     Ok(_) => { seen = 2 }
                     Err(_) => { seen = 1 }
@@ -264,25 +264,21 @@ internal static class DatabaseCallTests
             Check.Equal(step.Expected, (string?)await connected.CallAsync(step.Show, found).ConfigureAwait(false), "the result as text");
             Check.Equal(step.Events, string.Join(' ', pretend.Events), "what the database was asked to do");
         }))), cancellationToken).ConfigureAwait(false);
-        string libraryForm = "use package \"Agni.Sql\"\n" + DatabaseCallKit.Types + (Program + Checked).Replace("await transaction ", "await sql.transaction ", StringComparison.Ordinal);
-        foreach (string source in new[] { Program + Checked, libraryForm })
+        var provider = new PretendDatabase();
+        using DatabaseCallKit stopped = await DatabaseCallKit.ConnectAsync("f47stopped", DatabaseCallKit.Lower(Program + Checked), provider, cancellationToken).ConfigureAwait(false);
+        provider.Events.Clear();
+        string stop = string.Empty;
+        try
         {
-            var provider = new PretendDatabase();
-            using DatabaseCallKit stopped = await DatabaseCallKit.ConnectAsync("f47stopped", DatabaseCallKit.Lower(source), provider, cancellationToken).ConfigureAwait(false);
-            provider.Events.Clear();
-            string stop = string.Empty;
-            try
-            {
-                await stopped.CallAsync("stop_in_block", 0L).ConfigureAwait(false);
-            }
-            catch (Exception caught) when (caught.GetType().Name == nameof(AgniStopException))
-            {
-                stop = caught.Message;
-            }
-
-            Check.Contains("Agni stopped this call: division by zero in 10 / 0", stop);
-            Check.Equal("open begin rollback close", string.Join(' ', provider.Events), "the transaction is undone before the caller gets the error");
+            await stopped.CallAsync("stop_in_block", 0L).ConfigureAwait(false);
         }
+        catch (Exception caught) when (caught.GetType().Name == nameof(AgniStopException))
+        {
+            stop = caught.Message;
+        }
+
+        Check.Contains("Agni stopped this call: division by zero in 10 / 0", stop);
+        Check.Equal("open begin rollback close", string.Join(' ', provider.Events), "the transaction is undone before the caller gets the error");
     }
 
     [Test]
@@ -311,7 +307,7 @@ internal static class DatabaseCallTests
     private static async Task Change_many_hands_over_one_row_per_record(CancellationToken cancellationToken)
     {
         const string Source = """
-            async fn load(db: Database, first: Text, times: Int) -> Result<Int, DbError> {
+            async fn load(db: sql.Database, first: Text, times: Int) -> Result<Int, sql.DbError> {
                 var items: List<NewItem> = []
                 for i in 0..times {
                     mut items.push(NewItem(name: first, price: if i == 0 { Some(5) } else { None }))
@@ -390,7 +386,7 @@ internal static class DatabaseCallTests
         {
             string entry = Path.Combine(folder, "app.agni");
             await File.WriteAllTextAsync(entry, "use shop\n\nfn main() {\n    print(\"hi\")\n}\n", cancellationToken).ConfigureAwait(false);
-            await File.WriteAllTextAsync(Path.Combine(folder, "shop.agni"), DatabaseCallKit.Types + Program, cancellationToken).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(folder, "shop.agni"), DatabaseCallKit.Programs + Program, cancellationToken).ConfigureAwait(false);
             Agni.Semantics.CheckedProgram modules = await ProgramLoader.LoadAsync(entry, cancellationToken, database: DatabaseCallKit.Settings).ConfigureAwait(false);
             Check.True(!modules.HasErrors, DiagnosticText.Format(modules.AllDiagnostics));
             CoreProgram program = CoreLowering.Lower(modules);
@@ -400,7 +396,7 @@ internal static class DatabaseCallTests
             Check.True(build.Succeeded, string.Join(" ", build.Problems));
             string output = Path.GetDirectoryName(build.Files!.ProgramPath)!;
             Check.SameItems(["Agni.Sql.dll", "Agni.Postgres.dll"], Directory.EnumerateFiles(output, "Agni.Sql*.dll")
-                .Concat(Directory.EnumerateFiles(output, "Agni.Postgres.dll")).Select(static path => Path.GetFileName(path)), "a legacy database call ships only its SQL runtime and provider");
+                .Concat(Directory.EnumerateFiles(output, "Agni.Postgres.dll")).Select(static path => Path.GetFileName(path)), "a database call ships only its SQL runtime and provider");
             using DatabaseCallKit kit = await DatabaseCallKit.CompileAsync("app", DatabaseCallKit.Answering(program), cancellationToken).ConfigureAwait(false);
             object? found = await kit.CallAsync("find", Rows([1L, "x", 101L, null, false, null]), "w").ConfigureAwait(false);
             Check.Equal("Err(row 1, column price: the value does not fit SalePrice where value <= 100)", (string?)await kit.CallAsync("show_items", found).ConfigureAwait(false), "a rule of another module");
@@ -414,7 +410,7 @@ internal static class DatabaseCallTests
     [Test]
     private static async Task The_interpreter_refuses_and_the_core_form_can_be_read(CancellationToken cancellationToken)
     {
-        CoreProgram program = DatabaseCallKit.Lower(Program + Checked + "async fn main() {\n    print(\"before\")\n    let found = await open_database()\n    print(\"after\")\n}\n");
+        CoreProgram program = DatabaseCallKit.Lower(Program + Checked + "async fn main() {\n    print(\"before\")\n    let found = await postgres.open()\n    print(\"after\")\n}\n");
         using var output = new StringWriter { NewLine = "\n" };
         CoreRunResult run = await CoreInterpreter.RunMainAsync(program, output, null, cancellationToken).ConfigureAwait(false);
         Check.Equal(CoreRunOutcome.HandleCall, run.Outcome, "the outcome");
@@ -422,8 +418,8 @@ internal static class DatabaseCallTests
         Check.Equal("before\n", output.ToString(), "what was printed");
         (string Function, string Part, bool Present)[] rows =
         [
-            ("connect", "(await (library-call Agni.Database.Open))", true),
-            ("find", "(await (library-call Agni.Database.read \"select id, name, price, weight, sold, \\\"limit\\\" from item where name = $1\" [id:Int, name:Text, price:Int, weight:Float?, sold:Bool, limit:Int?] db $t1 100))", true),
+            ("connect", "(await (library-call Agni.Postgres.Open))", true),
+            ("find", "(await (library-call Agni.Sql.read \"select id, name, price, weight, sold, \\\"limit\\\" from item where name = $1\" [id:Int, name:Text, price:Int, weight:Float?, sold:Bool, limit:Int?] db $t1 100))", true),
             ("one", "$t1 1))", true),
             ("chosen", "(library Choose with_limit ", true),
             ("chosen", "(library Choose for_user db ", true),

@@ -25,8 +25,8 @@ internal sealed partial class FunctionLowerer
         var syntax = new LibraryBlockSyntax(node);
         TextSpan at = syntax.Keyword.Span;
         TextSpan end = syntax.Body.LastToken.Span;
-        Symbol symbol = _file.SymbolOf(syntax.Database) ?? throw Unexpected(node, "names no library handle");
-        CoreLocal outside = LocalOf(syntax.Database);
+        Symbol symbol = _file.SymbolOf(syntax.Handle) ?? throw Unexpected(node, "names no library handle");
+        CoreLocal outside = LocalOf(syntax.Handle);
         CoreLocal result = Temporary(TypeOf(node), at);
         CoreRead opening = Hold(BlockWait(CoreHandleAction.Begin, outside, CoreType.LibraryOpening, at), at, into);
 
@@ -87,20 +87,8 @@ internal sealed partial class FunctionLowerer
         new(CoreHandlePart.Failed, [answer], CoreType.Bool, at);
 
     private static CoreConstruct LibraryFailure(CoreType result, CoreExpression answer, TextSpan at) =>
-        new(
-            result,
-            BuiltInTypes.Err,
-            [
-                new CoreConstruct(
-                    result.Arguments[1],
-                    result.Arguments[1].Name,
-                    [
-                        new CoreHandleValue(CoreHandlePart.FailureKind, [answer], CoreType.Text, at),
-                        new CoreHandleValue(CoreHandlePart.FailureMessage, [answer], CoreType.Text, at),
-                    ],
-                    at),
-            ],
-            at);
+        CallFailed(result, Part(CoreHandlePart.FailureKind, CoreType.Text, at, answer),
+            Part(CoreHandlePart.FailureMessage, CoreType.Text, at, answer), at);
 
     private sealed record OpenBlock(CoreLocal Result, int Loop);
 }

@@ -47,8 +47,15 @@ internal static class DatabaseApprovalTests
 
         """;
 
-    private static readonly string SplitShop = "use package \"Agni.Sqlite\"\n"
-        + TransactionKit.LibraryForm(Shop).Replace("open_database()", "sqlite.open()", StringComparison.Ordinal);
+    private static readonly string SplitShop = "use package \"Agni.Sqlite\"\n" + TransactionKit.Sql
+        + Shop.Replace("open_database()", "sqlite.open()", StringComparison.Ordinal)
+            .Replace("await transaction ", "await sql.transaction ", StringComparison.Ordinal)
+            .Replace("db: Database", "db: sql.Database", StringComparison.Ordinal)
+            .Replace("DbError", "sql.DbError", StringComparison.Ordinal);
+
+    private static readonly Source ApprovedShop = new("app.agni",
+        new Use("find", "select id from item where id > $1"),
+        new Use("save", "update item set id = 1 where id = $1", Changes: true));
 
     private static readonly (string Label, Source[] Approved, Source[] Now, string[] Expected)[] Builds =
     [
@@ -71,9 +78,9 @@ internal static class DatabaseApprovalTests
         ("a file without commands", [], [new("app.agni")], []),
         ("a command that runs its text value", [], [new("app.agni", new Use("search", "select cast(query_to_xml($1, true, false, '') as text) as x"))],
             ["Caution: it uses query_to_xml, which runs its text value as a query"]),
-        ("a real program without any approval file", [], [new("app.agni") { Program = Shop }], ["is used by find.", "is used by save."]),
-        ("only the program changed, to the new form", [new("app.agni") { Program = Shop }], [new("app.agni") { Program = SplitShop }], []),
-        ("the new form and a changed command", [new("app.agni") { Program = Shop }],
+        ("a real program without any approval file", [], [new("app.agni") { Program = SplitShop }], ["is used by find.", "is used by save."]),
+        ("only the program changed, to the new form", [ApprovedShop], [new("app.agni") { Program = Shop }], []),
+        ("the new form and a changed command", [ApprovedShop],
             [new("app.agni") { Program = SplitShop.Replace("id > $1", "id >= $1", StringComparison.Ordinal) }],
             ["reads data and is used by find. Ask a person to read it and then run <approve app.agni>. The command: select id from item where id >= $1"]),
     ];
@@ -98,7 +105,7 @@ internal static class DatabaseApprovalTests
                 Check.Contains(words, diagnostic.Message);
             }
 
-            if (now is [{ Program: var changed }] && changed == SplitShop)
+            if (now is [{ Program: var changed }] && changed == Shop)
             {
                 CheckedFile before = File(folder, approved.Single());
                 CheckedFile after = File(folder, now.Single());
@@ -106,7 +113,7 @@ internal static class DatabaseApprovalTests
                 using JsonDocument newApproval = JsonDocument.Parse(Json(SheetBuilder.Build(after.Tree, checkedFile: after), forBaseline: true));
                 Check.Equal(oldApproval.RootElement.GetProperty("databaseCommands").GetRawText(),
                     newApproval.RootElement.GetProperty("databaseCommands").GetRawText(), label);
-                CheckedCommand[] original = Commands(before);
+                CheckedCommand[] original = Commands(File(folder, new Source("app.agni") { Program = SplitShop }));
                 CheckedCommand[] moved = Commands(after);
                 Check.Equal(original.Length, moved.Length, label);
                 foreach ((CheckedCommand oldCommand, CheckedCommand newCommand) in original.Zip(moved))
@@ -194,7 +201,17 @@ internal static class DatabaseApprovalTests
     {
         if (source.Program is { } program)
         {
-            CheckedFile whole = Checker.Check(Parser.Parse(new SourceFile(Path.Combine(folder, source.Name), program)), null, TransactionKit.MayChange);
+            string path = Path.Combine(folder, source.Name);
+            CheckedFile whole = Checker.Check(Parser.Parse(new SourceFile(path, program)), null, TransactionKit.MayChange);
+            if (program == Shop)
+            {
+                Check.True(whole.HasErrors, "the old form is refused");
+                FixResult migrated = FixApplier.Apply(whole.Tree.File,
+                    whole.AllDiagnostics.Where(static diagnostic => diagnostic.Code == DiagnosticCodes.OldDatabaseSyntax.Code));
+                Check.True(migrated.Succeeded && migrated.AppliedFixes > 0, "the old source has applicable fixes");
+                whole = Checker.Check(Parser.Parse(new SourceFile(path, migrated.Text)), null, TransactionKit.MayChange);
+            }
+
             Check.True(!whole.HasErrors, DiagnosticText.Format(whole.AllDiagnostics));
             return whole;
         }

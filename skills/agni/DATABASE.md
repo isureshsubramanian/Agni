@@ -279,14 +279,22 @@ with `agni add`. Agni loads it directly.
 
 ## Moving from the old form
 
-Use these imports and names when updating an older program. SQLite is the
-example for opening a connection. Choose the matching provider from the
-[setup table](#set-up-a-project) for PostgreSQL or SQL Server.
+Starting with Agni 2.0.0, `agni check` reports `AGNI3773` for the retired
+syntax. Apply the suggested fix in the editor, or make the edits below. A
+single fix updates the affected uses in that file and adds each needed import
+once. The opening function is chosen from `[database].kind` in `agni.toml`.
+Set the kind first if it is missing. Rename a local name or module that
+conflicts with the library name before applying the fix.
 
 | Old form | New form |
 |---|---|
-| No library import | `use package "Agni.Sql"` plus `use package "Agni.Sqlite"` in the file that opens SQLite |
-| `Database` | `sql.Database` |
-| `DbError` | `sql.DbError` |
-| `await open_database()` | `await sqlite.open()` |
-| `await transaction db { ... }?` | `await sql.transaction db { ... }?` |
+| No library import or `use package "Agni.Database"` | `use package "Agni.Sql"` and the provider import in any file that opens a connection |
+| `Database` or `database.Database` | `sql.Database` |
+| `DbError` or `database.DbError` | `sql.DbError` |
+| `await open_database()` or `await database.open()` | `await sqlite.open()`, `await postgres.open()` or `await sqlserver.open()` |
+| `await transaction db { ... }?` or `await database.transaction db { ... }?` | `await sql.transaction db { ... }?` |
+
+See the [setup table](#set-up-a-project) for the provider imports. Existing
+`agni.database.json` answers and command approvals still apply when only the
+Agni syntax changes. `Database`, `DbError`, `open_database` and `transaction`
+are available as your own names in declarations.

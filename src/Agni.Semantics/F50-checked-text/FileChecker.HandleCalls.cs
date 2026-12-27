@@ -38,7 +38,7 @@ internal sealed partial class FileChecker
         node = WithoutAwait(node);
         if (node.Kind == SyntaxKind.CallExpression && node.ChildNodes().FirstOrDefault() is { Kind: SyntaxKind.FieldAccessExpression } callee
             && callee.ChildTokens().LastOrDefault(static t => t.Kind == TokenKind.Name) is { IsMissing: false } name
-            && (UsableHandleLibraries.Any(library => library.HasRowFunction(TextOf(name))) || HandleLibrary.AnyHasRowFunction(TextOf(name))))
+            && (HandleLibraries.Any(library => library.HasRowFunction(TextOf(name))) || HandleLibrary.AnyHasRowFunction(TextOf(name))))
         {
             _wantedRows.TryAdd(node, expected);
         }
@@ -50,7 +50,7 @@ internal sealed partial class FileChecker
         if (HandleLibrary.Of(handle) is not { } library)
         {
             CheckArgumentsQuietly(arguments);
-            ReportLibraryMissing(nameToken.Span);
+            Report(DiagnosticCodes.UnknownName, nameToken.Span, "The library for this handle is unavailable. Install Agni again.");
             return AgniType.Error;
         }
 

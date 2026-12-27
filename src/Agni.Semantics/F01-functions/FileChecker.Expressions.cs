@@ -106,6 +106,8 @@ internal sealed partial class FileChecker
                 return CheckParallelFor(expression);
             case SyntaxKind.WithExpression:
                 return CheckWithValue(expression, expected);
+            case SyntaxKind.ObsoleteBlockExpression:
+                return NoteOldBlock(expression, expression.FirstToken.Span.Start, expression.FirstToken.Span.End);
             case SyntaxKind.LibraryBlockExpression:
                 return CheckLibraryBlock(expression);
             default:
@@ -743,7 +745,7 @@ internal sealed partial class FileChecker
             return CheckConstruction(call, callee, maker, arguments, argumentList, expected);
         }
 
-        if (ReportOldDatabaseTypeMade(token, arguments) || ReportJsonTypeMade(token, arguments))
+        if (ReportJsonTypeMade(token, arguments))
         {
             return AgniType.Error;
         }
@@ -761,6 +763,12 @@ internal sealed partial class FileChecker
 
         if (token.Kind != TokenKind.Name && _scope.Lookup(TextOf(token)) is null)
         {
+            if (NoteOldType(token.Span, TextOf(token)))
+            {
+                CheckArgumentsQuietly(arguments);
+                return AgniType.Error;
+            }
+
             int before = _diagnostics.Count;
             ReportUnknownCapitalName(token, call: true);
             AgniType[] given = [.. arguments.Select(a => TreeReader.FirstExpression(a) is { } value ? CheckValue(value) : AgniType.Error)];
@@ -776,6 +784,13 @@ internal sealed partial class FileChecker
         Symbol? symbol = _scope.Lookup(name);
         if (symbol is null)
         {
+            if (name == "open_database")
+            {
+                CheckArgumentsQuietly(arguments);
+                NoteOldOpening(token.Span);
+                return AgniType.Error;
+            }
+
             int reported = _diagnostics.Count;
             ReportUnknownName(token, wantFunction: true);
             AgniType[] types = [.. arguments.Select(a => TreeReader.FirstExpression(a) is { } value ? CheckValue(value, AgniType.Error) : AgniType.Error)];

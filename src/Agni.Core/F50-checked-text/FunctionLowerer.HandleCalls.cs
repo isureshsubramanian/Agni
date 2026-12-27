@@ -34,7 +34,6 @@ internal sealed partial class FunctionLowerer
             CoreRead opening = WaitFor(new CoreHandleCall(CoreHandleAction.Open, null, null, null, null, CoreType.LibraryOpening, at) {
                 Package = call.RuntimePackage,
                 UsesOpeningSettings = call.Library.Declaration.Section is not null,
-                OpeningSettingNames = call.OpeningSettingNames,
             }, expression.Span, into);
             return Answered(result, opening, [], Part(CoreHandlePart.Opened, Names.TypeOf(result.Element!), at, opening), at, into);
         }
@@ -168,8 +167,12 @@ internal sealed partial class FunctionLowerer
     private static CoreHandleValue Part(CoreHandlePart part, CoreType type, TextSpan at, params CoreExpression[] arguments) =>
         new(part, arguments, type, at);
 
-    private static CoreConstruct CallFailed(CoreType result, CoreExpression kind, CoreExpression message, TextSpan at) =>
-        new(result, BuiltInTypes.Err, [new CoreConstruct(result.Arguments[1], result.Arguments[1].Name, [kind, message], at)], at);
+    private static CoreConstruct CallFailed(CoreType result, CoreExpression kind, CoreExpression message, TextSpan at)
+    {
+        CoreType error = result.Arguments[1];
+        string caseName = error.Name[(error.Name.LastIndexOf('$') + 1)..];
+        return new CoreConstruct(result, BuiltInTypes.Err, [new CoreConstruct(error, caseName, [kind, message], at)], at);
+    }
 
     private CoreRead Answered(AgniType type, CoreRead answer, List<CoreStatement> steps, CoreExpression? value, TextSpan at, List<CoreStatement> into)
     {

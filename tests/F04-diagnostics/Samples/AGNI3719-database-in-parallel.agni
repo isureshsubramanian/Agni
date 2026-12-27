@@ -1,10 +1,12 @@
+use package "Agni.Sql"
+
 record Item { id: Int, name: Text }
 
-async fn find_items(db: Database) -> Result<List<Item>, DbError> {
+async fn find_items(db: sql.Database) -> Result<List<Item>, sql.DbError> {
     return await db.read(sql"select id, name from item", most: 100)
 }
 
-async fn find_twice(db: Database) {
+async fn find_twice(db: sql.Database) {
     let (_, _) = await parallel { find_items(db), find_items(db) }
 }
 

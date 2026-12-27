@@ -199,7 +199,7 @@ internal sealed partial class FileChecker
     private bool ClaimTypeName(string name, TextSpan span)
     {
         string? builtIn = AgniType.FromName(name) is not null || LaterFeatureTypes.Contains(name) || TypeParameterLimit.IsBuiltInName(name)
-            || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal) || IsDatabaseTypeName(name) || IsJsonTypeName(name)
+            || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal) || IsJsonTypeName(name)
             ? "the built-in type"
             : BuiltInCaseNames.Contains(name) ? "a built-in case" : null;
         if (builtIn is not null)
@@ -209,7 +209,7 @@ internal sealed partial class FileChecker
             return false;
         }
 
-        if (HandleLibraries.FirstOrDefault(library => library.Declaration.ErrorName == name) is { } owner)
+        if (HandleLibraries.FirstOrDefault(library => library.Package != HandleLibrary.SqlPackage && library.Declaration.ErrorName == name) is { } owner)
         {
             _clashedTypeNames.Add(name);
             Report(DiagnosticCodes.TypeDeclaredTwice, span,

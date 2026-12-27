@@ -99,5 +99,6 @@ public enum SyntaxKind
 
     CheckedTextExpression,
     LibraryBlockExpression,
+    ObsoleteBlockExpression,
     JsonMark,
 }

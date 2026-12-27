@@ -6,26 +6,6 @@ namespace Agni.Semantics;
 
 internal sealed partial class FileChecker
 {
-    private bool ReportOldDatabaseTypeMade(SyntaxToken token, SyntaxNode[] arguments)
-    {
-        if (token.Kind != TokenKind.TypeName || !IsDatabaseTypeName(TextOf(token)))
-        {
-            return false;
-        }
-
-        if (HandleLibrary.LegacyDatabase is { } library)
-        {
-            ReportHandleTypeMade(token, arguments, library);
-        }
-        else
-        {
-            CheckArgumentsQuietly(arguments);
-            ReportLibraryMissing(token.Span);
-        }
-
-        return true;
-    }
-
     private AgniType ReportHandleTypeMade(SyntaxToken token, SyntaxNode[] arguments, HandleLibrary library)
     {
         CheckArgumentsQuietly(arguments);

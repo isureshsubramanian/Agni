@@ -18,17 +18,17 @@ internal static class TransactionKit
 
     public static string Command(string table) => $"sql\"update {table} set v = 1 where v = 2\"";
 
-    public static string Work(params string[] lines) =>
-        "async fn work(db: Database) -> Result<Int, DbError> {\n    var total = 0\n"
+    public static string Work(params string[] lines) => Sql + WorkBody(lines);
+
+    public const string Sql = "use package \"Agni.Sql\"\n\n";
+
+    private static string WorkBody(string[] lines) =>
+        "async fn work(db: sql.Database) -> Result<Int, sql.DbError> {\n    var total = 0\n"
         + string.Concat(lines.Select(line => "    " + line + "\n")) + "    return Ok(total)\n}\n";
 
     public static string Draft(params string[] lines) =>
-        "use package \"Agni.Drafts\"\n\n" + Work(lines).Replace("db: Database", "d: drafts.Draft", StringComparison.Ordinal).Replace("DbError", "drafts.DraftError", StringComparison.Ordinal);
-
-    public static string LibraryForm(string text) =>
-        "use package \"Agni.Sql\"\n\n" + text.Replace("await transaction ", "await sql.transaction ", StringComparison.Ordinal)
-            .Replace("db: Database", "db: sql.Database", StringComparison.Ordinal).Replace("DbError", "sql.DbError", StringComparison.Ordinal)
-            .Replace("Result<Database,", "Result<sql.Database,", StringComparison.Ordinal);
+        "use package \"Agni.Drafts\"\n\n" + WorkBody(lines).Replace("db: sql.Database", "d: drafts.Draft", StringComparison.Ordinal)
+            .Replace("sql.DbError", "drafts.DraftError", StringComparison.Ordinal);
 
     public static string Run(string text, params string[] failures)
     {
@@ -89,7 +89,7 @@ internal static class TransactionKit
 
         private static string Shown(object? value) => value switch
         {
-            Made { Case: DatabaseTypes.ErrorName } error => $"{error.Fields[0]}",
+            Made { Case: "DbError" } error => $"{error.Fields[0]}",
             Made made => $"{made.Case}({string.Join(", ", made.Fields.Select(Shown))})",
             _ => $"{value}",
         };

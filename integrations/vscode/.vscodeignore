@@ -9,7 +9,13 @@
 !dist/extension.js
 !dist/server/*.dll
 !dist/server/*.json
-!dist/server/libraries/Agni.Database.dll
-!dist/server/libraries/Agni.Database.Checks.dll
+!dist/server/libraries/Agni.Sql.dll
+!dist/server/libraries/Agni.Sql.Checks.dll
+!dist/server/libraries/Agni.Sqlite.dll
+!dist/server/libraries/Agni.Sqlite.Checks.dll
+!dist/server/libraries/Agni.Postgres.dll
+!dist/server/libraries/Agni.Postgres.Checks.dll
+!dist/server/libraries/Agni.SqlServer.dll
+!dist/server/libraries/Agni.SqlServer.Checks.dll
 !dist/server/skills/**
 !images/icon.png

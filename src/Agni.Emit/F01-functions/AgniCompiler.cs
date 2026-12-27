@@ -406,7 +406,6 @@ public static class AgniCompiler
     internal static async Task<IReadOnlyList<string>> CopyHandleLibrariesAsync(CoreProgram program, PackageLibrarySet libraries, string folder, CancellationToken cancellationToken)
     {
         string[] files = [.. program.HandleLibraries
-            .Where(static name => name != HandleLibrary.DatabasePackage)
             .Union(DatabaseLibraries(program, libraries), StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
             .Select(static name => name + ".dll")];
@@ -423,14 +422,13 @@ public static class AgniCompiler
     private static string[] DatabaseLibraries(CoreProgram program, PackageLibrarySet libraries)
     {
         HashSet<string> used = new(program.HandleLibraries.Where(static name => HandleLibrary.DatabaseLibraries.Contains(name, StringComparer.Ordinal)), StringComparer.Ordinal);
-        bool legacy = program.HandleLibraries.Contains(HandleLibrary.DatabasePackage, StringComparer.Ordinal);
-        if (used.Count == 0 && !legacy && !libraries.UsesDatabase)
+        if (used.Count == 0 && !libraries.UsesDatabase)
         {
             return [];
         }
 
         used.Add(HandleLibrary.SqlPackage);
-        if ((legacy || libraries.UsesDatabase) && program.Database?.Values.GetValueOrDefault("kind") is { } kind)
+        if (libraries.UsesDatabase && program.Database?.Values.GetValueOrDefault("kind") is { } kind)
         {
             used.Add(DatabaseProvider(kind));
         }

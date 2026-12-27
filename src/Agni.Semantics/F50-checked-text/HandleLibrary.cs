@@ -11,24 +11,19 @@ public sealed class HandleLibrary
 
     public const string SqlPackage = "Agni.Sql";
 
-    private static readonly Lazy<HandleLibrary?> Legacy = new(() => TextLibraries.Load<IHandleLibrary>(SqlPackage) is { } library ? new HandleLibrary(SqlPackage, library, legacy: true) : null);
-
-    public static HandleLibrary? LegacyDatabase => Legacy.Value;
-
     private static readonly ConcurrentDictionary<string, Lazy<HandleLibrary?>> Known = new(StringComparer.Ordinal);
 
     private static IEnumerable<HandleLibrary> Created => Known.Values.Where(static known => known.IsValueCreated).Select(static known => known.Value).OfType<HandleLibrary>();
 
     private readonly Dictionary<FunctionSymbol, HandleFunction> _declared = new(ReferenceEqualityComparer.Instance);
 
-    private HandleLibrary(string package, IHandleLibrary library, bool legacy = false)
+    private HandleLibrary(string package, IHandleLibrary library)
     {
         Package = package;
         Declaration = library;
-        IsLegacy = legacy;
-        Handle = legacy ? AgniType.Database : AgniType.ForHandle(library.HandleName, this);
-        Error = package == SqlPackage ? BuiltInTypes.DatabaseError : BuiltInTypes.MakeHandleError(library.ErrorName);
-        Open = legacy ? DatabaseFunctions.Open : library.OpenName.Length == 0 ? null : Make(library.OpenName, BuiltInTypes.ResultOf(Handle, Error), waits: true, []);
+        Handle = AgniType.ForHandle(library.HandleName, this);
+        Error = BuiltInTypes.MakeHandleError(library.ErrorName, this);
+        Open = library.OpenName.Length == 0 ? null : Make(library.OpenName, BuiltInTypes.ResultOf(Handle, Error), waits: true, []);
         Functions = [.. library.Functions.Select(Declare)];
     }
 
@@ -39,8 +34,6 @@ public sealed class HandleLibrary
     public AgniType Handle { get; }
 
     public AgniType Error { get; }
-
-    public bool IsLegacy { get; }
 
     public FunctionSymbol? Open { get; }
 
@@ -63,13 +56,12 @@ public sealed class HandleLibrary
     public static HandleLibrary? Of(AgniType handle)
     {
         ArgumentNullException.ThrowIfNull(handle);
-        return handle.Library ?? (ReferenceEquals(handle, AgniType.Database) ? LegacyDatabase : null);
+        return handle.Library;
     }
 
     public static HandleLibrary? Owner(Symbol? symbol) =>
         symbol is not FunctionSymbol { IsBuiltIn: true } function ? null
-        : ReferenceEquals(function, DatabaseFunctions.Open) ? LegacyDatabase
-        : OpeningLibrary.Owner(function)?.Handle ?? Created.Append(LegacyDatabase).OfType<HandleLibrary>()
+        : OpeningLibrary.Owner(function)?.Handle ?? Created
             .FirstOrDefault(library => ReferenceEquals(library.Open, function) || library._declared.ContainsKey(function));
 
     public static IReadOnlyList<string> DatabaseLibraries => TextLibraries.DatabaseNames;

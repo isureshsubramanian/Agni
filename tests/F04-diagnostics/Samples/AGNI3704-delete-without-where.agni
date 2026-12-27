@@ -1,4 +1,6 @@
-async fn clear_items(db: Database) -> Result<Int, DbError> {
+use package "Agni.Sql"
+
+async fn clear_items(db: sql.Database) -> Result<Int, sql.DbError> {
     return await db.change(sql"delete from item", most: 100)
 }
 

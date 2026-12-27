@@ -6,6 +6,7 @@ using Agni.Sqlite;
 using Agni.Postgres;
 using Agni.SqlServer;
 using Agni.Runtime;
+using Agni.Semantics;
 using Agni.TestRunner;
 using Agni.Tests.Database;
 
@@ -95,13 +96,15 @@ internal static class DatabaseRuntimeTests
     {
         const string Source = """
             async fn connect() -> Text {
-                return match await open_database() {
+                return match await PROVIDER.open() {
                     Ok(_) => "opened"
                     Err(problem) => "{problem.kind}: {problem}"
                 }
             }
             """;
-        var program = DatabaseCallKit.Lower(Source) with { Database = DatabaseCallKit.SavedFor(new DatabaseDescription(engine, true, [])) };
+        string module = provider["Agni.".Length..].ToLowerInvariant();
+        LibrarySettings settings = DatabaseCallKit.SavedFor(new DatabaseDescription(engine, true, []));
+        var program = DatabaseCallKit.Lower($"use package \"{provider}\"\n" + Source.Replace("PROVIDER", module, StringComparison.Ordinal), settings);
         using DatabaseCallKit kit = await DatabaseCallKit.CompileAsync("driver_missing", program, cancellationToken, provider: provider).ConfigureAwait(false);
         string? previous = Environment.GetEnvironmentVariable("DATABASE_URL");
         try

@@ -7,7 +7,7 @@ public static class CoreHandleNames
 {
     public const string BadRow = "BadRow";
 
-    public const string NotInterpreted = "The reference interpreter does not run calls of a library that keeps data, such as a database, so this part of the program was not run.";
+    public const string NotInterpreted = "The reference interpreter does not run calls of a library that keeps data so this part of the program was not run.";
 }
 
 public static partial class CoreBuiltInData
@@ -17,14 +17,14 @@ public static partial class CoreBuiltInData
     private static bool IsLibraryError(AgniType type) =>
         type.IsHandleError;
 
-    private static CoreDataType DescribeLibraryError(string name) =>
+    private static CoreDataType DescribeLibraryError(string name, string caseName) =>
         new(
             name,
             IsChoice: false,
             IsPublic: true,
-            [new CoreCase(name, 0, [new CoreField(DatabaseTypes.KindField, CoreType.Text), new CoreField(DatabaseTypes.MessageField, CoreType.Text)])],
+            [new CoreCase(caseName, 0, [new CoreField(BuiltInTypes.LibraryErrorKindField, CoreType.Text), new CoreField(BuiltInTypes.LibraryErrorMessageField, CoreType.Text)])],
             default)
-        { Origin = CoreDataOrigin.DatabaseError };
+        { Origin = CoreDataOrigin.LibraryError };
 }
 
 public static partial class CorePrinter

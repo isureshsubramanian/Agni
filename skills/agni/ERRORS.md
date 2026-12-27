@@ -549,7 +549,7 @@ Restore errors can include the message from the .NET SDK.
 
 ## Database access
 
-How a program uses a database is in [DATABASE.md](DATABASE.md#open-the-database-and-call-it). `agni check`
+Database examples are in [DATABASE.md](DATABASE.md#open-the-database-and-call-it). Checked text and handle errors in these tables can also come from other libraries. Follow the named library’s limits and command format. `agni check`
 reports the codes of the first two tables. `AGNI3717` and `AGNI3718` are warnings: the check still succeeds.
 
 | Code | Fix |
@@ -610,6 +610,7 @@ Approval, project settings and database libraries:
 | `AGNI3768` | Keep one `[database]` section with both settings. |
 | `AGNI3769` | Remove the address, user name or password from `agni.toml`; a person sets `DATABASE_URL`. |
 | `AGNI3770`, `AGNI3771`, `AGNI3772` | Remove the `foreign` block, the `use package` line or the binding for the .NET database driver. Use `Agni.Sql` for `sql"..."` and the matching [database package](DATABASE.md#set-up-a-project) to open the connection. |
+| `AGNI3773` | Apply the [migration fix](DATABASE.md#moving-from-the-old-form) for the retired database syntax. Set `[database].kind` first if the opening provider is unknown, and rename conflicting names before importing a library. |
 
 `AGNI3764` to `AGNI3769` are mistakes in `agni.toml`: they stop the command with exit code `2`.
 

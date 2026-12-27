@@ -371,8 +371,8 @@ public sealed partial class Parser
                 return new SyntaxNode(SyntaxKind.SkippedTokens, [Take()]);
             case TokenKind.Name when StartsLibraryBlock():
                 return ParseLibraryBlock();
-            case TokenKind.Name when StartsTransaction():
-                return ParseTransaction();
+            case TokenKind.Name when StartsObsoleteBlock():
+                return ParseObsoleteBlock();
             case TokenKind.Name:
             case TokenKind.TypeName:
             case TokenKind.ResultKeyword:
