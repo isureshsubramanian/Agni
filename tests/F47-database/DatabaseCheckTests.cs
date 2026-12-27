@@ -100,6 +100,14 @@ internal static class DatabaseCheckTests
             Check.Equal(read.Accepted ? 1 : 0, shape?.Columns.Count ?? 0);
             Check.Equal(read.Looks, factory.Statements.Count(text => text == read.Sql));
         }
+
+        var blocking = new MetadataFactory { BlocksReader = true };
+        DatabaseDriver.Use("sqlite", blocking);
+        await using DbConnection slow = blocking.CreateConnection();
+        (DatabaseShape? overran, DatabaseFailure? limit) = await DatabaseStructure.DescribeGuarded(
+            slow, "sqlite", "select id from item", false, 0, alreadyChecked: false, stop, seconds: 1).ConfigureAwait(false);
+        Check.True(overran is null, "A describe that overruns its time must not return a shape.");
+        Check.Equal("TimeLimit", limit?.Kind);
     }
 
     [Test]
@@ -139,6 +147,8 @@ internal static class DatabaseCheckTests
         public List<string> Statements { get; } = [];
 
         public int RefusesEmptyValues { get; init; }
+
+        public bool BlocksReader { get; init; }
 
         public override DbConnection CreateConnection() => new MetadataConnection(this);
     }
@@ -184,6 +194,16 @@ internal static class DatabaseCheckTests
             Check.True(CommandText.StartsWith("explain ", StringComparison.Ordinal)
                 || CommandText.StartsWith("select 1 from sqlite_schema ", StringComparison.Ordinal), "Only metadata commands may run.");
             return null;
+        }
+
+        protected override async Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
+        {
+            if (factory.BlocksReader)
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            }
+
+            return ExecuteDbDataReader(behavior);
         }
 
         protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)

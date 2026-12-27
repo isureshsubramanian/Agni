@@ -51,6 +51,24 @@ public static partial class DatabaseStructure
         }
     }
 
+    public static async Task<(DatabaseShape? Shape, DatabaseFailure? Failure)> DescribeGuarded(
+        DbConnection connection, string engine, string sent, bool isChange, int values, bool alreadyChecked, CancellationToken cancellationToken, int seconds = 30)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        using var clock = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        clock.CancelAfter(TimeSpan.FromSeconds(seconds));
+        using CancellationTokenRegistration interrupt = DatabaseDriver.For(engine).Interrupt(connection, seconds, clock.Token);
+        try
+        {
+            return await Describe(connection, engine, sent, isChange, values, alreadyChecked, clock.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (clock.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            return (null, new DatabaseFailure("TimeLimit",
+                $"Agni could not check this command within {seconds} seconds. Simplify the command, or check it by hand."));
+        }
+    }
+
     private static async Task<DatabaseShape> Postgres(DbConnection connection, string sent, bool isChange, CancellationToken stop)
     {
         List<string> values = [];
