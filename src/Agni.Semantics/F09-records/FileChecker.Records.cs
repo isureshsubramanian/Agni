@@ -209,6 +209,14 @@ internal sealed partial class FileChecker
             return false;
         }
 
+        if (HandleLibraries.FirstOrDefault(library => library.Declaration.ErrorName == name) is { } owner)
+        {
+            _clashedTypeNames.Add(name);
+            Report(DiagnosticCodes.TypeDeclaredTwice, span,
+                $"'{name}' is the error type of the library '{owner.Declaration.ModuleName}', which this file uses ('use package'); choose another name for your own type.");
+            return false;
+        }
+
         Symbol? earlier = _dataTypes.TryGetValue(name, out DataTypeSymbol? type) ? type
             : _cases.TryGetValue(name, out CaseSymbol? existing) ? existing
             : _rangeTypes.TryGetValue(name, out RangeTypeSymbol? range) ? range

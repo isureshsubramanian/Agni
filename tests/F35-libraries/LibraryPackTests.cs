@@ -114,6 +114,7 @@ internal static class LibraryPackTests
             ("a private range in a public signature is rejected on the library alone", Private_range_is_rejected),
             ("an unsupported parameter refuses the package", Unsupported_parameter_refuses_the_package),
             ("a mutating record function refuses the package", Mutating_record_function_refuses_the_package),
+            ("an async record function refuses the package", Async_record_function_refuses_the_package),
             ("public record function names cannot clash in a package", Record_function_name_clash_refuses_the_package),
             ("an ambiguous DLL entry reports both source locations", async token =>
             {
@@ -137,10 +138,56 @@ internal static class LibraryPackTests
             ("a long library name with List in its signatures packs", Long_name_with_lists_packs),
             ("a two-file library gives identical packages in two folders", Two_file_library_is_identical_in_two_folders),
             ("a refused pack writes nothing into bin/", Refused_pack_writes_nothing),
+            ("names of a used library stay apart from the program's own names", Library_names_stay_apart),
         ];
         foreach ((string label, Func<CancellationToken, Task> checkCase) in rows)
         {
             await TestRows.RunAsync(label, checkCase, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task Library_names_stay_apart(CancellationToken cancellationToken)
+    {
+        const string Use = "use package \"Agni.Drafts\"\n\n";
+        const string Open = "async fn main() {\n    let opened = await drafts.open()\n    match opened {\n        Ok(d) => {\n            match await d.add(\"\") {\n"
+            + "                Ok(n) => print(\"ok {n}\")\n                Err(e) => print(\"err {e}\")\n            }\n        }\n        Err(e) => print(\"open {e}\")\n    }\n}\n";
+        const string Mine = "record Note {\n    kind: Text\n    message: Text\n}\n\n";
+        (string Name, string Source, string Command, int Exit, string Expected)[] rows =
+        [
+            ("a library error prints its message", Use + Open, "run", 0, "err A line cannot be empty.\n"),
+            ("a program record with the fields of a library error prints as a record", Use + Mine + Open.Replace("async fn main() {\n", "async fn main() {\n    let note = Note(kind: \"k\", message: \"m\")\n    print(\"{note}\")\n", StringComparison.Ordinal), "run", 0,
+                "Note(kind: \"k\", message: \"m\")\nerr A line cannot be empty.\n"),
+            ("a program record named like the error of a library it does not use prints as a record", "record DraftError {\n    kind: Text\n    message: Text\n}\n\nfn main() {\n    let note = DraftError(kind: \"k\", message: \"m\")\n    print(\"{note}\")\n}\n", "run", 0,
+                "DraftError(kind: \"k\", message: \"m\")\n"),
+            ("a program record named like the error of a used library is refused", Use + "record DraftError {\n    kind: Text\n    message: Text\n}\n\n" + Open, "check", 1,
+                "'DraftError' is the error type of the library 'drafts'"),
+            ("a program record named like the handle of a used library keeps its own meaning", Use + "record Draft {\n    n: Int\n}\n\nfn show(d: Draft) -> Int { return d.n }\n\nasync fn main() {\n    print(\"{show(Draft(n: 3))}\")\n}\n", "run", 0, "3\n"),
+            ("a variable named like a used library is refused", Use + Open.Replace("let opened", "let drafts = 1\n    let opened", StringComparison.Ordinal), "check", 1,
+                "'drafts' is already the name of a library used by this file"),
+            ("a parameter named like a used library is refused", Use + "fn show(drafts: Int) -> Int { return drafts }\n\n" + Open, "check", 1,
+                "'drafts' is already the name of a library used by this file"),
+            ("a function named like a used library is refused", Use + "fn drafts() -> Int { return 1 }\n\n" + Open, "check", 1,
+                "'drafts' is already the name of a library used by this file"),
+            ("a module named like a used library is refused", Use + "use drafts\n\n" + Open, "check", 1,
+                "'drafts' is already the name of a library used by this file"),
+        ];
+        foreach (var row in rows)
+        {
+            await TestRows.RunAsync(row.Name, async token =>
+            {
+                using CliKit kit = CliKit.Open("library-names");
+                string source = row.Source;
+                if (source.Contains("use drafts\n", StringComparison.Ordinal))
+                {
+                    await kit.WriteAsync("drafts.agni", Note + " Gives one.\npub fn one() -> Int { return 1 }\n", token).ConfigureAwait(false);
+                }
+
+                await kit.WriteAsync("main.agni", source, token).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(token, row.Command, "main.agni").ConfigureAwait(false);
+                Check.Equal(row.Exit, result.ExitCode, result.Output + result.Error);
+                Check.Contains(row.Expected, result.Output + result.Error);
+                Check.DoesNotContain("internal error", result.Output + result.Error);
+            }, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -182,6 +229,18 @@ internal static class LibraryPackTests
         Check.Contains("shop.agni:4:5: error AGNI3627:", result.Error);
         Check.Contains("Line.reset", result.Error);
         Check.Contains("make it a non-mutating 'pub fn'", result.Error);
+        Check.True(!File.Exists(Path.Combine(kit.Folder, "bin", "shop.1.2.0.nupkg")), "no package is written");
+    }
+
+    private static async Task Async_record_function_refuses_the_package(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await LibraryAsync("async-record", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("shop.agni", "foreign \"System.Threading.Tasks.Task\" {\n    async fn Delay(milliseconds: Int)\n}\n\npub record Line {\n    qty: Int\n    "
+            + Note + " Waits, then returns the quantity.\n    pub async fn total() -> Int {\n        await Delay(1)\n        return qty\n    }\n}\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
+        Check.Equal(2, result.ExitCode, result.Output + result.Error);
+        Check.Contains("AGNI3627", result.Error);
+        Check.Contains("Packages cannot expose async record functions. Remove 'pub' from 'Line.total', or make it synchronous.", result.Error);
         Check.True(!File.Exists(Path.Combine(kit.Folder, "bin", "shop.1.2.0.nupkg")), "no package is written");
     }
 

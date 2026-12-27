@@ -108,6 +108,11 @@ internal sealed partial class MetadataEmitter
             _constructorRows[made]);
         AddDataParameters(row, made.Owner);
         _metadata.AddInterfaceImplementation(row, AgniDataMarker());
+        if (made.Owner.IsLibraryError)
+        {
+            _metadata.AddInterfaceImplementation(row, LibraryErrorMarker());
+        }
+
         foreach (NamedParameter field in made.Fields)
         {
             var signature = new BlobBuilder();

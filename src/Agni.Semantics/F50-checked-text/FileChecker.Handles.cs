@@ -32,10 +32,35 @@ internal sealed partial class FileChecker
     private void ReportLibraryMissing(TextSpan at) =>
         Report(DiagnosticCodes.UnknownName, at, $"The library {HandleLibrary.DatabasePackage} is not beside the compiler, so nothing of it can be used or checked. Install Agni again.");
 
-    private HandleLibrary? HandleLibraryNamed(SyntaxToken? module) =>
-        module is { Kind: TokenKind.Name, IsMissing: false } && TextOf(module) is var name && _scope?.Lookup(name) is null
-            ? HandleLibraries.FirstOrDefault(library => library.Declaration.ModuleName == name)
-            : null;
+    private readonly HashSet<string> _reportedLibraryModules = new(StringComparer.Ordinal);
+
+    private HandleLibrary? LibraryModuleNamed(string name) =>
+        HandleLibraries.FirstOrDefault(library => library.Declaration.ModuleName == name);
+
+    private static string LibraryNameClash(string name) =>
+        $"'{name}' is already the name of a library used by this file ('use package'), so '{name}.' would mean two things.";
+
+    private HandleLibrary? HandleLibraryNamed(SyntaxToken? module)
+    {
+        if (module is not { Kind: TokenKind.Name, IsMissing: false })
+        {
+            return null;
+        }
+
+        string name = TextOf(module);
+        if (_scope?.Lookup(name) is not null)
+        {
+            return null;
+        }
+
+        HandleLibrary? library = LibraryModuleNamed(name);
+        if (library is not null && _fileScope.Modules?.Contains(name) == true && _reportedLibraryModules.Add(name))
+        {
+            Report(DiagnosticCodes.ModuleNameConflict, module.Span, LibraryNameClash(name) + " Rename the module file you use.");
+        }
+
+        return library;
+    }
 
     private AgniType? ResolveHandleType(SyntaxNode type)
     {
