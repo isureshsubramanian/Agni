@@ -19,16 +19,16 @@ internal sealed partial class FunctionLowerer
     {
         if (_block is not null)
         {
-            throw Unexpected(node, "opens a transaction inside another transaction");
+            throw Unexpected(node, "opens a library block inside another one");
         }
 
         var syntax = new LibraryBlockSyntax(node);
         TextSpan at = syntax.Keyword.Span;
         TextSpan end = syntax.Body.LastToken.Span;
-        Symbol symbol = _file.SymbolOf(syntax.Database) ?? throw Unexpected(node, "names no database");
+        Symbol symbol = _file.SymbolOf(syntax.Database) ?? throw Unexpected(node, "names no library handle");
         CoreLocal outside = LocalOf(syntax.Database);
         CoreLocal result = Temporary(TypeOf(node), at);
-        CoreRead opening = Hold(DatabaseWait(CoreHandleAction.Begin, outside, CoreType.LibraryOpening, at), at, into);
+        CoreRead opening = Hold(BlockWait(CoreHandleAction.Begin, outside, CoreType.LibraryOpening, at), at, into);
 
         CoreLocal inside = Declare(symbol, CoreLocalKind.Let);
         var work = new List<CoreStatement>
@@ -40,14 +40,14 @@ internal sealed partial class FunctionLowerer
         _bySymbol[symbol] = outside;
 
         var save = new List<CoreStatement>();
-        CoreRead saved = Hold(DatabaseWait(CoreHandleAction.Save, inside, CoreType.LibraryAnswer, end), end, save);
-        save.Add(new CoreIf(DatabaseFailed(saved, end), [Set(result, LibraryFailure(result.Type, saved, end), end)], [], end));
+        CoreRead saved = Hold(BlockWait(CoreHandleAction.Save, inside, CoreType.LibraryAnswer, end), end, save);
+        save.Add(new CoreIf(BlockFailed(saved, end), [Set(result, LibraryFailure(result.Type, saved, end), end)], [], end));
         work.Add(new CoreIf(
             new CoreIsCase(new CoreRead(result, end), BuiltInTypes.Ok, end),
             save,
-            [new CoreDo(DatabaseWait(CoreHandleAction.Undo, inside, CoreType.LibraryAnswer, end), end)],
+            [new CoreDo(BlockWait(CoreHandleAction.Undo, inside, CoreType.LibraryAnswer, end), end)],
             end));
-        into.Add(new CoreIf(DatabaseFailed(opening, at), [Set(result, LibraryFailure(result.Type, opening, at), at)], work, at));
+        into.Add(new CoreIf(BlockFailed(opening, at), [Set(result, LibraryFailure(result.Type, opening, at), at)], work, at));
         return new CoreRead(result, node.Span);
     }
 
@@ -80,10 +80,10 @@ internal sealed partial class FunctionLowerer
         ];
     }
 
-    private static CoreAwait DatabaseWait(CoreHandleAction action, CoreLocal database, CoreType answer, TextSpan at) =>
-        new(new CoreHandleCall(action, null, new CoreRead(database, at), null, null, answer, at), at);
+    private static CoreAwait BlockWait(CoreHandleAction action, CoreLocal handle, CoreType answer, TextSpan at) =>
+        new(new CoreHandleCall(action, null, new CoreRead(handle, at), null, null, answer, at), at);
 
-    private static CoreHandleValue DatabaseFailed(CoreExpression answer, TextSpan at) =>
+    private static CoreHandleValue BlockFailed(CoreExpression answer, TextSpan at) =>
         new(CoreHandlePart.Failed, [answer], CoreType.Bool, at);
 
     private static CoreConstruct LibraryFailure(CoreType result, CoreExpression answer, TextSpan at) =>

@@ -86,6 +86,60 @@ internal static class DatabaseCallTests
 
         """;
 
+    private const string Drafts = """
+        use package "Agni.Drafts"
+
+        record Line { number: Int, line: Text }
+
+        record Word { line: Text }
+
+        record Wrong { number: Text }
+
+        async fn work(d: drafts.Draft) -> Result<Nothing, drafts.DraftError> {
+            match await d.with_room(1).add_many([Word(line: "a"), Word(line: "b")]) {
+                Ok(_) => print("room")
+                Err(e) => print("room for one: {e.kind}")
+            }
+
+            await drafts.together d {
+                let added = await d.add_many([Word(line: "apple"), Word(line: "pear"), Word(line: "avocado")])?
+                assert added == 3
+            }?
+            let some: List<Line> = await d.find(draft"starts with $1", "a", most: 5)?
+            print("{some}")
+            let few: Result<List<Line>, drafts.DraftError> = await d.lines(most: 2)
+            match few {
+                Ok(_) => print("all")
+                Err(e) => print("{e.kind}")
+            }
+
+            let second: Line? = await d.line_at(2)?
+            let ninth: Line? = await d.line_at(9)?
+            print("{second} {ninth}")
+            print("{some.length + 1} of {await d.count()?}, last {await d.last()?}")
+            let wrong: Result<List<Wrong>, drafts.DraftError> = await d.lines(most: 5)
+            match wrong {
+                Ok(_) => print("read")
+                Err(e) => print("{e.kind}")
+            }
+
+            return Ok()
+        }
+
+        async fn main() {
+            match await drafts.open() {
+                Ok(d) => {
+                    match await work(d) {
+                        Ok() => { }
+                        Err(e) => print("failed: {e}")
+                    }
+                }
+                Err(e) => print("closed: {e}")
+            }
+        }
+
+        """;
+
     private const string Checked = """
         async fn connect_now() -> Result<Database, DbError> {
             return await open_database()
@@ -285,7 +339,7 @@ internal static class DatabaseCallTests
         string[] called = [.. reader.MemberReferences.Select(reader.GetMemberReference)
             .Where(m => m.Parent.Kind == HandleKind.TypeReference && reader.GetString(reader.GetTypeReference((TypeReferenceHandle)m.Parent).Name) is nameof(AgniDatabase) or nameof(LibraryHandle))
             .Select(m => reader.GetString(m.Name)).Distinct().Order(StringComparer.Ordinal)];
-        Check.Equal("Begin Change ChangeMany ChangeRead Fail ForUser Open Read Save Undo WithLimit", string.Join(' ', called), "the runtime methods in use");
+        Check.Equal("Ask Begin Choose Fail Open Save Undo", string.Join(' ', called), "the runtime methods in use");
         var texts = new HashSet<string>(StringComparer.Ordinal);
         for (UserStringHandle handle = MetadataTokens.UserStringHandle(1); !handle.IsNil; handle = reader.GetNextHandle(handle))
         {
@@ -298,6 +352,8 @@ internal static class DatabaseCallTests
         {
             Check.True(texts.Contains(expected), "the program carries the text " + expected);
         }
+
+        await CodeGenKit.PrintsAsync("f50drafts", Drafts, "room for one: Full\n[Line(number: 1, line: \"apple\"), Line(number: 3, line: \"avocado\")]\nTooManyRows\nSome(Line(number: 2, line: \"pear\")) None\n3 of 3, last avocado\nBadRow\n", cancellationToken).ConfigureAwait(false);
     }
 
     [Test]
@@ -334,21 +390,21 @@ internal static class DatabaseCallTests
         Check.Equal("before\n", output.ToString(), "what was printed");
         (string Function, string Part, bool Present)[] rows =
         [
-            ("connect", "(await (database-call Open))", true),
-            ("find", "(await (database-call Read \"select id, name, price, weight, sold, \\\"limit\\\" from item where name = $1\" [id:Int, name:Text, price:Int, weight:Float?, sold:Bool, limit:Int?] db $t1 100))", true),
+            ("connect", "(await (library-call Agni.Database.Open))", true),
+            ("find", "(await (library-call Agni.Database.read \"select id, name, price, weight, sold, \\\"limit\\\" from item where name = $1\" [id:Int, name:Text, price:Int, weight:Float?, sold:Bool, limit:Int?] db $t1 100))", true),
             ("one", "$t1 1))", true),
-            ("chosen", "(database WithLimit $t1 120)", true),
-            ("chosen", "(database ForUser db \"ann\")", true),
-            ("find", "(database Fail ", false),
-            ("add", "(database-call Begin", false),
-            ("add", "(database-call Save", false),
-            ("add_checked", "(database-call Begin", true),
-            ("add_checked", "(database-call Save", true),
-            ("add_checked", "(database-call Undo", true),
-            ("add_checked", "(database Fail ", false),
-            ("add_in_block", "(database Fail ", true),
-            ("read_in_block", "(database Fail ", true),
-            ("one_in_block", "(database Fail ", true),
+            ("chosen", "(library Choose with_limit ", true),
+            ("chosen", "(library Choose for_user db ", true),
+            ("find", "(library Fail ", false),
+            ("add", "(library-call Begin", false),
+            ("add", "(library-call Save", false),
+            ("add_checked", "(library-call Begin", true),
+            ("add_checked", "(library-call Save", true),
+            ("add_checked", "(library-call Undo", true),
+            ("add_checked", "(library Fail ", false),
+            ("add_in_block", "(library Fail ", true),
+            ("read_in_block", "(library Fail ", true),
+            ("one_in_block", "(library Fail ", true),
         ];
         foreach ((string function, string part, bool present) in rows)
         {

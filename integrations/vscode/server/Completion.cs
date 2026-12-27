@@ -174,7 +174,7 @@ internal static class Completion
 
         if (plain.Kind == TypeKind.Handle)
         {
-            foreach (FunctionSymbol method in DatabaseFunctions.Methods)
+            foreach (FunctionSymbol method in HandleLibrary.Find(HandleLibrary.DatabasePackage)?.Functions ?? [])
             {
                 yield return method.ReturnType.IsError ? new CompletionItem(method.Name, MethodItem, null) : Method(method);
             }

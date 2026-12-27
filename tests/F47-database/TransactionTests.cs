@@ -12,6 +12,7 @@ internal static class TransactionTests
 {
     private const string Change = "await db.change(sql\"update a set v = 1 where v = 2\", most: 1)?";
     private const string Pair = "record Pair { v: Int }\n";
+    private const string Lines = "record Line { number: Int, line: Text }\n";
     private const string Other = "async fn other() -> Int { return 1 }\n";
 
     [Test]
@@ -85,6 +86,25 @@ internal static class TransactionTests
             ("another failure type", "fn name() -> Result<Int, Text> { return Err(\"x\") }\n" + Work("await transaction db {", "    total = name()?", "}?"), MayChange, DiagnosticCodes.TransactionFailureType, "fails with Text"),
             ("an absent value", "fn name() -> Int? { return None }\n" + Work("await transaction db {", "    total = name()?", "}?"), MayChange, DiagnosticCodes.TransactionFailureType, "absent value"),
             ("changing the database itself", "async fn work(first: Database) -> Result<Nothing, DbError> {\n    var db = first\n    await transaction db {\n        db = first\n    }?\n    return Ok()\n}\n", MayChange, DiagnosticCodes.CannotChange, "block's own database"),
+            ("the library form without await", LibraryForm(Work("let r = transaction db {", "    total = " + Change, "}")).Replace("= transaction", "= database.transaction", StringComparison.Ordinal), MayChange, DiagnosticCodes.TransactionWithoutAwait, "await database.transaction db"),
+            ("the library form names its own block", LibraryForm(Work("await transaction db {", "    let mine = db.for_user(\"ann\")", "}?")), MayChange, DiagnosticCodes.TransactionDatabaseView, "'database.transaction mine { ... }'"),
+            ("the library form, made by hand", LibraryForm(Work("let x = 1")) + "fn f() {\n    let d = database.Database()\n}\n", MayChange, DiagnosticCodes.DatabaseUsedAsValue, "Open it with 'await database.open()'"),
+            ("another library with rows, a text, many values and a block", Draft("var mine = d.with_room(10)", "let all: List<Line> = await mine.lines(most: 5)?", "let one: Line? = await d.line_at(1)?", "let some: List<Line> = await d.find(draft\"starts with $1\", \"a\", most: 5)?", "await drafts.together d {", "    total = await d.add_many([Pair(line: \"x\")])?", "}?", "print(\"{all}{one}{some}\")") + "record Pair { line: Text }\n" + Lines, null, null, ""),
+            ("another library, without await", Draft("let r = drafts.together d {", "    total = await d.count()?", "}"), null, DiagnosticCodes.TransactionWithoutAwait, "waits for the draft, so it is written with 'await' in front: 'await drafts.together d"),
+            ("another library, return in its block", Draft("await drafts.together d {", "    return Ok(1)", "}?"), null, DiagnosticCodes.LeavingTransaction, "a 'drafts.together' block"),
+            ("another library, another handle in its block", Draft("let room = d.with_room(5)", "await drafts.together d {", "    total = await room.count()?", "}?"), null, DiagnosticCodes.TransactionWait, "its own draft 'd'"),
+            ("another library, a new handle in its block", Draft("await drafts.together d {", "    let room = d.with_room(5)", "}?"), null, DiagnosticCodes.TransactionDatabaseView, "'let mine = d.with_room(10)', and then write 'drafts.together mine { ... }'"),
+            ("another library, not its handle", Draft("await drafts.together total {", "    print(\"x\")", "}?"), null, DiagnosticCodes.TransactionNeedsDatabase, "needs a Draft, but 'total' is an Int. Use the draft that 'drafts.open' gave."),
+            ("another library, compared", Draft("print(\"{d == d}\")"), null, DiagnosticCodes.DatabaseUsedAsValue, "A Draft cannot be compared."),
+            ("another library, kept in a list", Draft("let ds = [d]"), null, DiagnosticCodes.DatabaseMisplaced, "A Draft can only be"),
+            ("another library, a value out of its range", Draft("let room = d.with_room(101)"), null, DiagnosticCodes.DatabaseLimitWrong, "at most 100 lines"),
+            ("another library, no most", Draft("let all: List<Line> = await d.lines()?") + Lines, null, DiagnosticCodes.DatabaseMostWrong, "'lines(..., most: 100)'"),
+            ("another library, an unknown row type", Draft("let all = await d.lines(most: 1)?"), null, DiagnosticCodes.DatabaseRowTypeUnknown, "await d.lines(...)?"),
+            ("another library, an ordinary text", Draft("let all: List<Line> = await d.find(\"starts with a\", most: 1)?") + Lines, null, DiagnosticCodes.DatabaseCommandNotSql, "A draft command is not an ordinary text. Write draft in front of the quote"),
+            ("another library, a text of the database", Draft("let all: List<Line> = await d.find(sql\"select 1\", most: 1)?") + Lines, null, DiagnosticCodes.SqlCommandMisplaced, "does not take sql"),
+            ("another library, a text it refuses", Draft("let all: List<Line> = await d.find(draft\"has $1\", \"a\", most: 1)?") + Lines, null, DiagnosticCodes.SqlCommandRefused, "Write starts with $1"),
+            ("another library, a value missing", Draft("let all: List<Line> = await d.find(draft\"starts with $1\", most: 1)?") + Lines, null, DiagnosticCodes.DatabaseValueCount, "needs 1 value"),
+            ("another library, read in a loop", Draft("for i in 1..3 {", "    let one: Line? = await d.line_at(i)?", "    print(\"{one}\")", "}") + Lines, null, DiagnosticCodes.DatabaseReadInLoop, "This reads from the draft again"),
             ("in a function that cannot wait", "fn work(db: Database) -> Result<Nothing, DbError> {\n    return await transaction db {\n        print(\"x\")\n    }\n}\n", MayChange, DiagnosticCodes.AwaitOutsideAsync, "async fn work"),
         ];
         AllRows(

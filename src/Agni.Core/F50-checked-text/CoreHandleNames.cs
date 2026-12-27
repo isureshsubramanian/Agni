@@ -7,7 +7,7 @@ public static class CoreHandleNames
 {
     public const string BadRow = "BadRow";
 
-    public const string NotInterpreted = "The reference interpreter does not run database calls, so this part of the program was not run.";
+    public const string NotInterpreted = "The reference interpreter does not run calls of a library that keeps data, such as a database, so this part of the program was not run.";
 
     public static string Engine(DatabaseEngine engine) => engine switch
     {
@@ -37,13 +37,13 @@ public static partial class CoreBuiltInData
 
 public static partial class CorePrinter
 {
-    private static bool DatabaseExpression(StringBuilder text, CoreExpression expression)
+    private static bool HandleExpression(StringBuilder text, CoreExpression expression)
     {
         IReadOnlyList<CoreExpression> parts;
         switch (expression)
         {
             case CoreHandleCall call:
-                text.Append("(database-call ").Append(call.Package).Append(call.Package is null ? string.Empty : ".").Append(call.Function ?? call.Action.ToString());
+                text.Append("(library-call ").Append(call.Package is null ? string.Empty : call.Package + ".").Append(call.Function ?? call.Action.ToString());
                 if (call.Command is { } command)
                 {
                     text.Append(' ');
@@ -58,7 +58,7 @@ public static partial class CorePrinter
                 parts = call.Parts;
                 break;
             case CoreHandleValue value:
-                text.Append("(database ").Append(value.Part);
+                text.Append("(library ").Append(value.Part).Append(value.Function is null ? string.Empty : " " + value.Function);
                 parts = value.Arguments;
                 break;
             default:

@@ -234,7 +234,7 @@ public static partial class CorePrinter
                 break;
             default:
                 if (!DataExpression(text, expression) && !ReferenceExpression(text, expression) && !AwaitExpression(text, expression)
-                    && !DatabaseExpression(text, expression))
+                    && !HandleExpression(text, expression))
                 {
                     throw new ArgumentException($"Unknown core expression {expression.GetType().Name}.", nameof(expression));
                 }

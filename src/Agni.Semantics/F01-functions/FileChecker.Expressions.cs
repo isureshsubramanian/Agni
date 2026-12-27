@@ -743,7 +743,7 @@ internal sealed partial class FileChecker
             return CheckConstruction(call, callee, maker, arguments, argumentList, expected);
         }
 
-        if (ReportDatabaseTypeMade(token, arguments) || ReportJsonTypeMade(token, arguments))
+        if (ReportOldDatabaseTypeMade(token, arguments) || ReportJsonTypeMade(token, arguments))
         {
             return AgniType.Error;
         }
@@ -847,7 +847,7 @@ internal sealed partial class FileChecker
         }
 
         CheckArguments(call, function, arguments, argumentList);
-        NoteDatabaseOpened(call, function);
+        NoteHandleOpened(call, function);
         if (_body?.Owner is { TypeParameters.Count: > 0 } owner && owner.Members.Any(member => member.Function == function))
         {
             RecordGenericUse(function, token.Span, owner.TypeParameters, owner.TypeParameters);
@@ -1135,9 +1135,7 @@ internal sealed partial class FileChecker
 
         if (known.Kind == TypeKind.Handle)
         {
-            return known.Library is { } library
-                ? CheckHandleCall(call, callee, receiver, nameToken, arguments, library)
-                : CheckDatabaseCall(call, callee, receiver, nameToken, arguments, expected);
+            return CheckHandleCall(call, callee, receiver, nameToken, arguments, known, expected);
         }
 
         if (known.Kind == TypeKind.TypeParameter)

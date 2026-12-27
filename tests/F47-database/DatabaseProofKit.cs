@@ -85,21 +85,22 @@ internal static class DatabaseProofKit
             TextSpan at = call.Span;
             CoreExpression database = Part(CoreHandlePart.Opened, CoreType.Database, at,
                 new CoreHandleCall(CoreHandleAction.Open, null, null, null, null, CoreType.LibraryOpening, at));
-            CoreExpression limited = Part(CoreHandlePart.WithLimit, CoreType.Database, at, Part(CoreHandlePart.ForUser, CoreType.Database, at, database, new CoreConstant(CoreType.Text, "u", at)), Number(5, at));
-            CoreExpression Answer(CoreHandleAction action, CoreExpression? most = null) =>
-                new CoreHandleCall(action, null, limited, Part(CoreHandlePart.NewValues, CoreType.LibraryValues, at), most, CoreType.LibraryAnswer, at);
+            CoreExpression limited = Part(CoreHandlePart.Choose, CoreType.Database, at, Part(CoreHandlePart.Choose, CoreType.Database, at, database, Given(new CoreConstant(CoreType.Text, "u", at))), Given(Number(5, at)));
+            CoreExpression Given(CoreExpression value) => Part(CoreHandlePart.AddValue, CoreType.LibraryValues, at, Part(CoreHandlePart.NewValues, CoreType.LibraryValues, at), value);
+            CoreExpression Answer(CoreExpression? most = null, bool rows = true) =>
+                new CoreHandleCall(CoreHandleAction.Ask, null, limited, Part(CoreHandlePart.NewValues, CoreType.LibraryValues, at), most, CoreType.LibraryAnswer, at) { GivesRows = rows };
             CoreExpression most = call.Arguments.Count == 0 ? Number(1, at) : Value(call.Arguments[0], into);
             return call.Function switch
             {
-                "stored" => Part(CoreHandlePart.Value, CoreType.IntType, at, Answer(CoreHandleAction.Read, most), Number(0, at), Number(0, at)),
-                "stored_text" => Part(CoreHandlePart.Value, CoreType.Text, at, Answer(CoreHandleAction.Read, most), Number(0, at), Number(0, at)),
-                "changed" => Part(CoreHandlePart.Changed, CoreType.IntType, at, Answer(CoreHandleAction.Change)),
-                "changed_many" => Part(CoreHandlePart.Changed, CoreType.IntType, at, Answer(CoreHandleAction.ChangeMany)),
-                "change_failed" => Part(CoreHandlePart.Failed, CoreType.Bool, at, Answer(CoreHandleAction.Save)),
-                "is_none" => Part(CoreHandlePart.IsNone, CoreType.Bool, at, Answer(CoreHandleAction.Read, most), Number(0, at), Number(0, at)),
-                "row_count" => Part(CoreHandlePart.Count, CoreType.IntType, at, Answer(CoreHandleAction.Read, most)),
-                "rows" => Rows(Answer(CoreHandleAction.ChangeRead, most), call.Type, into),
-                _ => Rows(Answer(CoreHandleAction.Read), call.Type, into),
+                "stored" => Part(CoreHandlePart.Value, CoreType.IntType, at, Answer(most), Number(0, at), Number(0, at)),
+                "stored_text" => Part(CoreHandlePart.Value, CoreType.Text, at, Answer(most), Number(0, at), Number(0, at)),
+                "changed" => Part(CoreHandlePart.Changed, CoreType.IntType, at, Answer(rows: false)),
+                "changed_many" => Part(CoreHandlePart.Changed, CoreType.IntType, at, Answer(rows: false)),
+                "change_failed" => Part(CoreHandlePart.Failed, CoreType.Bool, at, new CoreHandleCall(CoreHandleAction.Save, null, limited, null, null, CoreType.LibraryAnswer, at)),
+                "is_none" => Part(CoreHandlePart.IsNone, CoreType.Bool, at, Answer(most), Number(0, at), Number(0, at)),
+                "row_count" => Part(CoreHandlePart.Count, CoreType.IntType, at, Answer(most)),
+                "rows" => Rows(Answer(most), call.Type, into),
+                _ => Rows(Answer(), call.Type, into),
             };
         }
 

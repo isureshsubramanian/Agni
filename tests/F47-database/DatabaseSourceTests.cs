@@ -58,17 +58,17 @@ internal static class DatabaseSourceTests
         Problems wrong = new();
         foreach ((string label, string body, string expected) in (ValueTuple<string, string, string>[])
         [
-            ("rows from the let type", $"let items: List<Item> = await db.read({Read}, 1, most: 10)?", "Read|1|Item|Int|id Int,name Text,price Int?"),
-            ("rows from a whole Result", $"let items: Result<List<Item>, DbError> = await db.read({Read}, 1, most: 10)", "Read|1|Item|Int|id Int,name Text,price Int?"),
-            ("brackets around await", $"let items: List<Item> = (await db.read({Read}, 1, most: 10))?", "Read|1|Item|Int|id Int,name Text,price Int?"),
-            ("one row", $"let item: Item? = await db.read_one({Read}, ids[0])?", "ReadOne|1|Item|Int|id Int,name Text,price Int?"),
-            ("a match arm with a known type", $"let items: List<Item> = match word {{\n    \"a\" => await db.read({Read}, 1, most: 10)?\n    _ => []\n}}", "Read|1|Item|Int|id Int,name Text,price Int?"),
-            ("a change", "let n = await db.change(sql\"update item set price = $2 where id = $1\", 1, 5, most: 1)?\nprint(\"{n}\")", "Change|2||Int,Int|"),
-            ("a change that gives rows", $"let made: List<Item> = await db.change_read(sql\"insert into item (name) values ($1) returning id, name, price\", word, most: 1)?", "ChangeRead|1|Item|Text|id Int,name Text,price Int?"),
-            ("many rows", "let n = await db.change_many(sql\"insert into item (name, price) values ($1, $2)\", fresh, most: 1000)?\nprint(\"{n}\")", "ChangeMany|1|NewItem|Text,Int|"),
-            ("a list as a value", "let items: List<Item> = await db.read(sql\"select id, name, price from item where id in ($1)\", ids, most: 10)?", "Read|1|Item|Int|id Int,name Text,price Int?"),
-            ("a list of a type with a rule", "let prices: List<Price> = [1, 2]\nlet items: List<Item> = await db.with_limit(3_600).read(sql\"select id, name, price from item where price in ($1)\", prices, most: 1)?", "Read|1|Item|Int|id Int,name Text,price Int?"),
-            ("a value that may be absent, and $1 twice", "let p: Price? = None\nlet items: List<Item> = await db.read(sql\"select id, name, price from item where price = $1 or $1 = $2\", p, 1, most: 10)?", "Read|2|Item|Int?,Int|id Int,name Text,price Int?"),
+            ("rows from the let type", $"let items: List<Item> = await db.read({Read}, 1, most: 10)?", "read|1|Item|Int|id Int,name Text,price Int?"),
+            ("rows from a whole Result", $"let items: Result<List<Item>, DbError> = await db.read({Read}, 1, most: 10)", "read|1|Item|Int|id Int,name Text,price Int?"),
+            ("brackets around await", $"let items: List<Item> = (await db.read({Read}, 1, most: 10))?", "read|1|Item|Int|id Int,name Text,price Int?"),
+            ("one row", $"let item: Item? = await db.read_one({Read}, ids[0])?", "read_one|1|Item|Int|id Int,name Text,price Int?"),
+            ("a match arm with a known type", $"let items: List<Item> = match word {{\n    \"a\" => await db.read({Read}, 1, most: 10)?\n    _ => []\n}}", "read|1|Item|Int|id Int,name Text,price Int?"),
+            ("a change", "let n = await db.change(sql\"update item set price = $2 where id = $1\", 1, 5, most: 1)?\nprint(\"{n}\")", "change|2||Int,Int|"),
+            ("a change that gives rows", $"let made: List<Item> = await db.change_read(sql\"insert into item (name) values ($1) returning id, name, price\", word, most: 1)?", "change_read|1|Item|Text|id Int,name Text,price Int?"),
+            ("many rows", "let n = await db.change_many(sql\"insert into item (name, price) values ($1, $2)\", fresh, most: 1000)?\nprint(\"{n}\")", "change_many|1|NewItem|Text,Int|"),
+            ("a list as a value", "let items: List<Item> = await db.read(sql\"select id, name, price from item where id in ($1)\", ids, most: 10)?", "read|1|Item|Int|id Int,name Text,price Int?"),
+            ("a list of a type with a rule", "let prices: List<Price> = [1, 2]\nlet items: List<Item> = await db.with_limit(3_600).read(sql\"select id, name, price from item where price in ($1)\", prices, most: 1)?", "read|1|Item|Int|id Int,name Text,price Int?"),
+            ("a value that may be absent, and $1 twice", "let p: Price? = None\nlet items: List<Item> = await db.read(sql\"select id, name, price from item where price = $1 or $1 = $2\", p, 1, most: 10)?", "read|2|Item|Int?,Int|id Int,name Text,price Int?"),
         ])
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -76,10 +76,10 @@ internal static class DatabaseSourceTests
             {
                 CheckedFile file = CheckWith(Function(body), Describing);
                 Check.True(!file.AllDiagnostics.Any(), label + ": expected no diagnostics but got:\n" + DiagnosticText.Format(file.AllDiagnostics));
-                HandleCall call = file.HandleCalls.Values.Single(static c => c.Kind != HandleCallKind.WithLimit);
+                HandleCall call = file.HandleCalls.Values.Single(static c => c.Function!.Waits);
                 CheckedTextUse use = file.DatabaseCommands.Single();
-                Check.Equal(expected, $"{call.Kind}|{call.Values.Count}|{call.Row}|{string.Join(",", use.Values)}|{string.Join(",", (use.Fields ?? []).Select(static f => f.Name + " " + f.Type))}", label);
-                Check.Equal(call.Kind == HandleCallKind.ReadOne, call.Most is null, label + ": most");
+                Check.Equal(expected, $"{call.Function!.Name}|{call.Values.Count}|{call.Row}|{string.Join(",", use.Values)}|{string.Join(",", (use.Fields ?? []).Select(static f => f.Name + " " + f.Type))}", label);
+                Check.Equal(!call.Function!.HasMost, call.Most is null, label + ": most");
             });
         }
 
@@ -90,7 +90,7 @@ internal static class DatabaseSourceTests
             + "async fn main() {\n    match await open_database() {\n        Ok(db) => {\n            let found: Result<List<Item>, DbError> = await find(db)\n            print(\"{found}\")\n        }\n        Err(problem) => print(\"no connection: {problem} {problem.kind} {problem.message}\")\n    }\n}\n",
             Describing);
         Check.True(!program.AllDiagnostics.Any(), "a whole program:\n" + DiagnosticText.Format(program.AllDiagnostics));
-        Check.Equal("ForUser,Open,Read,WithLimit", string.Join(",", program.HandleCalls.Values.Select(static c => c.Kind.ToString()).Order(StringComparer.Ordinal)), "all kinds of calls are noted");
+        Check.Equal("for_user,open,read,with_limit", string.Join(",", program.HandleCalls.Values.Select(static c => c.Function?.Name ?? "open").Order(StringComparer.Ordinal)), "all kinds of calls are noted");
         return Task.CompletedTask;
     }
 

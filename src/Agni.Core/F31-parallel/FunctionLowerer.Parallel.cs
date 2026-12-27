@@ -326,7 +326,7 @@ internal sealed partial class FunctionLowerer
 
     private bool IsAsyncCall(SyntaxNode expression) =>
         Unwrap(expression) is { Kind: SyntaxKind.CallExpression } call
-        && (_file.HandleCalls.TryGetValue(call, out HandleCall? database)
-            ? database.Kind is not (HandleCallKind.ForUser or HandleCallKind.WithLimit)
+        && (_file.HandleCalls.TryGetValue(call, out HandleCall? asked)
+            ? asked.Function is not { Waits: false }
             : _file.SymbolOf(call) is FunctionSymbol { IsAsync: true });
 }

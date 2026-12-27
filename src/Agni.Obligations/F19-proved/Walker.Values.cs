@@ -115,7 +115,7 @@ internal sealed partial class Walker
             case CoreHandleCall call:
                 return HandleCall(call, scope, path, promise);
             case CoreHandleValue value:
-                return DatabaseValue(value, scope, path, promise);
+                return HandleValue(value, scope, path, promise);
             default:
                 return Limited(Limits.Unknown, expression.Type, "unknown", path);
         }

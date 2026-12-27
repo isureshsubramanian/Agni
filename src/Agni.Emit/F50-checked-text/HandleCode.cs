@@ -5,7 +5,7 @@ namespace Agni.Emit;
 
 internal static class HandleCode
 {
-    public static ClrType Database { get; } = Named("LibraryHandle");
+    public static ClrType Handle { get; } = Named("LibraryHandle");
 
     public static ClrType OwnDatabase { get; } = Named("AgniDatabase");
 
@@ -21,28 +21,24 @@ internal static class HandleCode
 
     public static ClrType Texts { get; } = ClrType.ArrayOf(ClrType.AgniText);
 
-    public static bool IsDatabaseType(ClrType type) =>
-        type.Equals(Database) || type.Equals(Opening) || type.Equals(Answer) || type.Equals(Values);
+    public static bool IsLibraryType(ClrType type) =>
+        type.Equals(Handle) || type.Equals(Opening) || type.Equals(Answer) || type.Equals(Values);
 
     private static ClrType Named(string name) => ClrType.Runtime(RuntimeData.Namespace, name);
 }
 
 internal sealed partial class CodeGenBody
 {
+    private const long NoLimit = long.MaxValue;
+
     private void WriteHandleCall(CoreHandleCall call)
     {
         RuntimeData runtime = _context.Runtime;
         switch (call.Action)
         {
-            case CoreHandleAction.Open when call.Package is { } package:
+            case CoreHandleAction.Open when call.Package is { } package and not Agni.Semantics.HandleLibrary.DatabasePackage:
                 _method.LoadText(package);
-                _method.Call(runtime.Method(HandleCode.Database, "OpenLibrary", ClrType.AgniText));
-                break;
-            case CoreHandleAction.Named:
-                WriteExpression(Needed(call.Database, call));
-                _method.LoadText(call.Function ?? throw new InvalidOperationException("The library call has no function name."));
-                WriteExpression(Needed(call.Values, call));
-                _method.Call(runtime.Method(HandleCode.Database, "Ask", ClrType.AgniText, HandleCode.Values));
+                _method.Call(runtime.Method(HandleCode.Handle, "OpenLibrary", ClrType.AgniText));
                 break;
             case CoreHandleAction.Open:
                 Agni.Semantics.DatabaseSettings settings = _context.Program.Database
@@ -53,24 +49,25 @@ internal sealed partial class CodeGenBody
                 break;
             case CoreHandleAction.Begin or CoreHandleAction.Save or CoreHandleAction.Undo:
                 WriteExpression(Needed(call.Database, call));
-                _method.Call(runtime.Method(HandleCode.Database, call.Action.ToString()));
+                _method.Call(runtime.Method(HandleCode.Handle, call.Action.ToString()));
                 break;
             default:
                 WriteExpression(Needed(call.Database, call));
+                _method.LoadText(call.Function ?? throw new InvalidOperationException("The library call has no function name."));
                 WriteCommand(call);
                 WriteExpression(Needed(call.Values, call));
-                WriteExpression(Needed(call.Most, call));
-                _method.Call(runtime.Method(HandleCode.Database, call.Action.ToString(), HandleCode.Command, HandleCode.Values, ClrType.AgniInt));
+                WriteExpression(call.Most ?? new CoreConstant(CoreType.IntType, NoLimit, call.Span));
+                _method.Call(runtime.Method(HandleCode.Handle, "Ask", ClrType.AgniText, HandleCode.Command, HandleCode.Values, ClrType.AgniInt));
                 break;
         }
     }
 
     private static CoreExpression Needed(CoreExpression? part, CoreHandleCall call) =>
-        part ?? throw new InvalidOperationException("The database call " + call.Action + " is missing one of its parts.");
+        part ?? throw new InvalidOperationException("The library call " + call.Action + " is missing one of its parts.");
 
     private void WriteCommand(CoreHandleCall call)
     {
-        Agni.Semantics.SqlCommandText command = call.Command ?? throw new InvalidOperationException("The database call " + call.Action + " has no command.");
+        Agni.Semantics.SqlCommandText command = call.Command ?? new Agni.Semantics.SqlCommandText(string.Empty, string.Empty, 0, string.Empty);
         _method.LoadText(command.Written);
         _method.LoadText(command.Sent);
         _method.LoadText(command.Verb);
@@ -118,6 +115,15 @@ internal sealed partial class CodeGenBody
             return;
         }
 
+        if (value.Part == CoreHandlePart.Choose)
+        {
+            WriteOperand(value.Arguments[0], quiet: true);
+            _method.LoadText(value.Function ?? throw new InvalidOperationException("The library call has no function name."));
+            WriteOperand(value.Arguments[1], quiet: true);
+            _method.Call(runtime.Method(HandleCode.Handle, "Choose", ClrType.AgniText, HandleCode.Values));
+            return;
+        }
+
         foreach (CoreExpression argument in value.Arguments)
         {
             WriteOperand(argument, quiet: true);
@@ -149,9 +155,6 @@ internal sealed partial class CodeGenBody
             case CoreHandlePart.Value:
                 _method.Call(runtime.Method(owner, ValueName(value.Type) + "At", ClrType.AgniInt, ClrType.AgniInt));
                 break;
-            case CoreHandlePart.ForUser or CoreHandlePart.WithLimit:
-                _method.Call(runtime.Method(owner, value.Part.ToString(), CodeGenerator.ClrTypeOf(value.Arguments[1].Type)));
-                break;
             case CoreHandlePart.Fail:
                 _method.Call(runtime.Method(owner, "Fail", ClrType.AgniText, ClrType.AgniText));
                 break;
@@ -164,12 +167,12 @@ internal sealed partial class CodeGenBody
                     CoreHandlePart.Opened => "get_Database",
                     CoreHandlePart.Changed => "get_Changed",
                     CoreHandlePart.Count => "get_Count",
-                    _ => throw new InvalidOperationException("The code generator does not know the database step " + value.Part + "."),
+                    _ => throw new InvalidOperationException("The code generator does not know the library step " + value.Part + "."),
                 }));
                 if (value.Part == CoreHandlePart.Opened && _guard is not null)
                 {
                     _method.Emit(ILOpCode.Dup);
-                    CallGuard("Began", HandleCode.Database);
+                    CallGuard("Began", HandleCode.Handle);
                 }
 
                 break;
@@ -182,6 +185,6 @@ internal sealed partial class CodeGenBody
         CoreTypeKind.FloatType => "Float",
         CoreTypeKind.Bool => "Bool",
         CoreTypeKind.Text => "Text",
-        _ => throw new InvalidOperationException("A database value cannot have the type " + type.Name + "."),
+        _ => throw new InvalidOperationException("A value for a library cannot have the type " + type.Name + "."),
     };
 }
