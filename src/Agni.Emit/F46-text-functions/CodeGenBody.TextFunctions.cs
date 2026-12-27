@@ -14,8 +14,8 @@ internal sealed partial class CodeGenBody
             CoreOperation.TextFind => "Find",
             CoreOperation.TextSplit => "Split",
             CoreOperation.TextLines => "Lines",
-            CoreOperation.TextReplace => "Replace",
-            CoreOperation.TextJoin => "Join",
+            CoreOperation.TextReplace => "ReplaceAt",
+            CoreOperation.TextJoin => "JoinAt",
             CoreOperation.TextToInt => "ToInt",
             CoreOperation.TextToFloat => "ToFloat",
             _ => null,
@@ -32,20 +32,15 @@ internal sealed partial class CodeGenBody
             parameters.Add(CodeGenerator.ClrTypeOf(argument.Type));
         }
 
-        if (primitive.Operation == CoreOperation.TextJoin)
-        {
-            LoadLocation(_markedSpan ?? primitive.Span);
-            parameters.Add(_context.Library.SourceLocation);
-        }
-        else if (CoreOperations.CanStop(primitive.Operation))
+        if (primitive.Operation != CoreOperation.TextJoin && CoreOperations.CanStop(primitive.Operation))
         {
             LoadLocation(primitive.Span);
             parameters.Add(_context.Library.SourceLocation);
         }
 
-        if (primitive.Operation == CoreOperation.TextReplace)
+        if (primitive.Operation is CoreOperation.TextReplace or CoreOperation.TextJoin)
         {
-            LoadLocation(_markedSpan ?? primitive.Span);
+            LoadSequencePointLocation(primitive.Span);
             parameters.Add(_context.Library.SourceLocation);
         }
 

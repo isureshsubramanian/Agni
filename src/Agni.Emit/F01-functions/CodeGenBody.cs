@@ -611,7 +611,7 @@ internal sealed partial class CodeGenBody
             case CoreOperation.Concat:
                 for (int i = 1; i < primitive.Arguments.Count; i++)
                 {
-                    CallChecked(library.Concat, _markedSpan ?? primitive.Span);
+                    CallAtSequencePoint(library.Concat, primitive.Span);
                 }
 
                 break;
@@ -714,11 +714,7 @@ internal sealed partial class CodeGenBody
 
     private void CallChecked(MethodTarget operation, TextSpan span)
     {
-        RuntimeLocation location = Locate(span);
-        _method.LoadText(location.File);
-        _method.LoadInt32(location.Line);
-        _method.LoadInt32(location.Column);
-        _method.NewObject(_context.Library.NewSourceLocation);
+        LoadLocation(span);
         _method.Call(operation);
     }
 
@@ -732,11 +728,18 @@ internal sealed partial class CodeGenBody
 
     private RuntimeLocation Locate(TextSpan span) => _context.Locate(span);
 
-    private TextSpan? _markedSpan;
+    private RuntimeLocation? _sequencePointLocation;
+
+    private void CallAtSequencePoint(MethodTarget operation, TextSpan span)
+    {
+        LoadSequencePointLocation(span);
+        _method.Call(operation);
+    }
+
+    private void LoadSequencePointLocation(TextSpan span) => LoadLocation(_sequencePointLocation ?? Locate(span));
 
     private void MarkLine(TextSpan span)
     {
-        _markedSpan = span;
         SourceFile source = _context.Program.SourceOf(_function);
         int startOffset = Math.Clamp(_context.Program.LocalOffset(span.Start, span), 0, source.Text.Length);
         int endOffset = Math.Clamp(_context.Program.LocalOffset(span.End, span), startOffset, source.Text.Length);
@@ -744,8 +747,10 @@ internal sealed partial class CodeGenBody
         LinePosition end = source.GetPosition(endOffset);
         int startColumn = Math.Min(start.Column, SourceSpan.MaxColumn - 1);
         int endColumn = end.Line == start.Line ? Math.Max(end.Column, startColumn + 1) : Math.Max(end.Column, 1);
+        SourceDocument document = _method.Document!;
+        _sequencePointLocation = new RuntimeLocation(document.Name[DocumentPaths.Root.Length..], start.Line, startColumn);
         _method.MarkSequencePoint(
-            _method.Document!,
+            document,
             new SourceSpan(start.Line, startColumn, Math.Max(end.Line, start.Line), Math.Min(endColumn, SourceSpan.MaxColumn)));
     }
 }

@@ -34,7 +34,9 @@ public sealed class AgniSet<T> : ISharedValue, TextBoundary.ICollection, TextBou
 
     public AgniSet<T> Add(T item) => Add(item, default);
 
-    public AgniSet<T> Add(T item, SourceLocation location)
+    public AgniSet<T> Add(T item, SourceLocation location) => AddAt(item, SizeLimit.LegacyLocation(location));
+
+    public AgniSet<T> AddAt(T item, SourceLocation location)
     {
         if (Contains(item))
         {

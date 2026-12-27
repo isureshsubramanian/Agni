@@ -27,12 +27,15 @@ public static class SizeLimit
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void TooLarge(string kind, string unit, long limit, SourceLocation location) =>
         ProgramStop.Stop(StopKind.TooLarge,
-            RuntimeFeature.IsDynamicCodeSupported || location.File is null ? Caller() : location,
+            location.File is null ? Caller() : location,
             Details(kind, unit, limit));
 
     public static string Concat(string first, string second) => Concat(first, second, default);
 
-    public static string Concat(string first, string second, SourceLocation location)
+    public static string Concat(string first, string second, SourceLocation location) =>
+        ConcatAt(first, second, LegacyLocation(location));
+
+    public static string ConcatAt(string first, string second, SourceLocation location)
     {
         ArgumentNullException.ThrowIfNull(first);
         ArgumentNullException.ThrowIfNull(second);
@@ -43,6 +46,9 @@ public static class SizeLimit
 
         return string.Concat(first, second);
     }
+
+    internal static SourceLocation LegacyLocation(SourceLocation location) =>
+        RuntimeFeature.IsDynamicCodeSupported ? default : location;
 
     internal static SourceLocation Caller()
     {

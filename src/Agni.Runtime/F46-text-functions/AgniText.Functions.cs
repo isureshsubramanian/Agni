@@ -94,7 +94,10 @@ public static partial class AgniText
     public static string Replace(string text, string part, string replacement, string where, SourceLocation location) =>
         Replace(text, part, replacement, where, location, location);
 
-    public static string Replace(string text, string part, string replacement, string where, SourceLocation location, SourceLocation sizeLocation)
+    public static string Replace(string text, string part, string replacement, string where, SourceLocation location, SourceLocation sizeLocation) =>
+        ReplaceAt(text, part, replacement, where, location, SizeLimit.LegacyLocation(sizeLocation));
+
+    public static string ReplaceAt(string text, string part, string replacement, string where, SourceLocation location, SourceLocation sizeLocation)
     {
         StopWhenEmpty(part, where, location);
         StopWhenTooLong(ReplacedLength(text, part, replacement), sizeLocation);
@@ -103,7 +106,10 @@ public static partial class AgniText
 
     public static string Join(AgniList<string> parts, string separator) => Join(parts, separator, default);
 
-    public static string Join(AgniList<string> parts, string separator, SourceLocation location)
+    public static string Join(AgniList<string> parts, string separator, SourceLocation location) =>
+        JoinAt(parts, separator, SizeLimit.LegacyLocation(location));
+
+    public static string JoinAt(AgniList<string> parts, string separator, SourceLocation location)
     {
         ArgumentNullException.ThrowIfNull(parts);
         ArgumentNullException.ThrowIfNull(separator);
