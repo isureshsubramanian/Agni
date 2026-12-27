@@ -28,11 +28,11 @@ Each line is blank, a `#` comment, the header `[packages]` or `[database]`, or `
 
 Run `agni add <name> [--version <v>]` from the project or a subfolder to add or update a NuGet package. A dependency change also refreshes `agni.lock`. Omit the version to resolve the latest stable release from the configured sources.
 
-Put `use package "Humanizer"` at the top of a file to use the Humanizer dependency from the project above. A .NET package's methods are bound with `foreign` and checked against its restored DLL. Agni packages expose a module as described in [Libraries](#libraries).
+Put `use package "Humanizer"` at the top of a file to use the Humanizer dependency from the project above. A .NET package's methods are bound with `foreign` and checked against its restored DLL. Agni packages expose a module as described in [Libraries](#libraries). Any Agni package can offer `pub async fn` at file scope. Only synchronous record functions can be packaged.
 
-- The installed .NET SDK restores packages from the configured NuGet sources. The restore work folder is `.agni/restore/` beside `agni.toml`. So `agni add`, and every command on a file that uses a package (`check`, `verify`, `test`, `run`, `build` and the others), needs a working .NET SDK, even when `agni.lock` is complete; `dotnet build` of an `.agniproj` does too. A file with no package use needs only the .NET runtime.
+- The installed .NET SDK restores packages from the configured NuGet sources. The restore work folder is `.agni/restore/` beside `agni.toml`. So `agni add`, and every command on a file that uses a NuGet package (`check`, `verify`, `test`, `run`, `build` and the others), needs a working .NET SDK, even when `agni.lock` is complete; `dotnet build` of an `.agniproj` does too. A file that uses only Agni's own libraries or no packages needs only the .NET runtime.
 - Keep `agni.lock` with the project. It records exact versions and content hashes, including dependencies. A content hash mismatch stops the command (`AGNI3674`), and new package entries are added as needed. Build and run copy the package libraries next to the program.
-- A package use without a project file (`AGNI3670`), a matching declaration (`AGNI3671`) or a library for the target (`AGNI3675`) is a source error. Restore and lock problems stop the command with exit code `2`.
+- A NuGet package use without a project file (`AGNI3670`), a matching declaration (`AGNI3671`) or a library for the target (`AGNI3675`) is a source error. Restore and lock problems stop the command with exit code `2`.
 
 ## Calling Agni from C#
 
@@ -209,25 +209,24 @@ async fn main() {
 - A .NET method whose last parameter is an optional `CancellationToken` is bound without it; Agni passes "no cancelling": `async fn ReadAllTextAsync(path: Text) -> Result<Text, ForeignError>` in `foreign "System.IO.File"`.
 - Network calls are possible through bound .NET objects, such as awaiting `HttpClient.GetStringAsync`.
 
+## Agni's own libraries
+
+- Write `use package "PackageName"` at the top of the file. Use the library's
+  module name to reach its types and functions. Write `await` before a call that waits.
+- Checked text has the form `word"..."` and has no interpolation. The library supplies the word
+  and checks the text when Agni checks the program. Pass values as arguments to the call.
+- Keep a handle in a local value, pass it as a parameter or return it as the success value of a
+  `Result`. A handle cannot be stored in a record or collection, compared or printed.
+- Write `await module.operation handle { ... }?` with a local handle or a parameter.
+  Only the library's calls on that handle may wait inside. Keep `return` and other such
+  blocks outside. A `break` or `continue` must stay inside. The block saves its work when
+  it reaches the end. A failure passed on with `?` leaves the block and undoes its work.
+- Only Agni's own libraries can offer checked text, handles and all-or-nothing blocks.
+
 ## Database access
 
-A program reads and changes a SQLite, PostgreSQL or SQL Server database with built-in functions. A command is written in the code as `sql"..."`, with `$1`, `$2` where the values belong; the values follow as separate arguments, never inside the command.
-
-```agni
-record Item { id: Int, name: Text }
-
-async fn rename(db: Database, id: Int, name: Text) -> Result<Item?, DbError> {
-    await transaction db {
-        let _ = await db.change(sql"update item set name = $1 where id = $2", name, id, most: 1)?
-    }?
-    return await db.read_one(sql"select id, name from item where id = $1", id)
-}
-```
-
-- `await open_database()` gives a `Result<Database, DbError>`. The calls on it are `db.read`, `db.read_one`, `db.change`, `db.change_read` and `db.change_many`, each with `await` and, except `read_one`, with `most:` last. `db.for_user("ann")` and `db.with_limit(120)` give the same database with another setting.
-- `await transaction db { ... }?` saves all changes of its block together, or none when a `?` inside passes on a `DbError`.
-- `Database`, `DbError` and `open_database` are built-in names, so no type or function of yours can have them. `sql` and `transaction` stay free for your own names.
-- The project setup, the check against the database and the approval by a person are in the [database guide](DATABASE.md#set-up-a-project).
+The [database guide](DATABASE.md#set-up-a-project) shows how to use Agni's own
+database library and how a person approves its commands.
 
 ## JSON
 
@@ -497,7 +496,7 @@ fn main() {
 - An inline function may read `let` values and parameters around it. It may not read or change
   a `var`, a `mut` parameter or an `owned` parameter of the function around it (`AGNI2905`):
   copy the value into a `let` first.
-- An inline function may later run in parallel work, so it cannot use a `Database` (`AGNI3714`), a
+- An inline function may later run in parallel work, so it cannot use a library handle (`AGNI3714`), a
   .NET object or a sequence (`AGNI3618`) from outside it, also when it is a value of a type
   parameter `T` or sits in a record or an interface value. Write a named function that takes the
   value as a parameter; a sequence can also be collected with `.to_list()` first.

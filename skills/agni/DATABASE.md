@@ -1,5 +1,16 @@
 # Database access
 
+`Agni.Database` is Agni's own library for SQLite, PostgreSQL and SQL Server.
+Put this line at the top of each source file that uses it.
+
+```agni
+use package "Agni.Database"
+```
+
+The library keeps the same command checks, approval by a person and write
+protections as before 2.0.0. A person sets up the database and changes its
+structure outside Agni.
+
 ## Set up a project
 
 Put a `[database]` section in `agni.toml`. Set `changes = true` if the program
@@ -54,23 +65,26 @@ person gives it once with `grant showplan to agni_app`. Running needs no more.
 
 ## Open the database and call it
 
-Call the database from an `async fn` and write `await` on each call.
-`open_database()` gives `Result<Database, DbError>`. Handle failures with
-`match` or pass them back with `?` in a function that returns a compatible
-`Result`. Agni creates `DbError`. Its `kind` and `message` fields are
-`Text`, and inserting the error into text shows its message.
+Call the database from an `async fn` and write `await` on calls that wait.
+`await database.open()` gives `Result<database.Database, database.DbError>`.
+Handle failures with `match` or pass them back with `?` in a function that
+returns a compatible `Result`. The library creates `database.DbError`. Its
+`kind` and `message` fields are `Text`. Inserting the error into text shows
+its message.
 
-A function takes a `Database` as a parameter. It cannot return a bare
-`Database`; return `Result<Database, DbError>` instead (`AGNI3714`).
+Keep a `database.Database` handle in a local value or pass it as a parameter.
+Return it as the success value of `Result<database.Database, database.DbError>` (`AGNI3714`).
 
 ```agni
+use package "Agni.Database"
+
 record Item { id: Int, name: Text, price: Int }
 
-async fn find_items(db: Database, word: Text) -> Result<List<Item>, DbError> {
+async fn find_items(db: database.Database, word: Text) -> Result<List<Item>, database.DbError> {
     return await db.read(sql"select id, name, price from item where name = $1", word, most: 100)
 }
 
-async fn find_item(db: Database, id: Int) -> Result<Item?, DbError> {
+async fn find_item(db: database.Database, id: Int) -> Result<Item?, database.DbError> {
     return await db.read_one(sql"select id, name, price from item where id = $1", id)
 }
 ```
@@ -90,7 +104,7 @@ not known from the function's result: `let items: List<Item> = await db.read(...
 to the fields of the result record.
 
 A field may have a type with a rule, such as `type Price = Int where value >= 0`.
-A row that does not fit gives a `DbError` whose `kind` is `BadRow` and whose
+A row that does not fit gives a `database.DbError` whose `kind` is `BadRow` and whose
 message names the place: `row 40, column price: the value does not fit Price
 where value >= 0`. After `change_read`, or inside a transaction, nothing is
 saved then.
@@ -100,23 +114,23 @@ A list of `Int` or `Text`, or of a type with a rule on one of them such as
 `ids: List<Int>` to the command below. An empty list matches no rows.
 
 ```agni
-async fn find_ids(db: Database, ids: List<Int>) -> Result<List<Item>, DbError> {
+async fn find_ids(db: database.Database, ids: List<Int>) -> Result<List<Item>, database.DbError> {
     return await db.read(sql"select id, name, price from item where id in ($1)", ids, most: 100)
 }
 ```
 
 ## Write rows and use a transaction
 
-`change` gives the number of rows changed as `Result<Int, DbError>`. Use
+`change` gives the number of rows changed as `Result<Int, database.DbError>`. Use
 `change_read` when the command returns rows, with a result of
-`Result<List<R>, DbError>` for your row record `R`. Both take `most:`.
+`Result<List<R>, database.DbError>` for your row record `R`. Both take `most:`.
 Use `returning id` with SQLite or PostgreSQL. On SQL Server, put
 `output inserted.id as id` before `values` in an insert.
 
 ```agni
 record OrderId { id: Int }
 
-async fn add_order(db: Database, customer: Text) -> Result<List<OrderId>, DbError> {
+async fn add_order(db: database.Database, customer: Text) -> Result<List<OrderId>, database.DbError> {
     return await db.change_read(sql"insert into orders (customer) values ($1) returning id", customer, most: 1)
 }
 ```
@@ -131,7 +145,7 @@ either all rows are saved or none.
 ```agni
 record NewItem { name: Text, price: Int }
 
-async fn add_items(db: Database, items: List<NewItem>) -> Result<Int, DbError> {
+async fn add_items(db: database.Database, items: List<NewItem>) -> Result<Int, database.DbError> {
     return await db.change_many(sql"insert into item (name, price) values ($1, $2)", items, most: 1000)
 }
 ```
@@ -139,8 +153,8 @@ async fn add_items(db: Database, items: List<NewItem>) -> Result<Int, DbError> {
 Every change is recorded in the table `agni_changes`: time, command, number of
 rows and user, never the values. `let mine = db.for_user("ann")` names the user
 for changes through `mine`. A command has 30 seconds; `let slow = db.with_limit(120)`
-gives the calls through `slow` 120 seconds, and 3,600 is the most. Use both before a transaction, not
-inside: `await transaction mine { ... }?`.
+gives the calls through `slow` 120 seconds, and 3,600 is the most. Set the user
+and limit before opening a block such as `await database.transaction mine { ... }?`.
 
 A row count that is not needed is thrown away with `let _ = ` in front of the
 call; without it the compiler reports `AGNI2012`.
@@ -152,8 +166,8 @@ pages and files, and call your own `async` functions, before it. `return`, a sec
 transaction, and leaving the block with `break` or `continue` are refused.
 
 ```agni
-async fn save_order(db: Database, id: Int, customer: Text, item_id: Int) -> Result<Nothing, DbError> {
-    await transaction db {
+async fn save_order(db: database.Database, id: Int, customer: Text, item_id: Int) -> Result<Nothing, database.DbError> {
+    await database.transaction db {
         let _ = await db.change(sql"insert into orders (id, customer) values ($1, $2)", id, customer, most: 1)?
         let _ = await db.change(sql"insert into order_line (order_id, item_id) values ($1, $2)", id, item_id, most: 1)?
     }?
@@ -229,7 +243,7 @@ rows and database behavior through tests and database review.
 - A write to `agni_changes`, the change log Agni keeps. A program cannot
   `insert`, `update` or `delete` there; let Agni record changes. Reading it is
   allowed.
-- A `Database` in a parallel task, in a record or in a list. Read first, then
+- A `database.Database` in a parallel task, in a record or in a list. Read first, then
   calculate in parallel.
 - `[database]` in the `agni.toml` of a library: only programs use a database.
 
@@ -245,9 +259,20 @@ on the contract sheet and when it asks a person to approve it. Approve one only
 when you are sure the value passed to it is always safe; otherwise write a fixed
 command that names the exact tables and columns.
 
-Agni refuses `foreign` blocks and `use package` lines for known database
-libraries, including .NET binding signatures that take or return their types.
-Approval cannot lift the refusal. Use `open_database()` and `db` so the
-command checks, parameter handling and write protections apply to every call
-through the database feature. Installing a driver with `agni add` is allowed
-because Agni loads it directly.
+Agni refuses `foreign` blocks and `use package` lines for known .NET database
+drivers. It also refuses .NET binding signatures that take or return their types.
+Approval cannot lift the refusal. Use `Agni.Database` so its command checks,
+parameter handling and write protections apply to every call. Install the driver
+with `agni add`. Agni loads it directly.
+
+## Moving from the old form
+
+Use these names in programs written before 2.0.0.
+
+| Old form | New form |
+|---|---|
+| No library import | `use package "Agni.Database"` |
+| `Database` | `database.Database` |
+| `DbError` | `database.DbError` |
+| `await open_database()` | `await database.open()` |
+| `await transaction db { ... }?` | `await database.transaction db { ... }?` |

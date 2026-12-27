@@ -1,4 +1,4 @@
-(* The Agni grammar: exactly what the Agni 1.0 compiler accepts.
+(* The Agni 2.0 grammar.
 
    Agni today has functions, tests, foreign bindings to .NET methods and objects, the types Int, Float, Bool, Text and Byte,
    let / var, if / else, while, for over a range, assert and print, and records, choices and match,
@@ -13,7 +13,7 @@
    and let (a, b) = ... for their results, and keepers: keeper Stock { var on_hand: Int  invariant on_hand >= 0 },
    reached only inside a visit, with stock { ... }. Sequences use Seq<T> and yield to produce items for
    a for loop or .to_list().
-   A database is used with open_database(), sql"..." commands and await transaction db { ... }.
+   Name Agni's own libraries with use package. They can offer checked text and all-or-nothing blocks.
    JSON is read with from_json(text) and written with to_json(value).
    Everything else in the language is designed but not built yet; see the list at the end.
 
@@ -82,8 +82,9 @@
      field of one; a mut call ("mut" postfix) calls a record's mut fn, and a mut fn is always called that way;
      one call never changes the same value twice; a value handed over with owned is not used again, unless a
      var is first given a new value; a value made frozen with frozen is not changed again;
-     every call of an async fn or an async binding has await right in front of it, await is written
-     only there and only inside an async fn or a test, an async fn has no mut parameter and is
+     a call of an async fn or an async binding has await right in front of it unless it is a parallel
+     item; await also starts a parallel or all-or-nothing block and is used only inside an async fn
+     or a test; an async fn has no mut parameter and is
      not a mut fn, and a binding is async exactly when its .NET method gives back a Task or a
      ValueTask; a binding leaves out a last optional CancellationToken parameter of its .NET method.
      a promise is a Bool; result and old(...) appear only in an ensures line, result only when the
@@ -104,11 +105,12 @@
      inside a keeper's own functions, which are not async; a fn of a keeper only reads its fields and a
      mut fn changes them; a promise reads no keeper, except that a keeper's invariant lines and the
      promises of its own functions read its fields by name; an invariant is a Bool with no side effect;
-     a sql"..." stands only as the first argument of a function of a Database, and most: is written last;
+     only Agni's own libraries can offer checked text, handles and all-or-nothing blocks;
+     a library sets where its checked text can stand and what arguments follow it;
      from_json, to_json, JsonError and JsonProblem are built-in names; from_json stands where its type is
      known, and only from_json and to_json make a JsonError;
-     Database, DbError and open_database are built-in names; a transaction block holds no return, no
-     other transaction, no break or continue that leaves it, and await only on calls of its own database;
+     an all-or-nothing block holds no return, no other such block, no break or continue that leaves it,
+     and await only on calls of its own handle; ? inside passes on the library error and undoes the work;
      a function value never visits a keeper and a visiting function is not passed as a value; a keeper
      is never compared, printed, inserted in a text or given a new keeper with =; a pub fn uses only pub keepers.
      The rule of a range type follows the same rules as a promise; in it, value is the value being
@@ -126,7 +128,7 @@
 
 (* ---------- Tokens: characters ---------- *)
 
-TOKEN          = SQL | RESERVED | SETTER_NAME | NAME | TYPENAME | FLOAT | INT | TEXT | SYMBOL | "_" ;
+TOKEN          = CHECKED_TEXT | RESERVED | SETTER_NAME | NAME | TYPENAME | FLOAT | INT | TEXT | SYMBOL | "_" ;
 
 SPACE          = " " | ? tab ? ;
 LINE_BREAK     = ? carriage return ? ? line feed ? | ? line feed ? | ? carriage return ? ;
@@ -178,10 +180,9 @@ ESCAPE         = "\" ( '"' | "\" | "n" | "t" | "{" | "}" | "u{" HEX_DIGIT [ HEX_
                  [ HEX_DIGIT [ HEX_DIGIT [ HEX_DIGIT ] ] ] ] ] "}" ) ;
 INSERT         = "{" ? expr ? "}" ;
 
-(* A database command: sql right in front of the quote. It has no {inserted values}; $1, $2 mark
-   where the values belong. sql on its own is an ordinary NAME. *)
-SQL            = 'sql"' { SQL_CHARACTER | ESCAPE } '"' ;
-SQL_CHARACTER  = ? any character ? - ( '"' | "\" | "{" | "}" | LINE_BREAK ) ;
+(* Checked text has a library's word right in front of the quote, with no inserted values. *)
+CHECKED_TEXT   = NAME '"' { CHECKED_CHARACTER | ESCAPE } '"' ;
+CHECKED_CHARACTER = ? any character ? - ( '"' | "\" | "{" | "}" | LINE_BREAK ) ;
 
 SYMBOL         = "->" | "=>" | "==" | "!=" | "<=" | ">=" | "<<" | ">>" | ".."
                | "+=" | "-=" | "*=" | "/=" | "%="
@@ -341,14 +342,14 @@ access        = "." ( NAME | TYPENAME ) [ "(" [ arguments ] ")" ] ;
 
 (* await waits for the call right after it; a ? after the call applies to the waited value:
    await read(path)? is (await read(path))? . *)
-awaited       = "await" ( primary | transaction ) { access } { "?" { access } } ;
-primary       = INT | FLOAT | TEXT | SQL | "true" | "false" | call | NAME | TYPENAME | "(" expr ")" | if | match
+awaited       = "await" ( primary | library_block ) { access } { "?" { access } } ;
+primary       = INT | FLOAT | TEXT | CHECKED_TEXT | "true" | "false" | call | NAME | TYPENAME | "(" expr ")" | if | match
               | map | list | "result" | "old" "(" expr ")" | "value" | fn_value | quantifier
               | parallel | parallel_for | with ;
 
-(* await transaction db { ... }? saves every change of its block together, or none of them. db is a
-   local or a parameter of type Database. transaction is not reserved: elsewhere it is a NAME. *)
-transaction   = "transaction" NAME block ;
+(* await module.operation handle { ... }? saves all the work of the block together, or none of it.
+   The handle is a local or a parameter of the library's handle type. *)
+library_block = NAME "." NAME NAME block ;
 
 (* with stock, ledger { ... } visits the keepers it names: it waits until no one else is inside
    them, takes them in one fixed order, and lets the next visitor in at the end. Like if, its block's

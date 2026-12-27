@@ -1,7 +1,8 @@
 # Database shop
 
-The shop finds the seeded tea items, adds order 101 and its lines in one SQLite
-transaction, then prints the quantity and price in cents for each line.
+The shop uses Agni's own `Agni.Database` library. It finds the seeded tea items,
+adds order 101 and its lines in one SQLite transaction, and prints the quantity
+and price in cents for each line.
 
 From this directory, create a fresh database, add the SQLite driver to the
 project and check the commands against the database.

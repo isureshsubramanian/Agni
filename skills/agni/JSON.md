@@ -73,7 +73,7 @@ Many programs, JavaScript among them, cannot hold larger whole numbers, so an `I
 is refused in both directions. Write `number: Int as text` for such numbers, and
 `number: Int json "receiptNumber" as text` to give the name too.
 
-Functions, keepers, .NET objects, interfaces, sequences, `Result`, `Database`, `T?` inside `T?` and
+Functions, keepers, .NET objects, interfaces, sequences, `Result`, library handles, `T?` inside `T?` and
 type parameters have no JSON form (`AGNI3801`).
 
 ## Errors
