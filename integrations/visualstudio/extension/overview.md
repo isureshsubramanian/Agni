@@ -45,7 +45,8 @@ Verdicts are shown for saved files; they hide while a file has unsaved changes.
 ### 0.1.6
 
 - Now includes Agni 1.5.0.
-- **Verify Promises in This File** finds two more kinds of mistakes that would stop a program: `.unwrap()` on a value that is not there, and an exit code of `main` outside 0 to 255.
+- **Verify Promises in This File** finds two more kinds of mistakes that would stop a program: `.unwrap()` on a missing value or a failure, and an exit code of `main` outside 0 to 255.
+- It also counts each `.unwrap()` and exit code it cannot prove safe, and each .NET call that may stop the program. So a file that showed "Everything is proved" before may no longer show it.
 - With `checks = "strict"` in `agni.toml`, **Run This File** refuses a program as long as one place in it may stop it, and lists each place with the reason.
 - Corrects two cases where a check gave a wrong answer in functions with very many paths, such as 11 `if`s in a row.
 
