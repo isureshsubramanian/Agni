@@ -46,10 +46,9 @@ on_windows() {
 }
 
 echo "Full test run of $commit on macOS, Linux and Windows. Output: $work"
-(on_mac) & mac_job=$!
 (on_linux) & linux_job=$!
 (on_windows) & windows_job=$!
-wait "$mac_job" || true
+(on_mac) || true
 wait "$linux_job" || true
 wait "$windows_job" || true
 
