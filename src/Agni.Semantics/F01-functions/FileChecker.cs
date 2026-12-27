@@ -454,11 +454,6 @@ internal sealed partial class FileChecker
             return BuiltInTypes.ForeignError;
         }
 
-        if (IsDatabaseTypeName(name))
-        {
-            return string.Equals(name, DatabaseTypes.DatabaseName, StringComparison.Ordinal) ? AgniType.Database : BuiltInTypes.DatabaseError;
-        }
-
         if (IsJsonTypeName(name))
         {
             return string.Equals(name, JsonTypes.ErrorName, StringComparison.Ordinal) ? BuiltInTypes.JsonError : BuiltInTypes.JsonProblem;
@@ -485,6 +480,11 @@ internal sealed partial class FileChecker
         {
             _symbols[typeReference] = range;
             return range.Type;
+        }
+
+        if (IsDatabaseTypeName(name))
+        {
+            return string.Equals(name, DatabaseTypes.DatabaseName, StringComparison.Ordinal) ? AgniType.Database : BuiltInTypes.DatabaseError;
         }
 
         if (_unsupportedTypeNames.Contains(name))

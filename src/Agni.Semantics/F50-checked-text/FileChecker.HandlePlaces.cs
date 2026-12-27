@@ -8,7 +8,7 @@ internal sealed partial class FileChecker
 {
     private bool ReportOldDatabaseTypeMade(SyntaxToken token, SyntaxNode[] arguments)
     {
-        if (token.Kind != TokenKind.TypeName || !IsDatabaseTypeName(TextOf(token)))
+        if (token.Kind != TokenKind.TypeName || !IsDatabaseTypeName(TextOf(token)) || _dataTypes.ContainsKey(TextOf(token)))
         {
             return false;
         }

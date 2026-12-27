@@ -173,7 +173,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "bundle": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --minify --outfile=dist/extension.js",
-    "server": "dotnet publish server -c Release -p:ContinuousIntegrationBuild=true -o dist/server",
+    "server": "node -e \"require('node:fs').rmSync('dist/server', { recursive: true, force: true })\" && dotnet publish server -c Release -p:ContinuousIntegrationBuild=true -o dist/server",
     "build": "npm run typecheck && npm run lint && npm run notices && npm run bundle && npm run server",
     "package": "npm run build && vsce package --no-dependencies --out dist/agni.vsix",
     "notices": "node notices.mjs"

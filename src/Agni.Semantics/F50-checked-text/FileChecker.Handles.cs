@@ -9,10 +9,15 @@ internal sealed partial class FileChecker
     private HandleLibrary[]? _handleLibraries;
 
     private HandleLibrary[] HandleLibraries => _handleLibraries ??=
-        [.. PackageUses.CollectWritten(_tree).Select(static use => use.Name).OfType<string>().Distinct(StringComparer.Ordinal).Select(HandleLibrary.Find).OfType<HandleLibrary>()];
+        [.. PackageUses.CollectWritten(_tree).Select(static use => use.Name).OfType<string>().Distinct(StringComparer.Ordinal)
+            .Select(static name => name == HandleLibrary.DatabasePackage ? HandleLibrary.LegacyDatabase : HandleLibrary.Find(name)).OfType<HandleLibrary>()];
 
     private IEnumerable<HandleLibrary> UsableHandleLibraries =>
         HandleLibraries.Append(HandleLibrary.LegacyDatabase).OfType<HandleLibrary>().Distinct();
+
+    private bool IsReservedDatabaseTypeName(string name) =>
+        IsDatabaseTypeName(name) && (HasPackage(HandleLibrary.DatabasePackage)
+            || (Database is not null && !HasPackage(HandleLibrary.SqlPackage)));
 
     private static bool IsDatabaseTypeName(string name) => name is DatabaseTypes.DatabaseName or DatabaseTypes.ErrorName;
 
@@ -31,12 +36,14 @@ internal sealed partial class FileChecker
     private static string SubjectOf(AgniType handle) => HandleLibrary.Of(handle)?.Declaration.Subject ?? "library";
 
     private void ReportLibraryMissing(TextSpan at) =>
-        Report(DiagnosticCodes.UnknownName, at, $"The library {HandleLibrary.DatabasePackage} is not beside the compiler, so nothing of it can be used or checked. Install Agni again.");
+        Report(DiagnosticCodes.UnknownName, at, $"The library {HandleLibrary.SqlPackage} is not beside the compiler, so nothing of it can be used or checked. Install Agni again.");
 
     private readonly HashSet<string> _reportedLibraryModules = new(StringComparer.Ordinal);
 
+    private static string ModuleNameOf(HandleLibrary library) => library.IsLegacy ? "database" : library.Declaration.ModuleName;
+
     private HandleLibrary? LibraryModuleNamed(string name) =>
-        HandleLibraries.FirstOrDefault(library => library.Declaration.ModuleName == name);
+        HandleLibraries.FirstOrDefault(library => ModuleNameOf(library) == name);
 
     private static string LibraryNameClash(string name) =>
         $"'{name}' is already the name of a library used by this file ('use package'), so '{name}.' would mean two things.";
@@ -92,7 +99,7 @@ internal sealed partial class FileChecker
             return library.Error;
         }
 
-        Report(DiagnosticCodes.UnknownType, name.Span, $"The library '{library.Declaration.ModuleName}' has no type '{TextOf(name)}'. It has '{library.Declaration.HandleName}' and '{library.Declaration.ErrorName}'.");
+        Report(DiagnosticCodes.UnknownType, name.Span, $"The library '{ModuleNameOf(library)}' has no type '{TextOf(name)}'. It has '{library.Declaration.HandleName}' and '{library.Declaration.ErrorName}'.");
         return AgniType.Error;
     }
 
@@ -101,7 +108,7 @@ internal sealed partial class FileChecker
         SyntaxToken[] tokens = [.. node.ChildTokens()];
         return tokens is [var module, { Kind: TokenKind.Dot }, { IsMissing: false } name, ..]
             ? HandleLibraryNamed(module) is { } library && TextOf(name) == library.Declaration.HandleName ? library.Handle : null
-            : TreeReader.NameToken(node) is { IsMissing: false } plain && TextOf(plain) == DatabaseTypes.DatabaseName ? AgniType.Database : null;
+            : TreeReader.NameToken(node) is { IsMissing: false } plain && TextOf(plain) == DatabaseTypes.DatabaseName && !_dataTypes.ContainsKey(DatabaseTypes.DatabaseName) ? AgniType.Database : null;
     }
 
     private AgniType? CheckLibraryCall(SyntaxNode call, SyntaxNode callee, SyntaxNode receiver, SyntaxToken nameToken, SyntaxNode[] arguments)
@@ -146,11 +153,12 @@ internal sealed partial class FileChecker
             return ReportHandleTypeMade(nameToken, arguments, library);
         }
 
-        if (library.Open is not { } open || TextOf(nameToken) != library.Declaration.OpenName)
+        string openName = library.IsLegacy ? "open" : library.Declaration.OpenName;
+        if (library.Open is not { } open || TextOf(nameToken) != openName)
         {
             CheckArgumentsQuietly(arguments);
-            Report(DiagnosticCodes.UnknownName, nameToken.Span, $"The library '{library.Declaration.ModuleName}' has no function '{TextOf(nameToken)}'."
-                + (library.Open is null ? string.Empty : $" It has '{library.Declaration.OpenName}'."));
+            Report(DiagnosticCodes.UnknownName, nameToken.Span, $"The library '{ModuleNameOf(library)}' has no function '{TextOf(nameToken)}'."
+                + (library.Open is null ? string.Empty : $" It has '{openName}'."));
             return AgniType.Error;
         }
 

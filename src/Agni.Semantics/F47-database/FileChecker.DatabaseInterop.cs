@@ -13,13 +13,7 @@ internal sealed partial class FileChecker
     {
         foreach (PackageUse package in PackageUses.CollectWritten(_tree))
         {
-            if (package.Name == HandleLibrary.DatabasePackage)
-            {
-                var fix = new SuggestedFix("Use the shared SQL library", [new TextEdit(package.Location, $"\"{HandleLibrary.SqlPackage}\"")], isMachineSafe: false);
-                Report(DiagnosticCodes.DatabasePackageUse, package.Location.Span,
-                    $"'{HandleLibrary.DatabasePackage}' has been split. Use '{HandleLibrary.SqlPackage}' for commands and types, and import the configured provider to open a connection.", fixes: [fix]);
-            }
-            else if (package.Name is { } name && DatabaseInterop.IsDatabaseLibrary(name))
+            if (package.Name is { } name && name != HandleLibrary.DatabasePackage && DatabaseInterop.IsDatabaseLibrary(name))
             {
                 Report(DiagnosticCodes.DatabasePackageUse, package.Location.Span, DatabaseInterop.UseDatabase);
             }

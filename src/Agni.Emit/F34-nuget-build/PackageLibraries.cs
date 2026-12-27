@@ -16,17 +16,17 @@ public sealed class PackageLibrarySet
         PortableRuntime = [.. packages];
     }
 
-    public bool UsesDatabase { get; private set; }
+    public IReadOnlyList<string> DatabasePackages { get; private set; } = [];
 
-    public bool IsEmpty => References.Count == 0 && Runtime.Count == 0 && PortableRuntime.Count == 0 && !UsesDatabase;
+    public bool IsEmpty => References.Count == 0 && Runtime.Count == 0 && PortableRuntime.Count == 0 && DatabasePackages.Count == 0;
 
-    public void Use(IReadOnlyList<string> references, IReadOnlyList<string> runtime, bool usesDatabase = false)
+    public void Use(IReadOnlyList<string> references, IReadOnlyList<string> runtime, IReadOnlyList<string>? databasePackages = null)
     {
         ArgumentNullException.ThrowIfNull(references);
         ArgumentNullException.ThrowIfNull(runtime);
         References = [.. references];
         Runtime = [.. runtime];
-        UsesDatabase = usesDatabase;
+        DatabasePackages = [.. databasePackages ?? []];
         PortableRuntime = [];
     }
 }

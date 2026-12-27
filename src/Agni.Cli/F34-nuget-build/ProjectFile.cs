@@ -2,6 +2,7 @@ using System.Text;
 using Agni.Diagnostics;
 using Agni.Emit;
 using Agni.Semantics;
+using Agni.Syntax;
 
 namespace Agni.Cli;
 
@@ -93,7 +94,39 @@ public static partial class ProjectFileReader
         return ShownPaths.Slashes(string.Equals(Path.GetFullPath(near), projectPath, StringComparison.Ordinal) ? near : projectPath);
     }
 
-    public static ProjectFileReading Read(string path, byte[] bytes)
+    internal static async Task<ProjectFileReading> ReadWithSourcesAsync(
+        string path, string shown, byte[] bytes, CancellationToken cancellationToken)
+    {
+        ProjectFileReading reading = Read(shown, bytes);
+        if (!reading.Diagnostics.Any(static diagnostic => diagnostic.Code == DiagnosticCodes.ProjectDatabaseInLibrary.Code))
+        {
+            return reading;
+        }
+
+        try
+        {
+            foreach (string source in Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "*.agni"))
+            {
+                string text = await File.ReadAllTextAsync(source, Utf8NoMark, cancellationToken).ConfigureAwait(false);
+                SyntaxTree tree = Parser.ParseSource(new SourceFile(source, text), cancellationToken);
+                if (PackageUses.CollectWritten(tree).Any(static use => use.Name is { } name
+                    && name != HandleLibrary.SqlPackage && HandleLibrary.DatabaseLibraries.Contains(name, StringComparer.Ordinal)))
+                {
+                    return Read(shown, bytes, usesSplitDatabase: true);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or DecoderFallbackException)
+        {
+            throw new IOException("Agni could not read the library sources beside agni.toml.", exception);
+        }
+
+        return reading;
+    }
+
+    public static ProjectFileReading Read(string path, byte[] bytes) => Read(path, bytes, usesSplitDatabase: false);
+
+    private static ProjectFileReading Read(string path, byte[] bytes, bool usesSplitDatabase)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(bytes);
@@ -109,10 +142,12 @@ public static partial class ProjectFileReader
                 "agni.toml is not valid UTF-8 text. Save it as UTF-8.")]);
         }
 
-        return Read(path, text);
+        return Read(path, text, usesSplitDatabase);
     }
 
-    public static ProjectFileReading Read(string path, string text)
+    public static ProjectFileReading Read(string path, string text) => Read(path, text, usesSplitDatabase: false);
+
+    private static ProjectFileReading Read(string path, string text, bool usesSplitDatabase)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(text);
@@ -129,7 +164,9 @@ public static partial class ProjectFileReader
             ReadLine(state, span.Start, LineEnd(text, span));
         }
 
-        LibrarySection? library = ReadLibrary(state, state.Values.GetValueOrDefault("kind") == LibraryKind);
+        bool libraryProject = state.Values.GetValueOrDefault("kind") == LibraryKind;
+        bool splitDatabase = usesSplitDatabase && state.Library?.Package == HandleLibrary.SqlPackage;
+        LibrarySection? library = ReadLibrary(state, libraryProject && !splitDatabase);
         if (state.Diagnostics.Count > 0)
         {
             return new ProjectFileReading(null, state.Diagnostics);

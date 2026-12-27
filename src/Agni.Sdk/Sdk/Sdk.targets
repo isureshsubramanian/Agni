@@ -89,12 +89,57 @@
 
   <Target Name="GetCopyToPublishDirectoryItems" DependsOnTargets="_AgniGetRuntimeFiles" Returns="@(_AgniRuntimeAsset)" />
 
+  <Target Name="Publish" DependsOnTargets="Build;_AgniGetRuntimeFiles">
+    <PropertyGroup>
+      <PublishDir Condition="'$(PublishDir)' == ''">$(MSBuildProjectDirectory)/bin/publish/</PublishDir>
+      <_AgniPublishMarker>$(PublishDir)/$(_AgniTargetName).agni-database</_AgniPublishMarker>
+    </PropertyGroup>
+    <ItemGroup>
+      <_AgniPublishFile Include="$(TargetPath);$(_AgniOutputStem).pdb;$(_AgniOutputStem).runtimeconfig.json;$(MSBuildProjectDirectory)/bin/Agni.Runtime.dll;@(_AgniRuntimeAsset)" />
+      <_AgniPublishFile Include="$(_AgniOutputStem).deps.json" Condition="Exists('$(_AgniOutputStem).deps.json')"
+                        Exclude="@(_AgniRuntimeAsset)" />
+      <_AgniPublishOtherMarker Include="$(PublishDir)/*.agni-database" Exclude="$(_AgniPublishMarker)" />
+    </ItemGroup>
+    <ReadLinesFromFile File="$(_AgniOutputStem).agni-database" Condition="Exists('$(_AgniOutputStem).agni-database')">
+      <Output TaskParameter="Lines" ItemName="_AgniPublishedDatabase" />
+    </ReadLinesFromFile>
+    <ReadLinesFromFile File="$(_AgniPublishMarker)" Condition="Exists('$(_AgniPublishMarker)')">
+      <Output TaskParameter="Lines" ItemName="_AgniPreviouslyPublishedDatabase" />
+    </ReadLinesFromFile>
+    <ReadLinesFromFile File="%(_AgniPublishOtherMarker.Identity)" Condition="'%(_AgniPublishOtherMarker.Identity)' != ''">
+      <Output TaskParameter="Lines" ItemName="_AgniPublishedDatabaseByOthers" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <_AgniStalePublishFile Include="@(_AgniPreviouslyPublishedDatabase)" Exclude="@(_AgniPublishedDatabase);@(_AgniPublishedDatabaseByOthers)" />
+    </ItemGroup>
+    <Delete Files="$(PublishDir)/%(_AgniStalePublishFile.Identity)" Condition="'%(_AgniStalePublishFile.Identity)' != '' And $([System.String]::Copy(';$(_AgniDatabaseFiles);').Contains(';%(_AgniStalePublishFile.Identity);'))" />
+    <ItemGroup>
+      <_AgniPublishFile Update="@(_AgniPublishFile)" Condition="'%(_AgniPublishFile.TargetPath)' == ''">
+        <TargetPath>%(Filename)%(Extension)</TargetPath>
+      </_AgniPublishFile>
+    </ItemGroup>
+    <Copy SourceFiles="@(_AgniPublishFile)" DestinationFiles="@(_AgniPublishFile->'$(PublishDir)/%(TargetPath)')" SkipUnchangedFiles="true" />
+    <WriteLinesToFile File="$(_AgniPublishMarker)" Lines="@(_AgniPublishedDatabase)" Overwrite="true" WriteOnlyWhenDifferent="true" Condition="'@(_AgniPublishedDatabase)' != ''" />
+    <Delete Files="$(_AgniPublishMarker)" Condition="'@(_AgniPublishedDatabase)' == ''" />
+  </Target>
+
   <Target Name="Clean" DependsOnTargets="_AgniResolveTarget">
     <ItemGroup>
       <_AgniOtherDatabaseMarker Include="$(MSBuildProjectDirectory)/bin/*.agni-database" Exclude="$(_AgniOutputStem).agni-database" />
     </ItemGroup>
-    <Delete Files="$(MSBuildProjectDirectory)/bin/Agni.Database.dll;$(MSBuildProjectDirectory)/bin/Agni.Sql.dll;$(MSBuildProjectDirectory)/bin/Agni.Sqlite.dll;$(MSBuildProjectDirectory)/bin/Agni.Postgres.dll;$(MSBuildProjectDirectory)/bin/Agni.SqlServer.dll"
-            Condition="Exists('$(_AgniOutputStem).agni-database') And '@(_AgniOtherDatabaseMarker)' == ''" />
+    <ReadLinesFromFile File="$(_AgniOutputStem).agni-database" Condition="Exists('$(_AgniOutputStem).agni-database')">
+      <Output TaskParameter="Lines" ItemName="_AgniCleanDatabaseFile" />
+    </ReadLinesFromFile>
+    <ReadLinesFromFile File="%(_AgniOtherDatabaseMarker.Identity)" Condition="'%(_AgniOtherDatabaseMarker.Identity)' != ''">
+      <Output TaskParameter="Lines" ItemName="_AgniOtherDatabaseFile" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <_AgniCleanDatabaseFile Remove="@(_AgniOtherDatabaseFile)" />
+    </ItemGroup>
+    <Delete Files="$(MSBuildProjectDirectory)/bin/%(_AgniCleanDatabaseFile.Identity)"
+            Condition="'%(_AgniCleanDatabaseFile.Identity)' != '' And $([System.String]::Copy(';$(_AgniDatabaseFiles);').Contains(';%(_AgniCleanDatabaseFile.Identity);'))" />
+    <Delete Files="$(MSBuildProjectDirectory)/bin/$(_AgniLegacyDatabaseFile)"
+            Condition="Exists('$(_AgniOutputStem).agni-database') And '@(_AgniCleanDatabaseFile)' == '' And '@(_AgniOtherDatabaseMarker)' == ''" />
     <Delete Files="$(_AgniOutputStem).agni-database;$(_AgniOutputStem).agni-runtime-files;$(_AgniOutputStem).deps.json;$(TargetPath);$(_AgniOutputStem).pdb;$(_AgniOutputStem).runtimeconfig.json;$(MSBuildProjectDirectory)/bin/Agni.Runtime.dll" />
   </Target>
 

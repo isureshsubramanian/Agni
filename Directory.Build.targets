@@ -1,12 +1,16 @@
 <Project>
   <!--
-    Zero-package rule (D-04): no project may reference a NuGet package of any kind.
+    Zero-package rule (D-04): project code declares no NuGet packages. The .NET SDK may supply its linker tool.
     This target runs during restore and during build, so a package is refused before it is downloaded.
   -->
   <Target Name="AgniRefusePackages" BeforeTargets="CollectPackageReferences;CollectPackageDownloads;ResolvePackageAssets;BeforeBuild">
+    <ItemGroup>
+      <_AgniExplicitPackage Include="@(PackageReference)"
+                            Condition="'%(PackageReference.Identity)' != 'Microsoft.NET.ILLink.Tasks' Or '%(PackageReference.IsImplicitlyDefined)' != 'true' Or '%(PackageReference.DefiningProjectName)' != 'Microsoft.NET.Sdk.FrameworkReferenceResolution'" />
+    </ItemGroup>
     <Error Code="AGNI0001"
-           Condition="'@(PackageReference)' != ''"
-           Text="Agni allows no NuGet packages (D-04). Remove the package reference: @(PackageReference)" />
+           Condition="'@(_AgniExplicitPackage)' != ''"
+           Text="Agni allows no NuGet packages (D-04). Remove the package reference: @(_AgniExplicitPackage)" />
     <Error Code="AGNI0001"
            Condition="'@(PackageDownload)' != ''"
            Text="Agni allows no NuGet packages (D-04). Remove the package download: @(PackageDownload)" />

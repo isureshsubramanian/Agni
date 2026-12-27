@@ -45,7 +45,7 @@ internal static class AddCommand
         try
         {
             byte[] original = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
-            ProjectFileReading reading = ProjectFileReader.Read(shown, original);
+            ProjectFileReading reading = await ProjectFileReader.ReadWithSourcesAsync(path, shown, original, cancellationToken).ConfigureAwait(false);
             if (reading.Project is not { } project)
             {
                 return await RefuseAsync([.. reading.Diagnostics.Select(SingleFileCommands.ProjectProblem)]).ConfigureAwait(false);
@@ -89,7 +89,12 @@ internal static class AddCommand
                         $"The line of '{name}' under [packages] could not be found to change its version. Write the new version on that line by hand.")]).ConfigureAwait(false);
                 }
 
-                ProjectFile candidate = ProjectFileReader.Read(shown, updated).Project!;
+                ProjectFileReading updatedProject = await ProjectFileReader.ReadWithSourcesAsync(
+                    path, shown, Utf8.GetBytes(updated), cancellationToken).ConfigureAwait(false);
+                if (updatedProject.Project is not { } candidate)
+                {
+                    return await RefuseAsync([.. updatedProject.Diagnostics.Select(SingleFileCommands.ProjectProblem)]).ConfigureAwait(false);
+                }
                 byte[]? lockBytes = File.Exists(lockPath) ? await File.ReadAllBytesAsync(lockPath, cancellationToken).ConfigureAwait(false) : null;
                 PackageLockReading locked = PackageLock.Read(shownLock, lockBytes is null ? string.Empty : Utf8.GetString(lockBytes).TrimStart('\uFEFF'));
                 if (locked.Problems.Count > 0)

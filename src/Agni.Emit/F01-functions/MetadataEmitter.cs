@@ -39,7 +39,7 @@ internal sealed partial class MetadataEmitter
             default, default, _metadata.GetOrAddString("<Module>"), default,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
 
-        if (_program.DatabaseDependency is { } database)
+        foreach (LibraryIdentity database in _program.DatabaseDependencies)
         {
             AssemblyReference(database);
         }

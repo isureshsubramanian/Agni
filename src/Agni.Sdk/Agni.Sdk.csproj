@@ -24,7 +24,8 @@
     </PropertyGroup>
     <ItemGroup>
       <AgniCompilerFile Include="$(AgniCompilerFolder)/**/*" Exclude="$(AgniCompilerFolder)/libraries/**/*;$(AgniCompilerFolder)/agni;$(AgniCompilerFolder)/agni.exe;$(AgniCompilerFolder)/*.runtimeconfig.dev.json" />
-      <TfmSpecificPackageFile Include="$(AgniCompilerFolder)/libraries/Agni.Sql.dll;$(AgniCompilerFolder)/libraries/Agni.Sqlite.dll;$(AgniCompilerFolder)/libraries/Agni.Postgres.dll;$(AgniCompilerFolder)/libraries/Agni.SqlServer.dll;$(AgniCompilerFolder)/libraries/Agni.Sql.Checks.dll;$(AgniCompilerFolder)/libraries/Agni.Sqlite.Checks.dll;$(AgniCompilerFolder)/libraries/Agni.Postgres.Checks.dll;$(AgniCompilerFolder)/libraries/Agni.SqlServer.Checks.dll" PackagePath="tools/libraries/" />
+      <AgniDatabaseLibrary Include="Agni.Sql;Agni.Sqlite;Agni.Postgres;Agni.SqlServer" />
+      <TfmSpecificPackageFile Include="@(AgniDatabaseLibrary->'$(AgniCompilerFolder)/libraries/%(Identity).dll');@(AgniDatabaseLibrary->'$(AgniCompilerFolder)/libraries/%(Identity).Checks.dll')" PackagePath="tools/libraries/" />
       <TfmSpecificPackageFile Include="@(AgniCompilerFile)" PackagePath="tools/%(RecursiveDir)" />
     </ItemGroup>
   </Target>
