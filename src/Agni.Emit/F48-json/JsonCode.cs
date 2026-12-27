@@ -48,7 +48,14 @@ internal sealed partial class CodeGenBody
             WriteExpression(argument);
         }
 
-        _method.Call(_context.Runtime.Method(JsonCode.Steps, CoreJson.Method(primitive.Operation), [.. primitive.Arguments.Select(static a => CodeGenerator.ClrTypeOf(a.Type))]));
+        ClrType[] parameters = [.. primitive.Arguments.Select(static a => CodeGenerator.ClrTypeOf(a.Type))];
+        if (primitive.Operation is CoreOperation.JsonOpen or CoreOperation.JsonStart)
+        {
+            LoadSequencePointLocation(primitive.Span);
+            parameters = [.. parameters, _context.Library.SourceLocation];
+        }
+
+        _method.Call(_context.Runtime.Method(JsonCode.Steps, CoreJson.Method(primitive.Operation), parameters));
         return true;
     }
 }

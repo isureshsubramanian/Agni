@@ -64,9 +64,11 @@ public sealed class AgniMap<TKey, TValue> : ISharedValue, TextBoundary.ICollecti
 
     public bool IsShared => _shared;
 
-    public AgniMap<TKey, TValue> Add(TKey key, TValue value)
+    public AgniMap<TKey, TValue> Add(TKey key, TValue value) => Add(key, value, default);
+
+    public AgniMap<TKey, TValue> Add(TKey key, TValue value, SourceLocation location)
     {
-        Put(key, value);
+        Put(key, value, location);
         return this;
     }
 
@@ -79,7 +81,10 @@ public sealed class AgniMap<TKey, TValue> : ISharedValue, TextBoundary.ICollecti
 
     public AgniMap<TKey, TValue> Set(TKey key, TValue value) => Set(key, value, default);
 
-    public AgniMap<TKey, TValue> Set(TKey key, TValue value, SourceLocation location)
+    public AgniMap<TKey, TValue> Set(TKey key, TValue value, SourceLocation location) =>
+        SetAt(key, value, SizeLimit.LegacyLocation(location));
+
+    public AgniMap<TKey, TValue> SetAt(TKey key, TValue value, SourceLocation location)
     {
         AgniMap<TKey, TValue> target = _shared ? Fork() : this;
         target.Put(key, value, location);

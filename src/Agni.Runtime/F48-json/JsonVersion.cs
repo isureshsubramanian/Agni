@@ -10,21 +10,27 @@ public static class JsonVersion
 
     private static readonly bool IsSafe = Refusal(Environment.Version) is null;
 
-    public static string? Refusal(Version found)
+    public static string? Refusal(Version found) => Refusal(found, RuntimeFeature.IsDynamicCodeSupported);
+
+    internal static string? Refusal(Version found, bool dynamicCodeSupported)
     {
         ArgumentNullException.ThrowIfNull(found);
         return found >= new Version(Oldest)
             ? null
             : "JSON needs .NET " + Oldest + " or later, and this program is running on .NET " + found
-                + ", which has known security holes; install the newest .NET 11 and start the program again; JSON was asked for";
+                + ", which has known security holes; "
+                + (dynamicCodeSupported
+                    ? "install the newest .NET 11 and start the program again"
+                    : "build the program again with an up-to-date Agni and .NET")
+                + "; JSON was asked for";
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static void Check()
+    internal static void Check(SourceLocation location)
     {
         if (!IsSafe)
         {
-            ProgramStop.Stop(StopKind.DotNetTooOld, SizeLimit.Caller(), Refusal(Environment.Version)!);
+            ProgramStop.Stop(StopKind.DotNetTooOld, location.File is null ? SizeLimit.Caller() : location, Refusal(Environment.Version)!);
         }
     }
 }

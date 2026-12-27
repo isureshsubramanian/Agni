@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Agni.Diagnostics;
+using Agni.Emit;
 using Agni.Obligations;
 using Agni.Runtime;
 using Agni.Tests.Foundation;
@@ -191,7 +192,7 @@ internal static class TextFunctionTests
     }
 
     [Test]
-    private static Task Random_texts_agree_with_a_character_by_character_reading(CancellationToken cancellationToken)
+    private static async Task Random_texts_agree_with_a_character_by_character_reading(CancellationToken cancellationToken)
     {
         var random = new Random(46);
         string[] alphabet = ["a", "b", ",", "\r", "\n", " ", "\u00E9", "\U0001F600", "\U0001F601"];
@@ -228,7 +229,71 @@ internal static class TextFunctionTests
         string big = new('a', 100_000);
         Check.Equal(100_000L * 100_000L, AgniText.ReplacedLength(big, "a", big), "a result past the largest text is counted without building it");
         Check.Equal((50_000L * 2) + (49_999L * 100_000L), AgniText.JoinedLength([.. Enumerable.Repeat("ab", 50_000)], big), "the same for join");
-        return Task.CompletedTask;
+
+        const string Big = """
+            fn big() -> Text {
+                var t = "a"
+                var i = 0
+                while i < 15 {
+                    t = "{t}{t}"
+                    i += 1
+                }
+                return t
+            }
+            """ + "\n";
+        (string Name, string Source, string Place)[] rows =
+        [
+            ("join", """
+                fn main() {
+                    let t = big()
+                    let parts = t.split("a")
+                    print("{parts.join(t)}")
+                }
+                """, "13:5"),
+            ("closure", """
+                fn main() {
+                    let t = big()
+                    let change = fn() -> Text {
+                        return t.replace("a", t)
+                    }
+                    print(change())
+                }
+                """, "13:9"),
+            ("async", """
+                async fn big_async() -> Text {
+                    return big()
+                }
+                async fn main() {
+                    let t = await big_async()
+                    print(t.replace("a", t))
+                }
+                """, "15:5"),
+            ("parallel", """
+                async fn main() {
+                    let t = big()
+                    let (a, b) = await parallel { t.replace("a", t), t.length }
+                    print("{a}{b}")
+                }
+                """, "12:35"),
+        ];
+        foreach ((string name, string source, string place) in rows)
+        {
+            using CodeGenKit kit = CodeGenKit.Open(name + "-size");
+            ProgramFiles files = await kit.CompileOrFailAsync(Big + source, name + ".agni", cancellationToken).ConfigureAwait(false);
+            const string Message = "Agni stopped the program: a text would grow past 1,073,741,791 UTF-16 code units, the largest text Agni can hold at ";
+            foreach (bool symbols in new[] { true, false })
+            {
+                if (!symbols)
+                {
+                    File.Delete(files.PdbPath);
+                }
+
+                ProcessResult stopped = await kit.RunAsync(files, cancellationToken).ConfigureAwait(false);
+                Check.Equal(ProgramStop.ExitCode, stopped.ExitCode, name + ": exit code");
+                Check.Equal(string.Empty, stopped.Output, name + ": standard output");
+                Check.Equal(Message + name + ".agni:" + place + "\n", stopped.Error, name + (symbols ? " with symbols" : " without symbols"));
+            }
+        }
     }
 
     private static string Escaped(string text) => string.Concat(text.EnumerateRunes().Select(static r => $"\\u{{{r.Value:X}}}"));

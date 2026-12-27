@@ -41,8 +41,8 @@ internal sealed partial class CodeGenBody
             case CoreOperation.SetAdd:
                 WriteOperand(primitive.Arguments[0], quiet: true);
                 WriteExpression(primitive.Arguments[1]);
-                CallChecked(runtime.Method(CodeGenerator.ClrTypeOf(primitive.Arguments[0].Type), "Add",
-                    CodeGenerator.ClrTypeOf(primitive.Arguments[1].Type), _context.Library.SourceLocation), _markedSpan ?? primitive.Span);
+                CallAtSequencePoint(runtime.Method(CodeGenerator.ClrTypeOf(primitive.Arguments[0].Type), "AddAt",
+                    CodeGenerator.ClrTypeOf(primitive.Arguments[1].Type), _context.Library.SourceLocation), primitive.Span);
                 MarkShared(primitive.Type);
                 return true;
             case CoreOperation.SetRemove:

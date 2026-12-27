@@ -2,7 +2,10 @@ namespace Agni.Runtime;
 
 public static class AgniJson
 {
-    public static JsonInput Open(string text, long most, bool ignoreUnknown) => new(text, most, ignoreUnknown);
+    public static JsonInput Open(string text, long most, bool ignoreUnknown) => Open(text, most, ignoreUnknown, default);
+
+    public static JsonInput Open(string text, long most, bool ignoreUnknown, SourceLocation location) =>
+        new(text, most, ignoreUnknown, location);
 
     public static long Failures(JsonInput input) => Of(input).Failures;
 
@@ -52,7 +55,9 @@ public static class AgniJson
 
     public static long FindKind(JsonInput input, string names) => Of(input).FindKind(names);
 
-    public static JsonOutput Start() => new();
+    public static JsonOutput Start() => Start(default);
+
+    public static JsonOutput Start(SourceLocation location) => new(location);
 
     public static bool Written(JsonOutput output) => Of(output).Problem is null;
 

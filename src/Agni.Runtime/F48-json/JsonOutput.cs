@@ -15,9 +15,9 @@ public sealed class JsonOutput
     private readonly List<Level> _levels = [];
     private int _open;
 
-    internal JsonOutput()
+    internal JsonOutput(SourceLocation location)
     {
-        JsonVersion.Check();
+        JsonVersion.Check(location);
     }
 
     internal string? Problem { get; private set; }

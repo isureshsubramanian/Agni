@@ -249,7 +249,10 @@ internal static class JsonWritingTests
             Check.Equal(version, read.RootElement.GetProperty("runtimeOptions").GetProperty("framework").GetProperty("version").GetString(), name);
         }
 
-        Check.Contains("JSON needs .NET 11.0.1 or later, and this program is running on .NET 11.0.0", JsonVersion.Refusal(new Version(11, 0, 0)) ?? string.Empty);
+        const string Refusal = "JSON needs .NET 11.0.1 or later, and this program is running on .NET 11.0.0, which has known security holes; ";
+        var old = new Version(11, 0, 0);
+        Check.Equal(Refusal + "install the newest .NET 11 and start the program again; JSON was asked for", JsonVersion.Refusal(old, dynamicCodeSupported: true));
+        Check.Equal(Refusal + "build the program again with an up-to-date Agni and .NET; JSON was asked for", JsonVersion.Refusal(old, dynamicCodeSupported: false));
         foreach (var good in new[] { new Version(11, 0, 1), new Version(11, 0, 12), new Version(12, 0, 0) })
         {
             Check.Equal<string?>(null, JsonVersion.Refusal(good), good.ToString());

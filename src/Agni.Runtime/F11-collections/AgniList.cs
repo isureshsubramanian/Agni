@@ -49,9 +49,11 @@ public sealed class AgniList<T> : ISharedValue, TextBoundary.ICollection
 
     public bool IsShared => _shared;
 
-    public AgniList<T> Add(T item)
+    public AgniList<T> Add(T item) => Add(item, default);
+
+    public AgniList<T> Add(T item, SourceLocation location)
     {
-        Append(item);
+        Append(item, location);
         return this;
     }
 
@@ -74,7 +76,9 @@ public sealed class AgniList<T> : ISharedValue, TextBoundary.ICollection
 
     public AgniList<T> Push(T item) => Push(item, default);
 
-    public AgniList<T> Push(T item, SourceLocation location)
+    public AgniList<T> Push(T item, SourceLocation location) => PushAt(item, SizeLimit.LegacyLocation(location));
+
+    public AgniList<T> PushAt(T item, SourceLocation location)
     {
         if (!_shared)
         {
