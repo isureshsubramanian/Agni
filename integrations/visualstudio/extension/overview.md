@@ -42,6 +42,13 @@ Verdicts are shown for saved files; they hide while a file has unsaved changes.
 
 ## What's new
 
+### 0.1.8
+
+- Now includes Agni 1.5.2, which tightens database safety.
+- A program can no longer write to `agni_changes`, Agni's own change log; such a command is now refused.
+- Checking the database no longer hangs on a command whose shape the database can only work out by running it.
+- When a command uses a PostgreSQL function that runs its text value as a query, such as `query_to_xml`, Agni now shows a caution where a person approves it.
+
 ### 0.1.7
 
 - Now includes Agni 1.5.1, which fixes 32 mistakes. If you rely on "Proved", run **Verify Promises in This File** again.
