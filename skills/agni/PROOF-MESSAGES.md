@@ -41,7 +41,8 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
   `Quantity.from(n)` where a value may not fit; it gives
   `Err("the value does not fit Quantity where value >= 1 and value <= 1000")` instead of stopping.
   The stop and the `Err` of a range over a range name the rule that failed.
-- When .NET code calls a `pub fn`, a broken `requires` stops with `the caller broke the promise
+- When .NET code calls a `pub fn`, the stop reaches it as an `AgniStopException`
+  ([When C# makes a bad call](ERRORS.md#when-c-makes-a-bad-call)). A broken `requires` stops with `the caller broke the promise
   requires ...` at the `pub fn`, and a value that breaks a range rule with the usual `a value does
   not fit Quantity where ...` at the parameter. A function value that can come from C# and gives
   back a value that breaks a rule stops at the call: `a value does not fit Qty where value > 0`.

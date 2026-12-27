@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 
 namespace Agni.Runtime;
 
@@ -120,8 +121,44 @@ public static class ForeignChecks
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static void Failed(Exception error, string member, SourceLocation location) =>
+    public static void Failed(Exception error, string member, SourceLocation location)
+    {
+        PassOnStop(error);
         ProgramStop.Stop(StopKind.ForeignFailed, location, FailedDetails(error, member));
+    }
+
+    public static string CaughtKind(Exception error)
+    {
+        PassOnStop(error);
+        return ErrorKind(error);
+    }
+
+    private static void PassOnStop(Exception error)
+    {
+        if (StopIn(error) is { } stop)
+        {
+            ExceptionDispatchInfo.Throw(stop);
+        }
+    }
+
+    private static AgniStopException? StopIn(Exception? error)
+    {
+        while (error is not null)
+        {
+            switch (error)
+            {
+                case AgniStopException stop:
+                    return stop;
+                case AggregateException several:
+                    return several.InnerExceptions.Select(StopIn).FirstOrDefault(static stop => stop is not null);
+                default:
+                    error = error.InnerException;
+                    break;
+            }
+        }
+
+        return null;
+    }
 
     public static string FailedDetails(Exception error, string member)
     {

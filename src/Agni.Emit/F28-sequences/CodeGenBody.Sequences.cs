@@ -40,6 +40,11 @@ internal sealed partial class CodeGenBody
             WriteSequenceDepthCheck();
         }
 
+        if (NeedsGuard())
+        {
+            OpenGuard(ClrType.AgniBool);
+        }
+
         _method.Branch(ILOpCode.Br, dispatch);
         Place(start);
         foreach (CoreLocal parameter in _function.Parameters)
@@ -55,12 +60,13 @@ internal sealed partial class CodeGenBody
         _method.LoadInt32(-1);
         _method.WriteSequenceField(sequence.State);
         _method.LoadBool(false);
-        _method.Return();
+        WriteReturn();
 
         Place(dispatch);
         _method.ReadSequenceField(sequence.State);
         _method.Switch([start, .. sequence.Resumes]);
         _method.Branch(ILOpCode.Br, _sequenceEnd);
+        CloseGuard();
         sequence.FindLiveLocals();
     }
 
@@ -89,7 +95,7 @@ internal sealed partial class CodeGenBody
         _method.WriteSequenceField(sequence.State);
         _method.SpillSequenceLocals(resume);
         _method.LoadBool(true);
-        _method.Return();
+        WriteReturn();
         Place(resume);
         _method.MarkHiddenSequencePoint();
         _method.RestoreSequenceLocals(resume);

@@ -247,6 +247,7 @@ internal static class RunProgramTests
                     MethodTarget add = kit.Method("Agni.Runtime.CheckedInt", "Add", ClrType.AgniInt, ClrType.AgniInt, location);
 
                     MethodWriter main = WriterKit.DefineMain(type);
+                    main.Call(kit.Method("Agni.Runtime.ProgramOutput", "UseUtf8"));
                     main.LoadInt(long.MaxValue);
                     main.LoadInt(1);
                     main.LoadText("pricing.agni");

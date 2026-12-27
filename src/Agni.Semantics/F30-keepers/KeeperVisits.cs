@@ -250,7 +250,7 @@ internal sealed partial class FileChecker
     {
         SyntaxNode? source = node.Kind switch
         {
-            SyntaxKind.ForStatement => new ForSyntax(node).Source,
+            SyntaxKind.ForStatement => TreeReader.FirstExpression(node),
             SyntaxKind.CallExpression when _symbols.TryGetValue(node, out Symbol? symbol) && symbol is FunctionSymbol { IsBuiltIn: true, Name: BuiltIns.ToListName }
                 && node.ChildNodes().First() is { Kind: SyntaxKind.FieldAccessExpression } callee => TreeReader.FirstExpression(callee),
             _ => null,

@@ -94,6 +94,8 @@ public sealed partial class AgniDatabase
         }
     }
 
+    internal bool InTransaction => binding is not null;
+
     public Task<DatabaseOpening> Begin() => Timed(async stop =>
     {
         if (binding is not null || session.Ended)

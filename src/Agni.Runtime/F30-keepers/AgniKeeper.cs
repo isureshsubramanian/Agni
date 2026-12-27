@@ -1,8 +1,12 @@
+using System.Collections.Concurrent;
+using System.Reflection;
+
 namespace Agni.Runtime;
 
 public abstract class AgniKeeper
 {
     private static long s_nextCreationNumber;
+    private static readonly ConcurrentDictionary<Type, FieldInfo[]> s_fields = new();
 
     private readonly long _creationNumber = Interlocked.Increment(ref s_nextCreationNumber);
     private readonly Lock _gate = new();
@@ -11,7 +15,57 @@ public abstract class AgniKeeper
     {
     }
 
+    [ThreadStatic]
+    private static int t_unguarded;
+
+    internal static bool VisitsUnguarded => t_unguarded > 0;
+
     public static void Enter(AgniKeeper[] keepers)
+    {
+        Lock(keepers);
+        t_unguarded++;
+    }
+
+    public static void Leave(AgniKeeper[] keepers)
+    {
+        t_unguarded--;
+        Unlock(keepers);
+    }
+
+    internal static object?[][] Remember(AgniKeeper[] keepers)
+    {
+        var before = new object?[keepers.Length][];
+        for (int i = 0; i < keepers.Length; i++)
+        {
+            FieldInfo[] fields = FieldsOf(keepers[i]);
+            var values = new object?[fields.Length];
+            for (int j = 0; j < fields.Length; j++)
+            {
+                values[j] = CollectionSharing.Share(fields[j].GetValue(keepers[i]));
+            }
+
+            before[i] = values;
+        }
+
+        return before;
+    }
+
+    internal static void PutBack(AgniKeeper[] keepers, object?[][] before)
+    {
+        for (int i = 0; i < keepers.Length; i++)
+        {
+            FieldInfo[] fields = FieldsOf(keepers[i]);
+            for (int j = 0; j < fields.Length; j++)
+            {
+                fields[j].SetValue(keepers[i], before[i][j]);
+            }
+        }
+    }
+
+    private static FieldInfo[] FieldsOf(AgniKeeper keeper) => s_fields.GetOrAdd(keeper.GetType(), static type =>
+        type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly));
+
+    internal static void Lock(AgniKeeper[] keepers)
     {
         ArgumentNullException.ThrowIfNull(keepers);
         switch (keepers.Length)
@@ -78,7 +132,7 @@ public abstract class AgniKeeper
         }
     }
 
-    public static void Leave(AgniKeeper[] keepers)
+    internal static void Unlock(AgniKeeper[] keepers)
     {
         ArgumentNullException.ThrowIfNull(keepers);
         switch (keepers.Length)

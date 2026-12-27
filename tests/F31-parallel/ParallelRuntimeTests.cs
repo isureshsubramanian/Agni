@@ -23,6 +23,7 @@ internal static class ParallelRuntimeTests
                 ("sync work runs concurrently and returns results", Sync_work_runs_concurrently_and_returns_results),
                 ("async work runs concurrently and unwraps tasks", Async_work_runs_concurrently_and_unwraps_tasks),
                 ("first stop across threads prints once and blocks later callers", First_stop_across_threads_prints_once_and_blocks_later_callers),
+                ("finished items are let go while the function runs", Finished_items_are_let_go),
                 ("redirected stop keeps its per-call test behaviour", Redirected_stop_keeps_its_per_call_test_behaviour),
             ],
             cancellationToken);
@@ -99,6 +100,44 @@ internal static class ParallelRuntimeTests
         string[] errorLines = race.Error.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
         Check.Equal(1, errorLines.Length, "strictly one stop line printed across racing threads: " + race.Error);
         Check.Contains(ProgramStop.Prefix, errorLines[0]);
+    }
+
+    private static async Task Finished_items_are_let_go(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        var guard = new AgniGuard();
+        var slow = new TaskCompletionSource();
+        AgniGuard.Started(slow.Task, guard);
+        WeakReference[] results = [.. Enumerable.Range(0, 1000).Select(_ => StartFinished(guard))];
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        int held = results.Count(static result => result.IsAlive);
+        Check.True(held < 100, held + " of 1000 finished results are still held");
+
+        AgniGuard.Failed(new FormatException("late"), guard);
+        Task settled = guard.Settle();
+        Check.True(!settled.IsCompleted, "the item that still runs is waited for");
+        slow.SetResult();
+        FormatException? passed = null;
+        try
+        {
+            await settled.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (FormatException error)
+        {
+            passed = error;
+        }
+
+        Check.Equal("late", passed?.Message, "the failure goes up");
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference StartFinished(AgniGuard guard)
+    {
+        var result = new byte[100];
+        AgniGuard.Started(Task.FromResult(result), guard);
+        return new WeakReference(result);
     }
 
     private static async Task Redirected_stop_keeps_its_per_call_test_behaviour(CancellationToken cancellationToken)
@@ -209,6 +248,7 @@ internal static class ParallelRuntimeTests
 
         MethodBuilder main = program.DefineMethod("Main", MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig, typeof(void), Type.EmptyTypes);
         ILGenerator mainIl = main.GetILGenerator();
+        mainIl.Emit(OpCodes.Call, typeof(ProgramOutput).GetMethod(nameof(ProgramOutput.UseUtf8))!);
         mainIl.Emit(OpCodes.Ldc_I4_0);
         mainIl.Emit(OpCodes.Newobj, eventCtor);
         mainIl.Emit(OpCodes.Stsfld, staticFirstWriting);
@@ -268,6 +308,7 @@ internal static class ParallelRuntimeTests
 
         MethodBuilder main = program.DefineMethod("Main", MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig, typeof(void), Type.EmptyTypes);
         ILGenerator mainIl = main.GetILGenerator();
+        mainIl.Emit(OpCodes.Call, typeof(ProgramOutput).GetMethod(nameof(ProgramOutput.UseUtf8))!);
         mainIl.Emit(OpCodes.Ldc_I4, WorkerCount);
         mainIl.Emit(OpCodes.Stsfld, remaining);
         mainIl.Emit(OpCodes.Ldc_I4_0);

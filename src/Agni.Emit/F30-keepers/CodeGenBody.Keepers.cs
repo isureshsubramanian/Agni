@@ -95,10 +95,7 @@ internal sealed partial class CodeGenBody
                     _method.Emit(ILOpCode.Stelem_ref);
                 }
 
-                _method.Call(_context.Runtime.Method(
-                    KeeperTypeWriter.BaseType,
-                    primitive.Operation == CoreOperation.KeeperEnter ? "Enter" : "Leave",
-                    ClrType.ArrayOf(KeeperTypeWriter.BaseType)));
+                CallGuard(primitive.Operation == CoreOperation.KeeperEnter ? "Enter" : "Leave", ClrType.ArrayOf(KeeperTypeWriter.BaseType));
                 return true;
             default:
                 return false;
