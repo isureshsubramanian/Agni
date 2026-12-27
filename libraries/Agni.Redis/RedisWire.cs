@@ -106,6 +106,7 @@ internal sealed class RedisWire(Stream stream)
                 new AddReply(0, new("Refused", "The stored value is not a whole number."), true),
             (byte)'-' when setRefused is null && LineEquals("ERR increment or decrement would overflow"u8) =>
                 new AddReply(0, new("Refused", "The result would not fit an Int."), true),
+            (byte)'-' when set == '+' => new AddReply(0, RedisProblem.WithoutCount(), false),
             (byte)'-' => new AddReply(0, setRefused ?? Error(), false),
             _ => throw RedisProblem.Protocol(),
         };
@@ -211,6 +212,12 @@ internal sealed class RedisWire(Stream stream)
     private RedisProblem Error()
     {
         ReadOnlySpan<byte> line = _line.AsSpan(0, LineLength);
+        ReadOnlySpan<byte> cause = "because of: "u8;
+        if (line.StartsWith("EXECABORT "u8) && line.IndexOf(cause) is >= 0 and int at)
+        {
+            line = line[(at + cause.Length)..];
+        }
+
         int space = line.IndexOf((byte)' ');
         return Encoding.ASCII.GetString(space < 0 ? line : line[..space]) switch
         {

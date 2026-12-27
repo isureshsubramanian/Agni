@@ -17,6 +17,9 @@ internal sealed class RedisProblem(string kind, string message) : Exception(mess
     internal static RedisProblem WithoutLifetime() =>
         new("Other", "Redis changed the number but may not have set its lifetime. Check the rights of the Redis user.");
 
+    internal static RedisProblem WithoutCount() =>
+        new("Other", "Redis made the name with the number 0 but did not add to it. Check the rights of the Redis user.");
+
     internal static LibraryFailure Uncertain(LibraryFailure failure) => failure.Kind is "TimeLimit" or "ConnectionLost"
         ? new(failure.Kind, failure.Message + " The change may or may not have been made.")
         : failure;
