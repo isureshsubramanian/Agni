@@ -3,7 +3,7 @@ using System.Data.Common;
 using System.Diagnostics;
 using Agni.Runtime;
 
-namespace Agni.Database;
+namespace Agni.Sql;
 
 public sealed partial class AgniDatabase
 {
@@ -24,7 +24,7 @@ public sealed partial class AgniDatabase
                 }
                 catch (OperationCanceledException error)
                 {
-                    LibraryFailure failure = DatabaseErrors.From(error, stop);
+                    LibraryFailure failure = DatabaseErrors.From(session.Driver.Engine, error, stop);
                     bound.Lease.MarkFailed(failure);
                     return Failure(failure);
                 }
@@ -145,7 +145,7 @@ public sealed partial class AgniDatabase
         }
         catch (Exception error) when (DatabaseErrors.Known(error))
         {
-            throw new DatabaseProblem(DatabaseErrors.From(error, stop, opening: true));
+            throw new DatabaseProblem(DatabaseErrors.From(session.Driver.Engine, error, stop, opening: true));
         }
     }
 
@@ -218,21 +218,20 @@ public sealed partial class AgniDatabase
         try
         {
             using var interrupt = session.Driver.Interrupt(lease.Connection, seconds, stop);
-            bool guarded = !changes && Engine == "postgresql";
-            if (guarded)
+            if (!changes && Engine.ReadGuard is { } guard)
             {
-                await Send(lease, "savepoint agni_look; set local transaction_read_only = on", stop).ConfigureAwait(false);
+                await Send(lease, guard, stop).ConfigureAwait(false);
             }
 
             answer = await Execute(lease.Connection, lease.Transaction, command, values, most, reads, changes, many, stop).ConfigureAwait(false);
-            if (guarded)
+            if (!changes && Engine.ReadRestore is { } restore)
             {
-                await Send(lease, "rollback to savepoint agni_look; release savepoint agni_look", stop).ConfigureAwait(false);
+                await Send(lease, restore, stop).ConfigureAwait(false);
             }
         }
         catch (Exception error) when (DatabaseErrors.Known(error))
         {
-            LibraryFailure failure = DatabaseErrors.From(error, stop);
+            LibraryFailure failure = DatabaseErrors.From(session.Driver.Engine, error, stop);
             if (failure.Kind == "Other" && lease.Connection.State is ConnectionState.Closed or ConnectionState.Broken)
             {
                 failure = new("ConnectionLost", "The database connection was lost. Reconnect and try again.");
@@ -268,7 +267,7 @@ public sealed partial class AgniDatabase
         internal DbTransaction? Outer { get; } = outer;
         internal SemaphoreSlim Readers { get; } = new(20);
         internal SemaphoreSlim Writers { get; } = new(20);
-        internal DatabaseTurns? Turns { get; } = driver.Engine == "sqlite" || outer is not null ? new() : null;
+        internal DatabaseTurns? Turns { get; } = driver.Engine.UsesWriterQueue || outer is not null ? new() : null;
         internal bool Ended => ended;
 
         internal void SetTestLease(Lease lease)
@@ -405,9 +404,9 @@ public sealed partial class AgniDatabase
                     {
                         await Transaction.CommitAsync(stop).ConfigureAwait(false);
                     }
-                    else if (session.Driver.Engine != "sqlserver")
+                    else
                     {
-                        await Transaction.ReleaseAsync(mark, stop).ConfigureAwait(false);
+                        await session.Driver.Engine.Release(Transaction, mark, stop).ConfigureAwait(false);
                     }
                 }
                 else
@@ -419,7 +418,7 @@ public sealed partial class AgniDatabase
             }
             catch (Exception error) when (DatabaseErrors.Known(error))
             {
-                LibraryFailure failure = DatabaseErrors.From(error, stop);
+                LibraryFailure failure = DatabaseErrors.From(session.Driver.Engine, error, stop);
                 if (!commit)
                 {
                     return Failure(Failed ?? failure);
@@ -456,10 +455,7 @@ public sealed partial class AgniDatabase
             else
             {
                 await Transaction.RollbackAsync(mark, cancellationToken).ConfigureAwait(false);
-                if (session.Driver.Engine != "sqlserver")
-                {
-                    await Transaction.ReleaseAsync(mark, cancellationToken).ConfigureAwait(false);
-                }
+                await session.Driver.Engine.Release(Transaction, mark, cancellationToken).ConfigureAwait(false);
             }
         }
     }

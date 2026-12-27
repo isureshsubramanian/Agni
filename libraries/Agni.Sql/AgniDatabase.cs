@@ -2,7 +2,7 @@ using System.Data.Common;
 using System.Diagnostics;
 using Agni.Runtime;
 
-namespace Agni.Database;
+namespace Agni.Sql;
 
 public sealed partial class AgniDatabase : LibraryHandle
 {
@@ -21,21 +21,21 @@ public sealed partial class AgniDatabase : LibraryHandle
         this.seconds = seconds;
     }
 
-    public static async Task<LibraryOpening> Open(string engine, string description, bool testing, CancellationToken cancellationToken)
+    public static async Task<LibraryOpening> Open(SqlEngine engine, string description, bool testing, CancellationToken cancellationToken)
     {
         await Opening.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (opened is not null)
             {
-                return (opened.session.Outer is not null) == testing
+                return ReferenceEquals(opened.Engine, engine) && (opened.session.Outer is not null) == testing
                     ? new(opened, null)
                     : new(null, new("NotAllowed", "Open the database in the intended mode before running commands."));
             }
 
             string variable = testing ? "DATABASE_TEST_URL" : "DATABASE_URL";
             string? address = Environment.GetEnvironmentVariable(variable);
-            if (testing && !string.IsNullOrWhiteSpace(address) && DatabaseDriver.SameDatabase(engine, address, Environment.GetEnvironmentVariable("DATABASE_URL")))
+            if (testing && !string.IsNullOrWhiteSpace(address) && engine.SameDatabase(address, Environment.GetEnvironmentVariable("DATABASE_URL")))
             {
                 return new(null, new("NoAddress", "DATABASE_TEST_URL names the same database as DATABASE_URL. Set it to a separate test database."));
             }
@@ -45,14 +45,14 @@ public sealed partial class AgniDatabase : LibraryHandle
                 return new(null, new("NoAddress", testing ? "Set DATABASE_TEST_URL to a separate test database." : "Set DATABASE_URL to the database address."));
             }
 
-            if (!SavedDatabase.TryRead(description, engine, out SavedDatabase? saved))
+            if (!SavedDatabase.TryRead(description, engine.Kind, out SavedDatabase? saved))
             {
                 return new(null, StructureChanged());
             }
 
             using var clock = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             clock.CancelAfter(TimeSpan.FromSeconds(30));
-            (DbConnection? connection, LibraryFailure? failure) = await ConnectForOpen(engine, address, clock.Token).ConfigureAwait(false);
+            (DbConnection? connection, LibraryFailure? failure) = await engine.Run(stop => DatabaseDriver.Connect(engine, address, stop), clock.Token).ConfigureAwait(false);
             if (connection is null)
             {
                 return new(null, failure);
@@ -83,7 +83,7 @@ public sealed partial class AgniDatabase : LibraryHandle
                 }
                 catch (Exception error) when (DatabaseErrors.Known(error))
                 {
-                    return new(null, DatabaseErrors.From(error, clock.Token, opening: true));
+                    return new(null, DatabaseErrors.From(engine, error, clock.Token, opening: true));
                 }
             }
             finally
@@ -99,9 +99,6 @@ public sealed partial class AgniDatabase : LibraryHandle
             Opening.Release();
         }
     }
-
-    private static Task<(DbConnection? Connection, LibraryFailure? Failure)> ConnectForOpen(string engine, string address, CancellationToken stop) =>
-        engine == "sqlite" ? Task.Run(() => DatabaseDriver.Connect(engine, address, stop), CancellationToken.None) : DatabaseDriver.Connect(engine, address, stop);
 
     private static Task<bool> CheckStructure(DatabaseDriver driver, DbConnection connection, SavedDatabase saved, CancellationToken stop)
     {
@@ -126,7 +123,7 @@ public sealed partial class AgniDatabase : LibraryHandle
             return true;
         }
 
-        return driver.Engine == "sqlite" ? Task.Run(() => Work(stop), CancellationToken.None) : Work(stop);
+        return driver.Engine.Run(Work, stop);
     }
 
     private static Task<DbTransaction> BeginOuter(DatabaseDriver driver, DbConnection connection, CancellationToken stop)
@@ -137,7 +134,7 @@ public sealed partial class AgniDatabase : LibraryHandle
             return await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        return driver.Engine == "sqlite" ? Task.Run(() => Work(stop), CancellationToken.None) : Work(stop);
+        return driver.Engine.Run(Work, stop);
     }
 
     public static async Task EndTest(CancellationToken cancellationToken)
@@ -204,7 +201,7 @@ public sealed partial class AgniDatabase : LibraryHandle
     public Task<LibraryAnswer> ChangeMany(LibraryCommand command, LibraryValues rows, long most) =>
         Run(command, rows, most, reads: false, changes: true, many: true);
 
-    private string Engine => session.Driver.Engine;
+    private SqlEngine Engine => session.Driver.Engine;
 
     private static LibraryFailure StructureChanged() => new("StructureChanged", "The database structure changed. Run agni database check again.");
 
@@ -233,11 +230,11 @@ public sealed partial class AgniDatabase : LibraryHandle
 
         try
         {
-            return Engine == "sqlite" ? await Task.Run(() => work(clock.Token), CancellationToken.None).ConfigureAwait(false) : await work(clock.Token).ConfigureAwait(false);
+            return await Engine.Run(work, clock.Token).ConfigureAwait(false);
         }
         catch (Exception error) when (DatabaseErrors.Known(error))
         {
-            return failure(DatabaseErrors.From(error, clock.Token));
+            return failure(DatabaseErrors.From(Engine, error, clock.Token));
         }
     }
 }

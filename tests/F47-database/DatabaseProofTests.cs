@@ -132,7 +132,8 @@ internal static class DatabaseProofTests
             Source, "tested.agni", Path.Combine(kit.Folder, "tests"), TargetProfiles.Default, ProcessRun.DotnetRoot()!, WriterKit.RuntimeLibraryPath, cancellationToken).ConfigureAwait(false);
         foreach ((string path, bool expected) in new[] { (run.ProgramPath, false), (build.Files!.ProgramPath, true) })
         {
-            Check.True(!File.Exists(Path.Combine(Path.GetDirectoryName(path)!, "Agni.Database.dll")), "programs without database calls do not ship the library");
+            Check.True(!Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "Agni.*.dll")
+                .Any(static file => Path.GetFileName(file) is "Agni.Sql.dll" or "Agni.Sqlite.dll" or "Agni.Postgres.dll" or "Agni.SqlServer.dll"), "programs without database calls do not ship the library");
             byte[] bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
             Check.Equal(expected, bytes.AsSpan().IndexOf("LibraryTests"u8) >= 0, "the test database in " + Path.GetFileName(path));
         }

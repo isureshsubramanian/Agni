@@ -1,7 +1,7 @@
 using System.Data.Common;
 using Agni.Runtime;
 
-namespace Agni.Database;
+namespace Agni.Sql;
 
 public sealed partial class AgniDatabase
 {
@@ -93,16 +93,10 @@ public sealed partial class AgniDatabase
         return type switch
         {
             "Int" when value is long number => number,
-            "Int" when Engine != "sqlite" && value is int number => (long)number,
-            "Int" when Engine != "sqlite" && value is short number => (long)number,
-            "Int" when Engine != "sqlite" && value is byte number => (long)number,
             "Float" when value is double number => number,
             "Float" when value is float number => (double)number,
-            "Float" when Engine == "sqlite" && value is long number && number is >= -(1L << 53) and <= (1L << 53) => (double)number,
-            "Bool" when Engine == "sqlite" && value is long number && number is 0 or 1 => number == 1,
-            "Bool" when Engine != "sqlite" && value is bool flag => flag,
             "Text" when value is string text && WholeCharacters(text) => text,
-            _ => throw new InvalidCastException(),
+            _ => Engine.ProviderValue(value, type) ?? throw new InvalidCastException(),
         };
     }
 

@@ -353,7 +353,7 @@ internal static class DatabaseCallTests
             texts.Add(reader.GetUserString(handle));
         }
 
-        foreach (string expected in new[] { "Agni.Database", "postgresql", "select id, name, price, weight, sold, \"limit\" from item where name = $1",
+        foreach (string expected in new[] { "Agni.Postgres", "select id, name, price, weight, sold, \"limit\" from item where name = $1",
             "select id , name , price , weight , sold , \"limit\" from item where name = $1", "insert into item ( name , price ) values ( $1 , $2 )",
             "update item set price = $1 , weight = $2 , sold = $3 , name = $4 , \"limit\" = $5 , note = $6 where id = any ( $7 ) and name = any ( $8 )", "verb:insert", "table:item", "columns:name", "columns:price", "id:Int", "price:Int", "weight:Float?", "limit:Int?", "sold:Bool" })
         {
@@ -383,7 +383,9 @@ internal static class DatabaseCallTests
             CompileResult build = await AgniCompiler.CompileAsync(modules, Path.Combine(folder, "out"), TargetProfiles.Default,
                 ProcessRun.DotnetRoot()!, allowLibrary: false, cancellationToken).ConfigureAwait(false);
             Check.True(build.Succeeded, string.Join(" ", build.Problems));
-            Check.True(File.Exists(Path.Combine(Path.GetDirectoryName(build.Files!.ProgramPath)!, "Agni.Database.dll")), "a legacy database call ships the runtime library");
+            string output = Path.GetDirectoryName(build.Files!.ProgramPath)!;
+            Check.SameItems(["Agni.Sql.dll", "Agni.Postgres.dll"], Directory.EnumerateFiles(output, "Agni.Sql*.dll")
+                .Concat(Directory.EnumerateFiles(output, "Agni.Postgres.dll")).Select(static path => Path.GetFileName(path)), "a legacy database call ships only its SQL runtime and provider");
             using DatabaseCallKit kit = await DatabaseCallKit.CompileAsync("app", DatabaseCallKit.Answering(program), cancellationToken).ConfigureAwait(false);
             object? found = await kit.CallAsync("find", Rows([1L, "x", 101L, null, false, null]), "w").ConfigureAwait(false);
             Check.Equal("Err(row 1, column price: the value does not fit SalePrice where value <= 100)", (string?)await kit.CallAsync("show_items", found).ConfigureAwait(false), "a rule of another module");

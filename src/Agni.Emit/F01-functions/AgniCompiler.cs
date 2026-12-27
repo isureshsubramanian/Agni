@@ -289,10 +289,11 @@ public static class AgniCompiler
             writer.Value.AddResource(resource.Name, resource.Content);
         }
 
-        bool usesDatabase = program.HandleLibraries.Contains(HandleLibrary.DatabasePackage, StringComparer.Ordinal) || libraries.UsesDatabase;
+        string[] databaseFiles = DatabaseLibraries(program, libraries).Select(static name => name + ".dll").ToArray();
+        bool usesDatabase = databaseFiles.Length > 0;
         if (usesDatabase)
         {
-            writer.Value.DatabaseDependency = new LibraryIdentity(HandleLibrary.DatabasePackage,
+            writer.Value.DatabaseDependency = new LibraryIdentity("Agni.Sql",
                 typeof(Agni.Runtime.LibraryHandle).Assembly.GetName().Version!, string.Empty, []);
         }
 
@@ -327,22 +328,19 @@ public static class AgniCompiler
             {
                 await OutputFiles.WriteAsync(outputFolder, async token =>
                 {
-                    await File.WriteAllTextAsync(Path.Combine(staging, marker), string.Empty, token).ConfigureAwait(false);
+                    await File.WriteAllLinesAsync(Path.Combine(staging, marker), databaseFiles, token).ConfigureAwait(false);
                     return true;
                 }, cancellationToken).ConfigureAwait(false);
             }
 
             List<string> remove = libraries.PortableRuntime.Count == 0 ? [PackageRuntime.ManifestName(staged.ProgramPath)] : [];
-            if (!usesDatabase)
-            {
-                remove.AddRange(UnusedDatabaseFiles(publicationFolder, marker));
-            }
+            remove.AddRange(await UnusedDatabaseFilesAsync(publicationFolder, marker, databaseFiles, cancellationToken).ConfigureAwait(false));
 
-            if (options.WritePublishManifest && assets.Count > 0)
+            if (options.WritePublishManifest && (assets.Count > 0 || usesDatabase))
             {
                 await OutputFiles.WriteAsync(outputFolder, async token =>
                 {
-                    await File.WriteAllLinesAsync(Path.Combine(staging, publishManifest), assets, token).ConfigureAwait(false);
+                    await File.WriteAllLinesAsync(Path.Combine(staging, publishManifest), assets.Concat(databaseFiles), token).ConfigureAwait(false);
                     return true;
                 }, cancellationToken).ConfigureAwait(false);
             }
@@ -368,25 +366,47 @@ public static class AgniCompiler
         }
     }
 
-    public static IReadOnlyList<string> UnusedDatabaseFiles(string folder, string marker)
+    public static async Task<IReadOnlyList<string>> UnusedDatabaseFilesAsync(
+        string folder, string marker, string[] current, CancellationToken cancellationToken)
     {
-        if (!File.Exists(Path.Combine(folder, marker)))
+        string path = Path.Combine(folder, marker);
+        if (!File.Exists(path))
         {
             return [];
         }
 
-        bool shared = Directory.EnumerateFiles(folder, "*.agni-database")
-            .Any(path => !string.Equals(Path.GetFileName(path), marker, StringComparison.Ordinal));
-        return shared ? [marker] : [marker, HandleLibrary.DatabasePackage + ".dll"];
+        HashSet<string> keep = new(current, StringComparer.Ordinal);
+        foreach (string other in Directory.EnumerateFiles(folder, "*.agni-database"))
+        {
+            if (!string.Equals(Path.GetFileName(other), marker, StringComparison.Ordinal))
+            {
+                keep.UnionWith(await RecordedDatabaseFilesAsync(other, cancellationToken).ConfigureAwait(false));
+            }
+        }
+
+        IEnumerable<string> recorded = await RecordedDatabaseFilesAsync(path, cancellationToken).ConfigureAwait(false);
+        List<string> remove = [.. recorded.Where(file => !keep.Contains(file))];
+        if (current.Length == 0)
+        {
+            remove.Add(marker);
+        }
+
+        return remove;
+    }
+
+    private static async Task<IEnumerable<string>> RecordedDatabaseFilesAsync(string path, CancellationToken cancellationToken)
+    {
+        string[] recorded = await File.ReadAllLinesAsync(path, cancellationToken).ConfigureAwait(false);
+        return recorded.Length == 0
+            ? ["Agni.Database.dll"]
+            : recorded.Where(static name => name is "Agni.Sql.dll" or "Agni.Sqlite.dll" or "Agni.Postgres.dll" or "Agni.SqlServer.dll").Distinct(StringComparer.Ordinal);
     }
 
     internal static async Task CopyHandleLibrariesAsync(CoreProgram program, PackageLibrarySet libraries, string folder, CancellationToken cancellationToken)
     {
-        HashSet<string> names = new(program.HandleLibraries, StringComparer.Ordinal);
-        if (libraries.UsesDatabase)
-        {
-            names.Add(HandleLibrary.DatabasePackage);
-        }
+        IEnumerable<string> names = program.HandleLibraries
+            .Where(static name => name != HandleLibrary.DatabasePackage)
+            .Union(DatabaseLibraries(program, libraries), StringComparer.Ordinal);
 
         foreach (string name in names.Order(StringComparer.Ordinal))
         {
@@ -394,6 +414,24 @@ public static class AgniCompiler
                 Path.Combine(folder, name + ".dll"), cancellationToken).ConfigureAwait(false);
         }
     }
+
+    private static IReadOnlyList<string> DatabaseLibraries(CoreProgram program, PackageLibrarySet libraries)
+    {
+        if (!program.HandleLibraries.Contains(HandleLibrary.DatabasePackage, StringComparer.Ordinal) && !libraries.UsesDatabase)
+        {
+            return [];
+        }
+
+        return program.Database?.Values.GetValueOrDefault("kind") is { } kind ? ["Agni.Sql", DatabaseProvider(kind)] : ["Agni.Sql"];
+    }
+
+    internal static string DatabaseProvider(string kind) => kind switch
+    {
+        "sqlite" => "Agni.Sqlite",
+        "postgresql" => "Agni.Postgres",
+        "sqlserver" => "Agni.SqlServer",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+    };
 
     private static CompileResult Refused(IReadOnlyList<Diagnostic> diagnostics, IReadOnlyList<string>? problems = null) =>
         new(diagnostics, problems ?? [], files: null, runtimeLibraryPath: null);

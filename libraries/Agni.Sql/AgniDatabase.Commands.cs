@@ -1,8 +1,7 @@
-using System.Data;
 using System.Data.Common;
 using Agni.Runtime;
 
-namespace Agni.Database;
+namespace Agni.Sql;
 
 public sealed partial class AgniDatabase
 {
@@ -72,50 +71,14 @@ public sealed partial class AgniDatabase
         return answer;
     }
 
-    private DbCommand Prepare(DbConnection connection, DbTransaction? transaction, string sent)
-    {
-        DbCommand command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = sent;
-        command.CommandTimeout = seconds;
-        return command;
-    }
+    private DbCommand Prepare(DbConnection connection, DbTransaction? transaction, string sent) =>
+        SqlEngine.Prepare(connection, transaction, sent, seconds);
 
-    private void AddValues(DbParameterCollection parameters, IReadOnlyList<object?> values)
-    {
-        for (int i = 0; i < values.Count; i++)
-        {
-            parameters.Add(session.Driver.Parameter($"@p{i + 1}", values[i]));
-        }
-    }
+    private void AddValues(DbParameterCollection parameters, IReadOnlyList<object?> values) =>
+        SqlEngine.AddValues(session.Driver, parameters, values);
 
-    private async Task<long> ExecuteCount(DbCommand command, CancellationToken stop)
-    {
-        if (Engine != "sqlserver")
-        {
-            return Changed(await command.ExecuteNonQueryAsync(stop).ConfigureAwait(false));
-        }
-
-        string sent = command.CommandText;
-        command.CommandText = sent + "; set @agni_rows = @@rowcount;";
-        DbParameter rows = session.Driver.Parameter("@agni_rows", null);
-        rows.DbType = DbType.Int64;
-        rows.Direction = ParameterDirection.Output;
-        command.Parameters.Add(rows);
-        try
-        {
-            await command.ExecuteNonQueryAsync(stop).ConfigureAwait(false);
-            return Changed(rows.Value is long count ? count : -1);
-        }
-        finally
-        {
-            command.Parameters.Remove(rows);
-            command.CommandText = sent;
-        }
-    }
-
-    private static long Changed(long count) => count >= 0 ? count
-        : throw DatabaseErrors.Stop("Other", "The database could not count the changed rows. Check the command.");
+    private Task<long> ExecuteCount(DbCommand command, CancellationToken stop) =>
+        Engine.ExecuteCount(session.Driver, command, stop);
 
     private static LibraryAnswer TooMany(bool changes) => Failure(new("TooManyRows", changes
         ? "Too many rows would change. Narrow the command or raise the row limit."
@@ -139,7 +102,7 @@ public sealed partial class AgniDatabase
     {
         string text when !WholeCharacters(text) => "has a damaged character. Use valid text.",
         string text when text.Contains('\0', StringComparison.Ordinal) => "has a null character. Remove it.",
-        double number when Engine != "postgresql" && !double.IsFinite(number) => "needs to be a finite number.",
+        double number when !Engine.AcceptsNonFinite && !double.IsFinite(number) => "needs to be a finite number.",
         string[] list => list.Select(ValueProblem).FirstOrDefault(static problem => problem is not null),
         _ => null,
     };

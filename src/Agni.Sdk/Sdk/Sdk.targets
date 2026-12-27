@@ -93,7 +93,7 @@
     <ItemGroup>
       <_AgniOtherDatabaseMarker Include="$(MSBuildProjectDirectory)/bin/*.agni-database" Exclude="$(_AgniOutputStem).agni-database" />
     </ItemGroup>
-    <Delete Files="$(MSBuildProjectDirectory)/bin/Agni.Database.dll"
+    <Delete Files="$(MSBuildProjectDirectory)/bin/Agni.Database.dll;$(MSBuildProjectDirectory)/bin/Agni.Sql.dll;$(MSBuildProjectDirectory)/bin/Agni.Sqlite.dll;$(MSBuildProjectDirectory)/bin/Agni.Postgres.dll;$(MSBuildProjectDirectory)/bin/Agni.SqlServer.dll"
             Condition="Exists('$(_AgniOutputStem).agni-database') And '@(_AgniOtherDatabaseMarker)' == ''" />
     <Delete Files="$(_AgniOutputStem).agni-database;$(_AgniOutputStem).agni-runtime-files;$(_AgniOutputStem).deps.json;$(TargetPath);$(_AgniOutputStem).pdb;$(_AgniOutputStem).runtimeconfig.json;$(MSBuildProjectDirectory)/bin/Agni.Runtime.dll" />
   </Target>

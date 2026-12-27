@@ -4,6 +4,8 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Agni.CheckedText/Agni.CheckedText.csproj" />
-    <ProjectReference Include="../Agni.Database/Agni.Database.csproj" />
+    <ProjectReference Include="../Agni.Sqlite/Agni.Sqlite.csproj" />
+    <ProjectReference Include="../Agni.Postgres/Agni.Postgres.csproj" />
+    <ProjectReference Include="../Agni.SqlServer/Agni.SqlServer.csproj" />
   </ItemGroup>
 </Project>
