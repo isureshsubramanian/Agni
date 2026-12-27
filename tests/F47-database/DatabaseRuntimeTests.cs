@@ -80,7 +80,14 @@ internal static class DatabaseRuntimeTests
             LibraryOpening refused = await LibraryHandle.OpenLibrary(name, [], cancellationToken).ConfigureAwait(false);
             Check.Equal("LibraryMissing", refused.FailureKind);
             Check.Contains(reason, refused.FailureMessage);
+            LibraryOpening linked = await LibraryHandle.OpenLinked(new Agni.Sqlite.LibraryStart(), name, [], cancellationToken).ConfigureAwait(false);
+            Check.Equal("LibraryMissing", linked.FailureKind);
+            Check.Contains(reason, linked.FailureMessage);
         }
+
+        LibraryOpening swapped = await LibraryHandle.OpenLinked(new Agni.Sqlite.LibraryStart(), "Agni.Postgres", [], cancellationToken).ConfigureAwait(false);
+        Check.Equal("LibraryMissing", swapped.FailureKind);
+        Check.Contains("does not match the name and version", swapped.FailureMessage);
 
         Check.True(Agni.Semantics.TextLibraries.Find("Agni.Days") is null, "the compiler refuses the sample by default");
         Agni.Semantics.TextLibraries.TrustForTests("Agni.Days");

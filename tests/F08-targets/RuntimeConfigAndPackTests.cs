@@ -48,7 +48,7 @@ internal static class RuntimeConfigAndPackTests
             using (var output = new StringWriter())
             using (var error = new StringWriter())
             {
-                int built = await AgniCommandLine.RunAsync(["build", source], output, error, cancellationToken).ConfigureAwait(false);
+                int built = await AgniCommandLine.RunAsync(["build", source, "--msbuild"], output, error, cancellationToken).ConfigureAwait(false);
                 Check.Equal(0, built, "build with the project file target: " + error);
             }
 

@@ -254,7 +254,7 @@ internal static class ModuleCommandTests
         ProcessResult compiled = await kit.AgniAsync(cancellationToken, "run", "app.agni").ConfigureAwait(false);
         Check.Equal(0, compiled.ExitCode, compiled.Output + compiled.Error);
         Check.Equal(interpreted.ToString().ReplaceLineEndings("\n"), compiled.Output);
-        ProcessResult built = await kit.AgniAsync(cancellationToken, "build", "app.agni").ConfigureAwait(false);
+        ProcessResult built = await kit.AgniAsync(cancellationToken, "build", "app.agni", "--msbuild").ConfigureAwait(false);
         Check.Equal(0, built.ExitCode, built.Error);
         using var assembly = new PEReader(File.OpenRead(Path.Combine(kit.Folder, "bin", "app.dll")));
         MetadataReader metadata = assembly.GetMetadataReader();

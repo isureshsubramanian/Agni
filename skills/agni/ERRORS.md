@@ -426,7 +426,7 @@ A command that cannot write its output stops with `AGNI3680` and exit code `2`, 
 `agni contracts --approve` when the baseline cannot be written. For example,
 `agni fmt` on a read-only file prints `error AGNI3680: agni could not write 'main.agni', so the command stopped: agni may not write there (the folder or the file is read-only). Make that folder and its files writable, or run the command in a folder agni can write to.` Its JSON status is `not-written`.
 An unreadable runtime dependency is a build failure that names
-the asset. A build whose output folder already holds `Agni.Runtime.dll` from another Agni version
+the asset. A library build, or a build through `Agni.Sdk`, whose output folder already holds `Agni.Runtime.dll` from another Agni version
 stops with `AGNI3681` before writing anything, for example `error: AGNI3681: The output folder '/home/asha/shop/bin' already holds Agni.Runtime.dll from Agni 1.0.0, but this build uses Agni 1.0.1, so nothing was written. Programs and libraries built by different Agni versions cannot share one folder. Delete the old outputs in that folder (with Agni.Sdk, run dotnet clean), then build again.` A build stages its outputs before replacing individual files. If publication fails,
 Agni attempts to restore the previous files. If restoration fails, Agni reports the recovery
 folder and keeps the backups. The next build attempts to recover an interrupted publication
@@ -434,7 +434,7 @@ before writing new output. Recovery replaces or removes only files that are exac
 interrupted build wrote. If another program wrote a file at an output path after the interruption,
 recovery leaves it as it is and reports a conflict that names the file
 (`Another program wrote this file after the interrupted build, so Agni left it as it is.`):
-move it out of the output folder or delete it, then build again. A plain library build and the next pack also clean up what a killed
+move it out of the output folder or delete it, then build again. `agni build` of a program also leaves a file of the program's name that Agni did not write as it is, and stops with `AGNI3680`. A plain library build and the next pack also clean up what a killed
 `agni build --pack` left behind (`.agni/pack-stage` and `bin/.agni-pack-*`). If that clean-up
 cannot finish, the message names the leftover (`Agni could not clean up '<path>', left by an interrupted agni build --pack: ...`):
 close programs that use files in `bin/`, make the leftover writable or move it out of the project folder, then build again. Other programs opening files in `bin/` during publication can see

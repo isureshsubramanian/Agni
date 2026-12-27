@@ -375,6 +375,18 @@ internal static class DatabaseCallTests
         Check.True(splitTexts.Contains("Agni.Postgres") && splitTexts.Contains(saved), "the opening carries the provider and the saved answer");
         Check.True(!splitTexts.Contains("Agni.Database") && !splitTexts.Contains("postgresql"), "the opening omits the former runtime name and settings value");
 
+        Outcome<ReferenceCatalog> linkedCatalog = await ReferenceCatalog.OpenAsync(TargetProfiles.Default, ProcessRun.DotnetRoot()!,
+            [typeof(LibraryHandle).Assembly.Location, Path.Combine(AppContext.BaseDirectory, "libraries", "Agni.Sql.dll"), Path.Combine(AppContext.BaseDirectory, "libraries", "Agni.Postgres.dll")], cancellationToken).ConfigureAwait(false);
+        using ReferenceCatalog linkedReferences = linkedCatalog.Value;
+        Outcome<ProgramWriter> linked = CodeGenerator.Generate(split, linkedReferences, TargetProfiles.Default, "f47linked", allowLibrary: true, linksLibraries: true);
+        Check.True(linked.Succeeded, string.Join(" ", linked.Problems));
+        ProgramFiles linkedFiles = await linked.Value.SaveAsync(Path.GetDirectoryName(splitKit.ProgramPath)!, cancellationToken).ConfigureAwait(false);
+        using var linkedImage = new PEReader(File.OpenRead(linkedFiles.ProgramPath));
+        MetadataReader linkedMetadata = linkedImage.GetMetadataReader();
+        string[] members = [.. linkedMetadata.MemberReferences.Select(handle => linkedMetadata.GetString(linkedMetadata.GetMemberReference(handle).Name))];
+        Check.True(members.Contains("OpenLinked", StringComparer.Ordinal) && !members.Contains("OpenLibrary", StringComparer.Ordinal), "a built program names its library directly");
+        Check.True(linkedMetadata.TypeReferences.Select(linkedMetadata.GetTypeReference).Any(type => linkedMetadata.GetString(type.Name) == "LibraryStart" && linkedMetadata.GetString(type.Namespace) == "Agni.Postgres"), "the start of the library is linked");
+
         using CodeGenKit sample = CodeGenKit.Open("f50drafts");
         ProgramFiles drafts = await sample.CompileOrFailAsync(Drafts, "f50drafts.agni", cancellationToken).ConfigureAwait(false);
         ProcessResult printed = await sample.RunAsync(drafts, cancellationToken, sampleLibrary: true).ConfigureAwait(false);

@@ -100,7 +100,7 @@ internal static class PackageTests
         string[] locked = [.. (await File.ReadAllLinesAsync(Path.Combine(kit.Folder, "agni.lock"), cancellationToken).ConfigureAwait(false)).Where(static l => !l.StartsWith('#'))];
         Check.SameItems([$"{Fixture} 1.0.0 sha512-{hash}"], locked, "agni.lock holds the package with the hash of its .nupkg");
 
-        ProcessResult built = await kit.AgniAsync(cancellationToken, "build", "main.agni").ConfigureAwait(false);
+        ProcessResult built = await kit.AgniAsync(cancellationToken, "build", "main.agni", "--msbuild").ConfigureAwait(false);
         Check.Equal(0, built.ExitCode, "agni build " + built.Error);
         string bin = Path.Combine(kit.Folder, "bin");
         Check.True(File.Exists(Path.Combine(bin, Fixture + ".dll")), "agni build copies the package library into bin");
@@ -165,7 +165,7 @@ internal static class PackageTests
         await kit.WriteAsync("main.agni", program + "\ntest \"package binding\" { assert Twice(21) == 42 }\n", cancellationToken).ConfigureAwait(false);
         foreach (string command in new[] { "run", "test", "build" })
         {
-            ProcessResult result = await kit.AgniAsync(cancellationToken, command, "main.agni").ConfigureAwait(false);
+            ProcessResult result = await kit.AgniAsync(cancellationToken, command == "build" ? [command, "main.agni", "--msbuild"] : [command, "main.agni"]).ConfigureAwait(false);
             Check.Equal(0, result.ExitCode, result.Output + result.Error);
         }
 
@@ -182,6 +182,15 @@ internal static class PackageTests
             kit.Folder, null, cancellationToken).ConfigureAwait(false);
         Check.Equal(0, copied.ExitCode, copied.Output + copied.Error);
         Check.Equal("Hello, Ana!\n42\n", copied.Output.ReplaceLineEndings("\n"), "the host selects a managed RID fallback");
+
+        await kit.WriteAsync("bin/notes.txt", "mine", cancellationToken).ConfigureAwait(false);
+        ProcessResult placed = await kit.AgniAsync(cancellationToken, "build", "main.agni").ConfigureAwait(false);
+        Check.Equal(0, placed.ExitCode, placed.Output + placed.Error);
+        string name = NativeOutput.FileName("main");
+        Check.Equal("Built main.agni into bin/" + name + ". The program needs portable.fixture beside it, so keep them in the same folder.\n", placed.Output, "the line names the file beside the program");
+        Check.SameItems([name, "notes.txt", "portable.fixture"], Directory.EnumerateFileSystemEntries(bin).Select(static path => Path.GetFileName(path)).Order(StringComparer.Ordinal), "the files of the older kind are gone");
+        ProcessResult alone = await ProcessRun.RunAsync(Path.Combine(bin, name), [], kit.Folder, null, cancellationToken).ConfigureAwait(false);
+        Check.Equal("Hello, Ana!\n42\n", alone.Output.ReplaceLineEndings("\n"), "the program holds the package " + alone.Error);
     }
 
     private static async Task UnreadableRuntimeAsync(CancellationToken cancellationToken)
@@ -190,7 +199,7 @@ internal static class PackageTests
         await PackAsync(kit, "Package", Fixture, "1.0.0", cancellationToken).ConfigureAwait(false);
         await kit.WriteAsync("agni.toml", Listed, cancellationToken).ConfigureAwait(false);
         string source = await kit.WriteAsync("main.agni", Program, cancellationToken).ConfigureAwait(false);
-        ProcessResult initial = await kit.AgniAsync(cancellationToken, "build", "main.agni").ConfigureAwait(false);
+        ProcessResult initial = await kit.AgniAsync(cancellationToken, "build", "main.agni", "--msbuild").ConfigureAwait(false);
         Check.Equal(0, initial.ExitCode, initial.Error);
         string reference = Path.Combine(kit.Folder, "cache", "agni.packagefixture", "1.0.0", "lib", "net11.0", Fixture + ".dll");
         string root = ProcessRun.DotnetRoot() ?? throw new CheckFailedException("The .NET folder was not found.");

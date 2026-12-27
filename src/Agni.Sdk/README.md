@@ -226,7 +226,7 @@ agni explain main.agni:7
 | Format the code | `agni fmt main.agni` |
 | Understand a result | `agni explain main.agni:12` |
 | List promises in plain words | `agni contracts main.agni` |
-| Build a .NET assembly | `agni build main.agni` |
+| Make a program that runs without .NET, in `bin/` | `agni build main.agni` |
 | Add a NuGet package | `agni add Humanizer` |
 
 Run `agni <command> --help` for every option. Commands exit with `0` on success, `1` when

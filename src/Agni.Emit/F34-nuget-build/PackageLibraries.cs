@@ -18,6 +18,8 @@ public sealed class PackageLibrarySet
 
     public bool UsesDatabase { get; private set; }
 
+    public bool NeedsCultures => PackageRuntime.NeedsCultures(PortableRuntime);
+
     public bool IsEmpty => References.Count == 0 && Runtime.Count == 0 && PortableRuntime.Count == 0 && !UsesDatabase;
 
     public void Use(IReadOnlyList<string> references, IReadOnlyList<string> runtime, bool usesDatabase = false)

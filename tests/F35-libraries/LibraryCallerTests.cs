@@ -691,7 +691,7 @@ internal static class LibraryCallerTests
             ("record functions run with and without requires", RecordCaller, true, "run", 0, "4\ntrue"),
             ("older dotted DLL entries still run", RecordCaller, true, "run", 0, "4\ntrue"),
             ("record functions work in compiled tests", RecordCaller, true, "test", 0, "a packaged record function"),
-            ("record functions link in a build", RecordCaller, true, "build", 0, "bin/main.dll"),
+            ("record functions link in a build", RecordCaller, true, "build", 0, "into bin/" + global::Agni.Emit.NativeOutput.FileName("main") + "."),
             ("a private record function is not pub", RecordCaller.Replace("line.total()", "line.raw()", StringComparison.Ordinal), true, "check", 1, "'raw' inside 'shop.Line' is not pub"),
             ("an unknown record function stays unknown", RecordCaller.Replace("line.total()", "line.missing()", StringComparison.Ordinal), true, "check", 1, "The record 'shop.Line' has no function named 'missing'."),
             ("package helper fits stay in the package", "use package \"Shop\"\nfn main() {}\n", false, "verify --all-proved --json", 0, string.Empty),

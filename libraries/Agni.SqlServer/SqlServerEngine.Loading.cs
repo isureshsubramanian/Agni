@@ -35,7 +35,7 @@ public sealed partial class SqlServerEngine
 
     [DynamicDependency(InstanceField, FactoryType, Package)]
     [DynamicDependency(NumberGetter + "()", ExceptionType, Package)]
-    [DynamicDependency(CopyConstructor + "(" + ConnectionType + "," + OptionsType + "," + TransactionType + ")", BulkCopyType, Package)]
+    [DynamicDependency("#ctor(" + ConnectionType + "," + OptionsType + "," + TransactionType + ")", BulkCopyType, Package)]
     [DynamicDependency(CheckConstraints, OptionsType, Package)]
     [DynamicDependency(FireTriggers, OptionsType, Package)]
     [DynamicDependency(KeepNulls, OptionsType, Package)]

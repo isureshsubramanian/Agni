@@ -28,6 +28,8 @@ public sealed class CompileResult
 
     public bool UsesDatabase { get; init; }
 
+    public IReadOnlyList<string> LibraryFiles { get; init; } = [];
+
     public bool Succeeded => Files is not null;
 }
 
@@ -52,6 +54,8 @@ public sealed record CompileOptions
     public string? RuntimeFolder { get; init; }
 
     public bool WritePublishManifest { get; init; }
+
+    public string? NativeRecord { get; init; }
 }
 
 public sealed record LibraryOutput(string AssemblyName, IReadOnlyList<EmbeddedResource> Resources);
@@ -59,6 +63,8 @@ public sealed record LibraryOutput(string AssemblyName, IReadOnlyList<EmbeddedRe
 public static class AgniCompiler
 {
     public const string RuntimeLibraryName = "Agni.Runtime.dll";
+
+    public const string NativeRecordName = "Agni.Program.txt";
 
     public static string DefaultRuntimeLibraryPath => Path.Combine(AppContext.BaseDirectory, RuntimeLibraryName);
 
@@ -244,8 +250,10 @@ public static class AgniCompiler
             return Refused(diagnostics, ["The Agni run-time library '" + runtimeLibraryPath + "' was not found; compiled programs need it next to them."]);
         }
 
+        bool native = options.NativeRecord is not null;
+        IReadOnlyList<string> linked = native ? [.. HandleFiles(program, libraries).Select(static file => Path.Combine(AppContext.BaseDirectory, "libraries", file))] : [];
         Outcome<ReferenceCatalog> catalog = await ReferenceCatalog
-            .OpenAsync(profile, dotnetRoot, PackageLibraries.CatalogLibraries(runtimeLibraryPath, libraries), cancellationToken)
+            .OpenAsync(profile, dotnetRoot, [.. PackageLibraries.CatalogLibraries(runtimeLibraryPath, libraries), .. linked], cancellationToken)
             .ConfigureAwait(false);
         if (!catalog.Succeeded)
         {
@@ -279,7 +287,7 @@ public static class AgniCompiler
             return Refused(diagnostics, ["A library cannot be named like the .NET library '" + library.AssemblyName + "'. Change the name in agni.toml."]);
         }
 
-        Outcome<ProgramWriter> writer = await DeepWork.RunAsync(() => CodeGenerator.Generate(program, references, profile, programName, allowLibrary, namespaceName, library?.AssemblyName ?? assemblyName), cancellationToken).ConfigureAwait(false);
+        Outcome<ProgramWriter> writer = await DeepWork.RunAsync(() => CodeGenerator.Generate(program, references, profile, programName, allowLibrary, namespaceName, library?.AssemblyName ?? assemblyName, native), cancellationToken).ConfigureAwait(false);
         if (!writer.Succeeded)
         {
             return Refused(diagnostics, writer.Problems);
@@ -288,6 +296,11 @@ public static class AgniCompiler
         foreach (EmbeddedResource resource in library?.Resources ?? [])
         {
             writer.Value.AddResource(resource.Name, resource.Content);
+        }
+
+        if (options.NativeRecord is { } record)
+        {
+            writer.Value.AddResource(NativeRecordName, [.. System.Text.Encoding.UTF8.GetBytes(record)]);
         }
 
         string[] databaseFiles = DatabaseLibraries(program, libraries).Select(static name => name + ".dll").ToArray();
@@ -355,7 +368,7 @@ public static class AgniCompiler
                 Path.Combine(outputFolder, Path.GetFileName(staged.ProgramPath)),
                 Path.Combine(outputFolder, Path.GetFileName(staged.PdbPath)),
                 Path.Combine(outputFolder, Path.GetFileName(staged.RuntimeConfigPath)));
-            return new CompileResult(diagnostics, [], files, runtimeCopy) { UsesDatabase = usesDatabase };
+            return new CompileResult(diagnostics, [], files, runtimeCopy) { UsesDatabase = usesDatabase, LibraryFiles = handleFiles };
         }
         catch (Exception exception) when (exception is RuntimeAssetReadException or PackageRuntimeConflictException)
         {
@@ -405,12 +418,7 @@ public static class AgniCompiler
 
     internal static async Task<IReadOnlyList<string>> CopyHandleLibrariesAsync(CoreProgram program, PackageLibrarySet libraries, string folder, CancellationToken cancellationToken)
     {
-        string[] files = [.. program.HandleLibraries
-            .Where(static name => name != HandleLibrary.DatabasePackage)
-            .Union(DatabaseLibraries(program, libraries), StringComparer.Ordinal)
-            .Order(StringComparer.Ordinal)
-            .Select(static name => name + ".dll")];
-
+        string[] files = HandleFiles(program, libraries);
         foreach (string file in files)
         {
             await OutputFiles.CopyRuntimeAsync(Path.Combine(AppContext.BaseDirectory, "libraries", file),
@@ -419,6 +427,13 @@ public static class AgniCompiler
 
         return files;
     }
+
+    private static string[] HandleFiles(CoreProgram program, PackageLibrarySet libraries) =>
+        [.. program.HandleLibraries
+            .Where(static name => name != HandleLibrary.DatabasePackage)
+            .Union(DatabaseLibraries(program, libraries), StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .Select(static name => name + ".dll")];
 
     private static string[] DatabaseLibraries(CoreProgram program, PackageLibrarySet libraries)
     {

@@ -37,7 +37,7 @@ internal static class NetworkSampleTests
                 Check.True(program != source, "the sample URL was updated to the loopback listener");
                 await kit.WriteAsync("agni.toml", project, token).ConfigureAwait(false);
                 await kit.WriteAsync("main.agni", program, token).ConfigureAwait(false);
-                ProcessResult built = await kit.AgniAsync(token, "build", "main.agni").ConfigureAwait(false);
+                ProcessResult built = await kit.AgniAsync(token, "build", "main.agni", "--msbuild").ConfigureAwait(false);
                 Check.Equal(0, built.ExitCode, built.Output + built.Error);
 
                 string[][] commands =
