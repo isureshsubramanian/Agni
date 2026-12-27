@@ -45,7 +45,7 @@ public static class BaselineChanges
         lines.AddRange(priorLibraries.Except(sheet.LibraryAssumptions).Select(static item => "removed library assumption: " + item.Reading));
 
         JsonApprovals.Describe(sheet, old, lines);
-        DatabaseApprovals.Describe(sheet, old, lines);
+        LibraryTextApprovals.Describe(sheet, old, lines);
 
         int before2 = old?.AssumptionCount ?? 0;
         if (sheet.AssumptionCount != before2)

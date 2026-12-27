@@ -2,7 +2,7 @@ using System.Buffers;
 using System.Text;
 using System.Text.Json;
 
-namespace Agni.Semantics;
+namespace Agni.Database.Checks;
 
 public sealed partial record DatabaseDescription
 {
@@ -13,13 +13,8 @@ public sealed partial record DatabaseDescription
         {
             using JsonDocument document = JsonDocument.Parse(text);
             Dictionary<string, JsonElement> root = ReadObject(document.RootElement, "file", "kind", "changeRecord", "commands");
-            DatabaseEngine engine = ReadString(root["kind"], "kind") switch
-            {
-                "sqlite" => DatabaseEngine.Sqlite,
-                "postgresql" => DatabaseEngine.Postgres,
-                "sqlserver" => DatabaseEngine.SqlServer,
-                _ => throw new DescriptionProblem("Set kind to sqlite, postgresql or sqlserver."),
-            };
+            DatabaseEngine engine = EngineNamed(ReadString(root["kind"], "kind"))
+                ?? throw new DescriptionProblem("Set kind to sqlite, postgresql or sqlserver.");
             bool changeRecord = ReadBoolean(root["changeRecord"], "changeRecord");
             List<DescribedCommand> commands = [];
             HashSet<(SqlUse Use, string Written)> seen = [];
@@ -52,13 +47,7 @@ public sealed partial record DatabaseDescription
         using (Utf8JsonWriter writer = new(bytes, new JsonWriterOptions { Indented = true, NewLine = "\n" }))
         {
             writer.WriteStartObject();
-            writer.WriteString("kind", Engine switch
-            {
-                DatabaseEngine.Sqlite => "sqlite",
-                DatabaseEngine.Postgres => "postgresql",
-                DatabaseEngine.SqlServer => "sqlserver",
-                _ => throw new InvalidOperationException("Choose a supported database kind."),
-            });
+            writer.WriteString("kind", KindName(Engine));
             writer.WriteBoolean("changeRecord", HasChangeRecord);
             writer.WriteStartArray("commands");
             foreach (DescribedCommand command in Commands.OrderBy(static command => UseText(command.Use), StringComparer.Ordinal).ThenBy(static command => command.Written, StringComparer.Ordinal))

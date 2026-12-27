@@ -1,3 +1,4 @@
+using Agni.Database.Checks;
 using Agni.Diagnostics;
 using Agni.Semantics;
 using Agni.Syntax;
@@ -17,9 +18,9 @@ internal static class DatabaseSourceTests
         + "record NewItem { name: Text, price: Int }\n\n"
         + "record Tagged { id: Int, tags: List<Text> }\n\n";
 
-    private static readonly DatabaseSettings Describing = new(DatabaseEngine.Sqlite, true, null) { IsDescribing = true };
+    private static readonly LibrarySettings Describing = Database.DatabaseCallKit.SettingsFor(DatabaseEngine.Sqlite);
 
-    private static CheckedFile CheckWith(string source, DatabaseSettings? settings) =>
+    private static CheckedFile CheckWith(string source, LibrarySettings? settings) =>
         Checker.Check(Parser.Parse(new SourceFile("test.agni", source)), null, settings);
 
     private static string Function(string body) => Types + "async fn work(db: Database, word: Text, ids: List<Int>, fresh: List<NewItem>) -> Result<Int, DbError> {\n    " + body.Replace("\n", "\n    ", StringComparison.Ordinal) + "\n    return Ok(0)\n}\n";
@@ -77,7 +78,7 @@ internal static class DatabaseSourceTests
                 CheckedFile file = CheckWith(Function(body), Describing);
                 Check.True(!file.AllDiagnostics.Any(), label + ": expected no diagnostics but got:\n" + DiagnosticText.Format(file.AllDiagnostics));
                 HandleCall call = file.HandleCalls.Values.Single(static c => c.Kind != HandleCallKind.WithLimit);
-                CheckedTextUse use = file.DatabaseCommands.Single();
+                CheckedTextUse use = file.CheckedTexts.Single();
                 Check.Equal(expected, $"{call.Kind}|{call.Values.Count}|{call.Row}|{string.Join(",", use.Values)}|{string.Join(",", (use.Fields ?? []).Select(static f => f.Name + " " + f.Type))}", label);
                 Check.Equal(call.Kind == HandleCallKind.ReadOne, call.Most is null, label + ": most");
             });
@@ -139,7 +140,7 @@ internal static class DatabaseSourceTests
 
         wrong.Report();
 
-        DatabaseSettings readOnly = Describing with { Changes = false };
+        LibrarySettings readOnly = Database.DatabaseCallKit.SettingsFor(DatabaseEngine.Sqlite, changes: false);
         const string Update = "let n = await db.change(sql\"update item set price = 1 where id = 1\", most: 1)?\nprint(\"{n}\")";
         Refused("changes are off", Function(Update), readOnly, DiagnosticCodes.DatabaseChangesOff, "change", "write changes = true");
         Refused("no section, said once", Function(Update + "\n" + Update.Replace("let n", "let m", StringComparison.Ordinal).Replace("{n}", "{m}", StringComparison.Ordinal)), null, DiagnosticCodes.DatabaseSectionMissing, "change", "Add a [database] section");
@@ -187,20 +188,20 @@ internal static class DatabaseSourceTests
         const string Write = "delete from item where id = $1";
         DescribedColumn[] columns = [new("id", "bigint", false), new("name", "text", false), new("price", "bigint", true)];
         DatabaseDescription described = new(DatabaseEngine.Sqlite, true, [new DescribedCommand(Select, SqlUse.Read, ["bigint"], columns), new DescribedCommand(Write, SqlUse.Change, ["bigint"], [])]);
-        DatabaseSettings settings = new(DatabaseEngine.Sqlite, true, described);
+        LibrarySettings settings = Database.DatabaseCallKit.SavedFor(described);
         string right = Function(Read.Replace("VALUE", "1", StringComparison.Ordinal));
         CheckedFile accepted = CheckWith(right, settings);
         Check.True(!accepted.AllDiagnostics.Any(), "a described command:\n" + DiagnosticText.Format(accepted.AllDiagnostics));
         string change = Function("let n = await db.change(sql\"" + Write + "\", 1, most: 1)?\nprint(\"{n}\")");
         Problems wrong = new();
-        foreach ((string label, string source, DatabaseSettings used, DiagnosticCodeInfo code, string message) in (ValueTuple<string, string, DatabaseSettings, DiagnosticCodeInfo, string>[])
+        foreach ((string label, string source, LibrarySettings used, DiagnosticCodeInfo code, string message) in (ValueTuple<string, string, LibrarySettings, DiagnosticCodeInfo, string>[])
         [
-            ("no file", right, settings with { Description = null }, DiagnosticCodes.DatabaseCommandNotDescribed, "Run 'agni database check'"),
-            ("a file of another database", right, settings with { Engine = DatabaseEngine.Postgres }, DiagnosticCodes.DatabaseCommandNotDescribed, "another kind of database"),
+            ("no file", right, settings with { Saved = null }, DiagnosticCodes.DatabaseCommandNotDescribed, "Run 'agni database check'"),
+            ("a file of another database", right, settings with { Values = Database.DatabaseCallKit.Settings.Values }, DiagnosticCodes.DatabaseCommandNotDescribed, "another kind of database"),
             ("a changed command", right.Replace("select id,", "select  id,", StringComparison.Ordinal), settings, DiagnosticCodes.DatabaseCommandNotDescribed, "new or changed"),
             ("a value of another type", Function(Read.Replace("VALUE", "word", StringComparison.Ordinal)), settings, DiagnosticCodes.DatabaseCommandDoesNotFit, "Value 1 is Text, but the database expects Int."),
-            ("a column that may be empty", right, settings with { Description = described with { Commands = [new DescribedCommand(Select, SqlUse.Read, ["bigint"], [columns[0], columns[1] with { MayBeEmpty = true }, columns[2]])] } }, DiagnosticCodes.DatabaseCommandDoesNotFit, "The column name may be empty"),
-            ("no record of changes", change, settings with { Description = described with { HasChangeRecord = false } }, DiagnosticCodes.DatabaseChangeRecordMissing, "record of changes"),
+            ("a column that may be empty", right, Database.DatabaseCallKit.SavedFor(described with { Commands = [new DescribedCommand(Select, SqlUse.Read, ["bigint"], [columns[0], columns[1] with { MayBeEmpty = true }, columns[2]])] }), DiagnosticCodes.DatabaseCommandDoesNotFit, "The column name may be empty"),
+            ("no record of changes", change, Database.DatabaseCallKit.SavedFor(described with { HasChangeRecord = false }), DiagnosticCodes.DatabaseChangeRecordMissing, "record of changes"),
         ])
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -257,7 +258,7 @@ internal static class DatabaseSourceTests
             await File.WriteAllTextAsync(main, "use store\n\nasync fn main() {\n    match await open_database() {\n        Ok(db) => print(\"{await store.load(db)}\")\n        Err(e) => print(\"{e}\")\n    }\n}\n", cancellationToken).ConfigureAwait(false);
             CheckedProgram program = await ProgramLoader.LoadAsync(main, cancellationToken, database: Describing).ConfigureAwait(false);
             Check.True(!program.AllDiagnostics.Any(), DiagnosticText.Format(program.AllDiagnostics));
-            Check.Equal("select id from item", program.Files["store"].DatabaseCommands.Single().Written, "the command of the other file");
+            Check.Equal("select id from item", program.Files["store"].CheckedTexts.Single().Written, "the command of the other file");
             CheckedProgram without = await ProgramLoader.LoadAsync(main, cancellationToken).ConfigureAwait(false);
             Check.True(without.AllDiagnostics.All(static d => d.Code == DiagnosticCodes.DatabaseSectionMissing.Code) && without.HasErrors, DiagnosticText.Format(without.AllDiagnostics));
         }
@@ -267,7 +268,7 @@ internal static class DatabaseSourceTests
         }
     }
 
-    private static void Refused(string label, string source, DatabaseSettings? settings, DiagnosticCodeInfo code, string? underlined, string message)
+    private static void Refused(string label, string source, LibrarySettings? settings, DiagnosticCodeInfo code, string? underlined, string message)
     {
         CheckedFile file = CheckWith(source, settings);
         Check.True(

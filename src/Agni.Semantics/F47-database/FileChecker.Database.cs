@@ -17,7 +17,7 @@ internal sealed partial class FileChecker
     private bool _databaseDescriptionReported;
     private bool _changeRecordReported;
 
-    internal DatabaseSettings? Database { get; init; }
+    internal LibrarySettings? Database { get; init; }
 
     private string RunDatabaseCheck => _functions.Any(static f => f.Name == MainName) ? $"'agni database check {Path.GetFileName(_tree.File.Path)}'" : "'agni database check' with the main file of this program";
 
@@ -150,7 +150,7 @@ internal sealed partial class FileChecker
         bool hasSection = HasDatabaseSection(nameToken.Span);
         bool changes = kind is HandleCallKind.Change or HandleCallKind.ChangeRead or HandleCallKind.ChangeMany;
         bool many = kind == HandleCallKind.ChangeMany;
-        if (changes && Database is { Changes: false })
+        if (changes && Database is not null && !MayChangeData)
         {
             Report(
                 DiagnosticCodes.DatabaseChangesOff,
@@ -212,31 +212,21 @@ internal sealed partial class FileChecker
             return answer;
         }
 
-        SqlUse use = changes ? SqlUse.Change : SqlUse.Read;
         if (LibraryFor(WordOf(command)) is not { } library || library.Word != DatabaseWord)
         {
             ReportNoLibrary(command);
             return answer;
         }
 
-        var question = new TextQuestion(written, method.Name, [.. types.Select(static t => IsListValue(t) ? $"List<{t.Element!.Plain.Name}>" : string.Empty)], null,
-            new Dictionary<string, string> { ["kind"] = KindName(Database!.Engine) });
+        var question = new TextQuestion(written, method.Name, [.. types.Select(static t => IsListValue(t) ? $"List<{t.Element!.Plain.Name}>" : string.Empty)], null, Database!.Values);
         TextAnswer checkedText = TextLibraries.Check(library, question);
-        TextProblem? problem = checkedText.Problem;
-        SqlCommandText? text = problem is not null ? null : new SqlCommandText(written, checkedText.Sent, checkedText.Values, checkedText.Notes["verb"][0])
+        if (checkedText.Problem is { } problem)
         {
-            InsertTable = checkedText.Notes["table"] is [var table, ..] ? table : null,
-            InsertColumns = checkedText.Notes["columns"],
-        };
-        if (text is null)
-        {
-            Report(
-                DiagnosticCodes.SqlCommandRefused,
-                problem is null ? command.Span : CommandSpan(command, problem.Offset, problem.Length),
-                AsSentence(problem?.Message ?? "this command is not allowed"));
+            Report(DiagnosticCodes.SqlCommandRefused, CommandSpan(command, problem.Offset, problem.Length), AsSentence(problem.Message));
             return answer;
         }
 
+        var text = new CheckedCommand(written, checkedText.Sent, checkedText.Values, checkedText.Notes);
         _handleCalls[call] = new HandleCall(kind, text, receiver, values, most, row) { Fields = fields };
         int given = many ? fields.Count : values.Count;
         if (given != text.Values && (!many || given > 0))
@@ -251,7 +241,7 @@ internal sealed partial class FileChecker
         }
 
         IReadOnlyList<HandleField>? columns = many || kind == HandleCallKind.Change ? null : fields;
-        _databaseCommands[call] = new CheckedTextUse(written, use, command.Span, sent, columns);
+        _databaseCommands[call] = new CheckedTextUse(written, changes, command.Span, sent, columns) { Package = Database.Package, Function = method.Name };
         CheckAgainstDescription(command, library, question with { Values = sent, Fields = columns?.Select(static f => new TextField(f.Name, f.Type)).ToArray() });
         return answer;
     }
@@ -551,7 +541,8 @@ internal sealed partial class FileChecker
             return;
         }
 
-        if (settings.Description is not { } description || description.Engine != settings.Engine)
+        string? savedName = ProjectLibrary.Find(settings.Package)?.SavedName;
+        if (settings.Saved is not { } saved)
         {
             if (!_databaseDescriptionReported)
             {
@@ -559,31 +550,31 @@ internal sealed partial class FileChecker
                 Report(
                     DiagnosticCodes.DatabaseCommandNotDescribed,
                     command.Span,
-                    settings.Description is null
-                        ? $"The commands of this program were not checked against the database yet. Run {RunDatabaseCheck}; it saves the answer in {DatabaseDescription.FileName}."
-                        : $"{DatabaseDescription.FileName} was made for another kind of database than agni.toml names. Run {RunDatabaseCheck} again.");
+                    $"The commands of this program were not checked against the database yet. Run {RunDatabaseCheck}; it saves the answer in {savedName}.");
             }
 
             return;
         }
 
-        foreach (TextProblem problem in TextLibraries.CheckSaved(library, question, SavedText(description)))
+        foreach (TextProblem problem in TextLibraries.CheckSaved(library, question, saved))
         {
-            if (problem.Kind == "record" && _changeRecordReported)
+            if ((problem.Kind == "record" && _changeRecordReported) || (problem.Kind == "other" && _databaseDescriptionReported))
             {
                 continue;
             }
 
             _changeRecordReported |= problem.Kind == "record";
+            _databaseDescriptionReported |= problem.Kind == "other";
+            string message = problem.Message.Replace("{check}", RunDatabaseCheck, StringComparison.Ordinal);
             Report(
                 problem.Kind switch
                 {
                     "record" => DiagnosticCodes.DatabaseChangeRecordMissing,
-                    "new" => DiagnosticCodes.DatabaseCommandNotDescribed,
+                    "new" or "other" => DiagnosticCodes.DatabaseCommandNotDescribed,
                     _ => DiagnosticCodes.DatabaseCommandDoesNotFit,
                 },
                 command.Span,
-                AsSentence(problem.Message.Replace("{check}", RunDatabaseCheck, StringComparison.Ordinal)));
+                savedName is not null && message.StartsWith(savedName, StringComparison.Ordinal) ? message : AsSentence(message));
         }
     }
 

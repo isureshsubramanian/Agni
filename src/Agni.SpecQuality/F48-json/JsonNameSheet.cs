@@ -61,7 +61,7 @@ public static class JsonNameSheet
     }
 
     public static string Shown(IEnumerable<string> names) =>
-        string.Join(", ", names) is { Length: > 0 } text ? DatabaseSheet.Shown(text) : "no names";
+        string.Join(", ", names) is { Length: > 0 } text ? LibraryTextSheet.Shown(text) : "no names";
 
     internal static void WriteText(StringBuilder text, IReadOnlyList<SheetJsonType> types)
     {

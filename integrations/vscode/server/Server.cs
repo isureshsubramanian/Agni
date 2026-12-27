@@ -463,7 +463,7 @@ internal sealed class Server(Connection connection) : IDisposable
     private void ChangedOnDisk(string path)
     {
         string name = Path.GetFileName(path);
-        if (string.Equals(name, ProjectFileReader.FileName, StringComparison.OrdinalIgnoreCase) || string.Equals(name, DatabaseDescription.FileName, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(name, ProjectFileReader.FileName, StringComparison.OrdinalIgnoreCase) || ProjectLibrary.All.Any(library => string.Equals(name, library.SavedName, StringComparison.OrdinalIgnoreCase)))
         {
             _workspace.Forget();
             string folder = Path.GetDirectoryName(path) + Path.DirectorySeparatorChar;

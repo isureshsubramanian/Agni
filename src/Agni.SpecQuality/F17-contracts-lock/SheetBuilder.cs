@@ -94,7 +94,7 @@ public static class SheetBuilder
             DeclaredTypeRules = TypeFacts.Declared(tree, checkedFile, program),
             KeeperRules = keeperRules,
             JsonNames = JsonNameSheet.Collect(checkedFile, program),
-            DatabaseCommands = checkedFile is null ? [] : DatabaseSheet.Commands(checkedFile),
+            LibraryTexts = checkedFile is null ? [] : LibraryTextSheet.Collect(checkedFile),
         };
     }
 

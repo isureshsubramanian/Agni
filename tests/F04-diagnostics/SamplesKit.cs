@@ -379,11 +379,11 @@ internal static class SamplesKit
                 await moduleKit.WriteAsync("agni.lock", locked, cancellationToken).ConfigureAwait(false);
             }
 
-            string descriptionFile = Path.Combine(dependencies, DatabaseDescription.FileName);
+            string descriptionFile = Path.Combine(dependencies, Agni.Database.Checks.DatabaseDescription.FileName);
             if (File.Exists(descriptionFile))
             {
                 string description = await File.ReadAllTextAsync(descriptionFile, cancellationToken).ConfigureAwait(false);
-                await moduleKit.WriteAsync(DatabaseDescription.FileName, description, cancellationToken).ConfigureAwait(false);
+                await moduleKit.WriteAsync(Agni.Database.Checks.DatabaseDescription.FileName, description, cancellationToken).ConfigureAwait(false);
             }
 
             string[] command = CodeOf(sampleName) == "AGNI3740" ? ["database", "check", sampleName, .. options]
@@ -456,7 +456,7 @@ internal static class SamplesKit
         return FixApplier.Apply(tree.File, file.AllDiagnostics);
     }
 
-    private static async Task<DatabaseSettings?> DatabaseOfAsync(string folder, CancellationToken cancellationToken)
+    private static async Task<LibrarySettings?> DatabaseOfAsync(string folder, CancellationToken cancellationToken)
     {
         string path = Path.Combine(folder, "agni.toml");
         if (!File.Exists(path))
@@ -465,15 +465,6 @@ internal static class SamplesKit
         }
 
         string text = await File.ReadAllTextAsync(path, cancellationToken).ConfigureAwait(false);
-        if (ProjectFileReader.Read(path, text).Project?.Database is not { } database)
-        {
-            return null;
-        }
-
-        string descriptionPath = Path.Combine(folder, DatabaseDescription.FileName);
-        DatabaseDescription? description = File.Exists(descriptionPath)
-            ? DatabaseDescription.Read(await File.ReadAllTextAsync(descriptionPath, cancellationToken).ConfigureAwait(false)).Description
-            : null;
-        return new DatabaseSettings(database.Engine, database.Changes, description);
+        return ProjectLibraryFiles.Load(ProjectFileReader.Read(path, text).Project);
     }
 }

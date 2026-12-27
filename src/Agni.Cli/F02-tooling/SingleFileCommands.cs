@@ -146,7 +146,7 @@ internal static class SingleFileCommands
 
                 if (editProject is not null)
                 {
-                    ProjectTarget.UseProject(editProject.File, editProject.FullPath, editProject.ShownPath, editProject.Text, editProject.DatabaseSettings);
+                    ProjectTarget.UseProject(editProject.File, editProject.FullPath, editProject.ShownPath, editProject.Text, editProject.LibrarySettings);
                 }
             }
 
@@ -228,7 +228,7 @@ internal static class SingleFileCommands
         }
 
         (ProjectFound? project, IReadOnlyList<Diagnostic> diagnostics, string? projectReadError) =
-            await ReadProjectAsync(path, cancellationToken, describingDatabase: command.Name == "database").ConfigureAwait(false);
+            await ReadProjectAsync(path, cancellationToken, describing: command.Name == "database").ConfigureAwait(false);
         if (msbuild && diagnostics.Count > 0)
         {
             await WriteBuildDiagnosticsAsync(error, path, diagnostics, [], cancellationToken).ConfigureAwait(false);
@@ -243,7 +243,7 @@ internal static class SingleFileCommands
 
         if (project is not null)
         {
-            ProjectTarget.UseProject(project.File, project.FullPath, project.ShownPath, project.Text, project.DatabaseSettings);
+            ProjectTarget.UseProject(project.File, project.FullPath, project.ShownPath, project.Text, project.LibrarySettings);
         }
 
         if (command.Name == "build" && LibraryBuild.UsageProblem(input, project is null ? null : ProjectTarget.Project) is { } libraryProblem)
@@ -315,7 +315,7 @@ internal static class SingleFileCommands
         }
         if (command.Name == "database")
         {
-            return await DatabaseCheckCommand.RunAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            return await ProjectCheckCommand.RunAsync(command.Name, source, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         CheckedProgram? program = null;
@@ -346,7 +346,7 @@ internal static class SingleFileCommands
         }
 
         bool usesModules = program is not null && AgniCompiler.UsesModules(program.EntryFile.Tree);
-        bool wholeProgram = usesModules || (program is not null && (ProjectTarget.Project?.Project.Database is not null || PackageUses.Collect(program).Count > 0));
+        bool wholeProgram = usesModules || (program is not null && (ProjectTarget.Project?.Project.Library is not null || PackageUses.Collect(program).Count > 0));
         if (program is { HasErrors: false } && (command.Name == "run" || (command.Name == "build" && !usesModules))
             && program.Files.Values.All(file => file.Main is null || ProofCode.IsProofFile(file.Tree.File.Path)))
         {
@@ -611,8 +611,8 @@ internal static class SingleFileCommands
     {
         CheckedProgram program = modules ?? await ProgramCommands.LoadAsync(source.Path, source.Text, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<Diagnostic> refused = await ProgramCommands.LockAsync(program, null, null, cancellationToken).ConfigureAwait(false);
-        IReadOnlyList<Diagnostic> database = await ProgramCommands.DatabaseApprovalsAsync(program, cancellationToken).ConfigureAwait(false);
-        refused = [.. refused, .. database.Where(d => !refused.Any(r => r.Code == d.Code && r.Message == d.Message))];
+        IReadOnlyList<Diagnostic> notApproved = await ProgramCommands.LibraryApprovalsAsync(program, cancellationToken).ConfigureAwait(false);
+        refused = [.. refused, .. notApproved.Where(d => !refused.Any(r => r.Code == d.Code && r.Message == d.Message))];
         if (refused.Count == 0)
         {
             return null;
@@ -709,7 +709,7 @@ internal static class SingleFileCommands
         return code;
     }
 
-    internal sealed record ProjectFound(ProjectFile File, string FullPath, string ShownPath, string Text, DatabaseSettings? DatabaseSettings);
+    internal sealed record ProjectFound(ProjectFile File, string FullPath, string ShownPath, string Text, LibrarySettings? LibrarySettings);
 
     internal static async Task<(ProjectFound? Project, IReadOnlyList<string> Problems)> ProjectForAsync(string sourcePath, CancellationToken cancellationToken)
     {
@@ -722,7 +722,7 @@ internal static class SingleFileCommands
         problem is null ? [.. diagnostics.Select(ProjectProblem)] : [problem];
 
     private static async Task<(ProjectFound? Project, IReadOnlyList<Diagnostic> Diagnostics, string? Problem)> ReadProjectAsync(
-        string sourcePath, CancellationToken cancellationToken, bool describingDatabase = false)
+        string sourcePath, CancellationToken cancellationToken, bool describing = false)
     {
         string? found = ProjectFileReader.Find(sourcePath);
         if (found is null)
@@ -747,12 +747,12 @@ internal static class SingleFileCommands
             return (null, reading.Diagnostics, null);
         }
 
-        DatabaseSettings? settings;
+        LibrarySettings? settings;
         try
         {
-            settings = describingDatabase
-                ? reading.Project.Database is { } database ? new DatabaseSettings(database.Engine, database.Changes, null) { IsDescribing = true } : null
-                : ProjectDatabaseSettings.Load(reading.Project with { Path = found });
+            settings = describing
+                ? reading.Project.Library is { } used ? new LibrarySettings(used.Package, used.Values, null) { IsDescribing = true } : null
+                : ProjectLibraryFiles.Load(reading.Project with { Path = found });
         }
         catch (IOException exception)
         {

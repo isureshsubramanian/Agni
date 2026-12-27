@@ -57,7 +57,7 @@ public enum CoreHandlePart
     Fail,
 }
 
-public sealed record CoreHandleCall(CoreHandleAction Action, SqlCommandText? Command, CoreExpression? Database, CoreExpression? Values, CoreExpression? Most, CoreType Type, TextSpan Span)
+public sealed record CoreHandleCall(CoreHandleAction Action, CheckedCommand? Command, CoreExpression? Database, CoreExpression? Values, CoreExpression? Most, CoreType Type, TextSpan Span)
     : CoreExpression(Type, Span)
 {
     public IReadOnlyList<HandleField> Fields { get; init; } = [];

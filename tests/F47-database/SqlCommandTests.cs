@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
-using Agni.Semantics;
+using Agni.Database.Checks;
 using Agni.TestRunner;
 
 namespace Agni.Tests.Database;

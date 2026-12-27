@@ -31,7 +31,7 @@
     <ProjectReference Include="_fixtures/Planted/Planted.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="../libraries/Agni.Database.Checks/Agni.Database.Checks.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../libraries/Agni.Database.Checks/Agni.Database.Checks.csproj" />
     <None Include="$(ArtifactsPath)/bin/Agni.Database.Checks/$(Configuration.ToLowerInvariant())/Agni.Database.Checks.dll" Link="libraries/Agni.Database.Checks.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     <ProjectReference Include="../libraries/Agni.Days.Checks/Agni.Days.Checks.csproj" ReferenceOutputAssembly="false" />
     <None Include="$(ArtifactsPath)/bin/Agni.Days.Checks/$(Configuration.ToLowerInvariant())/Agni.Days.Checks.dll" Link="libraries/Agni.Days.Checks.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />

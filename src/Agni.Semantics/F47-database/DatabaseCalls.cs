@@ -1,12 +1,6 @@
-using Agni.Diagnostics;
 using Agni.Syntax;
 
 namespace Agni.Semantics;
-
-public sealed record DatabaseSettings(DatabaseEngine Engine, bool Changes, DatabaseDescription? Description)
-{
-    public bool IsDescribing { get; init; }
-}
 
 public enum HandleCallKind
 {
@@ -29,7 +23,7 @@ public enum HandleCallKind
     Named,
 }
 
-public sealed record HandleCall(HandleCallKind Kind, SqlCommandText? Command, SyntaxNode? Database, IReadOnlyList<SyntaxNode> Values, SyntaxNode? Most, AgniType? Row)
+public sealed record HandleCall(HandleCallKind Kind, CheckedCommand? Command, SyntaxNode? Database, IReadOnlyList<SyntaxNode> Values, SyntaxNode? Most, AgniType? Row)
 {
     public IReadOnlyList<HandleField> Fields { get; init; } = [];
 
@@ -37,8 +31,6 @@ public sealed record HandleCall(HandleCallKind Kind, SqlCommandText? Command, Sy
 
     public string? Function { get; init; }
 }
-
-public sealed record CheckedTextUse(string Written, SqlUse Use, TextSpan Span, IReadOnlyList<string> Values, IReadOnlyList<HandleField>? Fields);
 
 public static class DatabaseTypes
 {

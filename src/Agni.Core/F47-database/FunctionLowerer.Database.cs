@@ -96,7 +96,7 @@ internal sealed partial class FunctionLowerer
             most = call.Kind == HandleCallKind.ReadOne ? new CoreConstant(CoreType.IntType, 1L, at) : MostOf(node, call, into);
         }
 
-        SqlCommandText command = call.Command ?? throw Unexpected(node, "has no command");
+        CheckedCommand command = call.Command ?? throw Unexpected(node, "has no command");
         CoreRead answer = WaitFor(
             new CoreHandleCall(action, command, database, values, most, CoreType.LibraryAnswer, at) { Fields = FieldsOf(call) },
             expression.Span,

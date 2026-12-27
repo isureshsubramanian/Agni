@@ -45,10 +45,10 @@ internal sealed partial class CodeGenBody
                 _method.Call(runtime.Method(HandleCode.Database, "Ask", ClrType.AgniText, HandleCode.Values));
                 break;
             case CoreHandleAction.Open:
-                Agni.Semantics.DatabaseSettings settings = _context.Program.Database
+                Agni.Semantics.LibrarySettings settings = _context.Program.Database
                     ?? throw new InvalidOperationException("The program opens a database, but it carries no database settings.");
-                _method.LoadText(CoreHandleNames.Engine(settings.Engine));
-                _method.LoadText(settings.Description?.ToText() ?? string.Empty);
+                _method.LoadText(settings.Values["kind"]);
+                _method.LoadText(settings.Saved ?? string.Empty);
                 _method.Call(runtime.Method(HandleCode.OwnDatabase, "Open", ClrType.AgniText, ClrType.AgniText));
                 break;
             case CoreHandleAction.Begin or CoreHandleAction.Save or CoreHandleAction.Undo:
@@ -70,26 +70,14 @@ internal sealed partial class CodeGenBody
 
     private void WriteCommand(CoreHandleCall call)
     {
-        Agni.Semantics.SqlCommandText command = call.Command ?? throw new InvalidOperationException("The database call " + call.Action + " has no command.");
+        Agni.Semantics.CheckedCommand command = call.Command ?? throw new InvalidOperationException("The database call " + call.Action + " has no command.");
         _method.LoadText(command.Written);
         _method.LoadText(command.Sent);
-        _method.LoadText(command.Verb);
-        if (command.InsertTable is { } table)
-        {
-            _method.LoadText(table);
-        }
-        else
-        {
-            _method.Emit(ILOpCode.Ldnull);
-        }
-
-        LoadTexts(command.InsertColumns);
+        LoadTexts(command.NoteList);
         LoadTexts([.. call.Fields.Select(static field => field.Name + ":" + field.Type)]);
         _method.NewObject(_context.Runtime.Method(
             HandleCode.Command,
             ".ctor",
-            ClrType.AgniText,
-            ClrType.AgniText,
             ClrType.AgniText,
             ClrType.AgniText,
             HandleCode.Texts,

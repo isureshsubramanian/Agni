@@ -294,7 +294,7 @@ internal static class DatabaseCallTests
 
         foreach (string expected in new[] { "postgresql", "select id, name, price, weight, sold, \"limit\" from item where name = $1",
             "select id , name , price , weight , sold , \"limit\" from item where name = $1", "insert into item ( name , price ) values ( $1 , $2 )",
-            "update item set price = $1 , weight = $2 , sold = $3 , name = $4 , \"limit\" = $5 , note = $6 where id = any ( $7 ) and name = any ( $8 )", "insert", "item", "id:Int", "price:Int", "weight:Float?", "limit:Int?", "sold:Bool" })
+            "update item set price = $1 , weight = $2 , sold = $3 , name = $4 , \"limit\" = $5 , note = $6 where id = any ( $7 ) and name = any ( $8 )", "verb:insert", "table:item", "columns:name", "columns:price", "id:Int", "price:Int", "weight:Float?", "limit:Int?", "sold:Bool" })
         {
             Check.True(texts.Contains(expected), "the program carries the text " + expected);
         }
@@ -312,7 +312,7 @@ internal static class DatabaseCallTests
             Agni.Semantics.CheckedProgram modules = await ProgramLoader.LoadAsync(entry, cancellationToken, database: DatabaseCallKit.Settings).ConfigureAwait(false);
             Check.True(!modules.HasErrors, DiagnosticText.Format(modules.AllDiagnostics));
             CoreProgram program = CoreLowering.Lower(modules);
-            Check.Equal(DatabaseEngine.Postgres, program.Database!.Engine, "the settings reach the program");
+            Check.Equal("postgresql", program.Database!.Values["kind"], "the settings reach the program");
             using DatabaseCallKit kit = await DatabaseCallKit.CompileAsync("app", DatabaseCallKit.Answering(program), cancellationToken).ConfigureAwait(false);
             object? found = await kit.CallAsync("find", Rows([1L, "x", 101L, null, false, null]), "w").ConfigureAwait(false);
             Check.Equal("Err(row 1, column price: the value does not fit SalePrice where value <= 100)", (string?)await kit.CallAsync("show_items", found).ConfigureAwait(false), "a rule of another module");

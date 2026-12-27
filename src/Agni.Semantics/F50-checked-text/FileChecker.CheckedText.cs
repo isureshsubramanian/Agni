@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Agni.CheckedText;
 using Agni.Diagnostics;
 using Agni.Syntax;
@@ -9,7 +8,7 @@ internal sealed partial class FileChecker
 {
     private const string DatabaseWord = "sql";
 
-    private static readonly ConditionalWeakTable<DatabaseDescription, string> SavedTexts = [];
+    private bool MayChangeData => Database?.Values.GetValueOrDefault("changes") == "true";
 
     private string WordOf(SyntaxNode text) => TextOf(text.FirstToken).Split('"')[0];
 
@@ -52,13 +51,4 @@ internal sealed partial class FileChecker
 
         return AgniType.Text;
     }
-
-    private static string SavedText(DatabaseDescription description) => SavedTexts.GetValue(description, static d => d.ToText());
-
-    private static string KindName(DatabaseEngine engine) => engine switch
-    {
-        DatabaseEngine.Sqlite => "sqlite",
-        DatabaseEngine.Postgres => "postgresql",
-        _ => "sqlserver",
-    };
 }

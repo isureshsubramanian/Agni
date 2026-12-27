@@ -100,7 +100,7 @@ internal sealed partial class FileChecker
                 "A 'transaction' block cannot stand inside another one: everything in the outer block is already saved together. Remove this one and keep its lines, or move it after the outer block.",
                 [Related(_blocks.Peek().Word, "the outer block starts here")]);
         }
-        else if (database is not null && library?.Package == HandleLibrary.DatabasePackage && Database is not { Changes: true })
+        else if (database is not null && library?.Package == HandleLibrary.DatabasePackage && !MayChangeData)
         {
             Report(
                 DiagnosticCodes.TransactionNeedsChanges,

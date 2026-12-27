@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.Loader;
 using Agni.Core;
+using Agni.Database.Checks;
 using Agni.Diagnostics;
 using Agni.Emit;
 using Agni.Runtime;
@@ -39,7 +40,13 @@ internal sealed class DatabaseCallKit : IDisposable
 
         """;
 
-    public static DatabaseSettings Settings { get; } = new(DatabaseEngine.Postgres, true, null) { IsDescribing = true };
+    public static LibrarySettings Settings { get; } = SettingsFor(DatabaseEngine.Postgres);
+
+    public static LibrarySettings SettingsFor(DatabaseEngine engine, bool changes = true) =>
+        new("Agni.Database", new Dictionary<string, string> { ["kind"] = DatabaseDescription.KindName(engine), ["changes"] = changes ? "true" : "false" }, null) { IsDescribing = true };
+
+    public static LibrarySettings SavedFor(DatabaseDescription description) =>
+        SettingsFor(description.Engine) with { Saved = description.ToText(), IsDescribing = false };
 
     private readonly WriterKit _writer;
     private readonly AssemblyLoadContext _context = new("database calls", isCollectible: true);
@@ -80,7 +87,7 @@ internal sealed class DatabaseCallKit : IDisposable
 
     public static async Task<DatabaseCallKit> ConnectAsync(string name, CoreProgram program, PretendDatabase pretend, CancellationToken cancellationToken)
     {
-        CoreProgram described = program with { Database = Settings with { Description = new DatabaseDescription(DatabaseEngine.Postgres, true, []) } };
+        CoreProgram described = program with { Database = Settings with { Saved = new DatabaseDescription(DatabaseEngine.Postgres, true, []).ToText() } };
         DatabaseCallKit kit = await CompileAsync(name, described, cancellationToken, pretend).ConfigureAwait(false);
         string? previous = Environment.GetEnvironmentVariable("DATABASE_URL");
         try
