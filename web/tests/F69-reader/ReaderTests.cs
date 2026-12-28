@@ -69,7 +69,7 @@ internal static class ReaderTests
         {
             ("nothing", static _ => { }, null),
             ("one letter", static place => place.Change(static lines => lines[2] = lines[2].Replace("wrong title", "wrong tidle", StringComparison.Ordinal)), "line 3 was changed"),
-            ("line removed", static place => place.Change(static lines => lines.RemoveAt(2)), "line 3 was changed"),
+            ("line removed", static place => place.Change(static lines => lines.RemoveAt(1)), "line 2 was changed"),
             ("lines swapped", static place => place.Change(static lines => (lines[1], lines[2]) = (lines[2], lines[1])), "line 2 was changed"),
             ("line that is no JSON", static place => place.Change(static lines => lines[1] = "rubbish"), "line 2 was changed"),
             ("cut in the last line", static place => place.Change(static lines => lines[^1] = lines[^1][..40], end: false), "the last line was cut off"),
