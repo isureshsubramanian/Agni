@@ -49,7 +49,8 @@ internal static class Program
             .ToDictionary(static entry => (string)entry.Key, static entry => entry.Value as string ?? "", StringComparer.Ordinal);
         (Settings settings, IReadOnlyList<string> problems) = StartCheck.Check(order, environment);
         (AddressBook book, IReadOnlyList<string> addressProblems) = AddressBook.Read(order.Site, settings);
-        List<string> all = [.. problems, .. addressProblems];
+        (IReadOnlyList<TrapEntry> traps, string? trapProblem) = TrapFile.Read(order.Folder);
+        List<string> all = [.. problems, .. addressProblems, .. trapProblem is null ? [] : (string[])[trapProblem]];
         await using FileEventLog? log = OpenLog(order.Folder, settings);
         if (log is null)
         {
@@ -62,7 +63,14 @@ internal static class Program
 
         if (all.Count == 0 && log is not null)
         {
-            return await CrashNote.GuardAsync(log, () => RunAsync(order, settings, book, log, input)).ConfigureAwait(false);
+            People people = new(order.Site.People, traps);
+            if (people.TrapProblem is { } collision)
+            {
+                await RefuseAsync(log, collision).ConfigureAwait(false);
+                return 1;
+            }
+
+            return await CrashNote.GuardAsync(log, () => RunAsync(order, settings, book, people, log, input)).ConfigureAwait(false);
         }
 
         foreach (string problem in all)
@@ -96,10 +104,9 @@ internal static class Program
         await Console.Error.WriteLineAsync($"Not started: {problem}").ConfigureAwait(false);
     }
 
-    private static async Task<int> RunAsync(StartOrder order, Settings settings, AddressBook book, FileEventLog log, Stream input)
+    private static async Task<int> RunAsync(StartOrder order, Settings settings, AddressBook book, People people, FileEventLog log, Stream input)
     {
         CrashNote.Watch(log);
-        People people = new(order.Site.People);
         using VisitorLimits limits = new(settings, TimeProvider.System, log);
         CopyPool copies = new(order, log);
         Vitals vitals = VitalsOf(settings, book, limits, copies, log);

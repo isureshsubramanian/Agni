@@ -165,6 +165,24 @@ program copies. When the copies may just be busy with long work, it waits until
 no copy has replied for `request_seconds` plus ten seconds. A successful check or
 a new reply makes it healthy again.
 
+## Trap keys
+
+A trap key is a key nobody is ever given. Hide it where only someone looking
+where they should not look would find it, for example in an old backup file.
+Run these commands in the folder of your website:
+
+- `agniweb trap "old backup"` makes one key, prints it once with where to hide
+  it, and saves its name, date, and fingerprint in `web.traps`.
+- `agniweb trap` lists the trap names and dates, never the keys.
+- `agniweb trap remove "old backup"` removes that trap from `web.traps`.
+
+`web.traps` is optional, private to your account, and holds at most 100 traps.
+The website reads it at the start and refuses to start if the file is damaged
+or open to others. When a request carries a trap key, the visitor gets the exact
+same refusal as for any wrong key, and the security log records an alarm
+(`WEB-0410`) every time with the trap name, network address, and request address
+if known.
+
 ## Where the records go
 
 All paths below are under the folder where you started the website. If you set

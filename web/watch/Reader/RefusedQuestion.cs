@@ -80,6 +80,7 @@ internal sealed class RefusedQuestion(DateTimeOffset since, int days, Wording wo
             300 or 310 => "an attack, or an unusual program",
             700 => "an attack through another website, or your own second website",
             401 => "a person tries more than allowed, or a missing role",
+            410 => "somebody found a hidden trap key",
             600 => "many visitors, slow visitors, or a flood",
             _ when 2 * signedIn[kind] > kinds[kind] => "own mistake: mostly signed-in people",
             _ when most >= ManyInAnHour => $"an attack: {most} tries by strangers within one hour",

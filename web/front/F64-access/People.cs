@@ -13,16 +13,36 @@ internal sealed class People
     private const int KeyBytes = 32;
 
     private readonly List<(TestPerson Person, byte[] Fingerprint)> known = [];
+    private readonly List<(string Name, byte[] Fingerprint)> trapKeys = [];
 
-    public People(IReadOnlyList<TestPerson> people)
+    public People(IReadOnlyList<TestPerson> people, IReadOnlyList<TrapEntry>? traps = null, Func<string>? makeKey = null)
     {
         ArgumentNullException.ThrowIfNull(people);
         List<(string Name, string Key)> keys = [];
         foreach (TestPerson person in people)
         {
-            string key = Convert.ToHexString(RandomNumberGenerator.GetBytes(KeyBytes));
+            string key = makeKey?.Invoke() ?? Convert.ToHexString(RandomNumberGenerator.GetBytes(KeyBytes));
             keys.Add((person.Name, key));
             known.Add((person, Fingerprint(key)));
+        }
+
+        foreach (TrapEntry trap in traps ?? [])
+        {
+            trapKeys.Add((trap.Name, Convert.FromHexString(trap.Fingerprint)));
+        }
+
+        bool collision = false;
+        foreach ((_, byte[] personFingerprint) in known)
+        {
+            foreach ((_, byte[] trapFingerprint) in trapKeys)
+            {
+                collision |= CryptographicOperations.FixedTimeEquals(personFingerprint, trapFingerprint);
+            }
+        }
+
+        if (collision)
+        {
+            TrapProblem = "A generated key matched a trap key. Start the website again.";
         }
 
         Keys = keys;
@@ -30,12 +50,16 @@ internal sealed class People
 
     public IReadOnlyList<(string Name, string Key)> Keys { get; }
 
-    public TestPerson? Find(HttpRequest request)
+    public string? TrapProblem { get; }
+
+    public TestPerson? Find(HttpRequest request) => Check(request).Person;
+
+    public (TestPerson? Person, string? Trap) Check(HttpRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (GivenKey(request.Headers.Authorization) is not { } key)
         {
-            return null;
+            return (null, null);
         }
 
         byte[] fingerprint = Fingerprint(key);
@@ -45,7 +69,13 @@ internal sealed class People
             found = CryptographicOperations.FixedTimeEquals(fingerprint, expected) ? person : found;
         }
 
-        return found;
+        string? trap = null;
+        foreach ((string name, byte[] expected) in trapKeys)
+        {
+            trap = CryptographicOperations.FixedTimeEquals(fingerprint, expected) ? name : trap;
+        }
+
+        return trap is not null ? (null, trap) : (found, null);
     }
 
     public string NumberOf(TestPerson? person)

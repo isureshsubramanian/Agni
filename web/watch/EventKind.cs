@@ -25,6 +25,7 @@ public static class Events
     public static EventKind NotSignedIn { get; } = new(400, "a visitor was not signed in", Weight.Notice);
     public static EventKind NotAllowed { get; } = new(401, "a signed-in person was not allowed", Weight.Warning);
     public static EventKind NoSuchAddress { get; } = new(402, "the address does not exist", Weight.Info);
+    public static EventKind TrapUsed { get; } = new(410, "a trap key was used", Weight.Alarm);
     public static EventKind WrongData { get; } = new(500, "the data was wrong", Weight.Notice);
     public static EventKind LimitReached { get; } = new(600, "a limit was reached", Weight.Warning);
     public static EventKind TooSlow { get; } = new(610, "the answers are slower than planned", Weight.Warning);
@@ -59,7 +60,7 @@ public static class Events
     public static IReadOnlyList<EventKind> All { get; } =
     [
         Started, StartRefused, Stopped, EndedWithoutStop, AskedToStop, Crashed, Answered, TooSlow, FastAgain, NotHealthy, HealthyAgain, VisitorLeft, RequestNotClear, UnknownSiteName, NotSignedIn, NotAllowed,
-        NoSuchAddress, WrongData, LimitReached, OtherWebsite, CopyRefused, CopyEnded, ProgramFailed, LogNotWritten, LogInterrupted, LogResumed,
+        NoSuchAddress, TrapUsed, WrongData, LimitReached, OtherWebsite, CopyRefused, CopyEnded, ProgramFailed, LogNotWritten, LogInterrupted, LogResumed,
         LogContinues, LogDeleted, LogNotDeleted, LogNearlyFull, LogFileMissing, QuestionAsked, DotnetSafe, DotnetUpdateNeeded, DotnetNotKnown,
         AlarmOpened, AlarmWorse, AlarmEnded, AlarmCounted,
     ];

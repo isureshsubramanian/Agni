@@ -4,8 +4,6 @@ namespace AgniWeb.Tool;
 
 internal static class Program
 {
-    private const string Usage = "agniweb builds a website written in Agni into native files for a server.\n\nUsage: agniweb build <file.agni>";
-
     private static async Task<int> Main(string[] args)
     {
         if (args is ["--version"])
@@ -14,9 +12,20 @@ internal static class Program
             return 0;
         }
 
+        if (args is ["--help"])
+        {
+            await Console.Out.WriteLineAsync(TrapCommand.Usage).ConfigureAwait(false);
+            return 0;
+        }
+
+        if (args is ["trap", ..])
+        {
+            return await TrapCommand.RunAsync(args, Environment.CurrentDirectory, Console.Out, Console.Error, TimeProvider.System, CancellationToken.None).ConfigureAwait(false);
+        }
+
         if (args is not ["build", { } file] || !file.EndsWith(".agni", StringComparison.OrdinalIgnoreCase))
         {
-            await Console.Error.WriteLineAsync(Usage).ConfigureAwait(false);
+            await Console.Error.WriteLineAsync(TrapCommand.Usage).ConfigureAwait(false);
             return 2;
         }
 

@@ -17,6 +17,7 @@ internal static class Explain
         400 => ("no key or a wrong key", "Many in a short time: somebody may be guessing keys."),
         401 => ("a person tried something their role does not allow", "Ask whether the role is right. If it is, find out why they tried."),
         402 => ("a mistyped or old link, or somebody looking for hidden pages", "Many in a short time: somebody is looking for a way in."),
+        410 => ("somebody found a hidden trap key and tried to use it", "Find out where that trap key was hidden, check who could reach it, and remove the trap when done."),
         500 => ("a mistake in the page or program that sent the data", "Check the program that sends to this address."),
         600 => ("too many or too large requests, or a very slow visitor", "One network only: maybe an attack. Many visitors: the limit may be too small."),
         700 => ("another website tried to use a visitor's browser", "Nothing: it was refused. If it is your own second website, tell the developer."),
@@ -38,7 +39,7 @@ internal static class Explain
         _ => ("written by a newer version, or changed by hand", "Use the agniwatch that belongs to your website."),
     };
 
-    public static bool IsRefusal(EventKind kind) => kind.Number is 300 or 310 or 400 or 401 or 402 or 500 or 600 or 700;
+    public static bool IsRefusal(EventKind kind) => kind.Number is 300 or 310 or 400 or 401 or 402 or 410 or 500 or 600 or 700;
 
     public static bool IsAlarm(EventKind kind) => kind.Weight == Weight.Alarm;
 }
