@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace AgniWeb;
@@ -27,7 +28,7 @@ public static class Wire
             {
                 await RunFrontAsync(site, CancellationToken.None).ConfigureAwait(false);
             }
-            catch (Exception problem) when (problem is IOException or InvalidOperationException or JsonException or System.ComponentModel.Win32Exception)
+            catch (Exception problem) when (problem is IOException or InvalidOperationException or JsonException)
             {
                 await Console.Error.WriteLineAsync($"Not started: {problem.Message}").ConfigureAwait(false);
                 Environment.ExitCode = 1;
@@ -96,16 +97,16 @@ public static class Wire
         bool byDotnet = Path.GetFileNameWithoutExtension(program).Equals("dotnet", StringComparison.OrdinalIgnoreCase);
         StartOrder order = new(site, "", Environment.CurrentDirectory, program, byDotnet ? line : line[1..]);
 
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            await RunAsync(new ProcessStartInfo(FrontFile.Find(AppContext.BaseDirectory)), order, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         string unpacked = Directory.CreateTempSubdirectory("agniweb-front-").FullName;
         try
         {
-            ProcessStartInfo start = FrontProgram(unpacked);
-            start.RedirectStandardInput = true;
-            start.Environment["DOTNET_EnableDiagnostics"] = "0";
-            using Process front = Process.Start(start) ?? throw new InvalidOperationException("The front program did not start.");
-            await Frame.WriteAsync(front.StandardInput.BaseStream, JsonSerializer.SerializeToUtf8Bytes(order, WireJson.Default.StartOrder), cancellationToken).ConfigureAwait(false);
-            await front.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            Environment.ExitCode = front.ExitCode;
+            await RunAsync(PackedFront(unpacked), order, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -113,19 +114,26 @@ public static class Wire
         }
     }
 
-    private static ProcessStartInfo FrontProgram(string unpackInto)
+    private static async Task RunAsync(ProcessStartInfo start, StartOrder order, CancellationToken cancellationToken)
     {
-        string native = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "agniweb-front.exe" : "agniweb-front");
-        if (File.Exists(native))
+        start.RedirectStandardInput = true;
+        start.Environment["DOTNET_EnableDiagnostics"] = "0";
+        using Process front = FrontFile.Start(start);
+        try
         {
-            return new ProcessStartInfo(native);
+            await Frame.WriteAsync(front.StandardInput.BaseStream, JsonSerializer.SerializeToUtf8Bytes(order, WireJson.Default.StartOrder), cancellationToken).ConfigureAwait(false);
+        }
+        catch (IOException)
+        {
+            throw new IOException($"{FrontFile.Name} ended before it knew what to do. Build the website again and copy all its files.");
         }
 
-        if (!RuntimeFeature.IsDynamicCodeSupported)
-        {
-            throw new FileNotFoundException($"The front program is missing. Keep {Path.GetFileName(native)} beside the program.");
-        }
+        await front.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+        Environment.ExitCode = front.ExitCode;
+    }
 
+    private static ProcessStartInfo PackedFront(string unpackInto)
+    {
         foreach (string name in Packed)
         {
             using Stream packed = typeof(Wire).Assembly.GetManifestResourceStream(name) ?? throw new FileNotFoundException($"The library lacks its part {name}.");
@@ -133,7 +141,7 @@ public static class Wire
             packed.CopyTo(file);
         }
 
-        ProcessStartInfo start = new("dotnet");
+        ProcessStartInfo start = new(FrontFile.Dotnet(RuntimeEnvironment.GetRuntimeDirectory()));
         start.ArgumentList.Add(Path.Combine(unpackInto, Packed[0]));
         return start;
     }

@@ -6,9 +6,10 @@ cd "$(dirname "$0")"
 mkdir -p feed
 rm -f feed/*.nupkg
 export NUGET_PACKAGES="$PWD/packages" NUGET_FALLBACK_PACKAGES="$HOME/.nuget/packages"
-rm -rf packages/agniweb packages/agniweb.wire
+rm -rf packages/agniweb packages/agniweb.wire packages/agniweb.tool
 dotnet build front -c Release -v q -nologo
 dotnet pack wire -c Release -o feed -v q -nologo
+dotnet pack tool -c Release -o feed -v q -nologo
 for folder in agniweb example; do
     printf '<configuration><packageSources><clear /><add key="agniweb-here" value="%s/feed" /></packageSources></configuration>\n' "$PWD" > "$folder/nuget.config"
 done

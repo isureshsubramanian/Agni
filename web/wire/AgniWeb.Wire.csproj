@@ -12,6 +12,7 @@
   <ItemGroup>
     <Compile Include="../core/Frame.cs" Link="Frame.cs" />
     <Compile Include="../core/Site.cs" Link="Site.cs" />
+    <Compile Include="../core/LibraryVersion.cs" Link="LibraryVersion.cs" />
     <ProjectReference Include="../front/AgniWeb.Front.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
   </ItemGroup>
   <PropertyGroup>

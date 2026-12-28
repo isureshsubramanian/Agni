@@ -2,7 +2,6 @@ using System.Collections;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net.Sockets;
-using System.Text.Json;
 using AgniWatch;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -16,21 +15,25 @@ namespace AgniWeb.Front;
 
 internal static class Program
 {
-    private const string Version = "0.1.0";
-
     private static async Task<int> Main()
     {
         await using Stream input = Console.OpenStandardInput();
-        StartOrder order;
+        byte[] content;
         try
         {
-            order = JsonSerializer.Deserialize(await Frame.ReadAsync(input, Frame.Most, CancellationToken.None).ConfigureAwait(false), WireJson.Default.StartOrder)
-                ?? throw new InvalidDataException("The start order is empty.");
+            content = await Frame.ReadAsync(input, Frame.Most, CancellationToken.None).ConfigureAwait(false);
         }
-        catch (Exception problem) when (problem is IOException or InvalidDataException or JsonException)
+        catch (Exception problem) when (problem is IOException or InvalidDataException)
         {
             await Console.Error.WriteLineAsync("The front program is started by an Agni web program, not by hand.").ConfigureAwait(false);
             return 2;
+        }
+
+        (StartOrder? order, string wrong) = OrderCheck.Read(content);
+        if (order is null)
+        {
+            await Console.Error.WriteLineAsync($"Not started: {wrong}").ConfigureAwait(false);
+            return 1;
         }
 
         Dictionary<string, string> environment = Environment.GetEnvironmentVariables().Cast<DictionaryEntry>()
@@ -71,7 +74,7 @@ internal static class Program
 
         try
         {
-            return new FileEventLog(Path.Combine(root, folder), Version);
+            return new FileEventLog(Path.Combine(root, folder), LibraryVersion.Text);
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or ArgumentException)
         {

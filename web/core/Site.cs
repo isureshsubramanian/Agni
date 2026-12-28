@@ -22,7 +22,11 @@ public sealed record Field(string Name, string Kind, long Least, long Most, bool
 
 public sealed record TestPerson(string Name, IReadOnlyList<string> Roles);
 
-public sealed record StartOrder(Site Site, string SettingsText, string Folder, string Program, IReadOnlyList<string> Arguments);
+public sealed record StartOrder(Site Site, string SettingsText, string Folder, string Program, IReadOnlyList<string> Arguments)
+{
+    [JsonRequired]
+    public string Library { get; init; } = LibraryVersion.Text;
+}
 
 public sealed record Question(string Address, string Person, string Body);
 
