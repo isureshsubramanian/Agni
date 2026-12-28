@@ -436,6 +436,32 @@ internal static class LogTests
             Check.Equal(true, log.CheckNow(), "it goes on when there is room");
             Check.True((await File.ReadAllTextAsync(place.File, cancellationToken)).Contains("WEB-0903", StringComparison.Ordinal), "the gap is logged");
             Check.Equal<string?>(null, LogChain.CheckFolder(place.Folder));
+
+            using Place full = new();
+            Clock later = new() { Now = new DateTimeOffset(2026, 5, 1, 23, 0, 0, TimeSpan.Zero) };
+            string large = Path.Combine(full.Folder, "security-2026-05-01-001.log");
+            await File.WriteAllTextAsync(Path.Combine(full.Folder, "security-2020-01-01-001.log"), "old", cancellationToken);
+            await File.WriteAllTextAsync(large, new string('x', 100_000), cancellationToken);
+            await using (FileEventLog second = new(full.Folder, Version, later, new LogLimits(90, 100_000)))
+            {
+                Check.Equal(false, second.CanWrite);
+                File.Delete(large);
+                later.Advance(TimeSpan.FromSeconds(1));
+                Check.Equal(true, second.CheckNow());
+            }
+
+            Check.True((await RowsAsync(full, cancellationToken)).Any(static row => Code(row) == "WEB-0905"), "deleting while the log is full is logged later");
+
+            using Place empty = new();
+            await using (FileEventLog third = new(empty.Folder, Version, later))
+            {
+                later.Now += TimeSpan.FromHours(2);
+                third.Write(new Happening(Events.ProgramFailed));
+                later.Now += TimeSpan.FromDays(1);
+                third.Write(new Happening(Events.ProgramFailed));
+            }
+
+            Check.True(File.Exists(Path.Combine(empty.Folder, "security-2026-05-02-001.log")), "a file is named after its first line");
         }
         finally
         {

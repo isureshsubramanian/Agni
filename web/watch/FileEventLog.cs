@@ -25,6 +25,7 @@ public sealed class FileEventLog : IEventLog
     private long failedAt;
     private DateOnly day;
     private long stored;
+    private readonly List<LogLine> notes = [];
     private volatile bool canWrite;
 
     public FileEventLog(string folder, string version, LogLimits? limits = null) : this(folder, version, TimeProvider.System, limits)
@@ -214,11 +215,15 @@ public sealed class FileEventLog : IEventLog
             current.Retire(name);
             number = 0;
             chain = new byte[32];
-            List<LogLine> notes = DeleteOld();
+            DeleteOld();
             current.Reopen();
             day = Today > day ? Today : day;
             WriteLine(OwnEvent(Events.LogContinues, link), null);
-            WriteNotes(notes);
+            WriteNotes();
+        }
+        else if (current.Stream.Position == 0 && Today > day)
+        {
+            day = Today;
         }
 
         CheckRoom(current);
@@ -233,7 +238,7 @@ public sealed class FileEventLog : IEventLog
         }
     }
 
-    private List<LogLine> DeleteOld()
+    private void DeleteOld()
     {
         DateOnly oldest = Today.AddDays(-limits.Days);
         List<string> deleted = [], kept = [];
@@ -257,28 +262,26 @@ public sealed class FileEventLog : IEventLog
             stored += old.Length;
         }
 
-        List<LogLine> notes = [];
         if (deleted.Count > 0)
         {
             notes.Add(OwnEvent(Events.LogDeleted, Range(deleted)));
         }
 
-        if (kept.Count > 0)
+        if (kept.Count > 0 && !notes.Exists(static note => note.Kind == Events.LogNotDeleted))
         {
             notes.Add(OwnEvent(Events.LogNotDeleted, Range(kept)));
         }
-
-        return notes;
     }
 
     private static string Range(List<string> names) =>
         string.Create(CultureInfo.InvariantCulture, $"{names.Count} file(s), from {names[0]} to {names[^1]}");
 
-    private void WriteNotes(List<LogLine> notes)
+    private void WriteNotes()
     {
-        foreach (LogLine note in notes)
+        while (notes.Count > 0)
         {
-            WriteLine(note, null);
+            WriteLine(notes[0], null);
+            notes.RemoveAt(0);
         }
 
         if (file is not null && stored + file.Stream.Length >= limits.Bytes / 10 * 8)
@@ -301,7 +304,7 @@ public sealed class FileEventLog : IEventLog
         try
         {
             file = LogFile.Open(folder);
-            List<LogLine> notes = DeleteOld();
+            DeleteOld();
             CheckRoom(file);
             LogChain.ScanResult found = LogChain.Scan(file.Stream);
             if (found.Refuse || found.Number < number
@@ -333,7 +336,7 @@ public sealed class FileEventLog : IEventLog
                 WriteLine(OwnEvent(Events.LogContinues, LogArchive.Link(newest.Name, LogChain.Scan(old).Chain)), null);
             }
 
-            WriteNotes(notes);
+            WriteNotes();
             if (failedAt != 0)
             {
                 WriteLine(OwnEvent(Events.LogResumed, "events lost while the log could not be written"), lost);
