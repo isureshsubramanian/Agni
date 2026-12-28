@@ -467,7 +467,7 @@ internal static class LiveTests
 
     private sealed class Place : IDisposable
     {
-        public string Folder { get; } = Directory.CreateTempSubdirectory("agni-live-").FullName;
+        public string Folder { get; } = PrivateTestFolder.Create("agni-live-");
 
         public void Dispose() => Directory.Delete(Folder, recursive: true);
     }

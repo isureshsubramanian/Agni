@@ -518,7 +518,7 @@ internal static class LogTests
 
     private sealed class Place : IDisposable
     {
-        public string Folder { get; } = Directory.CreateTempSubdirectory("agni-log-").FullName;
+        public string Folder { get; } = PrivateTestFolder.Create("agni-log-");
         public string File => Path.Combine(Folder, "security.log");
 
         public void Dispose() => Directory.Delete(Folder, recursive: true);

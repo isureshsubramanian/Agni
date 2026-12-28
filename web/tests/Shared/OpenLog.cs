@@ -36,3 +36,18 @@ internal static class Loopback
         },
     };
 }
+
+internal static class PrivateTestFolder
+{
+    public static string Create(string prefix)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return Directory.CreateTempSubdirectory(prefix).FullName;
+        }
+
+        string place = Path.Combine(Path.GetTempPath(), prefix + Guid.NewGuid().ToString("N")[..12]);
+        AgniWatch.WindowsLogRights.CreateFolder(place);
+        return place;
+    }
+}

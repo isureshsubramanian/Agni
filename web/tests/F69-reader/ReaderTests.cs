@@ -525,7 +525,7 @@ internal static class ReaderTests
 
     private sealed class LogPlace : IDisposable
     {
-        public string Folder { get; } = Directory.CreateTempSubdirectory("agni-reader-").FullName;
+        public string Folder { get; } = PrivateTestFolder.Create("agni-reader-");
 
         public string File => Path.Combine(Folder, "security.log");
 
