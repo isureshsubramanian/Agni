@@ -17,6 +17,7 @@
     <InternalsVisibleTo Include="AgniWeb.Tests" />
     <Compile Include="../../src/Agni.Cli/F34-nuget-build/NativeTools.cs" Link="Agni/NativeTools.cs" />
     <ProjectReference Include="../core/AgniWeb.Core.csproj" />
+    <ProjectReference Include="../watch/AgniWatch.csproj" />
     <ProjectReference Include="../front/AgniWeb.Front.csproj" ReferenceOutputAssembly="false" Private="false" PrivateAssets="all" />
     <EmbeddedResource Include="$(FrontPlace)agniweb-front.dll" LogicalName="agniweb-front.dll" Visible="false" />
     <EmbeddedResource Include="$(FrontPlace)AgniWeb.Core.dll" LogicalName="AgniWeb.Core.dll" Visible="false" />

@@ -95,7 +95,8 @@ public sealed class LiveMeter
             [.. addresses.Select(one => new LiveAddress(one.Key, one.Value.Minute(now), one.Value.All)).Where(static one => one.All.Requests > 0)
                 .OrderByDescending(static one => one.Minute.Requests).ThenByDescending(static one => one.All.Requests).Take(MostShown)],
             [.. steps.ToArray().OrderBy(static one => one.Value.Place).Select(static one => one.Value.Tell(one.Key))],
-            [.. gauges.Select(static one => new LiveGauge(one.Name, one.Now(), one.Most(), one.Unit))]);
+            [.. gauges.Select(static one => new LiveGauge(one.Name, one.Now(), one.Most(), one.Unit))],
+            Environment.Version.ToString());
     }
 
     private long Slot => LiveSeries.SlotOf(time.GetElapsedTime(begin));

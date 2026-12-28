@@ -16,6 +16,7 @@ internal static class Program
           agniwatch slow                          the newest slow and failed requests
           agniwatch addresses                     who may use each address and what data it uses
           agniwatch addresses --since <file>      what changed since an older address list
+          agniwatch dotnet                        does this .NET have known security problems
 
           agniwatch number 7KGJ-Z6PG              what happened to one request
           agniwatch person 1                      what one person did, in order (last 7 days)

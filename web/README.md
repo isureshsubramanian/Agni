@@ -111,6 +111,7 @@ records.
 | `agniwatch live` | Shows how the site is doing every two seconds in an interactive command window. Stop the view with Ctrl+C. | `Ctrl+C ends this view. The website goes on.` |
 | `agniwatch now` | Shows how the site is doing once. | `The website works.` |
 | `agniwatch slow` | Lists recent slow and failed requests. | `The newest slow and failed requests` |
+| `agniwatch dotnet` | Checks whether the website's .NET version has known security problems. | `.NET 11.0.1 is safe as far as known.` |
 | `agniwatch number 7KGJ-Z6PG` | Looks up one request by its request number. | `Request 7KGJ-Z6PG` |
 | `agniwatch person 1 --days 30` | Lists events for person 1 in time order. | `person 1 in the last 30 days` |
 | `agniwatch refused` | Shows the most frequent refusals and their reasons. | `What was refused in the last 7 days` |
@@ -163,6 +164,7 @@ All paths below are under the folder where you started the website. If you set
 | `logs` | `security.log` records starts, stops, answers, refusals, and other events. Older files are kept here until they age out. `security.lock` keeps two writers from opening the same log. |
 | `logs/questions` | Its own `security.log` records who ran `number`, `person`, `refused`, or `incident` and what they asked. The tool writes this before giving an answer. |
 | `logs/live` | `now.json` holds recent counts and status. `slow.json` holds details of slow and failed requests when there are any to write. |
+| `logs/dotnet` | `last.json` holds the last good result of checking Microsoft's public .NET release list, so `agniwatch dotnet` can answer without network. |
 
 On macOS and Linux, the tool requires owner-only access to the log folders and
 files. Use the same computer account that owns the records to read them or run
@@ -187,6 +189,7 @@ Copy `web.settings` too if you have one. Start your site program from that folde
 Both programs carry .NET with them. On Linux the tool also calls for OpenSSL 3, a
 system library, and the same Linux version as the build computer or a newer one.
 After a .NET security update, update the SDK, rebuild, and copy the files again.
+`agniweb build` also checks Microsoft's public .NET release list when online and warns if the packed .NET has known problems; without network the build still succeeds.
 The build still listens only on the computer running it.
 
 On Windows, run `web\tool\try.ps1` in Windows PowerShell 5.1 after preparing

@@ -44,7 +44,7 @@ public sealed record LivePart(string Name, double Milliseconds);
 public sealed record LiveTrace(string Request, DateTimeOffset Time, string Address, int Status, double Milliseconds, IReadOnlyList<LivePart> Parts);
 
 public sealed record LiveState(DateTimeOffset Time, DateTimeOffset Started, string Version, bool Stopped, bool Healthy, LiveTarget Target,
-    LiveCount Minute, LiveCount FiveMinutes, LiveCount All, IReadOnlyList<LiveAddress> Addresses, IReadOnlyList<LiveStep> Steps, IReadOnlyList<LiveGauge> Gauges);
+    LiveCount Minute, LiveCount FiveMinutes, LiveCount All, IReadOnlyList<LiveAddress> Addresses, IReadOnlyList<LiveStep> Steps, IReadOnlyList<LiveGauge> Gauges, string? Dotnet = null);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(LiveState))]

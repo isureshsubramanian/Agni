@@ -13,7 +13,7 @@ internal static class Website
         AgniCommand agni = new(AgniCommand.Find(Environment.GetEnvironmentVariable("PATH") ?? ""), ownTemporary);
         await agni.CheckVersionAsync(cancellationToken).ConfigureAwait(false);
         BuiltProgram built = await BuildAsync(source, agni, token => FrontProgram.MakeAsync(sdk, Directory.CreateDirectory(Path.Combine(temporary, "front")).FullName, token), cancellationToken).ConfigureAwait(false);
-        await TellAsync(source, built, sdk).ConfigureAwait(false);
+        await TellAsync(source, built, sdk, cancellationToken).ConfigureAwait(false);
         return 0;
     }
 
@@ -50,7 +50,7 @@ internal static class Website
         }
     }
 
-    private static async Task TellAsync(string source, BuiltProgram built, DotnetSdk sdk)
+    private static async Task TellAsync(string source, BuiltProgram built, DotnetSdk sdk, CancellationToken cancellationToken)
     {
         string settings = Path.Combine(Path.GetDirectoryName(source) ?? "", "web.settings");
         string front = Path.Combine(Path.GetDirectoryName(built.File) ?? "", FrontProgram.FileName);
@@ -69,7 +69,8 @@ internal static class Website
         }
 
         text.Append("After a security update of .NET, install the new SDK, run agniweb build again and copy the files again.");
-        await Console.Out.WriteLineAsync(text).ConfigureAwait(false);
+        await Console.Out.WriteLineAsync(text, cancellationToken).ConfigureAwait(false);
+        await DotnetWarning.WriteAsync(sdk.Runtime, inside, Console.Error, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<string> InsideAsync(string program)

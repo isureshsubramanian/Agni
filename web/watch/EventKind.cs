@@ -47,11 +47,14 @@ public static class Events
 
     public static EventKind LogFileMissing { get; } = new(908, "the newest security log file was missing or empty at the start", Weight.Alarm);
     public static EventKind QuestionAsked { get; } = new(1000, "somebody asked the log about people", Weight.Notice);
+    public static EventKind DotnetSafe { get; } = new(1020, "the .NET version has no known security problems", Weight.Info);
+    public static EventKind DotnetUpdateNeeded { get; } = new(1021, "the .NET version has known security problems", Weight.Alarm);
+    public static EventKind DotnetNotKnown { get; } = new(1022, "whether the .NET version has security problems is not known", Weight.Notice);
 
     public static IReadOnlyList<EventKind> All { get; } =
     [
         Started, StartRefused, Stopped, EndedWithoutStop, AskedToStop, Crashed, Answered, TooSlow, FastAgain, NotHealthy, HealthyAgain, VisitorLeft, RequestNotClear, UnknownSiteName, NotSignedIn, NotAllowed,
         NoSuchAddress, WrongData, LimitReached, OtherWebsite, CopyRefused, CopyEnded, ProgramFailed, LogNotWritten, LogInterrupted, LogResumed,
-        LogContinues, LogDeleted, LogNotDeleted, LogNearlyFull, LogFileMissing, QuestionAsked,
+        LogContinues, LogDeleted, LogNotDeleted, LogNearlyFull, LogFileMissing, QuestionAsked, DotnetSafe, DotnetUpdateNeeded, DotnetNotKnown,
     ];
 }

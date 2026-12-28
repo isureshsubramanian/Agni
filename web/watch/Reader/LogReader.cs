@@ -44,6 +44,11 @@ public sealed class LogReader
         return new LiveAnswers(wording, time.GetUtcNow()).Slow(new LiveFolder(folder));
     }
 
+    public Task<LogAnswer> DotnetAsync(CancellationToken cancellationToken) => DotnetAsync(null, cancellationToken);
+
+    internal Task<LogAnswer> DotnetAsync(Func<Uri, CancellationToken, Task<string>>? fetch, CancellationToken cancellationToken) =>
+        new DotnetAnswers(folder, wording, time, fetch).AskAsync(cancellationToken);
+
     public Task<LogAnswer> PersonAsync(string who, string person, int days, CancellationToken cancellationToken) =>
         AskAboutPeopleAsync(who, $"person: {person}, last {days} days", () => new PersonQuestion(LogText.Clean(person), Since(days), days, wording), cancellationToken);
 

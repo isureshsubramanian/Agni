@@ -74,6 +74,8 @@ internal sealed record Question(string Folder, bool Json, bool Live, Func<LogRea
                 return ((reader, _) => Task.FromResult(reader.Now()), "");
             case ["slow"]:
                 return ((reader, _) => Task.FromResult(reader.Slow()), "");
+            case ["dotnet"]:
+                return ((reader, stop) => reader.DotnetAsync(stop), "");
             case ["check"]:
                 return ((reader, stop) => reader.CheckAsync(stop), "");
             case ["incident", { } from] when TimeOf(from, false, time) is { } start && start <= time.GetUtcNow():

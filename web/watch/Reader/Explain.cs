@@ -28,6 +28,9 @@ internal static class Explain
         902 => ("the computer or the website stopped suddenly", "Find out why it stopped."),
         905 => ("the time for keeping these files was over", "Nothing."),
         1000 => ("somebody used agniwatch to look at people", "Nothing, if you know who it was."),
+        1020 => ("normal", "Nothing."),
+        1021 => ("a .NET security update came out after this website was built", "Install the new .NET SDK, run agniweb build again, and copy the files again."),
+        1022 => ("no network, or Microsoft's list could not be read", "Run agniwatch dotnet later when the network works."),
         _ => ("written by a newer version, or changed by hand", "Use the agniwatch that belongs to your website."),
     };
 
