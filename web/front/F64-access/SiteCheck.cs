@@ -118,6 +118,11 @@ internal static class SiteCheck
                 : "has an unknown method. Allowed are GET, POST, PUT, PATCH and DELETE.";
         }
 
+        if (address.Path == Vitals.HealthPath)
+        {
+            yield return "belongs to the web library, which answers there whether the website works. Choose another path.";
+        }
+
         if (!IsPath(address.Path))
         {
             yield return "has a wrong path. A path starts with \"/\", has only small letters, digits, \"-\", \"_\" and \"/\", no empty part and no \"/\" at the end.";

@@ -21,6 +21,8 @@ public sealed record LogAnswer(string Title, bool Found, IReadOnlyList<AnswerPar
 
     public IReadOnlyList<string> Gaps { get; init; } = [];
 
+    public string Good { get; init; } = "No damage was found in the log.";
+
     public bool Complete => Damage.Count == 0 && Gaps.Count == 0;
 
     public string ToText()
@@ -47,13 +49,12 @@ public sealed record LogAnswer(string Title, bool Found, IReadOnlyList<AnswerPar
             }
         }
 
-        text.Append('\n');
         if (Complete)
         {
-            text.Append("No damage was found in the log.\n");
-            return text.ToString();
+            return Good.Length > 0 ? text.Append('\n').Append(Good).Append('\n').ToString() : text.ToString();
         }
 
+        text.Append('\n');
         text.Append(Damage.Count > 0 ? "CAREFUL: this answer may be wrong or incomplete.\n" : "This answer may be incomplete, because the log has gaps.\n");
         foreach (string reason in Damage.Concat(Gaps))
         {

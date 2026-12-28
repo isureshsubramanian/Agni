@@ -133,10 +133,12 @@ internal sealed class WebSite : IAsyncDisposable
         return [.. text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(static line => JsonElement.Parse(line)).Where(line => kind is null || line.GetProperty("event").GetString() == kind)];
     }
 
+    public void AskToStop() => front.StandardInput.Close();
+
     public async ValueTask DisposeAsync()
     {
         Client.Dispose();
-        front.StandardInput.Close();
+        AskToStop();
         using CancellationTokenSource wait = new(TimeSpan.FromSeconds(10));
         try
         {

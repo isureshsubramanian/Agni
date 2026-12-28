@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using AgniWatch;
+using AgniWatch.Live;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -17,6 +18,8 @@ namespace AgniWeb.Front;
 internal static class Program
 {
     private const int MostShown = 20;
+    private const long Megabyte = 1024 * 1024;
+    private static readonly TimeSpan BetweenVisits = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan LongestStop = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan LongestOrder = TimeSpan.FromSeconds(10);
 
@@ -79,7 +82,7 @@ internal static class Program
 
         try
         {
-            return new FileEventLog(Path.Combine(root, settings.LogFolder), settings.Version.Length == 0 ? LibraryVersion.Text : settings.Version, new LogLimits(settings.LogDays, settings.LogMegabytes * 1024L * 1024L));
+            return new FileEventLog(Path.Combine(root, settings.LogFolder), VersionOf(settings), new LogLimits(settings.LogDays, settings.LogMegabytes * 1024L * 1024L));
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -95,9 +98,11 @@ internal static class Program
 
     private static async Task<int> RunAsync(StartOrder order, Settings settings, AddressBook book, FileEventLog log, Stream input)
     {
+        CrashNote.Watch(log);
         People people = new(order.Site.People);
         using VisitorLimits limits = new(settings, TimeProvider.System, log);
         CopyPool copies = new(order, log);
+        Vitals vitals = VitalsOf(settings, book, limits, copies, log);
         await using (copies.ConfigureAwait(false))
         {
             AppContext.SetSwitch(RequestCheck.StrictLineEndings, true);
@@ -142,7 +147,7 @@ internal static class Program
                 }
 
                 int port = new Uri(doors[0]).Port;
-                pipeline = new Pipeline(settings, book, people, limits, copies, log, port);
+                pipeline = new Pipeline(settings, book, people, limits, copies, vitals, log, port);
                 using PosixSignalRegistration hangUp = PosixSignalRegistration.Create(PosixSignal.SIGHUP, signal =>
                 {
                     signal.Cancel = true;
@@ -156,10 +161,27 @@ internal static class Program
                 }
 
                 await Task.WhenAny(copies.Ready, failed).ConfigureAwait(false);
-                if (copies.Ready.IsCompleted)
+                if (!copies.Ready.IsCompleted)
                 {
-                    log.Write(new Happening(Events.Started) { Detail = "Agni.Web " + LibraryVersion.Text });
-                    await TellOpenAsync(port, order.Site.Addresses, people).ConfigureAwait(false);
+                    await app.WaitForShutdownAsync().ConfigureAwait(false);
+                    await copies.DisposeAsync().ConfigureAwait(false);
+                    return await TellStoppedAsync(await failed.ConfigureAwait(false), log).ConfigureAwait(false);
+                }
+
+                LiveFolder live = new(Path.Combine(order.Folder, settings.LogFolder));
+                CrashNote.TellLastRun(live, log);
+                log.Write(new Happening(Events.Started) { Detail = "Agni.Web " + LibraryVersion.Text });
+                await using LiveWriter writer = new(vitals.Meter, live, log, () => vitals.Healthy, TimeProvider.System);
+                OwnVisit visits = new(port, vitals, () => copies.Answers, BetweenVisits);
+                await using (visits.ConfigureAwait(false))
+                {
+                    await using CancellationTokenRegistration asked = app.Lifetime.ApplicationStopping.Register(() =>
+                    {
+                        log.Write(new Happening(Events.AskedToStop));
+                        writer.TellStopping();
+                    });
+                    await TellOpenAsync(port, [.. order.Site.Addresses, Vitals.Health], people).ConfigureAwait(false);
+                    await Task.WhenAny(Task.Delay(Timeout.Infinite, app.Lifetime.ApplicationStopping)).ConfigureAwait(false);
                 }
 
                 await app.WaitForShutdownAsync().ConfigureAwait(false);
@@ -168,6 +190,21 @@ internal static class Program
             }
         }
     }
+
+    private static Vitals VitalsOf(Settings settings, AddressBook book, VisitorLimits limits, CopyPool copies, FileEventLog log)
+    {
+        MemoryWatch memory = MemoryWatch.OfThisProgram(settings);
+        LiveMeter meter = new(book.Names, new LiveTarget(settings.TargetMilliseconds, settings.TargetPercent), VersionOf(settings), TimeProvider.System);
+        meter.AddGauge("busy copies", "", () => settings.Copies - copies.Free, () => settings.Copies);
+        meter.AddGauge("waiting line", "", () => copies.Waiting, () => copies.MostWaiting);
+        meter.AddGauge("requests at once", "", () => limits.PlacesTaken, () => limits.MostPlaces);
+        meter.AddGauge("connections", "", () => limits.OpenConnections, () => settings.Connections);
+        meter.AddGauge("memory of the front", "MB", () => memory.Used / Megabyte, () => memory.Most / Megabyte);
+        meter.AddGauge("memory of the copies", "MB", () => copies.Memory / Megabyte, static () => 0);
+        return new Vitals(meter, memory, log);
+    }
+
+    private static string VersionOf(Settings settings) => settings.Version.Length == 0 ? LibraryVersion.Text : settings.Version;
 
     private static async Task<bool> OpenCopiesAsync(CopyPool copies, int count, FileEventLog log)
     {

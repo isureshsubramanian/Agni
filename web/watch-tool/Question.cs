@@ -3,7 +3,7 @@ using AgniWatch.Reader;
 
 namespace AgniWatch.Tool;
 
-internal sealed record Question(string Folder, bool Json, Func<LogReader, CancellationToken, Task<LogAnswer>> Ask)
+internal sealed record Question(string Folder, bool Json, bool Live, Func<LogReader, CancellationToken, Task<LogAnswer>> Ask)
 {
     private const string Letters = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
     private const int UsualDays = 7;
@@ -48,7 +48,7 @@ internal sealed record Question(string Folder, bool Json, Func<LogReader, Cancel
         }
 
         (Func<LogReader, CancellationToken, Task<LogAnswer>>? ask, string problem) = Choose([.. words], days ?? UsualDays, user, time);
-        return ask is null ? (null, problem) : (new Question(folder ?? "logs", json, ask), "");
+        return ask is null ? (null, problem) : (new Question(folder ?? "logs", json, words is ["live"], ask), "");
     }
 
     private static (Func<LogReader, CancellationToken, Task<LogAnswer>>? Ask, string Problem) Choose(string[] words, int days, string user, TimeProvider time)
@@ -70,6 +70,10 @@ internal sealed record Question(string Folder, bool Json, Func<LogReader, Cancel
                 return ((reader, stop) => reader.CompareAsync(null, null, stop), "");
             case ["compare", { } older, { } newer]:
                 return ((reader, stop) => reader.CompareAsync(older, newer, stop), "");
+            case ["now" or "live"]:
+                return ((reader, _) => Task.FromResult(reader.Now()), "");
+            case ["slow"]:
+                return ((reader, _) => Task.FromResult(reader.Slow()), "");
             case ["check"]:
                 return ((reader, stop) => reader.CheckAsync(stop), "");
             case ["incident", { } from] when TimeOf(from, false, time) is { } start && start <= time.GetUtcNow():

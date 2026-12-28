@@ -6,6 +6,11 @@ internal static class Explain
     {
         100 or 102 or 200 or 904 => ("normal", "Nothing."),
         101 => ("a mistake in the settings or in the program", "Read the detail, repair it, start again."),
+        103 => ("a crash, a program ended by force, or a computer that lost power", "Find out why it ended."),
+        104 or 611 or 621 => ("normal", "Nothing."),
+        105 => ("a mistake inside the web library, or too little memory", "Send the detail to the people who make the library."),
+        610 => ("many visitors, a slow part of your program, or a flood", "Look at agniwatch now and agniwatch slow."),
+        620 => ("the program hangs or its copies crash", "Look at agniwatch now. Restart the website if it does not recover by itself."),
         201 => ("the visitor closed the page or lost the connection", "Nothing, unless it happens often. Then the website may be slow."),
         300 => ("somebody testing the door, or an unusual program", "Nothing: it was refused. Many from one network: watch that network."),
         310 => ("somebody trying out names, or a wrong link", "Nothing: it was refused."),

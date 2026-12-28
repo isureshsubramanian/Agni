@@ -33,6 +33,8 @@ internal static class StartTests
             ("connections_per_network", 10, 1000, static s => s.ConnectionsPerNetwork),
             ("requests_per_minute_person", 1, 3000, static s => s.RequestsPerMinutePerson),
             ("requests_per_minute_network", 1, 12000, static s => s.RequestsPerMinuteNetwork),
+            ("target_milliseconds", 10, 60000, static s => s.TargetMilliseconds),
+            ("target_percent", 50, 100, static s => s.TargetPercent),
             ("log_days", 1, 3650, static s => s.LogDays),
             ("log_megabytes", 100, 1000000, static s => s.LogMegabytes),
         ];
@@ -284,7 +286,7 @@ internal static class StartTests
             Check.Equal("Your website is running. Only this computer can open it.", await healthy.StandardOutput.ReadLineAsync(cancellationToken));
             string open = await healthy.StandardOutput.ReadLineAsync(cancellationToken) ?? "";
             Has(open, "  GET    http://localhost:");
-            Has(open, "/hello  everybody");
+            Has(open, "/hello   everybody");
             using HttpClient client = new(new SocketsHttpHandler { UseProxy = false });
             Uri address = new(open.Split(' ').First(static word => word.StartsWith("http:", StringComparison.Ordinal)));
             string body = await client.GetStringAsync(new Uri(address, "/hello"), cancellationToken);

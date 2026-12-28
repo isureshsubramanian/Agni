@@ -105,8 +105,21 @@ internal sealed class Copy : IDisposable
 
     public string Tell()
     {
-        string reason = Volatile.Read(ref endedBecause) ?? "it ended by itself";
+        string reason = Volatile.Read(ref endedBecause) ?? (process.HasExited ? CrashNote.WordsFor(process.ExitCode) : "it ended by itself");
         return process.HasExited ? string.Create(CultureInfo.InvariantCulture, $"{reason}, exit code {process.ExitCode}") : $"{reason}, but it is still running";
+    }
+
+    public long Memory()
+    {
+        try
+        {
+            process.Refresh();
+            return process.WorkingSet64;
+        }
+        catch (Exception problem) when (problem is InvalidOperationException or Win32Exception or NotSupportedException)
+        {
+            return 0;
+        }
     }
 
     public void CloseConnection()

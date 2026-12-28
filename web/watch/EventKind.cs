@@ -15,6 +15,9 @@ public static class Events
     public static EventKind Started { get; } = new(100, "the program started", Weight.Info);
     public static EventKind StartRefused { get; } = new(101, "the start was refused", Weight.Alarm);
     public static EventKind Stopped { get; } = new(102, "the program stopped", Weight.Info);
+    public static EventKind EndedWithoutStop { get; } = new(103, "the last run ended without a proper stop", Weight.Warning);
+    public static EventKind AskedToStop { get; } = new(104, "the website was asked to stop", Weight.Info);
+    public static EventKind Crashed { get; } = new(105, "the website crashed", Weight.Alarm);
     public static EventKind Answered { get; } = new(200, "a request was answered", Weight.Info);
     public static EventKind VisitorLeft { get; } = new(201, "the visitor left before the answer", Weight.Notice);
     public static EventKind RequestNotClear { get; } = new(300, "a request was not clear and was refused", Weight.Warning);
@@ -24,6 +27,10 @@ public static class Events
     public static EventKind NoSuchAddress { get; } = new(402, "the address does not exist", Weight.Info);
     public static EventKind WrongData { get; } = new(500, "the data was wrong", Weight.Notice);
     public static EventKind LimitReached { get; } = new(600, "a limit was reached", Weight.Warning);
+    public static EventKind TooSlow { get; } = new(610, "the answers are slower than planned", Weight.Warning);
+    public static EventKind FastAgain { get; } = new(611, "the answers are as fast as planned again", Weight.Info);
+    public static EventKind NotHealthy { get; } = new(620, "the website does not answer its own visit", Weight.Alarm);
+    public static EventKind HealthyAgain { get; } = new(621, "the website answers its own visit again", Weight.Info);
     public static EventKind OtherWebsite { get; } = new(700, "a request may come from another website", Weight.Warning);
     public static EventKind CopyRefused { get; } = new(800, "a foreign program tried the private connection", Weight.Alarm);
     public static EventKind CopyEnded { get; } = new(801, "a copy of the program ended", Weight.Warning);
@@ -43,7 +50,7 @@ public static class Events
 
     public static IReadOnlyList<EventKind> All { get; } =
     [
-        Started, StartRefused, Stopped, Answered, VisitorLeft, RequestNotClear, UnknownSiteName, NotSignedIn, NotAllowed,
+        Started, StartRefused, Stopped, EndedWithoutStop, AskedToStop, Crashed, Answered, TooSlow, FastAgain, NotHealthy, HealthyAgain, VisitorLeft, RequestNotClear, UnknownSiteName, NotSignedIn, NotAllowed,
         NoSuchAddress, WrongData, LimitReached, OtherWebsite, CopyRefused, CopyEnded, ProgramFailed, LogNotWritten, LogInterrupted, LogResumed,
         LogContinues, LogDeleted, LogNotDeleted, LogNearlyFull, LogFileMissing, QuestionAsked,
     ];

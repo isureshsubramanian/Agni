@@ -1,8 +1,8 @@
 name = "Agni.Web"
-version = "0.1.0"
+version = "0.2.0"
 kind = "library"
 authors = "Agni contributors"
 description = "Secure websites written in Agni."
 
 [packages]
-Agni.Web.Wire = "0.1.0"
+Agni.Web.Wire = "0.2.0"

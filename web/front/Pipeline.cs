@@ -4,13 +4,14 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using AgniWatch;
+using AgniWatch.Live;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.WebUtilities;
 
 namespace AgniWeb.Front;
 
-internal sealed class Pipeline(Settings settings, AddressBook book, People people, VisitorLimits limits, CopyPool copies, IEventLog log, int port)
+internal sealed class Pipeline(Settings settings, AddressBook book, People people, VisitorLimits limits, CopyPool copies, Vitals vitals, IEventLog log, int port)
 {
     private const long WrappingOfPieces = 8;
     private const string Letters = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -21,6 +22,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
     {
         ArgumentNullException.ThrowIfNull(context);
         VisitorLimits.Arrived(context);
+        bool own = vitals.IsOwnVisit(context.Request);
         string number = RandomNumberGenerator.GetString(Letters, 4) + "-" + RandomNumberGenerator.GetString(Letters, 4);
         long begin = Stopwatch.GetTimestamp();
         Happening happening = new(Events.Answered) { Request = number, From = context.Connection.RemoteIpAddress?.ToString() ?? "" };
@@ -33,12 +35,12 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         timeLimit.CancelAfter(TimeSpan.FromSeconds(settings.RequestSeconds));
         try
         {
-            (refusal, address, TestPerson? person) = JudgeHead(context, proof);
+            (refusal, address, TestPerson? person) = JudgeHead(context, proof, own);
             happening = happening with { Address = address?.Name ?? "", Who = people.NumberOf(person) };
             refusal = LeaveBodyUnread(context, refusal);
             if (refusal is null && address is not null)
             {
-                refusal = limits.TakePlace(context.Connection.RemoteIpAddress, person?.Name ?? "", out place);
+                refusal = own ? null : limits.TakePlace(context.Connection.RemoteIpAddress, person?.Name ?? "", out place);
                 refusal = LeaveBodyUnread(context, refusal);
                 if (refusal is null)
                 {
@@ -85,7 +87,23 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
             refusal = new Refusal(500, "Something went wrong.", Events.ProgramFailed, proof.Complete ? "no answer" : "a check was left out");
         }
 
+        if (refusal is null)
+        {
+            proof.Step(Proof.Program);
+        }
+        else
+        {
+            proof.Refused();
+        }
+
         (refusal, string detail) = await SendSafelyAsync(context, address, proof, refusal, reply, number).ConfigureAwait(false);
+        proof.Step(Proof.Sending);
+        if (own)
+        {
+            return;
+        }
+
+        Measure(happening, address, proof, refusal, context.Response.StatusCode);
         await WriteLogAsync(happening with
         {
             Kind = refusal?.Kind ?? Events.Answered,
@@ -93,6 +111,29 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
             Detail = refusal?.Detail ?? detail,
             Milliseconds = (long)Stopwatch.GetElapsedTime(begin).TotalMilliseconds,
         }).ConfigureAwait(false);
+    }
+
+    private void Measure(Happening happening, SiteAddress? address, Proof proof, Refusal? refusal, int status)
+    {
+        TimeSpan all = TimeSpan.Zero, own = TimeSpan.Zero;
+        foreach (Taken step in proof.Steps)
+        {
+            vitals.Meter.Step(step.Name, step.Time, step.Refused);
+            all += step.Time;
+            own += step.Name is Proof.Receiving or Proof.Sending ? TimeSpan.Zero : step.Time;
+        }
+
+        int answered = refusal?.Status ?? status;
+        LiveResult result = refusal is null ? LiveResult.Answered
+            : refusal.Kind == Events.VisitorLeft ? LiveResult.Left
+            : answered >= 500 && refusal.Kind != Events.Answered ? LiveResult.Failed
+            : LiveResult.Refused;
+        vitals.Meter.Count(address?.Name ?? LiveMeter.Other, result, own);
+        if (result == LiveResult.Failed || result == LiveResult.Answered && own.TotalMilliseconds > vitals.Meter.Target.Milliseconds)
+        {
+            vitals.Meter.Keep(new LiveTrace(happening.Request, DateTimeOffset.UtcNow, address?.Name ?? LiveMeter.Other, answered, all.TotalMilliseconds,
+                [.. proof.Steps.GroupBy(static step => step.Name).Select(static one => new LivePart(one.Key, one.Sum(static step => step.Time.TotalMilliseconds)))]));
+        }
     }
 
     private static bool MayBeDone(SiteAddress? address, Proof proof) => proof.WasAsked && address is not null && !HttpMethods.IsGet(address.Method);
@@ -125,7 +166,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
     {
         try
         {
-            return await SendAsync(context, address, refusal, reply, number).ConfigureAwait(false);
+            return await SendAsync(context, address, proof, refusal, reply, number).ConfigureAwait(false);
         }
         catch (Exception problem) when (VisitorLeft(context, problem))
         {
@@ -134,12 +175,12 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         catch (Exception problem)
         {
             Refusal failed = Failed(problem);
-            await SendFailureAsync(context, address, failed, number).ConfigureAwait(false);
+            await SendFailureAsync(context, address, proof, failed, number).ConfigureAwait(false);
             return (refusal is null ? failed : failed with { Detail = $"{refusal.Detail}, then {failed.Detail}" }, "");
         }
     }
 
-    private async Task SendFailureAsync(HttpContext context, SiteAddress? address, Refusal failed, string number)
+    private async Task SendFailureAsync(HttpContext context, SiteAddress? address, Proof proof, Refusal failed, string number)
     {
         if (context.Response.HasStarted)
         {
@@ -150,7 +191,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         try
         {
             context.Response.Clear();
-            await SendAsync(context, address, failed, null, number).ConfigureAwait(false);
+            await SendAsync(context, address, proof, failed, null, number).ConfigureAwait(false);
         }
         catch (Exception)
         {
@@ -170,7 +211,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         }
     }
 
-    private (Refusal? Refusal, SiteAddress? Address, TestPerson? Person) JudgeHead(HttpContext context, Proof proof)
+    private (Refusal? Refusal, SiteAddress? Address, TestPerson? Person) JudgeHead(HttpContext context, Proof proof, bool own)
     {
         if (RequestCheck.Judge(context, port) is { } notClear)
         {
@@ -179,12 +220,18 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
 
         proof.Passed(Checks.Request);
         TestPerson? person = people.Find(context.Request);
-        if (limits.Enter(context.Connection.RemoteIpAddress, person?.Name ?? "") is { } tooMany)
+        if (!own && limits.Enter(context.Connection.RemoteIpAddress, person?.Name ?? "") is { } tooMany)
         {
             return (tooMany, null, person);
         }
 
         proof.Passed(Checks.Rate);
+        if (!vitals.Memory.HasRoom())
+        {
+            return (new Refusal(503, "This website is busy. Please try again.", Events.LimitReached, "memory", RetryAfterSeconds: 5), null, person);
+        }
+
+        proof.Passed(Checks.Memory);
         if (People.JudgeKey(context.Request, person) is { } wrongKey)
         {
             return (wrongKey, null, person);
@@ -254,6 +301,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         }
 
         (Refusal? unread, ArrayBufferWriter<byte> body) = await ReadBodyAsync(context, most, cancellationToken).ConfigureAwait(false);
+        proof.Step(Proof.Receiving);
         if (unread is not null)
         {
             return (unread, null);
@@ -281,10 +329,31 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
             return (noLog, null);
         }
 
-        return (null, await copies.AskAsync(new Question(address.Name, person?.Name ?? "", data.Clean), () => proof.WasAsked = JudgeLog(address) is null, cancellationToken).ConfigureAwait(false));
+        if (ReferenceEquals(address, Vitals.Health))
+        {
+            return await TellHealthAsync(vitals.IsOwnVisit(context.Request), cancellationToken).ConfigureAwait(false);
+        }
+
+        bool MayAsk()
+        {
+            proof.Step(Proof.Waiting);
+            return proof.WasAsked = JudgeLog(address) is null;
+        }
+
+        return (null, await copies.AskAsync(new Question(address.Name, person?.Name ?? "", data.Clean), MayAsk, cancellationToken).ConfigureAwait(false));
     }
 
-    private async Task<(Refusal? Refusal, string Detail)> SendAsync(HttpContext context, SiteAddress? address, Refusal? refusal, Reply? reply, string number)
+    private async Task<(Refusal? Refusal, Reply? Reply)> TellHealthAsync(bool own, CancellationToken cancellationToken)
+    {
+        bool works = own
+            ? await copies.AskAsync(Vitals.OwnQuestion, static () => true, cancellationToken).ConfigureAwait(false) is { Status: 200 }
+            : vitals.Healthy;
+        return works
+            ? (null, new Reply(200, "{\"healthy\":true}"))
+            : (new Refusal(503, "This website does not work at the moment.", Events.Answered, "not healthy"), null);
+    }
+
+    private async Task<(Refusal? Refusal, string Detail)> SendAsync(HttpContext context, SiteAddress? address, Proof proof, Refusal? refusal, Reply? reply, string number)
     {
         if (context.RequestAborted.IsCancellationRequested || context.Response.HasStarted)
         {
@@ -296,6 +365,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         if (refusal is null && reply is not null && address is not null)
         {
             (refusal, text, detail) = JudgeReply(reply, address.Gives);
+            proof.Step(Proof.Answer, refused: refusal is not null);
             context.Response.StatusCode = refusal?.Status ?? reply.Status;
         }
 

@@ -440,7 +440,7 @@ internal static class ReaderTests
         {
             (int code, string text) = await AskAsync(place, question, cancellationToken);
             Check.Equal(2, code, question);
-            Says(told == "Usage" ? "agniwatch answers questions" : told, text);
+            Says(told == "Usage" ? "agniwatch shows how your website is doing" : told, text);
         }
 
         using LogPlace empty = new();

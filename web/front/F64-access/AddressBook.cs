@@ -10,6 +10,8 @@ internal sealed class AddressBook
 
     private AddressBook(Dictionary<(string Method, string Path), SiteAddress> addresses) => this.addresses = addresses;
 
+    public IEnumerable<string> Names => addresses.Values.Select(static address => address.Name);
+
     public static IReadOnlyList<string> Methods { get; } = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
     public static (AddressBook Book, IReadOnlyList<string> Problems) Read(Site site, Settings settings)
@@ -17,7 +19,7 @@ internal sealed class AddressBook
         IReadOnlyList<string> problems = SiteCheck.Judge(site, settings);
         return problems.Count > 0
             ? (new AddressBook([]), problems)
-            : (new AddressBook(site.Addresses.ToDictionary(static address => (address.Method, address.Path))), problems);
+            : (new AddressBook(site.Addresses.Append(Vitals.Health).ToDictionary(static address => (address.Method, address.Path))), problems);
     }
 
     public SiteAddress? Find(HttpRequest request)

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
@@ -26,6 +27,8 @@ internal sealed class CopyPool(StartOrder order, IEventLog log) : IAsyncDisposab
     private readonly CancellationTokenSource stop = new();
     private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly List<Task> work = [];
+    private readonly ConcurrentDictionary<Copy, bool> running = new();
+    private long answers;
     private WaitingLine line = new(0);
     private PrivateFolder? folder;
     private Door? door;
@@ -36,6 +39,16 @@ internal sealed class CopyPool(StartOrder order, IEventLog log) : IAsyncDisposab
     public Task GaveUp => guard.GaveUp;
 
     public string Place { get; private set; } = "";
+
+    public long Answers => Interlocked.Read(ref answers);
+
+    public int Free => line.Free;
+
+    public int Waiting => line.Waiting;
+
+    public int MostWaiting => line.MostWaiting;
+
+    public long Memory => running.Keys.Sum(static copy => copy.Memory());
 
     public async Task OpenAsync(int copies, CancellationToken cancellationToken)
     {
@@ -73,6 +86,7 @@ internal sealed class CopyPool(StartOrder order, IEventLog log) : IAsyncDisposab
             Reply reply = await copy.AskAsync(content, cancellationToken).ConfigureAwait(false);
             wrong = null;
             guard.CountAnswer();
+            Interlocked.Increment(ref answers);
             return reply;
         }
         catch (Exception problem) when (problem is IOException or ObjectDisposedException)
@@ -175,6 +189,7 @@ internal sealed class CopyPool(StartOrder order, IEventLog log) : IAsyncDisposab
         try
         {
             copy.Start(order, Place);
+            running[copy] = true;
             await FollowAsync(copy, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception problem) when (problem is Win32Exception or IOException or InvalidOperationException)
@@ -185,6 +200,7 @@ internal sealed class CopyPool(StartOrder order, IEventLog log) : IAsyncDisposab
         }
         finally
         {
+            running.TryRemove(copy, out _);
             at.Forget(copy);
             line.Remove(copy);
         }

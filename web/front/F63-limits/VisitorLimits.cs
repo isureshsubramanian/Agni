@@ -41,6 +41,8 @@ internal sealed class VisitorLimits : IDisposable
 
     public int PlacesTaken => places.Taken;
 
+    public int MostPlaces => places.Most;
+
     public static void Arrived(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);

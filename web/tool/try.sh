@@ -6,7 +6,7 @@ top="$(cd "$(dirname "$0")/../.." && pwd)"
 try="$top/artifacts/try"
 rm -rf "$try"
 mkdir -p "$try"/{home,tmp,tools,site,evil,run}
-[ -f "$top/web/feed/Agni.Web.Tool.0.1.0.nupkg" ] || { echo "run web/pack.sh first"; exit 2; }
+[ -f "$top/web/feed/Agni.Web.Tool.0.2.0.nupkg" ] || { echo "run web/pack.sh first"; exit 2; }
 export HOME="$try/home" TMPDIR="$try/tmp" NUGET_PACKAGES="$try/packages" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 unset NUGET_FALLBACK_PACKAGES
 passed=0 failed=0
@@ -19,7 +19,7 @@ printf '<configuration><packageSources><clear /><add key="here" value="%s/web/fe
 cp "$top/web/example/main.agni" "$top/web/example/agni.toml" "$site/"
 sed -i.bak 's/port: 51[0-9]*/port: 5182/' "$site/main.agni" && rm "$site/main.agni.bak"
 if [ -n "${AGNI_HERE:-}" ]; then printf '#!/bin/sh\nexec dotnet "%s/agni.dll" "$@"\n' "$AGNI_HERE" > "$try/tools/agni"; chmod 755 "$try/tools/agni"; else dotnet tool install agni --version 2.0.0 --tool-path "$try/tools" --configfile "$site/nuget.config" > "$try/install.txt" 2>&1 || { cat "$try/install.txt"; exit 1; }; fi
-dotnet tool install Agni.Web.Tool --version 0.1.0 --tool-path "$try/tools" --configfile "$site/nuget.config" > "$try/install.txt" 2>&1 || { cat "$try/install.txt"; exit 1; }
+dotnet tool install Agni.Web.Tool --version 0.2.0 --tool-path "$try/tools" --configfile "$site/nuget.config" > "$try/install.txt" 2>&1 || { cat "$try/install.txt"; exit 1; }
 export PATH="$try/tools:$PATH"
 cd "$site"
 rm -rf "$try/tmp"; mkdir -p "$try/tmp"
@@ -67,9 +67,9 @@ rm "$front"; printf 'not a program' > "$front"; chmod 755 "$front"; refuse "Not 
 rm "$front"; ln -s "$site/bin/agniweb-front" "$front"; refuse "only a link" "a symbolic link"
 rm "$front"; cp "$site/bin/agniweb-front" "$front"
 order() { perl -e 'print pack("V", length $ARGV[0]), $ARGV[0]' "$1" | "$front" > "$try/run/screen" 2>&1; code=$?; [ $code = 1 ] && has "$2" "$try/run/screen"; ok $? "$3 (exit code $code): $(tail -1 "$try/run/screen")"; }
-order '{"library":"0.0.9"}' "has version 0.1.0 and the program needs 0.0.9" "a program of another version"
+order '{"library":"0.0.9"}' "has version 0.2.0 and the program needs 0.0.9" "a program of another version"
 order '{"site":{}}' "needs another version" "a program that names no version"
-order '{"library":"0.1.0"}' "is not clear" "the right version with a broken order"
+order '{"library":"0.2.0"}' "is not clear" "the right version with a broken order"
 
 echo "== broken off in the middle"
 cd "$site"

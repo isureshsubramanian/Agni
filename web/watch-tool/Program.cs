@@ -5,10 +5,15 @@ namespace AgniWatch.Tool;
 
 internal static class Program
 {
-    private const string Version = "0.1.0";
+    private const string Version = "0.2.0";
 
     private const string Usage = """
-        agniwatch answers questions about the security log of your website. It never changes that log.
+        agniwatch shows how your website is doing and answers questions about its security log.
+        It only reads. It never changes the website or its security log.
+
+          agniwatch live                          how it is doing, again every 2 seconds, until Ctrl+C
+          agniwatch now                           the same, once
+          agniwatch slow                          the newest slow and failed requests
 
           agniwatch number 7KGJ-Z6PG              what happened to one request
           agniwatch person 1                      what one person did, in order (last 7 days)
@@ -67,7 +72,14 @@ internal static class Program
 
         try
         {
-            LogAnswer answer = await question.Ask(new LogReader(question.Folder, Version, time, question.Json), cancellationToken).ConfigureAwait(false);
+            LogReader reader = new(question.Folder, Version, time, question.Json);
+            if (question.Live && !question.Json && ReferenceEquals(output, Console.Out) && !Console.IsOutputRedirected)
+            {
+                await LiveScreen.ShowAsync(reader, cancellationToken).ConfigureAwait(false);
+                return 0;
+            }
+
+            LogAnswer answer = await question.Ask(reader, cancellationToken).ConfigureAwait(false);
             await output.WriteAsync((question.Json ? answer.ToJson() : answer.ToText()).AsMemory(), CancellationToken.None).ConfigureAwait(false);
             return answer.Damage.Count > 0 ? 3 : answer.Found ? 0 : 1;
         }

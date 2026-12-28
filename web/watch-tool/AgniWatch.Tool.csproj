@@ -7,7 +7,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>agniwatch</ToolCommandName>
     <PackageId>Agni.Watch.Tool</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Authors>Agni contributors</Authors>
     <Description>The agniwatch command: answers questions about the security log of a website written in Agni.</Description>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>

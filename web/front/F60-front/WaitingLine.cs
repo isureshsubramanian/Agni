@@ -6,6 +6,30 @@ internal sealed class WaitingLine(int mostWaiting)
     private readonly LinkedList<Copy> free = new();
     private readonly LinkedList<TaskCompletionSource<Copy>> waiting = new();
 
+    public int Free
+    {
+        get
+        {
+            lock (gate)
+            {
+                return free.Count;
+            }
+        }
+    }
+
+    public int Waiting
+    {
+        get
+        {
+            lock (gate)
+            {
+                return waiting.Count;
+            }
+        }
+    }
+
+    public int MostWaiting => mostWaiting;
+
     public void Give(Copy copy)
     {
         lock (gate)

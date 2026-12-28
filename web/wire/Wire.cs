@@ -69,15 +69,20 @@ public static class Wire
             await Answer(500, "").ConfigureAwait(false);
         }
 
-        if (!await asked.Reader.WaitToReadAsync().ConfigureAwait(false) || !asked.Reader.TryRead(out (ReadOnlyMemory<byte> Tag, ReadOnlyMemory<byte> Content) next))
+        while (await asked.Reader.WaitToReadAsync().ConfigureAwait(false) && asked.Reader.TryRead(out (ReadOnlyMemory<byte> Tag, ReadOnlyMemory<byte> Content) next))
         {
-            return false;
+            tag = next.Tag;
+            Volatile.Write(ref isTaken, 1);
+            question = JsonSerializer.Deserialize(next.Content.Span, WireJson.Default.Question) ?? throw new InvalidDataException("The front program sent nothing.");
+            if (question.Address.Length > 0)
+            {
+                return true;
+            }
+
+            await Answer(200, "").ConfigureAwait(false);
         }
 
-        tag = next.Tag;
-        Volatile.Write(ref isTaken, 1);
-        question = JsonSerializer.Deserialize(next.Content.Span, WireJson.Default.Question) ?? throw new InvalidDataException("The front program sent nothing.");
-        return true;
+        return false;
     }
 
     public static string AskedAddress() => question.Address;

@@ -112,7 +112,9 @@ internal sealed class LimitSite : IAsyncDisposable
         ],
         [new("ann", []), new("ben", [])]);
 
-    public static async Task<LimitSite> OpenAsync(Settings settings, CancellationToken cancellationToken)
+    public Vitals Vitals { get; private set; } = null!;
+
+    public static async Task<LimitSite> OpenAsync(Settings settings, CancellationToken cancellationToken, MemoryWatch? memory = null)
     {
         StartOrder order = new(Site, "", AppContext.BaseDirectory, ProcessRun.DotnetPath(), [Path.Combine(AppContext.BaseDirectory, "AgniWeb.Tests.dll"), "--copy"]);
         KeptLog log = new();
@@ -134,10 +136,11 @@ internal sealed class LimitSite : IAsyncDisposable
         app.Run(context => pipeline!.HandleAsync(context));
         await app.StartAsync(cancellationToken);
         int port = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()).Port;
-        pipeline = new Pipeline(settings, book, people, limits, copies, log, port);
+        Vitals vitals = TestVitals.Of(book, log, memory, settings.TargetMilliseconds);
+        pipeline = new Pipeline(settings, book, people, limits, copies, vitals, log, port);
         await copies.OpenAsync(settings.Copies, cancellationToken);
         await copies.Ready.WaitAsync(cancellationToken);
-        return new LimitSite(app, copies, people, limits, log, port);
+        return new LimitSite(app, copies, people, limits, log, port) { Vitals = vitals };
     }
 
     public Task<int> AskAsync(string method, string path, string? person, string? body, CancellationToken cancellationToken) =>

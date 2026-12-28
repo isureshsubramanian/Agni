@@ -18,7 +18,7 @@ internal sealed class CheckQuestion(Wording wording) : ILogQuestion
             unclosed += running ? 1 : 0;
             running = true;
         }
-        else if (record.Kind == Events.Stopped)
+        else if (record.Kind == Events.Stopped || record.Kind == Events.AskedToStop)
         {
             running = false;
         }
@@ -29,7 +29,7 @@ internal sealed class CheckQuestion(Wording wording) : ILogQuestion
         List<string> notes = [];
         if (unclosed > 0)
         {
-            notes.Add($"Without writing that it stopped, the website ended this often: {unclosed}. This happens after Ctrl+C or a crash. Its last moments may be missing.");
+            notes.Add($"Without writing that it stopped, the website ended this often: {unclosed}. This happens after a crash, and in older versions after Ctrl+C. Its last moments may be missing.");
         }
 
         if (state.OlderDeleted)

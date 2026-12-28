@@ -1,0 +1,89 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+
+namespace AgniWeb.Front;
+
+internal sealed class OwnVisit : IAsyncDisposable
+{
+    private static readonly TimeSpan Longest = TimeSpan.FromSeconds(8);
+
+    private readonly HttpClient client;
+    private readonly Vitals vitals;
+    private readonly Func<long> answers;
+    private readonly CancellationTokenSource stop = new();
+    private readonly Task work;
+    private long seen;
+
+    public OwnVisit(int port, Vitals vitals, Func<long> answers, TimeSpan pause)
+    {
+        this.vitals = vitals;
+        this.answers = answers;
+        client = new HttpClient(new SocketsHttpHandler
+        {
+            UseProxy = false,
+            AllowAutoRedirect = false,
+            PooledConnectionLifetime = TimeSpan.Zero,
+            ConnectCallback = static (context, cancellationToken) => ConnectAsync(context.DnsEndPoint.Port, cancellationToken),
+        })
+        { BaseAddress = new Uri($"http://localhost:{port}"), Timeout = Longest, MaxResponseContentBufferSize = 4096 };
+        work = RunAsync(pause);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await stop.CancelAsync().ConfigureAwait(false);
+        await work.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        client.Dispose();
+        stop.Dispose();
+    }
+
+    private async Task RunAsync(TimeSpan pause)
+    {
+        while (true)
+        {
+            long begin = Stopwatch.GetTimestamp();
+            string problem = await VisitAsync().ConfigureAwait(false);
+            stop.Token.ThrowIfCancellationRequested();
+            vitals.Meter.Step("own visit", Stopwatch.GetElapsedTime(begin), refused: problem.Length > 0);
+            long now = answers();
+            vitals.Visited(problem.Length == 0 || now > seen, problem);
+            seen = now;
+            await Task.Delay(pause, stop.Token).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<string> VisitAsync()
+    {
+        try
+        {
+            using HttpRequestMessage request = new(HttpMethod.Get, Vitals.HealthPath);
+            request.Headers.Add(Vitals.OwnHeader, vitals.OwnWord);
+            using HttpResponseMessage response = await client.SendAsync(request, stop.Token).ConfigureAwait(false);
+            return response.IsSuccessStatusCode ? "" : $"status {(int)response.StatusCode}";
+        }
+        catch (HttpRequestException)
+        {
+            return "no connection";
+        }
+        catch (OperationCanceledException)
+        {
+            return "no answer in time";
+        }
+    }
+
+    private static async ValueTask<Stream> ConnectAsync(int port, CancellationToken cancellationToken)
+    {
+        Socket socket = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+        try
+        {
+            await socket.ConnectAsync(IPAddress.Loopback, port, cancellationToken).ConfigureAwait(false);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
+}

@@ -34,6 +34,8 @@ internal static class SettingsText
         new("connections_per_network", 10, 1_000, static (s, n) => s with { ConnectionsPerNetwork = n }),
         new("requests_per_minute_person", 1, 3_000, static (s, n) => s with { RequestsPerMinutePerson = n }),
         new("requests_per_minute_network", 1, 12_000, static (s, n) => s with { RequestsPerMinuteNetwork = n }),
+        new("target_milliseconds", 10, 60_000, static (s, n) => s with { TargetMilliseconds = n }),
+        new("target_percent", 50, 100, static (s, n) => s with { TargetPercent = n }),
         new("log_days", 1, 3_650, static (s, n) => s with { LogDays = n }),
         new("log_megabytes", 100, 1_000_000, static (s, n) => s with { LogMegabytes = n }),
     ];

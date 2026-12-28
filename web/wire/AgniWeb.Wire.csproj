@@ -4,7 +4,7 @@
     <IsAotCompatible>true</IsAotCompatible>
     <IsPackable>true</IsPackable>
     <PackageId>Agni.Web.Wire</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Authors>Agni contributors</Authors>
     <Description>The private connection between an Agni web program and its front program.</Description>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>

@@ -1,4 +1,5 @@
 using System.Globalization;
+using AgniWatch.Live;
 
 namespace AgniWatch.Reader;
 
@@ -21,8 +22,24 @@ public sealed class LogReader
         wording = new Wording(time.LocalTimeZone, worldTime);
     }
 
-    public Task<LogAnswer> RequestAsync(string who, string number, CancellationToken cancellationToken) =>
-        AskAboutPeopleAsync(who, $"number: {number}", () => new NumberQuestion(number, wording), cancellationToken);
+    public async Task<LogAnswer> RequestAsync(string who, string number, CancellationToken cancellationToken)
+    {
+        LogAnswer answer = await AskAboutPeopleAsync(who, $"number: {number}", () => new NumberQuestion(number, wording), cancellationToken).ConfigureAwait(false);
+        LiveTrace? trace = new LiveFolder(folder).ReadTraces().LastOrDefault(one => one.Request == number);
+        return answer.Found && trace is not null ? answer with { Parts = [.. answer.Parts, LiveAnswers.Trace(trace)] } : answer;
+    }
+
+    public LogAnswer Now()
+    {
+        LogFile.CheckReadable(folder);
+        return new LiveAnswers(wording, time.GetUtcNow()).Now(new LiveFolder(folder).ReadState());
+    }
+
+    public LogAnswer Slow()
+    {
+        LogFile.CheckReadable(folder);
+        return new LiveAnswers(wording, time.GetUtcNow()).Slow(new LiveFolder(folder).ReadTraces());
+    }
 
     public Task<LogAnswer> PersonAsync(string who, string person, int days, CancellationToken cancellationToken) =>
         AskAboutPeopleAsync(who, $"person: {person}, last {days} days", () => new PersonQuestion(LogText.Clean(person), Since(days), days, wording), cancellationToken);

@@ -33,6 +33,8 @@ internal static class TestCopy
     {
         switch (question.Address)
         {
+            case "":
+                return new Reply(200, "");
             case "GET /hello":
                 return new Reply(200, """{"greeting":"hello"}""");
             case "POST /echo":

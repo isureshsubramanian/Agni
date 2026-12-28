@@ -1,9 +1,12 @@
+using System.Diagnostics;
+
 namespace AgniWeb.Front;
 
 internal enum Checks
 {
     Request,
     Rate,
+    Memory,
     Key,
     Address,
     Access,
@@ -12,15 +15,27 @@ internal enum Checks
     Data,
 }
 
+internal readonly record struct Taken(string Name, TimeSpan Time, bool Refused);
+
 internal sealed class Proof(Checks? never = null)
 {
+    public const string Receiving = "receiving the data";
+    public const string Waiting = "waiting for a free copy";
+    public const string Program = "your program";
+    public const string Answer = "check of the answer";
+    public const string Sending = "sending the answer";
+
     private static readonly Checks[] Needed = Enum.GetValues<Checks>();
 
     private readonly HashSet<Checks> passed = [];
+    private readonly List<Taken> steps = [];
+    private long mark = Stopwatch.GetTimestamp();
 
     public bool Complete => Needed.All(passed.Contains);
 
     public bool WasAsked { get; set; }
+
+    public IReadOnlyList<Taken> Steps => steps;
 
     public void Passed(Checks check)
     {
@@ -28,5 +43,33 @@ internal sealed class Proof(Checks? never = null)
         {
             passed.Add(check);
         }
+
+        Step(NameOf(check));
     }
+
+    public void Step(string name, bool refused = false)
+    {
+        long now = Stopwatch.GetTimestamp();
+        steps.Add(new Taken(name, Stopwatch.GetElapsedTime(mark, now), refused));
+        mark = now;
+    }
+
+    public void Refused()
+    {
+        Checks[] missing = [.. Needed.Where(check => !passed.Contains(check))];
+        Step(missing.Length > 0 ? NameOf(missing[0]) : WasAsked ? Program : Waiting, refused: true);
+    }
+
+    private static string NameOf(Checks check) => check switch
+    {
+        Checks.Request => "request check",
+        Checks.Rate => "requests a minute",
+        Checks.Memory => "memory watch",
+        Checks.Key => "key check",
+        Checks.Address => "address book",
+        Checks.Access => "access rule",
+        Checks.Origin => "browser protection",
+        Checks.Place => "places at once",
+        _ => "data check",
+    };
 }
