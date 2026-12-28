@@ -1,3 +1,4 @@
+using System.Globalization;
 using Agni.TestRunner;
 using AgniWatch;
 using AgniWatch.Alarms;
@@ -136,6 +137,7 @@ internal static class EvidenceTests
         Expect(messages.Skip(before).Any(static one => one.Contains(Keys, StringComparison.Ordinal) && one.StartsWith("Over since", StringComparison.Ordinal)), "the end of the wrong keys is not told");
         (IReadOnlyList<string> saved, bool damaged) = AlarmWatch.Read(place.Folder, place.Clock, false, cancellationToken);
         Expect(!damaged && saved.Any(static one => one.StartsWith("Open since", StringComparison.Ordinal) && one.Contains("trap key", StringComparison.Ordinal)), "the trap alarm is lost");
+        Expect(!saved.Any(one => DateTimeOffset.Parse(one.AsSpan(one.IndexOf("since ", StringComparison.Ordinal) + 6, 19), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal) > place.Clock.GetUtcNow()), "a saved alarm has a time in the future");
         return [.. wrong];
     }
 
