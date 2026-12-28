@@ -43,7 +43,8 @@ internal static class ProofTests
             StartOrder order = new(site, "", Path.GetTempPath(), "none", []);
             await using CopyPool copies = new(order, log);
             Settings settings = new();
-            Pipeline pipeline = new(settings, AddressBook.Read(site, settings).Book, people, new VisitorLimits(settings, TimeProvider.System), copies, log, 80);
+            using VisitorLimits limits = new(settings, TimeProvider.System, log);
+            Pipeline pipeline = new(settings, AddressBook.Read(site, settings).Book, people, limits, copies, log, 80);
             DefaultHttpContext context = Context(people.Keys[0].Key, body);
             await pipeline.HandleAsync(context);
             Check.Equal(status, context.Response.StatusCode, what);

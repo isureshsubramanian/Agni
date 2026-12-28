@@ -32,7 +32,6 @@ internal sealed class KestrelClosings : IDisposable
         "max_concurrent_connections_exceeded" => "connections",
         "max_request_headers_total_size_exceeded" => "header size",
         "max_request_header_count_exceeded" => "header count",
-        "invalid_request_line" or "invalid_request_headers" or "invalid_http_version" or "error_reading_headers" => "request not readable",
         _ => null,
     };
 

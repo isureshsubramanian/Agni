@@ -128,11 +128,13 @@ internal sealed class LimitSite : IAsyncDisposable
             options.Listen(IPAddress.Loopback, 0, limits.Guard);
         });
         WebApplication app = builder.Build();
+        (AddressBook book, IReadOnlyList<string> problems) = AddressBook.Read(Site, settings with { BodyBytes = 4_000_000 });
+        Check.Equal(0, problems.Count, string.Join(" | ", problems));
         Pipeline? pipeline = null;
         app.Run(context => pipeline!.HandleAsync(context));
         await app.StartAsync(cancellationToken);
         int port = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()).Port;
-        pipeline = new Pipeline(settings, AddressBook.Read(Site).Book, people, limits, copies, log, port);
+        pipeline = new Pipeline(settings, book, people, limits, copies, log, port);
         copies.Open(settings.Copies);
         return new LimitSite(app, copies, people, limits, log, port);
     }
@@ -148,7 +150,7 @@ internal sealed class LimitSite : IAsyncDisposable
     }
 
     public static string Text(string method, string path, int length, string? key = null) =>
-        $"{method} {path} HTTP/1.1\r\nHost: localhost\r\n{(key is null ? "" : $"Authorization: Bearer {key}\r\n")}{(length > 0 ? $"Content-Type: application/json\r\nContent-Length: {length}\r\n" : "")}\r\n";
+        $"{method} {path} HTTP/1.1\r\nHost: localhost\r\n{(key is null ? "" : $"Authorization: Bearer {key}\r\n")}{(length > 0 ? $"Sec-Fetch-Site: same-origin\r\nContent-Type: application/json\r\nContent-Length: {length}\r\n" : "")}\r\n";
 
     public static async Task<Socket> ComeAsync(int port, string text, CancellationToken cancellationToken)
     {
@@ -162,7 +164,7 @@ internal sealed class LimitSite : IAsyncDisposable
             return visitor;
         }
 
-        await SendAsync(visitor, text, cancellationToken);
+        await SendAsync(visitor, text.Replace("Host: localhost\r\n", $"Host: localhost:{port}\r\n", StringComparison.Ordinal), cancellationToken);
         return visitor;
     }
 

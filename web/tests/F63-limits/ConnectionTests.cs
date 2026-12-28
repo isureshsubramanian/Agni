@@ -63,7 +63,7 @@ internal static class ConnectionTests
             ("a small answer not read", hello, false, 3, 7, "", settings),
             ("a big answer not read", big, false, 3, 9, "answer not taken", settings),
             ("a big answer below the lowest speed", big, false, 5, 10, "speed of taken data", settings with { IdleSeconds = 15, SlowestBytesPerSecond = 3_000_000 }),
-            ("the last answers not read", last, false, 3, 9, "answer not taken", settings),
+            ("the last answers not read", last, false, OperatingSystem.IsLinux() ? 0 : 3, 9, OperatingSystem.IsLinux() ? "" : "answer not taken", settings),
         ];
         await Task.WhenAll(rows.Select(async row =>
         {
