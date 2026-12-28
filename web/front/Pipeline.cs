@@ -6,6 +6,7 @@ using System.Text.Json;
 using AgniWatch;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace AgniWeb.Front;
 
@@ -60,12 +61,12 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
             refusal = new Refusal(500, "Something went wrong.", Events.ProgramFailed, proof.Complete ? "no answer" : "a check was left out");
         }
 
-        await SendAsync(context, address, refusal, reply, number).ConfigureAwait(false);
+        (refusal, string detail) = await SendAsync(context, address, refusal, reply, number).ConfigureAwait(false);
         log.Write(happening with
         {
             Kind = refusal?.Kind ?? Events.Answered,
             Status = context.Response.StatusCode,
-            Detail = refusal?.Detail ?? "",
+            Detail = refusal?.Detail ?? detail,
             Milliseconds = (long)Stopwatch.GetElapsedTime(begin).TotalMilliseconds,
         });
     }
@@ -113,6 +114,11 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
 
     private async Task<(Refusal? Refusal, Reply? Reply)> WorkAsync(HttpContext context, SiteAddress address, TestPerson? person, Proof proof, CancellationToken cancellationToken)
     {
+        if (DataCheck.JudgeType(context.Request) is { } wrongType)
+        {
+            return (wrongType, null);
+        }
+
         int most = Math.Min(address.MostBytes, settings.BodyBytes);
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
         {
@@ -140,29 +146,19 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         return (null, await copies.AskAsync(new Question(address.Name, person?.Name ?? "", data.Clean), cancellationToken).ConfigureAwait(false));
     }
 
-    private async Task SendAsync(HttpContext context, SiteAddress? address, Refusal? refusal, Reply? reply, string number)
+    private async Task<(Refusal? Refusal, string Detail)> SendAsync(HttpContext context, SiteAddress? address, Refusal? refusal, Reply? reply, string number)
     {
         if (context.RequestAborted.IsCancellationRequested || context.Response.HasStarted)
         {
-            return;
+            return (refusal, "");
         }
 
-        string text;
+        string text = "";
+        string detail = "";
         if (refusal is null && reply is not null && address is not null)
         {
-            (string clean, bool right, string detail) = DataCheck.CheckGiven(reply.Body, address.Gives);
-            text = clean;
-            context.Response.StatusCode = right ? reply.Status : 500;
-            if (!right || Encoding.UTF8.GetByteCount(clean) > settings.AnswerBytes)
-            {
-                refusal = new Refusal(500, "Something went wrong.", Events.ProgramFailed, detail);
-                log.Write(new Happening(Events.ProgramFailed) { Request = number, Address = address.Name, Detail = right ? "the answer is too large" : detail });
-                text = "";
-            }
-        }
-        else
-        {
-            text = "";
+            (refusal, text, detail) = JudgeReply(reply, address.Gives);
+            context.Response.StatusCode = refusal?.Status ?? reply.Status;
         }
 
         if (refusal is not null)
@@ -184,10 +180,48 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         context.Response.Headers["X-Request-Number"] = number;
         context.Response.ContentType = refusal is null ? "application/json; charset=utf-8" : "application/problem+json; charset=utf-8";
         byte[] bytes = Encoding.UTF8.GetBytes(text);
-        context.Response.ContentLength = bytes.Length;
-        if (!HttpMethods.IsHead(context.Request.Method))
+        if (context.Response.StatusCode is not (204 or 304))
+        {
+            context.Response.ContentLength = bytes.Length;
+        }
+
+        if (bytes.Length > 0 && !HttpMethods.IsHead(context.Request.Method))
         {
             await context.Response.Body.WriteAsync(bytes, context.RequestAborted).ConfigureAwait(false);
         }
+
+        return (refusal, detail);
     }
+
+    private (Refusal? Refusal, string Clean, string Detail) JudgeReply(Reply reply, IReadOnlyList<Field> fields)
+    {
+        int status = reply.Status;
+        if (status is < 200 or > 499 or 206 or 226 or 301 or 302 or 303 or 305 or 306 or 307 or 308
+            || ReasonPhrases.GetReasonPhrase(status).Length == 0
+            || (status is 204 or 205 or 304 && fields.Count > 0))
+        {
+            return (FailedAnswer("wrong answer status"), "", "");
+        }
+
+        if (status >= 400)
+        {
+            return (new Refusal(status, "The request could not be completed.", Events.WrongData, "the program refused the request"), "", "");
+        }
+
+        if (Encoding.UTF8.GetByteCount(reply.Body) > settings.AnswerBytes)
+        {
+            return (FailedAnswer("the answer is too large"), "", "");
+        }
+
+        (string clean, bool right, string detail) = DataCheck.CheckGiven(reply.Body, fields);
+        if (!right)
+        {
+            return (FailedAnswer(detail), "", "");
+        }
+
+        return Encoding.UTF8.GetByteCount(clean) <= settings.AnswerBytes
+            ? (null, clean, detail) : (FailedAnswer("the answer is too large"), "", "");
+    }
+
+    private static Refusal FailedAnswer(string detail) => new(500, "Something went wrong.", Events.ProgramFailed, detail);
 }
