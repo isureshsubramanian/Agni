@@ -17,6 +17,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
     public async Task HandleAsync(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        VisitorLimits.Arrived(context);
         string number = RandomNumberGenerator.GetString(Letters, 4) + "-" + RandomNumberGenerator.GetString(Letters, 4);
         long begin = Stopwatch.GetTimestamp();
         Happening happening = new(Events.Answered) { Request = number, From = context.Connection.RemoteIpAddress?.ToString() ?? "" };

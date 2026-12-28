@@ -88,7 +88,7 @@ internal static class Program
     private static async Task<int> RunAsync(StartOrder order, Settings settings, AddressBook book, FileEventLog log, Stream input)
     {
         People people = new(order.Site.People);
-        VisitorLimits limits = new(settings, TimeProvider.System);
+        using VisitorLimits limits = new(settings, TimeProvider.System, log);
         CopyPool copies = new(order, log);
         await using (copies.ConfigureAwait(false))
         {
@@ -100,7 +100,7 @@ internal static class Program
             {
                 RequestCheck.SetUp(options, settings);
                 limits.SetUp(options);
-                options.Listen(System.Net.IPAddress.Loopback, order.Site.Port);
+                options.Listen(System.Net.IPAddress.Loopback, order.Site.Port, limits.Guard);
             });
             WebApplication app = builder.Build();
             await using (app.ConfigureAwait(false))
