@@ -19,6 +19,13 @@ internal sealed class DotnetAnswers(string folder, Wording wording, TimeProvider
                 { Good = "" };
         }
 
+        if (version.Contains('-', StringComparison.Ordinal))
+        {
+            return new LogAnswer("The website contains a preview of .NET.", false, [Wording.Facts("", (".NET version", Wording.Foreign(LogText.Show(version))), ("Answer", new("Not known")))],
+                ["Microsoft's list says too little about previews. Use a finished version of .NET for a website that others can open."])
+            { Good = "" };
+        }
+
         if (!DotnetList.TryParseVersion(version, out Version? parsed, out string normalized) || parsed is null)
         {
             damage.Add("The .NET version in the website's files is not valid.");
@@ -81,14 +88,15 @@ internal sealed class DotnetAnswers(string folder, Wording wording, TimeProvider
             { Damage = damage, Good = "" },
 
             DotnetStatus.UpdateNeeded => new LogAnswer(
-                $".NET {result.Version} has known security problems. Update needed.",
+                result.Unsupported && result.Cves.Count == 0 ? $".NET {result.Version} gets no security updates any more. Update needed."
+                    : $".NET {result.Version} has known security problems. Update needed.",
                 true,
                 [Wording.Facts("",
                     (".NET version", Wording.Foreign(LogText.Show(result.Version))),
                     ("Answer", new("Update needed")),
                     ("Newer version", Wording.Foreign(LogText.Show(result.NewerVersion ?? ""))),
                     ("Release date", new(result.NewerDate is { } date ? $"{date:yyyy-MM-dd}" : "")),
-                    ("Problems", Wording.Foreign(LogText.Show(result.Cves.Count > 0 ? string.Join(", ", result.Cves) : "listed as a security update"))),
+                    ("Problems", Wording.Foreign(LogText.Show(result.Cves.Count > 0 ? string.Join(", ", result.Cves) : result.Unsupported ? "this version is no longer supported" : "listed as a security update"))),
                     ("Checked", new(CheckedText(result, now))),
                     ("What to do", new($"Install the new .NET {major} SDK from https://dotnet.microsoft.com/download, run agniweb build again, and copy the files again.")))],
                 notes)
@@ -99,7 +107,7 @@ internal sealed class DotnetAnswers(string folder, Wording wording, TimeProvider
                 false,
                 [Wording.Facts("",
                     (".NET version", Wording.Foreign(LogText.Show(result.Version))),
-                    ("Answer", new("Not known, because the list could not be read")))],
+                    ("Answer", new("Not known")))],
                 [.. notes, result.Problem, "Run agniwatch dotnet again when Microsoft's list can be reached."])
             { Damage = damage, Good = "" },
         };

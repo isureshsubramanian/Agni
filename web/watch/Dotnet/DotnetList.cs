@@ -51,7 +51,7 @@ internal static class DotnetList
 
         try
         {
-            using JsonDocument document = JsonDocument.Parse(json);
+            using JsonDocument document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
             return JudgeDocument(document.RootElement, target, normalizedTarget, now);
         }
         catch (JsonException)
@@ -68,23 +68,9 @@ internal static class DotnetList
         }
 
         string channel = string.Create(CultureInfo.InvariantCulture, $"{target.Major}.{target.Minor}");
-        if (root.TryGetProperty("channel-version", out JsonElement channelElement))
+        if (TextOf(root, "channel-version") != channel)
         {
-            if (channelElement.ValueKind != JsonValueKind.String || channelElement.GetString() != channel)
-            {
-                return Unknown(normalizedTarget, now, $"The downloaded list is for another .NET version, not .NET {channel}.");
-            }
-        }
-
-        DateOnly? latestHeaderDate = null;
-        if (root.TryGetProperty("latest-release-date", out JsonElement latestDateElement))
-        {
-            if (latestDateElement.ValueKind != JsonValueKind.String || !TryParseDate(latestDateElement.GetString(), out DateOnly parsedHeaderDate))
-            {
-                return Unknown(normalizedTarget, now, "Microsoft's list has an invalid release date.");
-            }
-
-            latestHeaderDate = parsedHeaderDate;
+            return Unknown(normalizedTarget, now, $"The downloaded list is for another .NET version, not .NET {channel}.");
         }
 
         if (!root.TryGetProperty("releases", out JsonElement releasesElement) || releasesElement.ValueKind != JsonValueKind.Array || releasesElement.GetArrayLength() == 0)
@@ -93,7 +79,7 @@ internal static class DotnetList
         }
 
         List<Release> releases = [];
-        DateOnly? newestDate = latestHeaderDate;
+        DateOnly? newestDate = null;
         foreach (JsonElement item in releasesElement.EnumerateArray())
         {
             if (ReadRelease(item, target, channel, out Release? release, out bool skip, out string problem))
@@ -130,6 +116,11 @@ internal static class DotnetList
         }
 
         Release latest = releases.MaxBy(static one => one.Version)!;
+        if (TextOf(root, "latest-release") != latest.VersionText)
+        {
+            return Unknown(normalizedTarget, now, "Microsoft's list is incomplete: its newest release is missing.");
+        }
+
         if (latest.Version < target)
         {
             return Unknown(normalizedTarget, now, $"Microsoft's list is older than .NET {normalizedTarget}.");
@@ -140,7 +131,7 @@ internal static class DotnetList
         bool securityUpdate = false;
         foreach (Release release in releases.OrderByDescending(static one => one.Version))
         {
-            if (release.Version <= target || !release.Security)
+            if (release.Version <= target || !release.Security && release.Cves.Count == 0)
             {
                 continue;
             }
@@ -155,8 +146,22 @@ internal static class DotnetList
             }
         }
 
+        DateOnly? end = TextOf(root, "eol-date") is { } written && TryParseDate(written, out DateOnly parsedEnd) ? parsedEnd : null;
+        bool unsupported = TextOf(root, "support-phase") == "eol" || end < today;
+        if (!securityUpdate && !unsupported)
+        {
+            HashSet<Version> listed = [.. releases.Select(static one => one.Version)];
+            for (int build = target.Build; build <= latest.Version.Build; build++)
+            {
+                if (!listed.Contains(new Version(target.Major, target.Minor, build, 0)))
+                {
+                    return Unknown(normalizedTarget, now, $"Microsoft's list is incomplete: .NET {channel}.{build} is missing.");
+                }
+            }
+        }
+
         return new DotnetCheckResult(
-            securityUpdate ? DotnetStatus.UpdateNeeded : DotnetStatus.Safe,
+            securityUpdate || unsupported ? DotnetStatus.UpdateNeeded : DotnetStatus.Safe,
             normalizedTarget,
             now,
             latest.VersionText,
@@ -164,8 +169,12 @@ internal static class DotnetList
             cves,
             FromCache: false,
             CheckDue: false,
-            Problem: "");
+            Problem: "")
+        { Unsupported = unsupported };
     }
+
+    private static string? TextOf(JsonElement root, string name) =>
+        root.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     private static bool ReadRelease(JsonElement item, Version target, string channel, out Release? release, out bool skip, out string problem)
     {

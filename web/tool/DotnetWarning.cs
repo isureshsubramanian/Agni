@@ -32,6 +32,7 @@ internal static class DotnetWarning
         string date = result.NewerDate is { } d ? string.Create(CultureInfo.InvariantCulture, $" ({d:yyyy-MM-dd})") : "";
         string cves = result.Cves.Count > 0 ? $" ({string.Join(", ", result.Cves)})" : "";
         string major = result.Version.Split('.')[0];
-        return $"WARNING: .NET {result.Version} has known security problems{cves}. Install .NET {newer}{date} (SDK {major}) from https://dotnet.microsoft.com/download, run agniweb build again and copy the files again.";
+        string trouble = result.Unsupported && result.Cves.Count == 0 ? "gets no security updates any more" : $"has known security problems{cves}";
+        return $"WARNING: .NET {result.Version} {trouble}. Install .NET {newer}{date} (SDK {major}) from https://dotnet.microsoft.com/download, run agniweb build again and copy the files again.";
     }
 }

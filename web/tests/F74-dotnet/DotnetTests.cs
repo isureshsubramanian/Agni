@@ -169,6 +169,15 @@ internal static class DotnetTests
             ("security without cve list", "11.0.1", """{"channel-version":"11.0","releases":[{"release-version":"11.0.1","release-date":"2026-12-10","security":true}]}""", DotnetStatus.Unknown, null, []),
             ("cve with escape sequence", "11.0.1", ReleasesJson("11.0.2", ("11.0.2", "2026-12-10", true, ["CVE-2026-\u001b[2J"])), DotnetStatus.Unknown, null, []),
             ("bad version string", "11.0", usual, DotnetStatus.Unknown, null, []),
+            ("newest release cut off", "11.0.1", ReleasesJson("11.0.5", ("11.0.1", "2026-12-10", false, [])), DotnetStatus.Unknown, null, []),
+            ("problems without the flag", "11.0.1", ReleasesJson("11.0.2", ("11.0.2", "2026-12-10", false, ["CVE-2026-99003"]), ("11.0.1", "2026-11-10", false, [])), DotnetStatus.UpdateNeeded, "11.0.2", ["CVE-2026-99003"]),
+            ("own version missing", "11.0.4", ReleasesJson("11.0.9", ("11.0.9", "2026-12-10", false, [])), DotnetStatus.Unknown, null, []),
+            ("a release between is missing", "11.0.1", ReleasesJson("11.0.3", ("11.0.3", "2026-12-10", false, []), ("11.0.1", "2026-11-10", false, [])), DotnetStatus.Unknown, null, []),
+            ("no longer supported", "11.0.3", usual.Replace("\"releases\"", "\"support-phase\":\"eol\",\"releases\"", StringComparison.Ordinal), DotnetStatus.UpdateNeeded, "11.0.3", []),
+            ("support ended by date", "11.0.3", usual.Replace("\"releases\"", "\"eol-date\":\"2026-12-01\",\"releases\"", StringComparison.Ordinal), DotnetStatus.UpdateNeeded, "11.0.3", []),
+            ("no channel", "11.0.3", usual.Replace("\"channel-version\":\"11.0\",", "", StringComparison.Ordinal), DotnetStatus.Unknown, null, []),
+            ("two lists in one", "11.0.3", usual.Replace("\"releases\"", "\"releases\":[],\"releases\"", StringComparison.Ordinal), DotnetStatus.Unknown, null, []),
+            ("a preview", "11.0.0-rc.1", usual, DotnetStatus.Unknown, null, []),
         ];
 
         foreach ((string name, string version, string json, DotnetStatus expectedStatus, string? expectedNewer, string[] expectedCves) in rows)
@@ -279,7 +288,8 @@ internal static class DotnetTests
         }
 
         LogReader reader = new(place.Folder, "0.2.0", new StepClock(Now), worldTime: false);
-        string safe = ReleasesJson("11.0.99", ("11.0.99", "2026-12-20", false, []));
+        string own = Environment.Version.ToString();
+        string safe = ReleasesJson(own, (own, "2026-12-20", false, []));
         LogAnswer answer = await reader.DotnetAsync((_, _) => Task.FromResult(safe), cancellationToken);
         Check.True(answer.Found, "dotnet version found from start event in security log");
         Check.Contains(Environment.Version.ToString(), answer.Title);

@@ -10,7 +10,8 @@ internal sealed record DotnetRecord(
     DateTimeOffset CheckedAt,
     string? NewerVersion,
     string? NewerDate,
-    IReadOnlyList<string> Cves);
+    IReadOnlyList<string> Cves,
+    bool Unsupported = false);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(DotnetRecord))]
@@ -74,7 +75,8 @@ internal sealed class DotnetCache(string logFolder)
             result.CheckedAt,
             result.NewerVersion,
             result.NewerDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            result.Cves);
+            result.Cves,
+            result.Unsupported);
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(record, DotnetJson.Default.DotnetRecord);
         try
         {
@@ -185,6 +187,7 @@ internal sealed class DotnetCache(string logFolder)
         }
 
         bool due = now - record.CheckedAt >= DotnetCheck.CheckInterval;
-        return new DotnetCheckResult(status, storedVersion, record.CheckedAt, newerVersion, newerDate, cves, FromCache: true, CheckDue: due, Problem: "");
+        return new DotnetCheckResult(status, storedVersion, record.CheckedAt, newerVersion, newerDate, cves, FromCache: true, CheckDue: due, Problem: "")
+        { Unsupported = record.Unsupported };
     }
 }

@@ -18,7 +18,10 @@ public sealed record DotnetCheckResult(
     IReadOnlyList<string> Cves,
     bool FromCache,
     bool CheckDue,
-    string Problem);
+    string Problem)
+{
+    public bool Unsupported { get; init; }
+}
 
 public sealed class DotnetCheck
 {
@@ -38,6 +41,15 @@ public sealed class DotnetCheck
         cache = logFolder is null ? null : new DotnetCache(logFolder);
         this.time = time ?? TimeProvider.System;
         this.fetch = fetch ?? DotnetFeed.DownloadAsync;
+    }
+
+    public static string VersionInside
+    {
+        get
+        {
+            string description = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription;
+            return description[(description.LastIndexOf(' ') + 1)..];
+        }
     }
 
     public string CacheProblem { get; private set; } = "";
@@ -77,7 +89,7 @@ public sealed class DotnetCheck
         DateTimeOffset now = time.GetUtcNow();
         if (!DotnetList.TryParseVersion(version, out Version? parsed, out string normalized) || parsed is null)
         {
-            return new DotnetCheckResult(DotnetStatus.Unknown, version, now, null, null, [], FromCache: false, CheckDue: true, "The .NET version is not valid.");
+            return new DotnetCheckResult(DotnetStatus.Unknown, version, now, null, null, [], FromCache: false, CheckDue: true, version.Contains('-', StringComparison.Ordinal) ? "This is a preview of .NET. Microsoft's list says too little about previews." : "The .NET version is not valid.");
         }
 
         string problem;

@@ -96,7 +96,7 @@ public sealed class LiveMeter
                 .OrderByDescending(static one => one.Minute.Requests).ThenByDescending(static one => one.All.Requests).Take(MostShown)],
             [.. steps.ToArray().OrderBy(static one => one.Value.Place).Select(static one => one.Value.Tell(one.Key))],
             [.. gauges.Select(static one => new LiveGauge(one.Name, one.Now(), one.Most(), one.Unit))],
-            Environment.Version.ToString());
+            Dotnet.DotnetCheck.VersionInside);
     }
 
     private long Slot => LiveSeries.SlotOf(time.GetElapsedTime(begin));
