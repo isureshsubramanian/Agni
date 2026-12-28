@@ -1,6 +1,7 @@
 # Agni
 
-**A programming language for .NET that proves your code does what it promises.**
+**A secure programming language for .NET, made to give IT teams, customers, users and developers
+the fewest nightmares. It proves that your code does what it promises.**
 
 Most bugs are not typos. They are broken assumptions: a discount that can make a price
 negative, a count that can be zero, a sum that can overflow. Tests catch the cases someone
@@ -9,7 +10,9 @@ thought of. Agni checks all of them.
 In Agni you write ordinary code and, next to each function, the promises it keeps: what it
 needs from its caller and what it guarantees in return. Before your program runs, Agni tries
 to prove every promise for **every input that meets its requirements**. When it confirms a break,
-it shows the input. A promise the prover cannot establish can remain `not sure`. Build standalone programs as native executables. Agni also builds managed .NET
+it shows the input. A promise the prover cannot establish can remain `not sure`.
+
+`agni build` makes a native program that runs without .NET installed. Agni also builds .NET
 assemblies for debuggers and for libraries that C#, F# and other .NET languages can use.
 
 ## Try it in two minutes
@@ -285,7 +288,11 @@ fn main() {
 ```
 
 Projects with packages need a working .NET SDK. Agni uses it to download packages and pins
-them in `agni.lock` with exact versions and content hashes, so every machine builds the same thing. .NET objects such as `HttpClient` and
+them in `agni.lock` with exact versions and content hashes, so every machine builds the same thing.
+When NuGet lists one of the packages with a known security problem, `agni add` and `agni build`
+print a warning with its severity and a link. The commands still work.
+
+.NET objects such as `HttpClient` and
 generic types such as `Queue<T>` can be used too. See the network example in
 [`skills/agni/examples/network`](skills/agni/examples/network).
 
@@ -315,6 +322,8 @@ async fn find_items(db: sql.Database, word: Text) -> Result<List<Item>, sql.DbEr
 - **A person approves the commands.** A new or changed command stops the build until then.
 - **Mistakes stay small.** `most:` limits the number of rows, `update` and `delete` need a
   `where`, and `await sql.transaction db { ... }?` saves everything or nothing.
+- **Tests stay away from real data.** `agni test` only uses a database that a person has marked
+  with a table named `agni_test_database`. Agni looks for it and never creates it.
 - **Agni never changes the structure of your database.**
 
 The setup and all the calls are in the [database guide](skills/agni/DATABASE.md), and
@@ -520,6 +529,12 @@ still change data on PostgreSQL. All five were fixed before release.
 Reading JSON, new in 1.4.0, was compared with a second, separately written reader on 3,000,000 random
 texts. The two never disagreed, and nothing crashed. Separate reviews found ten faults, such as a type
 rule that made reading run without end. All ten were fixed before release.
+
+Before 2.0.0, 390 programs, most of them combining two features of the language, went through
+`agni check`, `verify`, `run`, `test` and `build` on Linux. Earlier rounds found faults, which were
+fixed. The last round had no crash, no wrong result and no wrong `Proved`. In one program that calls itself without end, `agni run` and the native program both
+stopped safely but named a different function. A native program was also tried on Linux, without
+.NET, against a real SQL Server 2025.
 
 Of the ten causes, the other four came from the targeted attack above and from the work on the
 fixes. Before each of the main fixes, a script tried to break the same area in related ways. It
