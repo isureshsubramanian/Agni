@@ -14,7 +14,7 @@ internal sealed class BadRequestLog(IEventLog log) : IObserver<KeyValuePair<stri
             features.Get<IHttpResponseFeature>() is not { HasStarted: true } &&
             features.Get<IBadRequestExceptionFeature>()?.Error is BadHttpRequestException problem)
         {
-            log.Write(new Happening(Events.RequestNotClear) { Status = problem.StatusCode, Detail = "Kestrel refused the request" });
+            log.Write(new Happening(Events.RequestNotClear) { From = features.Get<IHttpConnectionFeature>()?.RemoteIpAddress?.ToString() ?? "", Status = problem.StatusCode, Detail = "Kestrel refused the request" });
         }
     }
 

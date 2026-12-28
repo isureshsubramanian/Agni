@@ -24,14 +24,20 @@ internal static class RequestTests
             "Content-Length: +0\r\n\r\n",
             "Content-Length: -0\r\n\r\n",
             "Content-Length: 0, 0\r\n\r\n",
-            FormattableString.Invariant($"Transfer-Encoding: chunked\r\n\r\n{note.Length:x};note=yes\r\n{note}\r\n0\r\n\r\n"),
             FormattableString.Invariant($"Transfer-Encoding: chunked\r\n\r\n{note.Length:x}\r\n{note}\r\n0\r\nX-Note: yes\r\n\r\n"),
-            "Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n",
+            "Transfer-Encoding: chunked, chunked\r\n\r\n0\r\n\r\n",
+            "Transfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n",
             "Trailer: X-Note\r\nContent-Length: 0\r\n\r\n",
         ];
         foreach (string framing in malformed)
         {
             await RefusedAsync(site, $"POST /echo HTTP/1.1\r\n{host}\r\nAuthorization: Bearer {site.Keys["ann"]}\r\nContent-Type: application/json\r\n{framing}", 400, cancellationToken);
+        }
+
+        foreach (string pieces in (string[])[FormattableString.Invariant($"{note.Length:x}\r\n{note}\r\n0\r\n\r\n"), FormattableString.Invariant($"5\r\n{note[..5]}\r\n{note.Length - 5:x}\r\n{note[5..]}\r\n0\r\n\r\n")])
+        {
+            RawReply answer = await ExchangeAsync(site, $"POST /echo HTTP/1.1\r\n{host}\r\nAuthorization: Bearer {site.Keys["ann"]}\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n{pieces}", cancellationToken);
+            Check.Equal((200, note), (answer.Status, answer.Body));
         }
 
         foreach (string request in new[]
@@ -46,8 +52,8 @@ internal static class RequestTests
 
         await CheckLogAsync(site, "Kestrel refused the request", 7, cancellationToken);
         await CheckLogAsync(site, "conflicting body lengths", 1, cancellationToken);
-        await CheckLogAsync(site, "chunked body", 3, cancellationToken);
-        await CheckLogAsync(site, "trailers", 1, cancellationToken);
+        await CheckLogAsync(site, "trailers", 2, cancellationToken);
+        Check.True((await site.LogAsync("WEB-0300", cancellationToken)).All(static line => line.GetProperty("from").GetString() == "127.0.0.1"), "every refusal names the sender");
     }
 
     [Test]
@@ -74,12 +80,12 @@ internal static class RequestTests
     private static async Task Host_is_exact_and_single(CancellationToken cancellationToken)
     {
         await using WebSite site = await WebSite.OpenAsync(cancellationToken);
-        foreach (string host in new[] { "localhost", "127.0.0.1", "[::1]" })
+        foreach (string host in new[] { "localhost", "LOCALHOST", "127.0.0.1", "[::1]" })
         {
             Check.Equal(200, (await ExchangeAsync(site, Standard(site, host: $"{host}:{site.Port}"), cancellationToken)).Status);
         }
 
-        foreach (string host in new[] { $"example.invalid:{site.Port}", $"LOCALHOST:{site.Port}", "localhost", $"localhost:0{site.Port}", $"localhost.:{site.Port}" })
+        foreach (string host in new[] { $"example.invalid:{site.Port}", $"localhost.example:{site.Port}", "localhost", $"localhost:0{site.Port}", $"localhost.:{site.Port}" })
         {
             await RefusedAsync(site, Standard(site, host: host), 421, cancellationToken);
         }
@@ -126,6 +132,12 @@ internal static class RequestTests
         {
             string escape = FormattableString.Invariant($"%{value:x2}");
             parserRefusals += await RefusedAsync(site, Standard(site, path: $"/hello{escape}"), 400, cancellationToken, label: $"path {escape}") ? 1 : 0;
+            if (value is 9 or 10 or 13)
+            {
+                Check.Equal(200, (await ExchangeAsync(site, Standard(site, path: $"/hello?note={escape}"), cancellationToken)).Status);
+                continue;
+            }
+
             parserRefusals += await RefusedAsync(site, Standard(site, path: $"/hello?hidden={escape}"), 400, cancellationToken, label: $"query {escape}") ? 1 : 0;
         }
 
@@ -194,7 +206,9 @@ internal static class RequestTests
                 $"Expected a single GOAWAY frame, got {Convert.ToHexString(frame)}");
         }
 
-        await RefusedAsync(site, Standard(site, headers: "Connection: Upgrade, HTTP2-Settings\r\nUpgrade: h2c\r\nHTTP2-Settings: AAMAAABkAAQAAP__\r\n"), 400, cancellationToken);
+        RawReply offer = await ExchangeAsync(site, Standard(site, headers: "Connection: Upgrade, HTTP2-Settings\r\nUpgrade: h2c\r\nHTTP2-Settings: AAMAAABkAAQAAP__\r\n"), cancellationToken);
+        Check.Equal((200, """{"greeting":"hello"}"""), (offer.Status, offer.Body));
+        await RefusedAsync(site, Standard(site, headers: "Connection: Upgrade\r\nUpgrade: h2c, websocket\r\n"), 400, cancellationToken);
         await RefusedAsync(site, Standard(site, headers: "Upgrade: websocket\r\n"), 400, cancellationToken);
         await RefusedAsync(site, Standard(site, headers: "Connection: upgrade\r\n"), 400, cancellationToken);
         await RefusedAsync(site, $"GET /hello HTTP/1.0\r\nHost: localhost:{site.Port}\r\n\r\n", 400, cancellationToken);

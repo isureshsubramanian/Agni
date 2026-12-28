@@ -70,7 +70,7 @@ internal static class RequestCheck
         }
 
         string suffix = port.ToString(CultureInfo.InvariantCulture);
-        return host[0] == "localhost:" + suffix || host[0] == "127.0.0.1:" + suffix || host[0] == "[::1]:" + suffix;
+        return string.Equals(host[0], "localhost:" + suffix, StringComparison.OrdinalIgnoreCase) || host[0] == "127.0.0.1:" + suffix || host[0] == "[::1]:" + suffix;
     }
 
     private static Refusal? JudgeHeaders(HttpRequest request)
@@ -85,7 +85,7 @@ internal static class RequestCheck
             }
         }
 
-        if (headers.ContainsKey("Upgrade") || request.Headers.GetCommaSeparatedValues("Connection").Contains("upgrade", StringComparer.OrdinalIgnoreCase))
+        if (!OffersOnlyHttp2(headers) && (headers.ContainsKey("Upgrade") || headers.GetCommaSeparatedValues("Connection").Contains("upgrade", StringComparer.OrdinalIgnoreCase)))
         {
             return Unclear("upgrade");
         }
@@ -105,12 +105,12 @@ internal static class RequestCheck
             return Packed();
         }
 
-        if (headers.ContainsKey("Transfer-Encoding"))
+        if (headers.ContainsKey("Transfer-Encoding") && JudgeTransfer(headers) is { } wrongTransfer)
         {
-            return JudgeTransfer(headers);
+            return wrongTransfer;
         }
 
-        if (request.Method is "GET" or "HEAD" && request.ContentLength > 0)
+        if (request.Method is "GET" or "HEAD" && (request.ContentLength > 0 || headers.ContainsKey("Transfer-Encoding")))
         {
             return Unclear("body on read request");
         }
@@ -118,7 +118,16 @@ internal static class RequestCheck
         return null;
     }
 
-    private static Refusal JudgeTransfer(IHeaderDictionary headers)
+    public static Refusal? JudgeEnd(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.Features.Get<IHttpRequestTrailersFeature>() is { Available: true, Trailers.Count: > 0 } ? Unclear("trailers") : null;
+    }
+
+    private static bool OffersOnlyHttp2(IHeaderDictionary headers) =>
+        headers.Upgrade.Count == 1 && string.Equals(headers.Upgrade[0], "h2c", StringComparison.OrdinalIgnoreCase);
+
+    private static Refusal? JudgeTransfer(IHeaderDictionary headers)
     {
         if (headers.ContainsKey("Content-Length") || headers.ContainsKey("X-Content-Length"))
         {
@@ -126,7 +135,7 @@ internal static class RequestCheck
         }
 
         return string.Equals(headers.TransferEncoding[0], "chunked", StringComparison.OrdinalIgnoreCase)
-            ? Unclear("chunked body")
+            ? null
             : Packed();
     }
 
@@ -249,7 +258,7 @@ internal static class RequestCheck
         for (int i = 0; i < query.Length; i++)
         {
             char character = query[i];
-            if (character == '#' || char.IsControl(character) || (character == '%' && IsBadEscape(ReadEscape(query, ref i))))
+            if (character == '#' || char.IsControl(character) || (character == '%' && ReadEscape(query, ref i) is var octet && IsBadEscape(octet) && octet is not ('\t' or '\n' or '\r')))
             {
                 return false;
             }

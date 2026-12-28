@@ -227,6 +227,11 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
             }
         }
 
+        if (RequestCheck.JudgeEnd(context) is { } wrongEnd)
+        {
+            return (wrongEnd, null);
+        }
+
         DataResult data = DataCheck.CheckTaken(body.WrittenMemory, address.Takes);
         if (data.Refusal is not null)
         {
@@ -289,8 +294,12 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
 
         BrowserProtection.AddHeaders(context.Response, BrowserProtection.IsPublic(address) && refusal is null);
         context.Response.Headers["X-Request-Number"] = number;
-        context.Response.ContentType = refusal is null ? "application/json; charset=utf-8" : "application/problem+json; charset=utf-8";
         byte[] bytes = Encoding.UTF8.GetBytes(text);
+        if (bytes.Length > 0)
+        {
+            context.Response.ContentType = refusal is null ? "application/json; charset=utf-8" : "application/problem+json; charset=utf-8";
+        }
+
         if (context.Response.StatusCode is not (204 or 304))
         {
             context.Response.ContentLength = bytes.Length;
@@ -311,7 +320,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
             || ReasonPhrases.GetReasonPhrase(status).Length == 0
             || (status is 204 or 205 or 304 && fields.Count > 0))
         {
-            return (FailedAnswer("wrong answer status"), "", "");
+            return (FailedAnswer(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"the program answered with status {status}")), "", "");
         }
 
         if (status >= 400)

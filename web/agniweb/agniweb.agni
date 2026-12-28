@@ -2,6 +2,7 @@ use package "AgniWeb.Wire"
 
 foreign "AgniWeb.Wire" {
     async fn Open(site: Text) -> Bool
+    fn Refuse(reason: Text)
     async fn Next() -> Bool
     fn AskedAddress() -> Text
     fn AskedPerson() -> Text
@@ -84,6 +85,7 @@ pub async fn open(site: Site) -> Bool {
             return await Open(written)
         }
         Err(_) => {
+            Refuse("the description of the website has a number outside -9007199254740991 to 9007199254740991.")
             return false
         }
     }

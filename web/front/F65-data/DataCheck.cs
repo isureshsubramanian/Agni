@@ -1,6 +1,9 @@
 using System.Buffers;
+using System.Globalization;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Unicode;
 using AgniWatch;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -13,6 +16,7 @@ internal sealed record DataResult(string Clean, Refusal? Refusal);
 internal static class DataCheck
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
+    private static readonly JsonWriterOptions Written = new() { Encoder = JavaScriptEncoder.Create(UnicodeRanges.All) };
 
     public static Refusal? JudgeType(HttpRequest request)
     {
@@ -66,7 +70,7 @@ internal static class DataCheck
     {
         if (fields.Count == 0)
         {
-            return ("", true, "");
+            return ("", true, answer.Length == 0 ? "" : "an answer text that no field declares");
         }
 
         Problems problems = new(true);
@@ -183,7 +187,7 @@ internal static class DataCheck
         int length = 0;
         foreach (Rune letter in text.EnumerateRunes())
         {
-            if (Rune.IsControl(letter) && letter.Value is not ('\t' or '\n' or '\r'))
+            if ((Rune.IsControl(letter) && letter.Value is not ('\t' or '\n' or '\r')) || IsNoLetter(letter.Value))
             {
                 return false;
             }
@@ -193,6 +197,16 @@ internal static class DataCheck
 
         return length >= field.Least && length <= field.Most;
     }
+
+    private static bool IsNoLetter(int value) => (value & 0xFFFE) == 0xFFFE || value is >= 0xFDD0 and <= 0xFDEF;
+
+    private static string Expected(Field field) => field.Kind switch
+    {
+        Field.TextKind => string.Create(CultureInfo.InvariantCulture, $" (a text with {field.Least} to {field.Most} letters)"),
+        Field.YesNoKind => " (true or false)",
+        _ when field is { Least: long.MinValue, Most: long.MaxValue } => " (a whole number)",
+        _ => string.Create(CultureInfo.InvariantCulture, $" (a whole number from {field.Least} to {field.Most})"),
+    };
 
     private static void SkipValue(ref Utf8JsonReader reader)
     {
@@ -244,7 +258,7 @@ internal static class DataCheck
     private static string Write(IReadOnlyList<Field> fields, object?[] values)
     {
         ArrayBufferWriter<byte> bytes = new();
-        using (Utf8JsonWriter writer = new(bytes))
+        using (Utf8JsonWriter writer = new(bytes, Written))
         {
             writer.WriteStartObject();
             for (int i = 0; i < fields.Count; i++)
@@ -296,13 +310,13 @@ internal static class DataCheck
             Any |= !answer || !extra;
             if (!answer && visitor.Count < Limit)
             {
-                visitor.Add($"{kind} field {CleanName(name)}");
+                visitor.Add($"{kind} field {CleanName(name)}{(kind == "wrong" && field is not null ? Expected(field) : "")}");
             }
 
             if (detail.Count < Limit)
             {
                 string label = field is { Personal: true } ? "a personal field"
-                    : field is null && !answer ? "field" : CleanName(name);
+                    : field is null ? "field" : CleanName(name);
                 detail.Add($"{kind} {label}");
             }
         }

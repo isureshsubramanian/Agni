@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.Json;
 using AgniWatch;
+using Microsoft.AspNetCore.Http;
 
 namespace AgniWeb.Front;
 
@@ -9,6 +10,7 @@ internal sealed class CopyPool(StartOrder order, IEventLog log) : IAsyncDisposab
 {
     private const string FolderPrefix = "agniweb-door-";
     private const int WaitingForEachCopy = 4;
+    private const int MostContent = Frame.Most - 1024;
     private const int FewUnknown = 4;
     private const int FirstPauseMilliseconds = 100;
     private const int LongestPauseMilliseconds = 2000;
@@ -52,6 +54,11 @@ internal sealed class CopyPool(StartOrder order, IEventLog log) : IAsyncDisposab
     public async Task<Reply?> AskAsync(Question question, CancellationToken cancellationToken)
     {
         byte[] content = JsonSerializer.SerializeToUtf8Bytes(question, WireJson.Default.Question);
+        if (content.Length > MostContent)
+        {
+            throw new BadHttpRequestException("The data is too large for a copy.", StatusCodes.Status413PayloadTooLarge);
+        }
+
         Copy copy = await TakeReadyAsync(cancellationToken).ConfigureAwait(false);
         string? wrong = "its connection failed";
         try

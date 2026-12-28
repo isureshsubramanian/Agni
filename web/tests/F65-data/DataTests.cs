@@ -22,7 +22,7 @@ internal static class DataTests
     {
         cancellationToken.ThrowIfCancellationRequested();
         Refusal refusal = Refuse("""{"count":"inside","is_admin":true,"count":1}""", 422);
-        foreach (string mistake in new[] { "missing field title", "missing field ready", "unknown field is_admin", "doubled field count", "wrong field count" })
+        foreach (string mistake in new[] { "missing field title", "missing field ready", "unknown field is_admin", "doubled field count", "wrong field count (a whole number)" })
         {
             Check.Contains(mistake, refusal.Sentence);
         }
@@ -37,6 +37,8 @@ internal static class DataTests
         _ = Refuse("""{"title":"a","count":1,"ready":false,"is_admin":true}""", 422);
         _ = Refuse("""{"title":"a","count":1,"\u0063ount":2,"ready":false}""", 422);
         _ = Refuse("""{"title":"a","count":1,"ready":0}""", 422);
+        Check.Contains("wrong field title (a text with 1 to 4 letters)", Refuse("""{"title":"abcde","count":1,"ready":true}""", 422).Sentence);
+        Check.Contains("wrong field size (a whole number from 2 to 5)", DataCheck.CheckTaken("""{"size":6}"""u8.ToArray(), [new("size", Field.NumberKind, 2, 5, false)]).Refusal!.Sentence);
         string longName = "abc\n" + new string('d', 80) + "?inside";
         string many = string.Join(',', Enumerable.Range(0, 25).Select(i => $"\"unknown{i:D2}\":0"));
         Refusal limited = Refuse("{\"title\":\"a\",\"count\":0,\"ready\":true," + JsonSerializer.Serialize(longName) + ":true," + many + "}", 422);
@@ -108,7 +110,7 @@ internal static class DataTests
             _ = Refuse(broken, 400);
         }
 
-        foreach (string text in new[] { "", "abcde", """\u0000""", """\u007f""", """\u0085""" })
+        foreach (string text in new[] { "", "abcde", """\u0000""", """\u007f""", """\u0085""", """\uFFFE""", """\uFFFF""", """\uFDD0""", """\uD83F\uDFFF""" })
         {
             _ = Refuse("{\"title\":\"" + text + "\",\"count\":0,\"ready\":true}", 422);
         }
@@ -132,7 +134,8 @@ internal static class DataTests
             Check.Equal(422, DataCheck.CheckTaken(Encoding.UTF8.GetBytes(body), []).Refusal?.Status);
         }
 
-        Check.Equal(("", true, ""), DataCheck.CheckGiven("inside", []));
+        Check.Equal(("", true, ""), DataCheck.CheckGiven("", []));
+        Check.Equal(("", true, "an answer text that no field declares"), DataCheck.CheckGiven("inside", []));
 
         return Task.CompletedTask;
     }
@@ -177,7 +180,7 @@ internal static class DataTests
         chunked.Headers.TransferEncodingChunked = true;
         chunked.Content = new ByteArrayContent("broken"u8.ToArray());
         using HttpResponseMessage chunkedResponse = await site.Client.SendAsync(chunked, cancellationToken);
-        Check.Equal(400, (int)chunkedResponse.StatusCode);
+        Check.Equal(415, (int)chunkedResponse.StatusCode);
     }
 
     [Test]
@@ -185,7 +188,7 @@ internal static class DataTests
     {
         cancellationToken.ThrowIfCancellationRequested();
         (string clean, bool right, string detail) = DataCheck.CheckGiven("""{"ready":true,"extra":{"value":"inside"},"count":3,"title":"a"}""", Fields);
-        Check.Equal(("""{"title":"a","count":3,"ready":true}""", true, "unknown extra"), (clean, right, detail));
+        Check.Equal(("""{"title":"a","count":3,"ready":true}""", true, "unknown field"), (clean, right, detail));
         foreach (string answer in new[]
         {
             "inside", "{}", "[]", """{"title":"abcde","count":1.0,"ready":"false"}""",
@@ -200,6 +203,9 @@ internal static class DataTests
             Check.True(detail.Length > 0 && !detail.Contains("inside", StringComparison.Ordinal), "the invalid answer has a log reason");
         }
 
+        string letters = new('\u0939', 1000);
+        Check.Equal("{\"title\":\"" + letters + "\"}", DataCheck.CheckGiven("{\"title\":\"" + letters + "\"}", [new("title", Field.TextKind, 0, 1000, false)]).Clean);
+        Check.DoesNotContain("<", DataCheck.CheckGiven("""{"title":"<b>"}""", [new("title", Field.TextKind, 0, 1000, false)]).Clean);
         (_, _, detail) = DataCheck.CheckGiven("""{"title":42,"count":1,"ready":true}""", Fields);
         Check.Equal("wrong a personal field", detail);
 
@@ -228,6 +234,12 @@ internal static class DataTests
         Check.Equal((204, ""), await site.SendAsync("GET", "/data-empty", null, null, cancellationToken));
         Check.Equal((200, """{"greeting":"hello"}"""), await site.SendAsync("GET", "/extra", null, null, cancellationToken));
         await CheckReplyLogAsync(site, cancellationToken);
+
+        Field[] wide = [new("title", Field.TextKind, 1, 10_000_000, false)];
+        Site large = WebSite.Usual with { Addresses = [new("GET", "/hello", SiteAddress.Everybody, [], [new("greeting", Field.TextKind, 0, 200, false)], 0), new("POST", "/echo", SiteAddress.SignedIn, wide, wide, 10_000_000)] };
+        await using WebSite one = await WebSite.OpenAsync(cancellationToken, large, "copies = 1\nbody_bytes = 10_000_000");
+        Check.Equal(413, (await one.SendAsync("POST", "/echo", "ann", $$"""{"title":"{{new string('<', 3_000_000)}}"}""", cancellationToken)).Status);
+        Check.Equal(200, (await one.SendAsync("GET", "/hello", null, null, cancellationToken)).Status);
     }
 
     private static async Task CheckReplyLogAsync(WebSite site, CancellationToken cancellationToken)
@@ -235,7 +247,7 @@ internal static class DataTests
         for (int tries = 0; tries < 50; tries++)
         {
             string[] lines = await File.ReadAllLinesAsync(Path.Combine(site.Folder, "logs", "security.log"), cancellationToken);
-            if (lines.Any(static line => line.Contains("unknown secret", StringComparison.Ordinal)))
+            if (lines.Any(static line => line.Contains("unknown field", StringComparison.Ordinal)))
             {
                 Check.True(lines.All(static line => !line.Contains("inside", StringComparison.Ordinal)), "the log omits answer values");
                 return;

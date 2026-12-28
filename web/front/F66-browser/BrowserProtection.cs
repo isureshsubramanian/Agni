@@ -67,7 +67,7 @@ internal static class BrowserProtection
     private static bool IsOwnOrigin(StringValues origin, StringValues host, int port) =>
         origin.Count == 1 && host.Count == 1
         && OwnNames.Any(name => origin[0] == string.Create(CultureInfo.InvariantCulture, $"http://{name}:{port}"))
-        && origin[0] == "http://" + host[0];
+        && string.Equals(origin[0], "http://" + host[0], StringComparison.OrdinalIgnoreCase);
 
     private static bool Is(IHeaderDictionary headers, string name, string value) =>
         headers.TryGetValue(name, out StringValues given) && given.Count == 1 && given[0] == value;

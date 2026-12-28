@@ -51,6 +51,12 @@ public static class Wire
         return await ConnectAsync(place, word).ConfigureAwait(false);
     }
 
+    public static void Refuse(string reason)
+    {
+        Console.Error.WriteLine($"Not started: {reason}");
+        Environment.ExitCode = 1;
+    }
+
     public static async Task<bool> Next()
     {
         if (stream is null)
