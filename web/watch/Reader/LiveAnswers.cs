@@ -9,7 +9,7 @@ internal sealed class LiveAnswers(Wording wording, DateTimeOffset now)
     private const int MostRows = 10;
     private const int MostSlow = 20;
     private static readonly TimeSpan Silent = TimeSpan.FromSeconds(6);
-    private const int FewFailures = 5;
+    private const int FewFailures = 3;
 
     public LogAnswer Now(LiveFolder folder)
     {
@@ -24,7 +24,7 @@ internal sealed class LiveAnswers(Wording wording, DateTimeOffset now)
             return new LogAnswer("The website has not left a sign of life here yet.", false, [], ["Start the website first, or name its log folder with --log."]) { Good = "" };
         }
 
-        bool failing = state.FiveMinutes.Failed >= FewFailures && 10 * state.FiveMinutes.Failed >= state.FiveMinutes.Requests;
+        bool failing = state.FiveMinutes.Failed >= FewFailures && 10 * state.FiveMinutes.Failed >= state.FiveMinutes.Judged + state.FiveMinutes.Failed;
         bool alive = !state.Stopped && now - state.Time < Silent;
         string title = state.Stopped ? $"The website was stopped at {wording.Time(state.Time)}."
             : !alive ? $"The website does not run, or it hangs. Its last sign of life was at {wording.Time(state.Time)}."

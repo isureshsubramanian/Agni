@@ -6,6 +6,7 @@ namespace AgniWeb.Front;
 
 internal sealed class OwnVisit : IAsyncDisposable
 {
+    private const string Closed = "the connection was closed";
     private const string NoConnection = "no connection";
     private static readonly TimeSpan LastVisit = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan Longest = TimeSpan.FromSeconds(8);
@@ -53,7 +54,11 @@ internal sealed class OwnVisit : IAsyncDisposable
             stop.Token.ThrowIfCancellationRequested();
             vitals.Meter.Step("own visit", Stopwatch.GetElapsedTime(begin), refused: problem.Length > 0);
             long now = answers();
-            vitals.Visited(problem.Length == 0 || now > seen, problem != NoConnection, problem);
+            if (problem != Closed || now > seen)
+            {
+                vitals.Visited(problem.Length == 0 || now > seen, problem != NoConnection, problem);
+            }
+
             seen = now;
             await Task.Delay(pause, resting.Token).ConfigureAwait(false);
         }
@@ -68,9 +73,9 @@ internal sealed class OwnVisit : IAsyncDisposable
             using HttpResponseMessage response = await client.SendAsync(request, stop.Token).ConfigureAwait(false);
             return response.IsSuccessStatusCode ? "" : $"status {(int)response.StatusCode}";
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException failed)
         {
-            return NoConnection;
+            return failed.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionRefused } ? NoConnection : Closed;
         }
         catch (OperationCanceledException)
         {

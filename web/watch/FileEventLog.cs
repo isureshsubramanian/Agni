@@ -385,7 +385,7 @@ public sealed class FileEventLog : IEventLog
                 lost = 0;
             }
 
-            LastRun ??= run;
+            LastRun ??= run.IsKnown || newest is null ? run : Older(run, newest.Name);
             failedAt = 0;
             canWrite = true;
         }
@@ -393,6 +393,23 @@ public sealed class FileEventLog : IEventLog
         {
             Failed(error);
         }
+    }
+
+    private LastRun Older(LastRun run, string name)
+    {
+        try
+        {
+            LastRun older = new();
+            using FileStream file = LogFile.OpenRead(Path.Combine(folder, name));
+            LogChain.Scan(file, older.Take);
+            run.ContinueFrom(older);
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            return run;
+        }
+
+        return run;
     }
 
     private void WriteLine(LogLine happening, long? times)

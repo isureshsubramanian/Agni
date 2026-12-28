@@ -9,7 +9,7 @@ internal static class Program
 
     private const string Usage = """
         agniwatch shows how your website is doing and answers questions about its security log.
-        It only reads. It never changes the website or its security log.
+        It never changes the website or its security log.
 
           agniwatch live                          how it is doing, again every 2 seconds, until Ctrl+C
           agniwatch now                           the same, once

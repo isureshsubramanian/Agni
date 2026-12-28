@@ -133,9 +133,11 @@ use this computer's clock. JSON output uses UTC, a common world time.
 
 `GET /health` is built in. Open `http://localhost:5180/health` with the example
 running. A healthy site returns `200` and `{"healthy":true}`. The site checks
-itself, waiting ten seconds between checks. After three failed checks in a row
-with no new replies from the program copies, it reports `503`, meaning the
-service is unavailable. A successful check or a new reply clears the count.
+itself, waiting ten seconds between checks. It reports `503`, meaning the service
+is unavailable, after three failed checks in a row with no new replies from the
+program copies. When the copies may just be busy with long work, it waits until
+no copy has replied for `request_seconds` plus ten seconds. A successful check or
+a new reply makes it healthy again.
 
 ## Where the records go
 
@@ -150,7 +152,8 @@ All paths below are under the folder where you started the website. If you set
 
 On macOS and Linux, the tool requires owner-only access to the log folders and
 files. Use the same computer account that owns the records to read them or run
-`agniwatch`. The Windows code leaves access to the system's file permissions.
+`agniwatch`. On Windows only that account, the system and administrators may have
+access. If others have access, the message names the command that repairs it.
 Keep the folders private. They can contain visitor numbers and network addresses.
 To see who asked a question, use `person` with their computer account name and
 point `--log` at `logs/questions`.

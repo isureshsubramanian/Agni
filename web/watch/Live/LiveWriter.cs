@@ -83,10 +83,15 @@ public sealed class LiveWriter : IAsyncDisposable
 
     private void TryOnce()
     {
+        Guard(JudgeTarget);
+        Write(stopping);
+    }
+
+    private void Guard(Action act)
+    {
         try
         {
-            JudgeTarget();
-            Write(stopping);
+            act();
         }
         catch (Exception problem)
         {
@@ -103,7 +108,9 @@ public sealed class LiveWriter : IAsyncDisposable
         }
     }
 
-    private void Write(bool stopped)
+    private void Write(bool stopped) => Guard(() => WriteFiles(stopped));
+
+    private void WriteFiles(bool stopped)
     {
         lock (gate)
         {
@@ -113,9 +120,18 @@ public sealed class LiveWriter : IAsyncDisposable
             }
 
             long changes = meter.TraceChanges;
-            if (changes != tracesWritten && folder.Write(meter.Traces()))
+            if (changes == tracesWritten)
+            {
+                return;
+            }
+
+            if (folder.Write(meter.Traces()))
             {
                 tracesWritten = changes;
+            }
+            else
+            {
+                Tell(folder.Problem);
             }
         }
     }

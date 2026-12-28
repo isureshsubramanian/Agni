@@ -25,8 +25,11 @@ public sealed class LogReader
     public async Task<LogAnswer> RequestAsync(string who, string number, CancellationToken cancellationToken)
     {
         LogAnswer answer = await AskAboutPeopleAsync(who, $"number: {number}", () => new NumberQuestion(number, wording), cancellationToken).ConfigureAwait(false);
-        LiveTrace? trace = new LiveFolder(folder).ReadTraces().LastOrDefault(one => one.Request == number);
-        return answer.Found && trace is not null ? answer with { Parts = [.. answer.Parts, LiveAnswers.Trace(trace)] } : answer;
+        LiveFolder live = new(folder);
+        LiveTrace? trace = live.ReadTraces().LastOrDefault(one => one.Request == number);
+        return live.Problem.Length > 0 ? answer with { Notes = [.. answer.Notes, "Where the time went is not known: " + live.Problem] }
+            : answer.Found && trace is not null ? answer with { Parts = [.. answer.Parts, LiveAnswers.Trace(trace)] }
+            : answer;
     }
 
     public LogAnswer Now()

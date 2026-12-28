@@ -74,6 +74,24 @@ internal static class LiveTests
             Check.Equal(1L, site.Vitals.Meter.Now(true, false).All.Requests, "a stranger cannot hide behind the own visit");
         }
 
+        await using (LimitSite full = await LimitSite.OpenAsync(new() { Copies = 1, ConnectionsPerNetwork = 10, IdleSeconds = 60 }, cancellationToken))
+        {
+            List<System.Net.Sockets.Socket> idle = [];
+            for (int at = 0; at < 10; at++)
+            {
+                idle.Add(await LimitSite.ComeAsync(full.Port, LimitSite.Text("GET", "/hello", 0), cancellationToken));
+                await LimitSite.ReadAsync(idle[^1], cancellationToken);
+            }
+
+            await using (OwnVisit visits = new(full.Port, full.Vitals, static () => 0, TimeSpan.FromMilliseconds(20)))
+            {
+                await LimitSite.UntilAsync(() => Own(full)?.Refused >= 5, 10, "five visits without a free connection", cancellationToken);
+            }
+
+            Check.True(full.Vitals.Healthy, "used-up connections say nothing about the program");
+            idle.ForEach(static one => one.Dispose());
+        }
+
         KeptLog log = new();
         AddressBook book = AddressBook.Read(WebSite.Usual, new Settings()).Book;
         foreach ((bool alive, int alarms) in new[] { (true, 0), (false, 1) })
@@ -262,7 +280,7 @@ internal static class LiveTests
             ("nothing in a list", () => File.WriteAllText(state, Text(now).Replace("\"steps\":[]", "\"steps\":[null]", StringComparison.Ordinal)), 3, "is damaged"),
             ("below zero", () => folder.Write(now with { Minute = now.Minute with { Requests = -1 } }), 3, "is damaged"),
             ("the future", () => folder.Write(now with { Time = now.Time.AddYears(5) }), 3, "in the future"),
-            ("all fails", () => folder.Write(now with { FiveMinutes = now.FiveMinutes with { Requests = 50, Failed = 5 } }), 1, "many requests FAIL"),
+            ("all fails", () => folder.Write(now with { FiveMinutes = LiveCount.None with { Requests = 300, Failed = 4 } }), 1, "many requests FAIL"),
             ("empty list", () => File.WriteAllText(state, "{}"), 3, "is damaged"),
             ("huge", () => File.WriteAllText(state, new string(' ', 2_000_000)), 3, "too large"),
         })
@@ -309,6 +327,28 @@ internal static class LiveTests
             KeptLog log = new();
             CrashNote.TellLastRun(second.LastRun, before, log);
             Check.Equal(told, log.Details(Events.EndedWithoutStop).Count, name);
+        }
+
+        foreach ((EventKind last, int told) in new[] { (Events.Answered, 1), (Events.Stopped, 0) })
+        {
+            using Place days = new();
+            DayClock clock = new() { Now = new(2026, 9, 20, 12, 0, 0, TimeSpan.Zero) };
+            await WriteAsync(days, clock, Events.Started, last);
+            clock.Now = clock.Now.AddDays(2);
+            await WriteAsync(days, clock, Events.StartRefused);
+            clock.Now = clock.Now.AddDays(1);
+            await using FileEventLog now = new(days.Folder, "1", clock);
+            KeptLog log = new();
+            CrashNote.TellLastRun(now.LastRun, new LiveFolder(days.Folder), log);
+            Check.Equal(told, log.Details(Events.EndedWithoutStop).Count(static one => one.Contains("2026-09-20", StringComparison.Ordinal)), $"an older day ended with {last.Meaning}");
+        }
+
+        using Place odd = new();
+        await WriteAsync(odd, new DayClock { Now = DateTimeOffset.UtcNow }, Events.Started);
+        await File.AppendAllTextAsync(Path.Combine(odd.Folder, "security.log"), "[]\n", cancellationToken);
+        await using (FileEventLog refused = new(odd.Folder, "1"))
+        {
+            Check.Contains("damaged or was changed", refused.Problem);
         }
 
         KeptLog crash = new();
@@ -395,6 +435,23 @@ internal static class LiveTests
         using StringWriter output = new();
         int code = await AgniWatch.Tool.Program.RunAsync([.. question.Split(' '), "--log", folder], output, output, TimeProvider.System, cancellationToken);
         return (code, output.ToString());
+    }
+
+    private static async Task WriteAsync(Place place, DayClock clock, params EventKind[] events)
+    {
+        await using FileEventLog log = new(place.Folder, "1", clock);
+        foreach (EventKind kind in events)
+        {
+            log.Write(new Happening(kind));
+            await Task.Delay(20);
+        }
+    }
+
+    private sealed class DayClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     private sealed class LiveClock : TimeProvider

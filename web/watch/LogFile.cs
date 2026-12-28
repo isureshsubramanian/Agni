@@ -167,7 +167,7 @@ internal sealed class LogFile : IDisposable
         }
         else if (!found.Exists || found.UnixFileMode != PrivateFolder)
         {
-            throw new LogProblemException($"Other people on this computer may open the log folder. Run: chmod 700 \"{folder}\"");
+            throw new LogProblemException($"Other people on this computer may open this folder. Run: chmod 700 \"{folder}\"");
         }
     }
 
@@ -184,7 +184,7 @@ internal sealed class LogFile : IDisposable
         }
         else if (File.GetUnixFileMode(stream.SafeFileHandle) != PrivateFile)
         {
-            throw new LogProblemException($"Other people on this computer may open the security log. Run: chmod 600 \"{stream.Name}\"");
+            throw new LogProblemException($"Other people on this computer may open this file. Run: chmod 600 \"{stream.Name}\"");
         }
     }
 
@@ -192,7 +192,7 @@ internal sealed class LogFile : IDisposable
     {
         if (entry.LinkTarget is not null)
         {
-            throw new LogProblemException("The security log and its folder must not be links.");
+            throw new LogProblemException("The files and folders of the security log and the live view must not be links.");
         }
     }
 }
