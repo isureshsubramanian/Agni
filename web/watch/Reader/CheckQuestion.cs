@@ -29,7 +29,7 @@ internal sealed class CheckQuestion(Wording wording) : ILogQuestion
         List<string> notes = [];
         if (unclosed > 0)
         {
-            notes.Add($"The website ended {unclosed} times without writing that it stopped, for example after Ctrl+C or a crash. Its last moments may be missing.");
+            notes.Add($"Without writing that it stopped, the website ended this often: {unclosed}. This happens after Ctrl+C or a crash. Its last moments may be missing.");
         }
 
         if (state.OlderDeleted)
@@ -37,7 +37,7 @@ internal sealed class CheckQuestion(Wording wording) : ILogQuestion
             notes.Add("Older log files were deleted as planned, because their time was over.");
         }
 
-        notes.Add("What this check cannot see: newest lines that were cut off, and a log that was rewritten completely by somebody who may write in the log folder. A copy on another computer will close this hole in a later step.");
+        notes.Add("What this check cannot see: newest lines that were cut off, a log or a list of questions that was removed and started again before the next check, and a log that was rewritten completely by somebody who may write in the log folder. A copy on another computer will close this hole in a later step.");
         return new LogAnswer(TitleOf(state.Lines > 0, state.Damage, state.Gaps), state.Lines > 0,
             [Wording.Facts("", ("Lines", Wording.Cell(state.Lines)), ("Time", new(wording.Span(state))))], notes);
     }

@@ -16,7 +16,7 @@ internal sealed class WebSite : IAsyncDisposable
         Port = port;
         Keys = keys;
         Folder = folder;
-        Client = new HttpClient(new SocketsHttpHandler { MaxConnectionsPerServer = 1000 }) { BaseAddress = new Uri($"http://localhost:{port}"), Timeout = TimeSpan.FromSeconds(40) };
+        Client = new HttpClient(Loopback.Handler()) { BaseAddress = new Uri($"http://localhost:{port}"), Timeout = TimeSpan.FromSeconds(40) };
     }
 
     public static Site Usual { get; } = new(

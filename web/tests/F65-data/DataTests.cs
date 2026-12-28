@@ -254,7 +254,7 @@ internal static class DataTests
     {
         for (int tries = 0; tries < 50; tries++)
         {
-            string[] lines = await File.ReadAllLinesAsync(Path.Combine(site.Folder, "logs", "security.log"), cancellationToken);
+            string[] lines = OpenLog.Lines(Path.Combine(site.Folder, "logs", "security.log"));
             if (lines.Any(static line => line.Contains("unknown field", StringComparison.Ordinal)))
             {
                 Check.True(lines.All(static line => !line.Contains("inside", StringComparison.Ordinal)), "the log omits answer values");

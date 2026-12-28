@@ -61,7 +61,7 @@ internal sealed class RefusedQuestion(DateTimeOffset since, int days, Wording wo
                 Wording.Facts("",
                     ("Refused requests", Wording.Cell(refused)),
                     ("Requests in all", Wording.Cell(requests)),
-                    ("Closed connections", new(closed == 0 ? "" : $"{closed} notes in the log, each for one or more connections"))),
+                    ("Closed connections", new(closed == 0 ? "" : $"written down {closed} times, each time for one or more connections"))),
                 new AnswerPart("By kind", ["times", "what", "maybe", "what to do"],
                     [.. kinds.Largest().Select(one => (IReadOnlyList<AnswerCell>)[Wording.Cell(one.Value), new(one.Key.Meaning), new(Guess(one.Key)), new(Explain.Of(one.Key).Do)])]),
                 new AnswerPart(reasons.Heading("Reasons", MostRows), ["times", "what", "address", "detail"],

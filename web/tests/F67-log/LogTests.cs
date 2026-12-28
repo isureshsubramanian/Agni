@@ -26,7 +26,7 @@ internal static class LogTests
             Address = "GET /path?query=hidden",
             Detail = new string('x', 600),
         });
-        string[] raw = await File.ReadAllLinesAsync(place.File, cancellationToken);
+        string[] raw = OpenLog.Lines(place.File);
         Check.Equal(1, raw.Length);
         JsonElement entry = Parse(raw[0]);
         Check.Equal("""a\u000D\u000A{"event":"WEB-0100"}""", entry.GetProperty("who").GetString());
@@ -44,7 +44,7 @@ internal static class LogTests
         using Place place = new();
         const string text = "x\t\u0085\u2028\u2029\u200B\u200D\u202E\u2066\uFEFF\u034F\uD800y\\u202E";
         await WriteAsync(place, new Happening(Events.Answered) { Detail = text });
-        JsonElement row = Parse(await File.ReadAllTextAsync(place.File, cancellationToken));
+        JsonElement row = Parse(OpenLog.Text(place.File));
         Check.Equal("""x\u0009\u0085\u2028\u2029\u200B\u200D\u202E\u2066\uFEFF\u034F\uD800y\u005Cu202E""",
             row.GetProperty("detail").GetString());
     }
@@ -66,7 +66,7 @@ internal static class LogTests
             });
         }
 
-        JsonElement row = Parse(await File.ReadAllTextAsync(place.File, cancellationToken));
+        JsonElement row = Parse(OpenLog.Text(place.File));
         foreach (string field in new[] { "meaning", "request", "who", "from", "address", "detail", "version" })
         {
             Check.Equal("[removed]", row.GetProperty(field).GetString(), field);
@@ -128,7 +128,7 @@ internal static class LogTests
             limited.Write(refusal with { Who = index.ToString(CultureInfo.InvariantCulture) });
         }
 
-        await WaitForAsync(() => File.ReadLines(bounded.File).Take(10_006).Count() == 10_006, cancellationToken);
+        await WaitForAsync(() => OpenLog.Lines(bounded.File).Take(10_006).Count() == 10_006, cancellationToken);
         Check.Equal(1L, (await RowsAsync(bounded, cancellationToken)).Single(row => row.TryGetProperty("times", out _))
             .GetProperty("times").GetInt64());
 
@@ -141,14 +141,14 @@ internal static class LogTests
         }
 
         windowed.Write(refusal with { Who = "barrier" });
-        await WaitForAsync(() => File.ReadLines(timed.File).Count() >= 6, cancellationToken);
+        await WaitForAsync(() => OpenLog.Lines(timed.File).Length >= 6, cancellationToken);
         clock.Advance(TimeSpan.FromSeconds(9));
         windowed.Write(refusal);
         windowed.Write(refusal with { Who = "second barrier" });
-        await WaitForAsync(() => File.ReadLines(timed.File).Count() >= 7, cancellationToken);
-        Check.Equal(7, File.ReadLines(timed.File).Count());
+        await WaitForAsync(() => OpenLog.Lines(timed.File).Length >= 7, cancellationToken);
+        Check.Equal(7, OpenLog.Lines(timed.File).Length);
         clock.Advance(TimeSpan.FromSeconds(1));
-        await WaitForAsync(() => File.ReadLines(timed.File).Count() >= 8, cancellationToken);
+        await WaitForAsync(() => OpenLog.Lines(timed.File).Length >= 8, cancellationToken);
         windowed.Write(refusal);
         await windowed.DisposeAsync();
         JsonElement[] timedRows = await RowsAsync(timed, cancellationToken);
@@ -163,7 +163,7 @@ internal static class LogTests
         using Place place = new();
         await WriteAsync(place, new Happening(Events.Answered) { Who = "first" },
             new Happening(Events.Answered) { Who = "middle" }, new Happening(Events.Answered) { Who = "last" });
-        string[] lines = await File.ReadAllLinesAsync(place.File, cancellationToken);
+        string[] lines = OpenLog.Lines(place.File);
         Check.Equal<long?>(null, LogChain.Check(place.File));
         byte[] previous = new byte[32];
         foreach (string row in lines)
@@ -202,7 +202,7 @@ internal static class LogTests
 
         await WriteAsync(place, new Happening(Events.Stopped));
         await WriteAsync(place, new Happening(Events.Started));
-        string[] raw = await File.ReadAllLinesAsync(place.File, cancellationToken);
+        string[] raw = OpenLog.Lines(place.File);
         Check.Equal(5, raw.Length);
         Check.True(raw[1].StartsWith(torn, StringComparison.Ordinal), "The torn bytes must be kept.");
         JsonElement marker = Parse(raw[2]);
@@ -270,13 +270,13 @@ internal static class LogTests
 
         using Place link = new();
         File.CreateSymbolicLink(link.File, place.File);
-        string before = await File.ReadAllTextAsync(place.File, cancellationToken);
+        string before = OpenLog.Text(place.File);
         await using (FileEventLog refused = new(link.Folder, Version))
         {
             Check.Equal(false, refused.CanWrite);
         }
 
-        Check.Equal(before, await File.ReadAllTextAsync(place.File, cancellationToken));
+        Check.Equal(before, OpenLog.Text(place.File));
         try
         {
             _ = LogChain.Check(link.File);
@@ -434,7 +434,7 @@ internal static class LogTests
 
             clock.Advance(TimeSpan.FromSeconds(1));
             Check.Equal(true, log.CheckNow(), "it goes on when there is room");
-            Check.True((await File.ReadAllTextAsync(place.File, cancellationToken)).Contains("WEB-0903", StringComparison.Ordinal), "the gap is logged");
+            Check.True((OpenLog.Text(place.File)).Contains("WEB-0903", StringComparison.Ordinal), "the gap is logged");
             Check.Equal<string?>(null, LogChain.CheckFolder(place.Folder));
 
             using Place full = new();
@@ -491,7 +491,7 @@ internal static class LogTests
     }
 
     private static async Task<JsonElement[]> RowsAsync(Place place, CancellationToken cancellationToken) =>
-        [.. (await File.ReadAllLinesAsync(place.File, cancellationToken)).Select(Parse)];
+        [.. (OpenLog.Lines(place.File)).Select(Parse)];
 
     private static JsonElement Parse(string text)
     {

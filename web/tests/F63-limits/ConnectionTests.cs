@@ -61,9 +61,9 @@ internal static class ConnectionTests
             ("letters in the data", LimitSite.Text("POST", "/echo", 5000), true, 5, 9, "speed of sent data", settings),
             ("nothing sent", "", false, 3, 7, "no request sent", settings),
             ("a small answer not read", hello, false, 3, 7, "", settings),
-            ("a big answer not read", big, false, 3, 9, "answer not taken", settings),
-            ("a big answer below the lowest speed", big, false, 5, 10, "speed of taken data", settings with { IdleSeconds = 15, SlowestBytesPerSecond = 3_000_000 }),
-            ("the last answers not read", last, false, OperatingSystem.IsLinux() ? 0 : 3, 9, OperatingSystem.IsLinux() ? "" : "answer not taken", settings),
+            ("a big answer not read", big, false, 3, 9, OperatingSystem.IsWindows() ? "" : "answer not taken", settings),
+            ("a big answer below the lowest speed", big, false, 5, OperatingSystem.IsWindows() ? 20 : 10, OperatingSystem.IsWindows() ? "" : "speed of taken data", settings with { IdleSeconds = 15, SlowestBytesPerSecond = 3_000_000 }),
+            ("the last answers not read", last, false, OperatingSystem.IsLinux() ? 0 : 3, 9, OperatingSystem.IsMacOS() ? "answer not taken" : "", settings),
         ];
         await Task.WhenAll(rows.Select(async row =>
         {

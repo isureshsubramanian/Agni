@@ -24,7 +24,7 @@ internal sealed class RunningSite : IAsyncDisposable
 
     public Process First => first;
 
-    public HttpClient Client { get; } = new(new SocketsHttpHandler { MaxConnectionsPerServer = 1000 }) { Timeout = TimeSpan.FromSeconds(50) };
+    public HttpClient Client { get; } = new(Loopback.Handler()) { Timeout = TimeSpan.FromSeconds(50) };
 
     public string Screen
     {

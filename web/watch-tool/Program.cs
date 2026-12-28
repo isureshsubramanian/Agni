@@ -26,6 +26,7 @@ internal static class Program
           --json           the answer as data, for programs and AI agents
 
         Times are the times of this computer; with --json they are world time (Z).
+        A month always begins and ends by the clock of this computer.
         Answers that can show people or network addresses are written down first, in logs/questions.
         To see who asked:  agniwatch person <user name of the computer> --log logs/questions
 
