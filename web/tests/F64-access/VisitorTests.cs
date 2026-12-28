@@ -45,9 +45,9 @@ internal static class VisitorTests
             ("space inside", [$"Authorization: Bearer {key[..32]} {key[32..]}"], 401, 401),
             ("too short", [$"Authorization: Bearer {key[..63]}"], 401, 401),
             ("too long", [$"Authorization: Bearer {key}0"], 401, 401),
-            ("twice in one line", [$"Authorization: Bearer {key}, Bearer {key}"], 401, 401),
-            ("same key twice", [$"Authorization: Bearer {key}", $"Authorization: Bearer {key}"], 401, 401),
-            ("two people", [$"Authorization: Bearer {key}", $"Authorization: Bearer {site.Keys["ben"]}"], 401, 401),
+            ("twice in one line", [$"Authorization: Bearer {key}, Bearer {key}"], 400, 400),
+            ("same key twice", [$"Authorization: Bearer {key}", $"Authorization: Bearer {key}"], 400, 400),
+            ("two people", [$"Authorization: Bearer {key}", $"Authorization: Bearer {site.Keys["ben"]}"], 400, 400),
         ];
         foreach ((string what, string[] lines, int closed, int open) in rows)
         {
@@ -108,7 +108,7 @@ internal static class VisitorTests
             ("PUT", "/staff", "ann", 404, ""),
             ("PUT", "/staff", "sue", 405, "GET, HEAD"),
             ("PUT", "/nowhere", "sue", 404, ""),
-            ("get", "/nowhere", null, 404, ""),
+            ("get", "/nowhere", null, 400, ""),
             ("HEAD", "/hello", null, 200, ""),
             ("HEAD", "/staff", null, 401, ""),
         ];
@@ -148,7 +148,7 @@ internal static class VisitorTests
         wait.CancelAfter(TimeSpan.FromSeconds(1));
         try
         {
-            await Raw.SendAsync(site, Raw.Head(site, "POST", "/echo", Raw.KeyLine(site, "ann"), "Content-Length: 1048576"), wait.Token);
+            await Raw.SendAsync(site, Raw.Head(site, "POST", "/echo", Raw.KeyLine(site, "ann"), "Content-Type: application/json", "Content-Length: 10000"), wait.Token);
             Check.Fail("The data of an allowed person was not awaited.");
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

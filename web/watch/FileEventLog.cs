@@ -63,7 +63,7 @@ public sealed class FileEventLog : IEventLog
         }
 
         Entry entry = new(Repeats.Match(happening.Who, clean.Who), Repeats.Match(happening.From, clean.From),
-            Repeats.Match(happening.Address, clean.Address), clean);
+            Repeats.Match(happening.Address, clean.Address), Repeats.Match(happening.Detail, clean.Detail), clean);
         if (queue.Writer.TryWrite(entry))
         {
             return;
@@ -100,7 +100,7 @@ public sealed class FileEventLog : IEventLog
                     continue;
                 }
 
-                repeats.Write(entry.Who, entry.From, entry.Address, entry.Line, time.GetTimestamp());
+                repeats.Write(entry.Who, entry.From, entry.Address, entry.Detail, entry.Line, time.GetTimestamp());
             }
         }
     }
@@ -233,5 +233,5 @@ public sealed class FileEventLog : IEventLog
     private LogLine OwnEvent(EventKind kind, string detail) =>
         new(time.GetUtcNow(), kind, "", "", "", "", 0, 0, detail);
 
-    private sealed record Entry(string Who, string From, string Address, LogLine Line);
+    private sealed record Entry(string Who, string From, string Address, string Detail, LogLine Line);
 }

@@ -11,10 +11,10 @@ internal sealed class Repeats(TimeProvider time, Action<LogLine, long?> append)
     private readonly Dictionary<Key, Seen> entries = new(Capacity);
     private readonly Queue<Seen> oldest = new(Capacity);
 
-    public void Write(string who, string from, string address, LogLine line, long now)
+    public void Write(string who, string from, string address, string detail, LogLine line, long now)
     {
         Flush(now);
-        Key key = new(line.Kind.Number, who, from, address, line.Status);
+        Key key = new(line.Kind.Number, who, from, address, detail, line.Status);
         if (!entries.TryGetValue(key, out Seen? seen))
         {
             if (entries.Count == Capacity)
@@ -33,7 +33,7 @@ internal sealed class Repeats(TimeProvider time, Action<LogLine, long?> append)
         }
         else
         {
-            seen.Summary ??= line with { Request = "", Detail = "", Milliseconds = 0 };
+            seen.Summary ??= line with { Request = "", Milliseconds = 0 };
         }
     }
 
@@ -68,7 +68,7 @@ internal sealed class Repeats(TimeProvider time, Action<LogLine, long?> append)
             ? clean
             : "\0" + Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(original.AsSpan())));
 
-    private readonly record struct Key(int Kind, string Who, string From, string Address, int Status);
+    private readonly record struct Key(int Kind, string Who, string From, string Address, string Detail, int Status);
 
     private sealed class Seen(Key key, long start)
     {

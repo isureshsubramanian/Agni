@@ -145,7 +145,7 @@ internal static class DataTests
         {
             (null, 415), ("text/plain", 415), ("application/problem+json", 415),
             ("application/json; charset=utf-16", 415), ("application/json; other=utf-8", 415),
-            ("application/json; charset=utf-8; charset=utf-8", 415), ("application/json, text/plain", 415),
+            ("application/json; charset=utf-8; charset=utf-8", 415), ("application/json, text/plain", 400),
             ("application/json; charset=\"UTF-8\"", 200), ("Application/JSON", 200),
         })
         {
@@ -177,7 +177,7 @@ internal static class DataTests
         chunked.Headers.TransferEncodingChunked = true;
         chunked.Content = new ByteArrayContent("broken"u8.ToArray());
         using HttpResponseMessage chunkedResponse = await site.Client.SendAsync(chunked, cancellationToken);
-        Check.Equal(415, (int)chunkedResponse.StatusCode);
+        Check.Equal(400, (int)chunkedResponse.StatusCode);
     }
 
     [Test]

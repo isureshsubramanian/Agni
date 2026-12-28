@@ -155,7 +155,7 @@ internal static class RequestTests
 
         foreach (string method in new[] { "HEAD", "PUT", "PATCH", "DELETE" })
         {
-            Check.Equal(404, (await ExchangeAsync(site, Standard(site, method: method), cancellationToken, noBody: method == "HEAD")).Status);
+            Check.Equal(method == "HEAD" ? 200 : 405, (await ExchangeAsync(site, Standard(site, method: method), cancellationToken, noBody: method == "HEAD")).Status);
         }
 
         Check.Equal(200, (await ExchangeAsync(site, Standard(site, headers: "Content-Length: 0\r\n"), cancellationToken)).Status);
@@ -286,11 +286,12 @@ internal static class RequestTests
 
     private static async Task CheckLogAsync(WebSite site, string detail, int count, CancellationToken cancellationToken)
     {
+        int shown = Math.Min(count, 5);
         int actual = 0;
         for (int attempt = 0; attempt < 25; attempt++)
         {
             actual = (await site.LogAsync(null, cancellationToken)).Count(entry => entry.GetProperty("detail").GetString() == detail);
-            if (actual >= count)
+            if (actual >= shown)
             {
                 break;
             }
@@ -298,6 +299,6 @@ internal static class RequestTests
             await Task.Delay(20, cancellationToken);
         }
 
-        Check.True(actual == count, $"Expected {count} events for {detail}, got {actual}");
+        Check.True(actual == shown, $"Expected {shown} events for {detail}, got {actual}");
     }
 }

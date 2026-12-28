@@ -215,9 +215,9 @@ internal static class LogTests
     [Test]
     private static async Task A_read_only_folder_causes_one_alarm_and_retries(CancellationToken cancellationToken)
     {
-        if (!OperatingSystem.IsLinux())
+        if (OperatingSystem.IsWindows())
         {
-            Check.Skip("The security log uses Linux file permissions.");
+            Check.Skip("Windows has no Unix file permissions.");
             return;
         }
 

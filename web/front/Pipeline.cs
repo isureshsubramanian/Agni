@@ -204,7 +204,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
     {
         if (DataCheck.JudgeType(context.Request) is { } wrongType)
         {
-            return (wrongType, null);
+            return (LeaveBodyUnread(context, wrongType), null);
         }
 
         int most = Math.Min(address.MostBytes, settings.BodyBytes);
