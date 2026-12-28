@@ -36,10 +36,17 @@ internal static class Explain
         1011 => ("a problem became worse", "Run agniwatch alarms and act on the advice now."),
         1012 => ("a problem has ended", "Run agniwatch alarms to see what cleared."),
         1013 => ("a problem is still present", "Run agniwatch alarms to see its latest count."),
+        1100 => ("somebody set an emergency switch or a saved setting was removed", "Run agniweb switch to see the settings."),
+        1101 => ("the emergency switch file is damaged or cannot be read safely", "Fix or remove switches/switches.json in the website's log folder, then run agniweb switch."),
+        1102 => ("somebody tried to make a change while the website was read-only", "Check the switches with agniweb switch before trying again."),
+        1103 => ("a blocked person tried to use the website", "Check the switches with agniweb switch before letting the person back in."),
+        1104 => ("a request came from a blocked network", "Check the switches with agniweb switch before letting the network back in."),
+        1105 => ("a request needed sign-in while keys were off", "Check the switches with agniweb switch before turning keys back on."),
+        1106 => ("the website can read the emergency switches again", "Run agniweb switch to see the settings."),
         _ => ("written by a newer version, or changed by hand", "Use the agniwatch that belongs to your website."),
     };
 
-    public static bool IsRefusal(EventKind kind) => kind.Number is 300 or 310 or 400 or 401 or 402 or 410 or 500 or 600 or 700;
+    public static bool IsRefusal(EventKind kind) => kind.Number is 300 or 310 or 400 or 401 or 402 or 410 or 500 or 600 or 700 or 1102 or 1103 or 1104 or 1105;
 
     public static bool IsAlarm(EventKind kind) => kind.Weight == Weight.Alarm;
 }

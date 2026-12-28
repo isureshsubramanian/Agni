@@ -80,8 +80,14 @@ internal sealed class People
 
     public string NumberOf(TestPerson? person)
     {
+        string place = PlaceOf(person);
+        return place.Length == 0 ? "" : "person " + place;
+    }
+
+    public string PlaceOf(TestPerson? person)
+    {
         int place = known.FindIndex(one => ReferenceEquals(one.Person, person));
-        return place < 0 ? "" : string.Create(CultureInfo.InvariantCulture, $"person {place + 1}");
+        return place < 0 ? "" : (place + 1).ToString(CultureInfo.InvariantCulture);
     }
 
     public static Refusal? JudgeKey(HttpRequest request, TestPerson? person)

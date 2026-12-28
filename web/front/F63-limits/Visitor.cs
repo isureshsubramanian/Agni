@@ -1,6 +1,5 @@
-using System.Buffers.Binary;
 using System.Net;
-using System.Net.Sockets;
+using AgniWatch.Switches;
 
 namespace AgniWeb.Front;
 
@@ -17,13 +16,8 @@ internal readonly record struct Visitor(string Person, bool Wide, ulong Network)
             return new Visitor("", false, ulong.MaxValue);
         }
 
-        IPAddress address = from.IsIPv4MappedToIPv6 ? from.MapToIPv4() : from;
-        Span<byte> bytes = stackalloc byte[16];
-        bytes.Clear();
-        address.TryWriteBytes(bytes, out _);
-        return address.AddressFamily == AddressFamily.InterNetwork
-            ? new Visitor("", false, BinaryPrimitives.ReadUInt32BigEndian(bytes))
-            : new Visitor("", true, BinaryPrimitives.ReadUInt64BigEndian(bytes));
+        NetworkAddress network = NetworkAddress.Of(from);
+        return new Visitor("", network.Wide, network.Number);
     }
 
     public override int GetHashCode() => HashCode.Combine(Person, Wide, Network);

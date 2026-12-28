@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using AgniWatch;
 using AgniWatch.Live;
+using AgniWatch.Switches;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -107,6 +108,8 @@ internal static class Program
     private static async Task<int> RunAsync(StartOrder order, Settings settings, AddressBook book, People people, FileEventLog log, Stream input)
     {
         CrashNote.Watch(log);
+        await using SwitchWatch switches = new(new SwitchFile(order.Folder, settings.LogFolder), log, Console.Error.WriteLine);
+        await switches.StartAsync(CancellationToken.None).ConfigureAwait(false);
         using VisitorLimits limits = new(settings, TimeProvider.System, log);
         CopyPool copies = new(order, log);
         Vitals vitals = VitalsOf(settings, book, limits, copies, log);
@@ -154,7 +157,7 @@ internal static class Program
                 }
 
                 int port = new Uri(doors[0]).Port;
-                pipeline = new Pipeline(settings, book, people, limits, copies, vitals, log, port);
+                pipeline = new Pipeline(settings, book, people, limits, copies, vitals, log, port) { Switches = switches };
                 using PosixSignalRegistration hangUp = PosixSignalRegistration.Create(PosixSignal.SIGHUP, signal =>
                 {
                     signal.Cancel = true;

@@ -5,6 +5,7 @@ namespace AgniWeb.Front;
 internal enum Checks
 {
     Request,
+    Switches,
     Rate,
     Memory,
     Key,
@@ -23,6 +24,7 @@ internal sealed class Proof(Checks? never = null)
     public const string Waiting = "waiting for a free copy";
     public const string Program = "your program";
     public const string Answer = "check of the answer";
+    public const string Switches = "emergency switches";
     public const string Log = "security log";
     public const string Health = "health answer";
     public const string Sending = "sending the answer";
@@ -67,6 +69,7 @@ internal sealed class Proof(Checks? never = null)
     private static string NameOf(Checks check) => check switch
     {
         Checks.Request => "request check",
+        Checks.Switches => Switches,
         Checks.Rate => "requests a minute",
         Checks.Memory => "memory watch",
         Checks.Key => "key check",

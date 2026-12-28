@@ -23,6 +23,11 @@ internal static class Program
             return await TrapCommand.RunAsync(args, Environment.CurrentDirectory, Console.Out, Console.Error, TimeProvider.System, CancellationToken.None).ConfigureAwait(false);
         }
 
+        if (args is ["switch", ..])
+        {
+            return await SwitchCommand.RunAsync(args[1..], Directory.GetCurrentDirectory(), Console.Out, Console.Error, !Console.IsOutputRedirected, CancellationToken.None).ConfigureAwait(false);
+        }
+
         if (args is not ["build", { } file] || !file.EndsWith(".agni", StringComparison.OrdinalIgnoreCase))
         {
             await Console.Error.WriteLineAsync(TrapCommand.Usage).ConfigureAwait(false);

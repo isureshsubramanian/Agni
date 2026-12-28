@@ -81,7 +81,7 @@ The site skips the per-minute and simultaneous-request limits for its own
 health checks.
 
 1. Check the site name, HTTP/1.1 format, path, method, and headers. HTTP/1.1 is the version of the rules for web messages.
-2. Look up any test key to choose whose requests to count. Check the per-minute limit. A malformed request can still count against its network.
+2. Apply the emergency switches. Look up a test key if keys are on, then check the per-minute limit. A malformed request can still count against its network.
 3. Check that memory has room.
 4. Refuse an `Authorization` header whose key is missing or wrong.
 5. Look up the declared method and path.
@@ -90,7 +90,7 @@ health checks.
 8. For methods other than `GET`, check that the security log is usable.
 9. Check that there is room for another request at the same time.
 10. Check the kind and size of the body. Read it, reject extra headers at its end, and check the JSON fields and their values against the address's rules.
-11. For methods other than `GET`, check the log again after checking the data and just before handing work to a copy. The built-in health check has its own reply.
+11. For methods other than `GET`, check the log again after checking the data and just before handing work to a copy. Check the emergency switches again before handing over any request. The built-in health check has its own reply.
 12. Check the program's status code, reply size, and declared fields. Send the reply. Replies sent this way carry an `X-Request-Number` header for looking up the request.
 
 ## agniwatch
@@ -155,6 +155,27 @@ makes no requests to the website. It keeps one alarm for each ongoing problem
 and tells you again when the problem gets much worse or ends. Run
 `agniwatch alarms` to see the latest counts and what to do. Keep running
 `watch` to look for new problems. Use `alarms --json` to read the history as data.
+
+## Emergency switches
+
+On the computer running the site, go to the folder you started it from. Run
+`agniweb switch` to see the settings. Use `--log <folder>` if the site uses a log
+folder other than `logs`. Give every change a reason of up to 200 characters.
+Keep keys, names, and other private information out of reasons.
+
+| Command | What happens |
+|---|---|
+| `agniweb switch read-only on --why "checking reports"` | Reads still work. Changes are refused with 503. Use `read-only off` to allow changes again. |
+| `agniweb switch block person 2 --why "checking access"` | Person 2 is refused with 403. The number is their place in the site's list of people, starting at 1. Use `unblock person 2` to let them back in. |
+| `agniweb switch block network 10.0.0.9 --why "too many requests"` | Requests from the address are refused with 403. IPv6 blocks cover a whole group of addresses that share their first half. Use `unblock network` with the same address to let it back in. The computer's own loopback address cannot be blocked. |
+| `agniweb switch keys off --why "checking keys"` | Everyone is treated as signed out. Use `keys on` to accept keys again. |
+
+The site checks the private `switches/switches.json` file in the log folder twice
+a second and records the changes it applies. Settings survive a restart and
+`/health` still answers. If the file or its folder is unsafe, the site pauses
+changes and keeps the last settings it could read. Follow the message on the
+site's screen to fix the file. Removing the file clears all switches. View
+blocked people and addresses only in a private command window.
 
 ## /health
 

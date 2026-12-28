@@ -248,7 +248,7 @@ internal static class LiveTests
         (_, string trace) = await AskAsync(logs, "number " + number, cancellationToken);
         Check.Contains("Where the time went", trace);
         Check.Contains("waiting for a free copy", trace);
-        string all = string.Concat(new[] { "now.json", "slow.json" }.Select(name => OpenLog.Text(Path.Combine(logs, "live", name))));
+        string all = OpenLog.Text(Path.Combine(logs, "live", "now.json")) + OpenLog.Text(Path.Combine(logs, "live", "slow.json"));
         foreach (string hidden in new[] { "private words", "secret-path", "ann", "person", "127.0.0.1", site.Keys["ann"] })
         {
             Check.DoesNotContain(hidden, all);

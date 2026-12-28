@@ -8,5 +8,7 @@
     <InternalsVisibleTo Include="agniweb-front" />
     <InternalsVisibleTo Include="agniweb" />
     <InternalsVisibleTo Include="AgniWeb.Tests" />
+    <InternalsVisibleTo Include="agniweb-front" />
+    <InternalsVisibleTo Include="agniweb" />
   </ItemGroup>
 </Project>

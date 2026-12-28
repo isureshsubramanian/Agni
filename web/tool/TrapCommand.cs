@@ -14,6 +14,7 @@ internal static class TrapCommand
 
         Usage:
           agniweb build <file.agni>
+          agniweb switch                 shows and sets the emergency switches
           agniweb trap "<name>"
           agniweb trap
           agniweb trap remove "<name>"

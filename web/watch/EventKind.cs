@@ -57,11 +57,20 @@ public static class Events
     public static EventKind AlarmEnded { get; } = new(1012, "an alarm ended", Weight.Alarm);
     public static EventKind AlarmCounted { get; } = new(1013, "an alarm count changed", Weight.Alarm);
 
+    public static EventKind SwitchChanged { get; } = new(1100, "an emergency switch changed", Weight.Notice);
+    public static EventKind SwitchFileUnsafe { get; } = new(1101, "the emergency switch file was unsafe and changes were paused", Weight.Alarm);
+    public static EventKind SwitchReadOnlyRefused { get; } = new(1102, "a change was refused while the website was read-only", Weight.Notice);
+    public static EventKind SwitchPersonRefused { get; } = new(1103, "a blocked person was refused", Weight.Warning);
+    public static EventKind SwitchNetworkRefused { get; } = new(1104, "a blocked network was refused", Weight.Warning);
+    public static EventKind SwitchKeysRefused { get; } = new(1105, "a request that needed sign-in was refused while keys were off", Weight.Notice);
+    public static EventKind SwitchFileRestored { get; } = new(1106, "the emergency switch file could be read again", Weight.Notice);
+
     public static IReadOnlyList<EventKind> All { get; } =
     [
         Started, StartRefused, Stopped, EndedWithoutStop, AskedToStop, Crashed, Answered, TooSlow, FastAgain, NotHealthy, HealthyAgain, VisitorLeft, RequestNotClear, UnknownSiteName, NotSignedIn, NotAllowed,
         NoSuchAddress, TrapUsed, WrongData, LimitReached, OtherWebsite, CopyRefused, CopyEnded, ProgramFailed, LogNotWritten, LogInterrupted, LogResumed,
         LogContinues, LogDeleted, LogNotDeleted, LogNearlyFull, LogFileMissing, QuestionAsked, DotnetSafe, DotnetUpdateNeeded, DotnetNotKnown,
         AlarmOpened, AlarmWorse, AlarmEnded, AlarmCounted,
+        SwitchChanged, SwitchFileUnsafe, SwitchReadOnlyRefused, SwitchPersonRefused, SwitchNetworkRefused, SwitchKeysRefused, SwitchFileRestored,
     ];
 }

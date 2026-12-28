@@ -90,14 +90,14 @@ internal sealed class LogFile : IDisposable
         CheckFolder(folder);
     }
 
-    public static void CheckReadable(string folder)
+    public static void CheckReadable(string folder, bool privateRead = true)
     {
         if (!Directory.Exists(folder))
         {
             throw new DirectoryNotFoundException(folder);
         }
 
-        CheckFolder(folder);
+        CheckFolder(folder, privateRead);
     }
 
     public static FileStream OpenRead(string path, FileOptions options = FileOptions.None) =>
@@ -106,7 +106,7 @@ internal sealed class LogFile : IDisposable
             Mode = FileMode.Open, Access = FileAccess.Read, Share = FileShare.ReadWrite | FileShare.Delete, BufferSize = 1, Options = options,
         });
 
-    private static FileStream OpenChecked(string path, FileStreamOptions options)
+    internal static FileStream OpenChecked(string path, FileStreamOptions options)
     {
         FileInfo file = new(path);
         RefuseLink(file);
@@ -157,13 +157,20 @@ internal sealed class LogFile : IDisposable
         }
     }
 
-    private static void CheckFolder(string folder)
+    private static void CheckFolder(string folder, bool privateRead = true)
     {
         DirectoryInfo found = new(folder);
         RefuseLink(found);
         if (OperatingSystem.IsWindows())
         {
-            WindowsLogRights.CheckFolder(found);
+            if (privateRead)
+            {
+                WindowsLogRights.CheckFolder(found);
+            }
+        }
+        else if (!privateRead && (found.UnixFileMode & (UnixFileMode.GroupWrite | UnixFileMode.OtherWrite)) == 0)
+        {
+            return;
         }
         else if (!found.Exists || found.UnixFileMode != PrivateFolder)
         {

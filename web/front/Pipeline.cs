@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.WebUtilities;
 
 namespace AgniWeb.Front;
 
-internal sealed class Pipeline(Settings settings, AddressBook book, People people, VisitorLimits limits, CopyPool copies, Vitals vitals, IEventLog log, int port)
+internal sealed partial class Pipeline(Settings settings, AddressBook book, People people, VisitorLimits limits, CopyPool copies, Vitals vitals, IEventLog log, int port)
 {
     private const long WrappingOfPieces = 8;
     private const string Letters = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -244,7 +244,12 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         }
 
         proof.Passed(Checks.Request);
-        (TestPerson? person, string? trap) = people.Check(context.Request);
+        (SwitchState switches, Refusal? switched, TestPerson? person, string? trap) = JudgeSwitches(context, proof);
+        if (switched is not null)
+        {
+            return (switched, null, person, trap);
+        }
+
         if (!own && limits.Enter(context.Connection.RemoteIpAddress, person?.Name ?? "") is { } tooMany)
         {
             return (tooMany, null, person, trap);
@@ -257,7 +262,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         }
 
         proof.Passed(Checks.Memory);
-        if (People.JudgeKey(context.Request, person) is { } wrongKey)
+        if (!switches.KeysOff && People.JudgeKey(context.Request, person) is { } wrongKey)
         {
             return (wrongKey, null, person, trap);
         }
@@ -269,7 +274,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         }
 
         proof.Passed(Checks.Address);
-        if (People.Judge(address, person) is { } notAllowed)
+        if ((switches.KeysOff && address.Access != SiteAddress.Everybody ? SwitchState.NoKeys : People.Judge(address, person)) is { } notAllowed)
         {
             return (notAllowed, address, person, trap);
         }
@@ -360,9 +365,9 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
             return (new Refusal(500, "Something went wrong.", Events.ProgramFailed, "a check was left out"), null);
         }
 
-        if (JudgeLog(address, proof) is { } noLog)
+        if (JudgeBeforeWork(context, address, person, proof) is { } unavailable)
         {
-            return (noLog, null);
+            return (unavailable, null);
         }
 
         if (ReferenceEquals(address, Vitals.Health))
@@ -370,13 +375,22 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
             return await TellHealthAsync(vitals.IsOwnVisit(context.Request), cancellationToken).ConfigureAwait(false);
         }
 
+        Refusal? stopped = null;
         bool MayAsk()
         {
             proof.Step(Proof.Waiting);
-            return proof.WasAsked = JudgeLog(address, proof) is null;
+            stopped = JudgeBeforeWork(context, address, person, proof);
+            return proof.WasAsked = stopped is null;
         }
 
-        return (null, await copies.AskAsync(new Question(address.Name, person?.Name ?? "", data.Clean), MayAsk, cancellationToken).ConfigureAwait(false));
+        try
+        {
+            return (null, await copies.AskAsync(new Question(address.Name, person?.Name ?? "", data.Clean), MayAsk, cancellationToken).ConfigureAwait(false));
+        }
+        catch (LogUnusableException) when (stopped is not null)
+        {
+            return (stopped, null);
+        }
     }
 
     private async Task<(Refusal? Refusal, Reply? Reply)> TellHealthAsync(bool own, CancellationToken cancellationToken)
