@@ -8,6 +8,7 @@ namespace AgniWeb.Tool;
 internal static class SwitchCommand
 {
     private const int MostLooks = 24;
+    private const string Warning = "WARNING";
     private static readonly TimeSpan Look = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan Silent = TimeSpan.FromSeconds(6);
 
@@ -86,7 +87,7 @@ internal static class SwitchCommand
             }
 
             await output.WriteLineAsync(answer.AsMemory(), cancellationToken).ConfigureAwait(false);
-            return 0;
+            return answer.Contains(Warning, StringComparison.Ordinal) ? 3 : 0;
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -102,7 +103,13 @@ internal static class SwitchCommand
         LiveFolder live = new(logs);
         for (int look = 0; look < MostLooks; look++)
         {
-            if (live.ReadState() is not { Stopped: false } state || DateTimeOffset.UtcNow - state.Time > Silent)
+            LiveState? state = live.ReadState();
+            if (live.Problem.Length > 0 || state is { Stopped: false } && DateTimeOffset.UtcNow - state.Time > Silent)
+            {
+                return $"It cannot be seen whether a website is running here. {(live.Problem.Length > 0 ? live.Problem : "Its last sign of life is old.")} A running website uses these settings within two seconds, another one at its next start.";
+            }
+
+            if (state is null or { Stopped: true })
             {
                 return "No website is running from this folder. It will use these settings at its next start.";
             }
@@ -115,7 +122,7 @@ internal static class SwitchCommand
             await Task.Delay(Look, cancellationToken).ConfigureAwait(false);
         }
 
-        return "WARNING: the running website does not use these settings yet. Look at its screen, and run agniweb switch again.";
+        return Warning + ": the running website does not use these settings yet. Look at its screen, and run agniweb switch again.";
     }
 
     private static (SwitchEntry? Change, string? Wrong) Read(string[] words, string? why)

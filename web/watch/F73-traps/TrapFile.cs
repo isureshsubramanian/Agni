@@ -95,16 +95,20 @@ internal static class TrapFile
         return Validate(entries);
     }
 
-    public static FileStream? Lock(string folder)
+    public static (FileStream? Only, string Problem) Lock(string folder)
     {
         ArgumentNullException.ThrowIfNull(folder);
         try
         {
-            return new FileStream(Path.Combine(folder, FileName + ".lock"), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+            return (new FileStream(Path.Combine(folder, FileName + ".lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1), "");
         }
-        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        catch (UnauthorizedAccessException)
         {
-            return null;
+            return (null, "this account may not write in this folder.");
+        }
+        catch (IOException)
+        {
+            return (null, "another agniweb trap command is running here. Try again in a moment.");
         }
     }
 
@@ -155,7 +159,7 @@ internal static class TrapFile
                 return ([], $"{FileName} is damaged: an entry is empty.");
             }
 
-            if (NameProblem(entry.Name) is { } wrongName)
+            if (NameProblem(entry.Name.Replace('?', '.')) is { } wrongName)
             {
                 return ([], $"{FileName} is damaged: a trap name {wrongName}.");
             }

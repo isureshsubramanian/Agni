@@ -167,6 +167,7 @@ internal static class TrapTests
     private static async Task Trap_key_answers_like_any_wrong_key_and_logs_alarm_every_time(CancellationToken cancellationToken)
     {
         using Place place = new();
+        await File.WriteAllTextAsync(Path.Combine(place.Folder, "web.traps.lock"), "", cancellationToken);
         string trapKey = await CreateTrapAsync(place.Folder, "old backup", cancellationToken);
         string wrongKey = new('F', 64);
 

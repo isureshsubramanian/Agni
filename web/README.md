@@ -206,7 +206,9 @@ The website reads it at the start and refuses to start if the file is damaged
 or open to others. When a request carries a trap key, the visitor gets the exact
 same refusal as for any wrong key, and the security log records an alarm
 (`WEB-0410`) every time with the trap name, network address, and request address
-if known.
+if known. The alarm is written within two seconds. It looks for the key as
+it was printed, in the `Authorization` header. A key in another place or another
+form, or in a request that the web server refuses unread, is not noticed.
 
 ## Where the records go
 

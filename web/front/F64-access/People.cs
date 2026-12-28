@@ -12,8 +12,6 @@ internal sealed partial class People
 {
     private const string Scheme = "Bearer ";
     private const int KeyBytes = 32;
-    private const int MostHeaders = 4;
-    private const int LongestHeader = 500;
 
     private readonly List<(TestPerson Person, byte[] Fingerprint)> known = [];
     private readonly List<(string Name, byte[] Fingerprint)> trapKeys = [];
@@ -77,9 +75,9 @@ internal sealed partial class People
     {
         ArgumentNullException.ThrowIfNull(request);
         string? trap = null;
-        foreach (string? header in request.Headers.Authorization.Take(MostHeaders))
+        foreach (string? header in request.Headers.Authorization)
         {
-            foreach (Match key in KeyForm().Matches(header is { Length: > LongestHeader } ? header[..LongestHeader] : header ?? ""))
+            foreach (Match key in KeyForm().Matches(header ?? ""))
             {
                 byte[] fingerprint = Fingerprint(key.Value.ToUpperInvariant());
                 foreach ((string name, byte[] expected) in trapKeys)

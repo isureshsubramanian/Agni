@@ -16,11 +16,21 @@ public static class LogPlace
             return Usual;
         }
 
-        foreach (string line in File.ReadLines(settings.FullName, Encoding.UTF8))
+        string[] lines;
+        try
+        {
+            lines = File.ReadAllLines(settings.FullName, Encoding.UTF8);
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            return Usual;
+        }
+
+        foreach (string line in lines)
         {
             if (line.Split('=', 2, StringSplitOptions.TrimEntries) is [Setting, { Length: > 0 } folder])
             {
-                return folder;
+                return folder.Replace('\\', Path.DirectorySeparatorChar);
             }
         }
 

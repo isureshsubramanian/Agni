@@ -55,7 +55,8 @@ internal static class AddressChanges
             changes.Add($"{access}, from {AddressesCommand.Access(old.Access)} to {AddressesCommand.Access(now.Access)}.");
         }
 
-        string[] shown = [.. now.Gives.Where(field => !field.Personal && old.Gives.Any(one => one.Name == field.Name && one.Personal)).Select(static field => field.Name)];
+        string[] shown = [.. now.Gives.Concat(now.Takes).Where(field => !field.Personal && old.Gives.Concat(old.Takes).Any(one => one.Name == field.Name && one.Personal)).Select(static field => field.Name).Distinct()];
+        order = now.Gives.Any(field => field.Personal && old.Gives.All(one => one.Name != field.Name)) ? AddressesCommand.Rank(now.Access) : order;
         if (shown.Length > 0)
         {
             order = AddressesCommand.Rank(now.Access);
@@ -75,7 +76,7 @@ internal static class AddressChanges
 
     private static void AddFields(List<string> changes, string verb, IReadOnlyList<ListedField> before, IReadOnlyList<ListedField> now)
     {
-        string[] added = [.. now.Where(field => before.All(one => one.Name != field.Name)).Select(static field => field.Name)];
+        string[] added = [.. now.Where(field => before.All(one => one.Name != field.Name)).Select(static field => field.Personal ? field.Name + " (personal)" : field.Name)];
         string[] gone = [.. before.Where(field => now.All(one => one.Name != field.Name)).Select(static field => field.Name)];
         string[] other = [.. now.Where(field => before.Any(one => one.Name == field.Name && one != field)).Select(static field => field.Name)];
         foreach ((string[] names, string words) in new[] { (added, "now also"), (gone, "no longer"), (other, "in another form") })

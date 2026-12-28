@@ -75,10 +75,11 @@ internal static class TrapCommand
 
     private static async Task<int> AddAsync(string folder, string name, TextWriter output, TextWriter errors, TimeProvider time, CancellationToken cancellationToken)
     {
-        using FileStream? only = TrapFile.Lock(folder);
-        if (only is null)
+        (FileStream? only, string busy) = TrapFile.Lock(folder);
+        using FileStream? held = only;
+        if (held is null)
         {
-            await errors.WriteLineAsync("Nothing was changed: another agniweb trap command is running here. Try again in a moment.".AsMemory(), cancellationToken).ConfigureAwait(false);
+            await errors.WriteLineAsync($"Nothing was changed: {busy}".AsMemory(), cancellationToken).ConfigureAwait(false);
             return 1;
         }
 
@@ -133,14 +134,15 @@ internal static class TrapCommand
 
     private static async Task<int> RemoveAsync(string folder, string name, TextWriter output, TextWriter errors, CancellationToken cancellationToken)
     {
-        using FileStream? only = TrapFile.Lock(folder);
-        if (only is null)
+        (FileStream? only, string busy) = TrapFile.Lock(folder);
+        using FileStream? held = only;
+        if (held is null)
         {
-            await errors.WriteLineAsync("Nothing was changed: another agniweb trap command is running here. Try again in a moment.".AsMemory(), cancellationToken).ConfigureAwait(false);
+            await errors.WriteLineAsync($"Nothing was changed: {busy}".AsMemory(), cancellationToken).ConfigureAwait(false);
             return 1;
         }
 
-        if (TrapFile.NameProblem(name) is { } wrong)
+        if (TrapFile.NameProblem(name.Replace('?', '.')) is { } wrong)
         {
             await errors.WriteLineAsync($"Not removed: the trap name {wrong}.".AsMemory(), cancellationToken).ConfigureAwait(false);
             return 2;

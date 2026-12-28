@@ -82,9 +82,21 @@ internal static class KitTests
         string logs = Path.Combine(website.Folder, "records"), keys = Path.Combine(website.Folder, "keys.json");
         await LimitSite.UntilAsync(() => new LiveFolder(logs).ReadState() is not null, 10, "the first sign of life", cancellationToken);
         Write(keys, $"{{\"ann\":\"{website.Keys["ann"]}\",\"sue\":\"{website.Keys["sue"]}\"}}");
+        using CancellationTokenSource enough = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Task busy = Task.Run(async () =>
+        {
+            while (!enough.IsCancellationRequested)
+            {
+                await website.SendAsync("GET", "/favicon", null, null, enough.Token);
+                await Task.Delay(150, enough.Token);
+            }
+        }, CancellationToken.None);
         (int code, string text) = await RunAsync(website, keys, cancellationToken);
+        await enough.CancelAsync();
+        await busy.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         Check.Equal(0, code, text);
         Check.Contains("Passed: too long title: POST /echo", text);
+        Check.Contains("Passed: a person without the role staff: POST /echo", text);
 
         Write(keys, $"{{\"ann\":\"{new string('A', 64)}\"}}");
         (code, text) = await RunAsync(website, keys, cancellationToken);
@@ -106,7 +118,7 @@ internal static class KitTests
         Check.Contains("does not write into this website's log", text);
         await Task.Delay(300, cancellationToken);
         Check.Equal(0, (await other.LogAsync("WEB-0400", cancellationToken)).Count, "no key and no try reaches another website");
-        Check.True((await other.LogAsync("WEB-0402", cancellationToken)).Count - before <= 3, "only the harmless question");
+        Check.True((await other.LogAsync("WEB-0402", cancellationToken)).Count - before <= 4, "only harmless questions");
     }
 
     private static async Task<(int Code, string Text)> RunAsync(WebSite website, string? keys, CancellationToken cancellationToken)

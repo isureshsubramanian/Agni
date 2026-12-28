@@ -14,7 +14,7 @@ namespace AgniWeb.Tool;
 
 internal static class Attack
 {
-    private const int MostTries = 1000;
+    private const int MostTries = 2500;
     private const int MostWaits = 6;
     private const int LongestKeyFile = 64 * 1024;
     private const int LongestText = 10_000;
@@ -40,6 +40,11 @@ internal static class Attack
         try
         {
             return await CheckAsync(Path.GetFullPath(folder), keyFile, output, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception problem) when (problem is HttpRequestException || problem is TaskCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            await output.WriteLineAsync("The test ended early: the website stopped answering.".AsMemory(), CancellationToken.None).ConfigureAwait(false);
+            return 2;
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException or FormatException)
         {
@@ -116,7 +121,7 @@ internal static class Attack
         using HttpClient client = new(handler) { BaseAddress = new Uri($"http://127.0.0.1:{port}"), Timeout = TimeSpan.FromSeconds(5) };
         if (!await IsOurWebsiteAsync(client, port, logs, since, cancellationToken).ConfigureAwait(false))
         {
-            await output.WriteLineAsync($"The test did not start. The program on port {port} does not write into this website's log, so it may be another one. Restart the website of this folder and try again.".AsMemory(), CancellationToken.None).ConfigureAwait(false);
+            await output.WriteLineAsync($"The test did not start. The program on port {port} does not write into this website's log, or this website is too busy to tell. Stop other programs that use it, make sure that it was started from this folder, and try again.".AsMemory(), CancellationToken.None).ConfigureAwait(false);
             return 2;
         }
 
@@ -151,10 +156,12 @@ internal static class Attack
             }
         }
 
-        if (tries.Count > MostTries)
+        tries = [.. tries.OrderBy(static one => one.Right != Strangers ? 2 : one.Key is null ? 0 : 1)];
+        int cut = Math.Max(0, tries.Count - MostTries);
+        if (cut > 0)
         {
-            results.Add(new Result("further tries", true, $"Not tested: this website has more tries than the {MostTries} of one run."));
-            tries.RemoveRange(MostTries, tries.Count - MostTries);
+            results.Add(new Result("further tries", true, $"Not tested: this website needs {tries.Count} tries, and one run makes at most {MostTries}. {cut} were left out."));
+            tries.RemoveRange(MostTries, cut);
         }
 
         List<(string Number, string Address)> numbers = [];
@@ -241,7 +248,7 @@ internal static class Attack
         int failed = results.Count(static result => !result.Passed);
         StringBuilder report = new();
         report.AppendLine("WEB-1200: the owner started this security self-test.");
-        int open = results.Count(static result => result.Reason.StartsWith("Not tested", StringComparison.Ordinal));
+        int open = results.Count(static result => result.Reason.StartsWith("Not tested", StringComparison.Ordinal)) + Math.Max(0, cut - 1);
         report.AppendLine(failed == 0 ? open == 0 ? "Passed: no problem was found." : $"No problem was found, but {open} check(s) could NOT be made. See below." : $"Failed: {failed} check(s) found a problem.");
         foreach (Result result in results)
         {
@@ -424,13 +431,15 @@ internal static class Attack
 
     private static async Task<bool> IsOurWebsiteAsync(HttpClient client, int port, string logs, DateTimeOffset since, CancellationToken cancellationToken)
     {
-        for (int round = 0; round < 3; round++)
+        string unknown = "/agni-self-test-" + Guid.NewGuid().ToString("N");
+        Try[] questions = [new("", "GET", unknown, null, null, []), new("", "OPTIONS", unknown, null, null, []), new("", "HEAD", "/health", null, null, [])];
+        for (int round = 0; round < 2 * questions.Length; round++)
         {
             try
             {
-                using HttpResponseMessage answer = await SendAsync(client, new Try("", "GET", "/agni-self-test-" + Guid.NewGuid().ToString("N"), null, null, []), port, cancellationToken).ConfigureAwait(false);
+                using HttpResponseMessage answer = await SendAsync(client, questions[round % questions.Length], port, cancellationToken).ConfigureAwait(false);
                 string number = answer.Headers.TryGetValues("X-Request-Number", out IEnumerable<string>? values) ? values.First() : "";
-                for (int look = 0; number.Length > 0 && look < 12; look++)
+                for (int look = 0; number.Length > 0 && look < 8; look++)
                 {
                     (KitQuestion seen, _) = await LogReading.ReadAsync(logs, () => new KitQuestion(since, [number], []), new Wording(TimeZoneInfo.Utc, true), cancellationToken).ConfigureAwait(false);
                     if (seen.Found.Count == 1)
@@ -454,15 +463,19 @@ internal static class Attack
     {
         string name = $"signed-in data: {route.Method} {route.Path}";
         bool known = false;
+        string? fits = null;
         foreach (string key in keys.Values)
         {
             using HttpResponseMessage answer = await SendAsync(client, new Try("", route.Method, route.Path, "{", key, []), port, cancellationToken).ConfigureAwait(false);
-            if (answer.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden))
-            {
-                return (key, new Result(name, true, "A key of the key file fits."));
-            }
-
             known |= answer.StatusCode == HttpStatusCode.Forbidden;
+            fits ??= answer.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests ? null : key;
+        }
+
+        if (fits is not null)
+        {
+            return (fits, route.Access == ListedAddress.SignedIn ? new Result(name, true, "A key of the key file fits.")
+                : known ? new Result($"a person without the role {route.Access}: {route.Method} {route.Path}", true, "Refused cleanly.")
+                : new Result($"a person without the role {route.Access}: {route.Method} {route.Path}", true, "Not tested: every person of the key file may use it. Add one who may not."));
         }
 
         return (null, new Result(name, true, keys.Count == 0 ? "Not tested: no key file was given. Run again with --key-file."
