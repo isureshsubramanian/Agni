@@ -44,6 +44,25 @@ internal static class TestCopy
                 return new Reply(500, "");
             case "GET /extra":
                 return new Reply(200, """{"greeting":"hello","secret":"inside"}""");
+            case "GET /data-nonsense":
+                return new Reply(200, "inside");
+            case "GET /data-large":
+                return new Reply(200, "{\"greeting\":\"hello\",\"extra\":\"" + new string('x', 1_048_577) + "\"}");
+            case "GET /data-escaped-large":
+                return new Reply(200, "{\"greeting\":\"" + string.Concat(Enumerable.Repeat("🌍", 100_000)) + "\"}");
+            case "GET /data-bad-status":
+                return new Reply(199, """{"greeting":"inside"}""");
+            case "GET /data-high-status":
+                return new Reply(501, """{"greeting":"inside"}""");
+            case "GET /data-partial":
+                return new Reply(206, """{"greeting":"inside"}""");
+            case "GET /data-undefined":
+                return new Reply(299, """{"greeting":"inside"}""");
+            case "GET /data-no-content":
+            case "GET /data-empty":
+                return new Reply(204, """{"greeting":"inside"}""");
+            case "GET /data-refused":
+                return new Reply(422, """{"greeting":"inside"}""");
             case "GET /staff":
                 return new Reply(200, """{"greeting":"staff"}""");
             case "GET /who":
