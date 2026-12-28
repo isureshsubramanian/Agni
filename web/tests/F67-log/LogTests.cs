@@ -322,10 +322,10 @@ internal static class LogTests
         }
 
         using Place create = new();
-        string nested = Path.Combine(create.Folder, "logs");
+        string above = Path.Combine(create.Folder, "records"), nested = Path.Combine(above, "logs");
         await using FileEventLog fresh = new(nested, Version);
         Check.Equal(true, fresh.CanWrite);
-        Check.Equal(PrivateFolder, File.GetUnixFileMode(nested));
+        Check.Equal((PrivateFolder, PrivateFolder), (File.GetUnixFileMode(above), File.GetUnixFileMode(nested)));
         Check.Equal(PrivateFile, File.GetUnixFileMode(Path.Combine(nested, "security.log")));
     }
 

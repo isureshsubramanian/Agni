@@ -78,6 +78,11 @@ internal sealed class LogFile : IDisposable
 
     internal static void MakeFolder(string folder)
     {
+        if (Path.GetDirectoryName(Path.GetFullPath(folder)) is { } parent && !Directory.Exists(parent))
+        {
+            MakeFolder(parent);
+        }
+
         if (OperatingSystem.IsWindows())
         {
             WindowsLogRights.CreateFolder(folder);
