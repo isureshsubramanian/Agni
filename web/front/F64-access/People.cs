@@ -77,7 +77,7 @@ internal sealed class People
 
     private static string? GivenKey(StringValues headers)
     {
-        if (headers.Count != 1 || headers[0] is not { } header || !header.StartsWith(Scheme, StringComparison.Ordinal))
+        if (headers.Count != 1 || headers[0] is not { } header || !header.StartsWith(Scheme, StringComparison.OrdinalIgnoreCase))
         {
             return null;
         }

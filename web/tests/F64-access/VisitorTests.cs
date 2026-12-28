@@ -37,7 +37,7 @@ internal static class VisitorTests
             ("empty", ["Authorization:"], 401, 401),
             ("no scheme", [$"Authorization: {key}"], 401, 401),
             ("other scheme", [$"Authorization: Basic {key}"], 401, 401),
-            ("scheme in small letters", [$"Authorization: bearer {key}"], 401, 401),
+            ("scheme in small letters", [$"Authorization: bearer {key}"], 200, 200),
             ("wrong key", [$"Authorization: Bearer {new string('A', 64)}"], 401, 401),
             ("last start", [$"Authorization: Bearer {old}"], 401, 401),
             ("small letters", [$"Authorization: Bearer {key.ToLowerInvariant()}"], 401, 401),
@@ -53,7 +53,19 @@ internal static class VisitorTests
         {
             string[] change = [.. lines, "Sec-Fetch-Site: same-origin", "Content-Type: application/json", $"Content-Length: {Data.Length}"];
             Check.Equal(closed, (await Raw.SendAsync(site, Raw.Head(site, "POST", "/echo", [.. change, "Connection: close"]) + Data, cancellationToken)).Status, what);
-            Check.Equal(open, (await Raw.AskAsync(site, "GET", "/hello", cancellationToken, lines)).Status, what + ", open address");
+            RawAnswer reading = await Raw.AskAsync(site, "GET", "/hello", cancellationToken, lines);
+            Check.Equal((open, open == 401 ? "Bearer" : ""), (reading.Status, reading.Header("WWW-Authenticate")), what + ", open address");
+        }
+
+        await using WebSite few = await WebSite.OpenAsync(cancellationToken, Own, "copies = 2\nrequests_per_minute_person = 2\nrequests_per_minute_network = 3");
+        foreach (int status in (int[])[200, 200, 429])
+        {
+            Check.Equal(status, (await Raw.AskAsync(few, "GET", "/hello", cancellationToken, Raw.KeyLine(few, "ann"))).Status, "requests of one person");
+        }
+
+        foreach (int status in (int[])[400, 400, 400, 429])
+        {
+            Check.Equal(status, (await Raw.AskAsync(few, "TRACE", "/hello", cancellationToken)).Status, "requests that are not clear");
         }
     }
 

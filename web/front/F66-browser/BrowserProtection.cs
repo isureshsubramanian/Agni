@@ -57,7 +57,8 @@ internal static class BrowserProtection
             return IsOwnOrigin(headers.Origin, headers.Host, port) ? null : Foreign("the origin is not ours");
         }
 
-        return headers.ContainsKey("Sec-Fetch-Site") || headers.ContainsKey("Authorization") ? null : Foreign("no origin and no key");
+        return headers.ContainsKey("Sec-Fetch-Site") || headers.ContainsKey("Authorization") ? null
+            : new Refusal(403, "This request needs a key.", Events.OtherWebsite, "no origin and no key");
     }
 
     private static bool IsOwnSite(IHeaderDictionary headers) =>

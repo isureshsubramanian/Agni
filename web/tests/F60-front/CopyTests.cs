@@ -77,8 +77,8 @@ internal static class CopyTests
         await LeaveAsync(real, "/hang", cancellationToken);
         await RunningSite.WaitAsync(() => busy.Except(real.Copies()).Any(), 10, "the copy of the visitor who left is ended", cancellationToken);
         await RunningSite.WaitAsync(() => real.Copies().Length == new Settings().Copies, 10, "ended copies are replaced", cancellationToken);
-        Check.Contains("the visitor left or the time was over", await real.LogAsync(cancellationToken));
-        Check.Contains("the connection ended before the answer", await real.LogAsync(cancellationToken));
+        await LoggedAsync(real, "the visitor left or the time was over", cancellationToken);
+        await LoggedAsync(real, "\"detail\":\"the visitor left\"", cancellationToken);
         long begin = Stopwatch.GetTimestamp();
         Check.Equal(503, await real.GetAsync("/hang", cancellationToken), "the time is over");
         Check.True(Stopwatch.GetElapsedTime(begin).TotalSeconds < new Settings().RequestSeconds + 3, "the time limit came too late");
@@ -175,7 +175,17 @@ internal static class CopyTests
         Check.Equal(5, (int)Math.Round(Stopwatch.GetElapsedTime(begin).TotalSeconds), "seconds of waiting");
         await leave.CancelAsync();
         await Task.WhenAll(busy).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        Check.Contains("no copy was free in time", await site.LogAsync(cancellationToken));
+        await LoggedAsync(site, "no copy was free in time", cancellationToken);
+    }
+
+    private static async Task LoggedAsync(RunningSite site, string text, CancellationToken cancellationToken)
+    {
+        for (int i = 0; i < 100 && !(await site.LogAsync(cancellationToken)).Contains(text, StringComparison.Ordinal); i++)
+        {
+            await Task.Delay(20, cancellationToken);
+        }
+
+        Check.Contains(text, await site.LogAsync(cancellationToken));
     }
 
     private static async Task RefusedAsync(Task<Copy> task, string reason)

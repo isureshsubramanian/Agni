@@ -15,7 +15,15 @@ internal static class SiteCheck
         ArgumentNullException.ThrowIfNull(settings);
         return site.Addresses.Count > MostAddresses
             ? ["The website has more than 1,000 addresses."]
-            : [.. PeopleProblems(site.People), .. AddressProblems(site, settings)];
+            : [.. PortProblems(site.Port), .. PeopleProblems(site.People), .. AddressProblems(site, settings)];
+    }
+
+    private static IEnumerable<string> PortProblems(int port)
+    {
+        if (port is not (0 or (>= 1024 and <= 65_535)))
+        {
+            yield return Text($"The port {port} cannot be used. Choose a port from 1024 to 65535.");
+        }
     }
 
     private static IEnumerable<string> PeopleProblems(IReadOnlyList<TestPerson> people)
@@ -38,11 +46,20 @@ internal static class SiteCheck
                 yield return Text($"Person {i + 1} has the same name as person {names[person.Name]}.");
             }
 
-            foreach (string role in person.Roles.Where(static role => string.IsNullOrWhiteSpace(role) || role is SiteAddress.Everybody or SiteAddress.SignedIn))
+            foreach (string role in person.Roles)
             {
-                yield return string.IsNullOrWhiteSpace(role)
-                    ? Text($"Person {i + 1} has an empty role.")
-                    : Text($"Person {i + 1} has the role \"{role}\", but this word has a fixed meaning.");
+                if (string.IsNullOrWhiteSpace(role))
+                {
+                    yield return Text($"Person {i + 1} has an empty role.");
+                }
+                else if (role is SiteAddress.Everybody or SiteAddress.SignedIn)
+                {
+                    yield return Text($"Person {i + 1} has the role \"{role}\", but this word has a fixed meaning.");
+                }
+                else if (NameProblem(role) is { } wrongRole)
+                {
+                    yield return Text($"A role of person {i + 1} {wrongRole}.");
+                }
             }
         }
     }
@@ -51,9 +68,11 @@ internal static class SiteCheck
     {
         _ when string.IsNullOrWhiteSpace(name) => "is empty",
         _ when name.Length > LongestName => "is too long",
-        _ when name.Any(char.IsControl) || name.Trim().Length != name.Length => "has spaces at its ends or letters that cannot be seen",
+        _ when name.Any(IsUnseen) || name.Trim().Length != name.Length => "has spaces at its ends or letters that cannot be seen",
         _ => null,
     };
+
+    private static bool IsUnseen(char letter) => char.IsControl(letter) || char.GetUnicodeCategory(letter) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator;
 
     private static IEnumerable<string> AddressProblems(Site site, Settings settings)
     {
@@ -126,6 +145,10 @@ internal static class SiteCheck
         if (address.Method == "GET" && address.Takes.Count > 0)
         {
             yield return "takes data, but GET takes none.";
+        }
+        else if (address.MostBytes == 0 && address.Takes.Count > 0)
+        {
+            yield return "takes data, but its size limit is 0.";
         }
 
         foreach (string problem in FieldProblems("takes", address.Takes).Concat(FieldProblems("gives", address.Gives)))

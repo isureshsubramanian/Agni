@@ -162,7 +162,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
     {
         if (RequestCheck.Judge(context, port) is { } notClear)
         {
-            return (notClear, null, null);
+            return (limits.Enter(context.Connection.RemoteIpAddress, "") ?? notClear, null, null);
         }
 
         proof.Passed(Checks.Request);
@@ -197,13 +197,11 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         }
 
         proof.Passed(Checks.Origin);
-        if (!HttpMethods.IsGet(address.Method) && !log.CheckNow())
-        {
-            return (new Refusal(503, "Changes are not possible at the moment.", Events.LogNotWritten), address, person);
-        }
-
-        return (null, address, person);
+        return (JudgeLog(address), address, person);
     }
+
+    private Refusal? JudgeLog(SiteAddress address) =>
+        HttpMethods.IsGet(address.Method) || log.CheckNow() ? null : new Refusal(503, "Changes are not possible at the moment.", Events.LogNotWritten);
 
     private async Task<(Refusal? Refusal, Reply? Reply)> WorkAsync(HttpContext context, SiteAddress address, TestPerson? person, Proof proof, CancellationToken cancellationToken)
     {
@@ -241,6 +239,11 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
             return (new Refusal(500, "Something went wrong.", Events.ProgramFailed, "a check was left out"), null);
         }
 
+        if (JudgeLog(address) is { } noLog)
+        {
+            return (noLog, null);
+        }
+
         return (null, await copies.AskAsync(new Question(address.Name, person?.Name ?? "", data.Clean), cancellationToken).ConfigureAwait(false));
     }
 
@@ -266,6 +269,11 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
             if (refusal.CloseConnection || context.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
             {
                 context.Response.Headers.Connection = "close";
+            }
+
+            if (refusal.Status == StatusCodes.Status401Unauthorized)
+            {
+                context.Response.Headers.WWWAuthenticate = "Bearer";
             }
 
             if (refusal.Allow is { } methods)

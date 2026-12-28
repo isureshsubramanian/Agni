@@ -62,6 +62,26 @@ internal static class ProofTests
         }
     }
 
+    [Test]
+    private static async Task No_change_is_made_without_a_log(CancellationToken cancellationToken)
+    {
+        foreach (int works in (int[])[0, 1])
+        {
+            Site site = new(0, [new("POST", "/staff", "staff", [], [], 0)], [new("ann", ["staff"])]);
+            People people = new(site.People);
+            ListLog log = new(false) { Works = works };
+            await using CopyPool copies = new(new StartOrder(site, "", Path.GetTempPath(), "none", []), log);
+            Settings settings = new();
+            using VisitorLimits limits = new(settings, TimeProvider.System, log);
+            Pipeline pipeline = new(settings, AddressBook.Read(site, settings).Book, people, limits, copies, log, 80);
+            DefaultHttpContext context = Context(people.Keys[0].Key, new MemoryStream());
+            context.Request.Method = "POST";
+            await pipeline.HandleAsync(context);
+            Check.Equal(503, context.Response.StatusCode);
+            Check.SameItems([Events.LogNotWritten.Number], log.Seen.Select(static one => one.Kind.Number), $"the log worked for {works} questions");
+        }
+    }
+
     private static Proof With(Checks[] checks)
     {
         Proof proof = new();
@@ -92,7 +112,11 @@ internal static class ProofTests
     {
         public List<Happening> Seen { get; } = [];
 
+        public int Works { get; set; } = int.MaxValue;
+
         public bool CanWrite => true;
+
+        public bool CheckNow() => Works-- > 0;
 
         public void Write(Happening happening)
         {

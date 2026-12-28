@@ -140,6 +140,7 @@ internal static class BrowserTests
                 Check.Equal(value, answer.Header(name), what + " " + name);
             }
 
+            Check.Equal(29, answer.Header("Permissions-Policy").Split(", ").Count(static feature => feature.EndsWith("=()", StringComparison.Ordinal)), what + " switched-off features");
             Check.Contains("camera=()", answer.Header("Permissions-Policy"));
             Check.Contains("geolocation=()", answer.Header("Permissions-Policy"));
             Check.Equal(cache, answer.Header("Cache-Control"), what + " Cache-Control");

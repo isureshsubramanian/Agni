@@ -23,7 +23,7 @@ public static class Events
     public static EventKind NoSuchAddress { get; } = new(402, "the address does not exist", Weight.Info);
     public static EventKind WrongData { get; } = new(500, "the data was wrong", Weight.Notice);
     public static EventKind LimitReached { get; } = new(600, "a limit was reached", Weight.Warning);
-    public static EventKind OtherWebsite { get; } = new(700, "a change came from another website", Weight.Warning);
+    public static EventKind OtherWebsite { get; } = new(700, "a request may come from another website", Weight.Warning);
     public static EventKind CopyRefused { get; } = new(800, "a foreign program tried the private connection", Weight.Alarm);
     public static EventKind CopyEnded { get; } = new(801, "a copy of the program ended", Weight.Warning);
     public static EventKind ProgramFailed { get; } = new(900, "the program failed while it answered", Weight.Alarm);

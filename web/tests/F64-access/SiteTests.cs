@@ -41,6 +41,7 @@ internal static class SiteTests
             ([Good with { Path = "/\u00e9" }], "wrong path"),
             ([Good with { Takes = [new("title", "text", 0, 1, false)] }], "GET takes none"),
             ([Change with { MostBytes = -1 }], "below zero"),
+            ([Change with { MostBytes = 0 }], "takes data, but its size limit is 0"),
             ([Change with { MostBytes = new Settings().BodyBytes + 1 }], "above 1048576 bytes"),
             ([Change with { Takes = [new("", "text", 0, 1, false)] }], "wrong name"),
             ([Change with { Takes = [new("a b", "text", 0, 1, false)] }], "wrong name"),
@@ -51,6 +52,11 @@ internal static class SiteTests
             ([null!], "Address 1 is empty"),
             ([.. Enumerable.Range(0, 1001).Select(static place => Good with { Path = "/p" + place })], "more than 1,000 addresses"),
         ];
+        foreach (int port in (int[])[-1, 80, 1023, 65_536])
+        {
+            Check.Contains("from 1024 to 65535", string.Join(" / ", AddressBook.Read(new Site(port, [Good], []), new Settings()).Problems));
+        }
+
         foreach ((SiteAddress[] addresses, string problem) in rows)
         {
             IReadOnlyList<string> found = Problems(addresses);
@@ -72,6 +78,9 @@ internal static class SiteTests
             ([new("zoe", []), new("zoe", [])], "Person 2 has the same name as person 1"),
             ([new("zoe", []), new("Zoe", [])], "Person 2 has the same name as person 1"),
             ([new("zoe", [""])], "empty role"),
+            ([new("zoe", ["staff "])], "spaces at its ends"),
+            ([new("zoe", ["st\u200baff"])], "cannot be seen"),
+            ([new("z\u202eoe", [])], "cannot be seen"),
             ([new("zoe", ["everybody"])], "fixed meaning"),
             ([new("zoe", ["signed-in"])], "fixed meaning"),
         ];
