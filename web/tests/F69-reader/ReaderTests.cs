@@ -138,6 +138,7 @@ internal static class ReaderTests
     private static async Task Counts_and_lists_leave_nothing_out_in_silence(CancellationToken cancellationToken)
     {
         using LogPlace place = new();
+        place.Clock.Now = Noon.AddSeconds(-1);
         await place.WriteAsync(static log =>
         {
             for (int at = 0; at < 80; at++)
@@ -150,12 +151,13 @@ internal static class ReaderTests
                 log.Write(new Happening(Events.LimitReached) { Detail = "connections closed: too many" });
             }
         });
+        place.Clock.Now = Noon.AddSeconds(5);
         (_, string text) = await AskAsync(place, "incident 2026-12-28", cancellationToken);
         Says("Warnings, alarms       1085", text);
         Says("the 50 most frequent of 80", text);
         (_, text) = await place.AskAsync(["incident", "2026-12-28 12:00"], cancellationToken);
-        Says("1005   a limit was reached", text);
-        place.Clock.Now = Noon.AddSeconds(5);
+        Says("1000   a limit was reached", text);
+        Says("began up to 10 seconds before", text);
         (_, text) = await AskAsync(place, "refused", cancellationToken);
         Says("Refused requests       80", text);
         Says("Closed connections     1005", text);
@@ -226,6 +228,8 @@ internal static class ReaderTests
         Says("deleted as planned", text);
         Check.DoesNotContain("gaps", text);
 
+        place.Clock.Now = Noon.AddDays(93);
+        await place.WriteAsync(static log => log.Write(new Happening(Events.Started)));
         place.Clock.Now = Noon.AddDays(95);
         await using (FileEventLog full = new(place.Folder, "1.0", place.Clock, new LogLimits(1, 10)))
         {
