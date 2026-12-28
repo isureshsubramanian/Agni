@@ -32,16 +32,7 @@ internal sealed class LogFile : IDisposable
 
     public static LogFile Open(string folder)
     {
-        if (OperatingSystem.IsWindows())
-        {
-            Directory.CreateDirectory(folder);
-        }
-        else
-        {
-            Directory.CreateDirectory(folder, PrivateFolder);
-        }
-
-        CheckFolder(folder);
+        MakeFolder(folder);
         FileStream only = OpenOnly(Path.Combine(folder, LockName));
         try
         {
@@ -68,16 +59,35 @@ internal sealed class LogFile : IDisposable
         }
     }
 
-    private static FileStream OpenPrivate(string path, FileShare share)
-    {
-        RefuseLink(new FileInfo(path));
-        FileStreamOptions options = new() { Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = share, BufferSize = 1 };
-        if (!OperatingSystem.IsWindows())
+    private static FileStream OpenPrivate(string path, FileShare share) =>
+        OpenChecked(path, new FileStreamOptions
         {
-            options.UnixCreateMode = PrivateFile;
+            Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = share, BufferSize = 1,
+        });
+
+    internal static FileStream CreatePrivate(string path, FileStreamOptions options)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return WindowsLogRights.CreateFile(path, options);
         }
 
-        return Checked(new FileStream(path, options));
+        options.UnixCreateMode = PrivateFile;
+        return new FileStream(path, options);
+    }
+
+    internal static void MakeFolder(string folder)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            WindowsLogRights.CreateFolder(folder);
+        }
+        else
+        {
+            Directory.CreateDirectory(folder, PrivateFolder);
+        }
+
+        CheckFolder(folder);
     }
 
     public static void CheckReadable(string folder)
@@ -90,10 +100,28 @@ internal sealed class LogFile : IDisposable
         CheckFolder(folder);
     }
 
-    public static FileStream OpenRead(string path)
+    public static FileStream OpenRead(string path) =>
+        OpenChecked(path, new FileStreamOptions
+        {
+            Mode = FileMode.Open, Access = FileAccess.Read, Share = FileShare.ReadWrite | FileShare.Delete, BufferSize = 1,
+        });
+
+    private static FileStream OpenChecked(string path, FileStreamOptions options)
     {
-        RefuseLink(new FileInfo(path));
-        return Checked(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1));
+        FileInfo file = new(path);
+        RefuseLink(file);
+        FileStream stream;
+        try
+        {
+            stream = options.Mode == FileMode.Open ? new FileStream(path, options) : CreatePrivate(path, options);
+        }
+        catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows() && file.Exists)
+        {
+            WindowsLogRights.CheckFile(file);
+            throw;
+        }
+
+        return Checked(stream, path);
     }
 
     public void CheckPlace()
@@ -106,7 +134,7 @@ internal sealed class LogFile : IDisposable
             throw new LogProblemException("The security log was changed, moved or removed while the website was running. Restart the website.");
         }
 
-        CheckOpened(Stream);
+        CheckOpened(Stream, path);
     }
 
     public void Dispose()
@@ -115,11 +143,11 @@ internal sealed class LogFile : IDisposable
         only.Dispose();
     }
 
-    private static FileStream Checked(FileStream stream)
+    private static FileStream Checked(FileStream stream, string path)
     {
         try
         {
-            CheckOpened(stream);
+            CheckOpened(stream, path);
             return stream;
         }
         catch
@@ -133,20 +161,28 @@ internal sealed class LogFile : IDisposable
     {
         DirectoryInfo found = new(folder);
         RefuseLink(found);
-        if (!found.Exists || (!OperatingSystem.IsWindows() && found.UnixFileMode != PrivateFolder))
+        if (OperatingSystem.IsWindows())
+        {
+            WindowsLogRights.CheckFolder(found);
+        }
+        else if (!found.Exists || found.UnixFileMode != PrivateFolder)
         {
             throw new LogProblemException($"Other people on this computer may open the log folder. Run: chmod 700 \"{folder}\"");
         }
     }
 
-    private static void CheckOpened(FileStream stream)
+    private static void CheckOpened(FileStream stream, string path)
     {
         if (!stream.CanSeek)
         {
             throw new LogProblemException("The security log is not an ordinary file.");
         }
 
-        if (!OperatingSystem.IsWindows() && File.GetUnixFileMode(stream.SafeFileHandle) != PrivateFile)
+        if (OperatingSystem.IsWindows())
+        {
+            WindowsLogRights.CheckFile(stream, path);
+        }
+        else if (File.GetUnixFileMode(stream.SafeFileHandle) != PrivateFile)
         {
             throw new LogProblemException($"Other people on this computer may open the security log. Run: chmod 600 \"{stream.Name}\"");
         }

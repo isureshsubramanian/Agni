@@ -22,6 +22,11 @@ public static class LogChain
     public static string? CheckFolder(string folder)
     {
         ArgumentNullException.ThrowIfNull(folder);
+        if (OperatingSystem.IsWindows())
+        {
+            LogFile.CheckReadable(folder);
+        }
+
         string? link = null;
         string before = "";
         foreach (string name in LogArchive.List(folder).Select(static one => one.Name).Append(LogFile.Name))

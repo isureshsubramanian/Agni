@@ -8,8 +8,6 @@ public sealed class LiveFolder(string logFolder)
     private const string StateName = "now.json";
     private const string TracesName = "slow.json";
     private const int Largest = 1024 * 1024;
-    private const UnixFileMode PrivateFolder = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-    private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
     private readonly string folder = Path.Combine(logFolder, Name);
 
@@ -83,25 +81,11 @@ public sealed class LiveFolder(string logFolder)
     {
         try
         {
-            if (OperatingSystem.IsWindows())
-            {
-                Directory.CreateDirectory(folder);
-            }
-            else
-            {
-                Directory.CreateDirectory(folder, PrivateFolder);
-            }
-
-            LogFile.CheckReadable(folder);
+            LogFile.MakeFolder(folder);
             string path = Path.Combine(folder, name), next = path + ".next";
             File.Delete(next);
             FileStreamOptions options = new() { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
-            if (!OperatingSystem.IsWindows())
-            {
-                options.UnixCreateMode = PrivateFile;
-            }
-
-            using (FileStream file = new(next, options))
+            using (FileStream file = LogFile.CreatePrivate(next, options))
             {
                 file.Write(content);
             }
