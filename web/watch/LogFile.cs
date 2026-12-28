@@ -33,7 +33,7 @@ internal sealed class LogFile : IDisposable
         }
 
         CheckFolder(folder);
-        FileStream only = OpenPrivate(Path.Combine(folder, LockName), FileShare.None);
+        FileStream only = OpenOnly(Path.Combine(folder, LockName));
         try
         {
             string path = Path.Combine(folder, Name);
@@ -44,6 +44,18 @@ internal sealed class LogFile : IDisposable
         {
             only.Dispose();
             throw;
+        }
+    }
+
+    private static FileStream OpenOnly(string path)
+    {
+        try
+        {
+            return OpenPrivate(path, FileShare.None);
+        }
+        catch (IOException problem) when (problem is not LogProblemException && File.Exists(path))
+        {
+            throw new LogProblemException("Another running website already uses this log folder.", problem);
         }
     }
 
@@ -72,7 +84,7 @@ internal sealed class LogFile : IDisposable
         RefuseLink(file);
         if (!file.Exists || file.Length != Stream.Position)
         {
-            throw new IOException("The security log or its folder changed.");
+            throw new LogProblemException("The security log was changed, moved or removed while the website was running. Restart the website.");
         }
 
         CheckOpened(Stream);
@@ -104,15 +116,20 @@ internal sealed class LogFile : IDisposable
         RefuseLink(found);
         if (!found.Exists || (!OperatingSystem.IsWindows() && found.UnixFileMode != PrivateFolder))
         {
-            throw new IOException("The folder of the security log is not private.");
+            throw new LogProblemException($"Other people on this computer may open the log folder. Run: chmod 700 \"{folder}\"");
         }
     }
 
     private static void CheckOpened(FileStream stream)
     {
+        if (!stream.CanSeek)
+        {
+            throw new LogProblemException("The security log is not an ordinary file.");
+        }
+
         if (!OperatingSystem.IsWindows() && File.GetUnixFileMode(stream.SafeFileHandle) != PrivateFile)
         {
-            throw new IOException("The security log is not private.");
+            throw new LogProblemException($"Other people on this computer may open the security log. Run: chmod 600 \"{stream.Name}\"");
         }
     }
 
@@ -120,7 +137,7 @@ internal sealed class LogFile : IDisposable
     {
         if (entry.LinkTarget is not null)
         {
-            throw new IOException("The security log must not be a link.");
+            throw new LogProblemException("The security log and its folder must not be links.");
         }
     }
 }

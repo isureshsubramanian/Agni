@@ -193,7 +193,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         }
 
         proof.Passed(Checks.Origin);
-        if (!log.CanWrite && !HttpMethods.IsGet(address.Method))
+        if (!HttpMethods.IsGet(address.Method) && !log.CheckNow())
         {
             return (new Refusal(503, "Changes are not possible at the moment.", Events.LogNotWritten), address, person);
         }

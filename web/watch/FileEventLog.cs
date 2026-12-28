@@ -41,6 +41,31 @@ public sealed class FileEventLog : IEventLog
 
     public bool CanWrite => canWrite;
 
+    public string Problem { get; private set; } = "";
+
+    public bool CheckNow()
+    {
+        lock (gate)
+        {
+            RetryOpen();
+            if (file is null)
+            {
+                return false;
+            }
+
+            try
+            {
+                file.CheckPlace();
+                return true;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                Failed(error);
+                return false;
+            }
+        }
+    }
+
     public void Write(Happening happening)
     {
         ArgumentNullException.ThrowIfNull(happening);
@@ -151,7 +176,7 @@ public sealed class FileEventLog : IEventLog
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                Failed();
+                Failed(error);
             }
         }
 
@@ -175,7 +200,7 @@ public sealed class FileEventLog : IEventLog
             if (found.Refuse || found.Number < number
                 || (found.Number == number && !found.Chain.AsSpan().SequenceEqual(chain)))
             {
-                throw new IOException("The security log could not be continued.");
+                throw new LogProblemException("The security log is damaged or was changed. Keep the file as evidence: move it to another place, then start again.");
             }
 
             file.CheckPlace();
@@ -203,7 +228,7 @@ public sealed class FileEventLog : IEventLog
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            Failed();
+            Failed(error);
         }
     }
 
@@ -217,14 +242,15 @@ public sealed class FileEventLog : IEventLog
         chain = next;
     }
 
-    private void Failed()
+    private void Failed(Exception error)
     {
+        Problem = error is LogProblemException ? error.Message : "The system does not let the website write its security log. Check the disk space and the rights of the log folder.";
         canWrite = false;
         file?.Dispose();
         file = null;
         if (failedAt == 0)
         {
-            Console.Error.WriteLine("Alarm WEB-0901. The security log cannot be written.");
+            Console.Error.WriteLine($"Alarm WEB-0901. The security log cannot be written. {Problem}");
         }
 
         failedAt = time.GetTimestamp();

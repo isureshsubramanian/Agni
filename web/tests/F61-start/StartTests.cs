@@ -217,6 +217,16 @@ internal static class StartTests
         int port = ((IPEndPoint)occupied.LocalEndpoint).Port;
         StartOrder order = folder.Order("") with { Site = WebSite.Usual with { Port = port } };
         string file = Path.Combine(folder.Path, "web.settings");
+        string damaged = Path.Combine(folder.Path, "damaged");
+        Directory.CreateDirectory(Path.Combine(folder.Path, "shared"));
+        Directory.CreateDirectory(damaged);
+        await File.WriteAllTextAsync(Path.Combine(damaged, "security.log"), "{}\n", cancellationToken);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(damaged, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            File.SetUnixFileMode(Path.Combine(damaged, "security.log"), UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
         (string Text, string? Variable, string Reason)[] rows =
         [
             ("copiez = 1", null, "Did you mean copies?"),
@@ -229,6 +239,8 @@ internal static class StartTests
             ("copies = \0", null, "copies must be"),
             ("copies = ٢", null, "copies must be"),
             ("copies = 99999999999999999999", null, "copies must be"),
+            ("log_folder = damaged", null, "damaged"),
+            OperatingSystem.IsWindows() ? ("log_folder = damaged", null, "damaged") : ("log_folder = shared", null, "chmod 700"),
         ];
 
         foreach ((string written, string? variable, string reason) in rows)

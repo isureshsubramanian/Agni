@@ -210,6 +210,17 @@ internal static class LogTests
         Check.Equal(2L, marker.GetProperty("n").GetInt64());
         Check.Equal(4L, Parse(raw[4]).GetProperty("n").GetInt64());
         Check.Equal<long?>(2, LogChain.Check(place.File));
+
+        foreach (int zeros in (int[])[1_000, 32 * 1024, 100_000])
+        {
+            using Place cut = new();
+            await WriteAsync(cut, new Happening(Events.Started));
+            await File.AppendAllTextAsync(cut.File, new string('\0', zeros), cancellationToken);
+            await WriteAsync(cut, new Happening(Events.Stopped));
+            await WriteAsync(cut, new Happening(Events.Started));
+            string[] after = await File.ReadAllLinesAsync(cut.File, cancellationToken);
+            Check.Equal((5, "WEB-0902", 4L), (after.Length, Code(Parse(after[2])), Parse(after[4]).GetProperty("n").GetInt64()), $"{zeros} zero bytes");
+        }
     }
 
     [Test]
@@ -288,6 +299,22 @@ internal static class LogTests
             File.SetUnixFileMode(place.File, PrivateFile | UnixFileMode.GroupRead);
             owner.Write(new Happening(Events.ProgramFailed));
             Check.Equal(false, owner.CanWrite, "A file open to another user must be refused");
+        }
+        finally
+        {
+            Console.SetError(error);
+        }
+
+        Console.SetError(screen);
+        try
+        {
+            using Place moved = new();
+            await using FileEventLog open = new(moved.Folder, Version);
+            IEventLog opened = open;
+            opened.Write(new Happening(Events.ProgramFailed));
+            Check.Equal(true, opened.CheckNow(), "An untouched log is ready");
+            File.Move(moved.File, moved.File + ".old");
+            Check.Equal(false, opened.CheckNow(), "A removed log is noticed before a change");
         }
         finally
         {

@@ -46,6 +46,10 @@ internal static class Program
         {
             all.Add("The security log could not be opened safely.");
         }
+        else if (!log.CanWrite)
+        {
+            all.Add(log.Problem);
+        }
 
         if (all.Count == 0 && log is not null)
         {
@@ -55,11 +59,6 @@ internal static class Program
         foreach (string problem in all)
         {
             await RefuseAsync(log, problem).ConfigureAwait(false);
-        }
-
-        if (log is { CanWrite: false })
-        {
-            await Console.Error.WriteLineAsync("The security log could not be written.").ConfigureAwait(false);
         }
 
         return 1;

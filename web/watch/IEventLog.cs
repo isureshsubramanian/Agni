@@ -16,4 +16,6 @@ public interface IEventLog : IAsyncDisposable
     bool CanWrite { get; }
 
     void Write(Happening happening);
+
+    bool CheckNow() => CanWrite;
 }

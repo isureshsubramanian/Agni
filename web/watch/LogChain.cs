@@ -30,20 +30,15 @@ public static class LogChain
     internal static ScanResult Scan(Stream file)
     {
         file.Position = 0;
-        LineReader reader = new(file);
         using IncrementalHash damage = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        LineReader reader = new(file, damage);
         long number = 0, line = 0;
         long? firstBad = null, pending = null;
         byte[] chain = new byte[32];
         while (reader.Read() is { } record)
         {
             line++;
-            if (reader.TooLong)
-            {
-                return new(number, chain, firstBad ?? line, true, null, false);
-            }
-
-            using JsonDocument? document = reader.Ended ? Parse(record) : null;
+            using JsonDocument? document = reader.Ended && !reader.TooLong ? Parse(record) : null;
             if (document is null)
             {
                 if (reader.Ended && !record.Span.EndsWith("!"u8))
@@ -53,7 +48,11 @@ public static class LogChain
 
                 firstBad ??= line;
                 pending ??= line;
-                damage.AppendData(record.Span);
+                if (!reader.TooLong)
+                {
+                    damage.AppendData(record.Span);
+                }
+
                 damage.AppendData(reader.Ended ? "\n"u8 : EndInterrupted);
                 continue;
             }
@@ -121,7 +120,7 @@ public static class LogChain
 
     internal sealed record ScanResult(long Number, byte[] Chain, long? FirstBad, bool Refuse, string? DamageDetail, bool NeedsEnd);
 
-    private sealed class LineReader(Stream file)
+    private sealed class LineReader(Stream file, IncrementalHash damage)
     {
         private readonly byte[] input = new byte[8192];
         private readonly byte[] line = new byte[MaxLine];
@@ -134,6 +133,7 @@ public static class LogChain
         public ReadOnlyMemory<byte>? Read()
         {
             int length = 0;
+            TooLong = false;
             while (true)
             {
                 if (start == end)
@@ -149,14 +149,24 @@ public static class LogChain
                 ReadOnlySpan<byte> chunk = input.AsSpan(start, end - start);
                 int newline = chunk.IndexOf((byte)'\n');
                 int take = newline >= 0 ? newline : chunk.Length;
-                if (take > line.Length - length)
+                if (!TooLong && take > line.Length - length)
                 {
                     TooLong = true;
-                    return ReadOnlyMemory<byte>.Empty;
+                    damage.AppendData(line.AsSpan(0, length));
                 }
 
-                chunk[..take].CopyTo(line.AsSpan(length));
-                length += take;
+                if (TooLong && take > 0)
+                {
+                    damage.AppendData(chunk[..take]);
+                    line[0] = chunk[take - 1];
+                    length = 1;
+                }
+                else
+                {
+                    chunk[..take].CopyTo(line.AsSpan(length));
+                    length += take;
+                }
+
                 start += take;
                 Ended = newline >= 0;
                 if (Ended)
