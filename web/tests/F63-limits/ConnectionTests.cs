@@ -108,6 +108,7 @@ internal static class ConnectionTests
         await using WebSite site = await WebSite.OpenAsync(cancellationToken);
         Settings settings = new();
         int unfinished = settings.ConnectionsPerNetwork / 4;
+        await LimitSite.UntilAsync(() => new AgniWatch.Live.LiveFolder(Path.Combine(site.Folder, "logs")).ReadState()?.Steps.Any(static step => step.Name == "own visit") == true, 10, "the website finished its own visit", cancellationToken);
         List<Socket> crowd = [];
         for (int i = 0; i < unfinished + 20; i++)
         {

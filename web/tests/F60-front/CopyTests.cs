@@ -91,16 +91,16 @@ internal static class CopyTests
         [
             (true, "serve", null), (true, "serve", "/hang"), (false, "serve", null), (false, "serve", "/hang"), (false, "late", null),
         ];
-        string[] older = LeftOver();
-        await Task.WhenAll(rows.Select(row => KillAsync(row.ByStarter, row.Mode, row.Busy, cancellationToken)));
-        string[] left = [.. LeftOver().Except(older)];
+        string temporary = Directory.CreateTempSubdirectory("t-").FullName;
+        await Task.WhenAll(rows.Select(row => KillAsync(row.ByStarter, row.Mode, row.Busy, temporary, cancellationToken)));
+        string[] left = LeftOver(temporary);
         Check.True(left.Length >= rows.Length, "the killed runs left no folder to clean");
-        string foreign = Directory.CreateTempSubdirectory("agniweb-door-").FullName;
+        string foreign = Directory.CreateDirectory(Path.Combine(temporary, "agniweb-door-foreign")).FullName;
         try
         {
-            await using RunningSite used = await RunningSite.OpenAsync("serve", byStarter: true, cancellationToken);
-            string[] inUse = [.. LeftOver().Except(older).Except(left)];
-            await using RunningSite next = await RunningSite.OpenAsync("serve", byStarter: true, cancellationToken);
+            await using RunningSite used = await RunningSite.OpenAsync("serve", byStarter: true, cancellationToken, temporary);
+            string[] inUse = [.. LeftOver(temporary).Except(left)];
+            await using RunningSite next = await RunningSite.OpenAsync("serve", byStarter: true, cancellationToken, temporary);
             Check.Equal(0, left.Count(Directory.Exists), "left-over folders after the next start");
             Check.True(inUse.Length > 0 && inUse.All(Directory.Exists), "a running website lost its folder");
             Check.Equal(200, await used.GetAsync("/hello", cancellationToken), "a running website");
@@ -108,7 +108,7 @@ internal static class CopyTests
         }
         finally
         {
-            Directory.Delete(foreign);
+            Directory.Delete(temporary, recursive: true);
         }
     }
 
@@ -257,12 +257,12 @@ internal static class CopyTests
         await ((Task)site.GetAsync(path, leave.Token)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
-    private static async Task KillAsync(bool byStarter, string mode, string? busy, CancellationToken cancellationToken)
+    private static async Task KillAsync(bool byStarter, string mode, string? busy, string temporary, CancellationToken cancellationToken)
     {
         string what = $"{(byStarter ? "starter" : "front")} killed, {mode} {busy}";
         await using RunningSite site = mode == "late"
-            ? await RunningSite.StartAsync(mode, byStarter, cancellationToken)
-            : await RunningSite.OpenAsync(mode, byStarter, cancellationToken);
+            ? await RunningSite.StartAsync(mode, byStarter, cancellationToken, temporary)
+            : await RunningSite.OpenAsync(mode, byStarter, cancellationToken, temporary);
         await RunningSite.WaitAsync(() => site.Copies().Length == new Settings().Copies, 20, what + ": all copies run", cancellationToken);
         Task request = busy is null ? Task.CompletedTask : site.GetAsync(busy, cancellationToken);
         await Task.Delay(300, cancellationToken);
@@ -271,8 +271,8 @@ internal static class CopyTests
         await request.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
-    private static string[] LeftOver() =>
-        [.. OurFolders.SelectMany(static name => Directory.GetDirectories(Path.GetTempPath(), name)).Where(static folder => File.Exists(Path.Combine(folder, "in-use")))];
+    private static string[] LeftOver(string temporary) =>
+        [.. OurFolders.SelectMany(name => Directory.GetDirectories(temporary, name)).Where(static folder => File.Exists(Path.Combine(folder, "in-use")))];
 
     private static async Task VisitAsync(RunningSite site, int person, ConcurrentBag<int> seen, CancellationToken cancellationToken)
     {

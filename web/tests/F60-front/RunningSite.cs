@@ -7,6 +7,8 @@ namespace AgniWeb.Tests.Front;
 
 internal sealed class RunningSite : IAsyncDisposable
 {
+    private static readonly string[] TemporaryNames = ["TMPDIR", "TMP", "TEMP"];
+
     private readonly List<string> lines = [];
     private readonly Process first;
     private readonly Task output;
@@ -37,11 +39,16 @@ internal sealed class RunningSite : IAsyncDisposable
         }
     }
 
-    public static async Task<RunningSite> StartAsync(string mode, bool byStarter, CancellationToken cancellationToken)
+    public static async Task<RunningSite> StartAsync(string mode, bool byStarter, CancellationToken cancellationToken, string? temporary = null)
     {
         string folder = Directory.CreateTempSubdirectory("agniweb-test-").FullName;
         string self = Path.Combine(AppContext.BaseDirectory, "AgniWeb.Tests.dll");
         ProcessStartInfo start = new(ProcessRun.DotnetPath()) { WorkingDirectory = folder, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (string name in TemporaryNames.Where(_ => temporary is not null))
+        {
+            start.Environment[name] = temporary;
+        }
+
         start.ArgumentList.Add(byStarter ? self : Path.Combine(AppContext.BaseDirectory, "agniweb-front.dll"));
         if (byStarter)
         {
@@ -59,9 +66,9 @@ internal sealed class RunningSite : IAsyncDisposable
         return site;
     }
 
-    public static async Task<RunningSite> OpenAsync(string mode, bool byStarter, CancellationToken cancellationToken)
+    public static async Task<RunningSite> OpenAsync(string mode, bool byStarter, CancellationToken cancellationToken, string? temporary = null)
     {
-        RunningSite site = await StartAsync(mode, byStarter, cancellationToken).ConfigureAwait(false);
+        RunningSite site = await StartAsync(mode, byStarter, cancellationToken, temporary).ConfigureAwait(false);
         string last = $"Key of p{WireProgram.People - 1}:";
         await WaitAsync(() => site.output.IsCompleted || site.Screen.Contains(last, StringComparison.Ordinal), 20, "the website is open", cancellationToken).ConfigureAwait(false);
         if (!site.Screen.Contains(last, StringComparison.Ordinal))
