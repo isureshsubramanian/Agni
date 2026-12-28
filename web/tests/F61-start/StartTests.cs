@@ -52,6 +52,14 @@ internal static class StartTests
                 Check.Equal(FormattableString.Invariant($"Line 2: {name} must be a whole number from {least} to {most}."), problems.Single());
             }
         }
+
+        foreach ((string written, string version) in new[] { ("1.4.2", "1.4.2"), ("2.0-beta+7", "2.0-beta+7"), (new string('9', 40), new string('9', 40)), ("", ""), (new string('9', 41), ""), ("1.4 2", ""), ("1.4\u202E", ""), ("a/b", "") })
+        {
+            (Settings settings, IReadOnlyList<string> problems) = Judge(folder, "version = " + written);
+            Check.Equal(version, settings.Version);
+            Check.Equal(version.Length > 0 ? 0 : 1, problems.Count);
+        }
+
         return Task.CompletedTask;
     }
 

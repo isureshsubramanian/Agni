@@ -19,4 +19,5 @@ public sealed record Settings
     public int LogDays { get; init; } = 90;
     public int LogMegabytes { get; init; } = 10_000;
     public string LogFolder { get; init; } = "logs";
+    public string Version { get; init; } = "";
 }

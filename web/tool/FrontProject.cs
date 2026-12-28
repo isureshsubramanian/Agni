@@ -66,7 +66,7 @@ internal static class FrontProject
           <ItemGroup>
             <FrameworkReference Include="Microsoft.AspNetCore.App" />
             <Reference Include="AgniWeb.Core" HintPath="in/AgniWeb.Core.dll" />
-            <Reference Include="AgniWatch" HintPath="in/AgniWatch.dll" />
+            <Reference Include="Agni.Watch" HintPath="in/Agni.Watch.dll" />
           </ItemGroup>
           <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
           <Target Name="CoreCompile">

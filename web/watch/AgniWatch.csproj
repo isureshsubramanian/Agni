@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <AssemblyName>Agni.Watch</AssemblyName>
     <RootNamespace>AgniWatch</RootNamespace>
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>

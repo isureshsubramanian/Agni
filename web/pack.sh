@@ -10,6 +10,7 @@ rm -rf packages/agni.web packages/agni.web.wire packages/agni.web.tool
 dotnet build front -c Release -v q -nologo
 dotnet pack wire -c Release -o feed -v q -nologo
 dotnet pack tool -c Release -o feed -v q -nologo
+dotnet pack watch-tool -c Release -o feed -v q -nologo
 for folder in library example; do
     printf '<configuration><packageSources><clear /><add key="agniweb-here" value="%s/feed" /></packageSources></configuration>\n' "$PWD" > "$folder/nuget.config"
 done

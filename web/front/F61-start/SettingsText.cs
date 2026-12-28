@@ -9,6 +9,8 @@ internal static class SettingsText
     private const int Kilobyte = 1024;
     private const int Megabyte = Kilobyte * Kilobyte;
     private const string LogName = "log_folder";
+    private const string VersionName = "version";
+    private const string VersionRule = "the version of your website, 1 to 40 letters, digits, dots, plus or minus signs, such as 1.4.2";
     private const string LogRule = "a relative folder inside the program folder, with no parent steps or symbolic links";
 
     private sealed record Number(string Name, int Least, int Most, Func<Settings, int, Settings> Set)
@@ -156,7 +158,7 @@ internal static class SettingsText
         int equals = written.IndexOf('=');
         string name = (equals < 0 ? written : written[..equals]).Trim();
         Number? number = Array.Find(Numbers, rule => rule.Name == name);
-        if (number is null && name != LogName)
+        if (number is null && name is not (LogName or VersionName))
         {
             string shown = name.Length is > 0 and <= 64 && name.All(static c => char.IsAsciiLetterOrDigit(c) || c == '_') ? name : "(invalid name)";
             (string nearest, string range) = Nearest(shown);
@@ -164,7 +166,7 @@ internal static class SettingsText
             return settings;
         }
 
-        string expected = number?.Range ?? LogRule;
+        string expected = number?.Range ?? (name == LogName ? LogRule : VersionRule);
         if (!seen.Add(name))
         {
             AddProblem(problems, line, $"{name} appears more than once. Give it once as {expected}.");
@@ -177,6 +179,13 @@ internal static class SettingsText
             if (TryNumber(value, out int parsed) && parsed >= number.Least && parsed <= number.Most)
             {
                 return number.Set(settings, parsed);
+            }
+        }
+        else if (name == VersionName)
+        {
+            if (value.Length is > 0 and <= 40 && value.All(static c => char.IsAsciiLetterOrDigit(c) || c is '.' or '+' or '-'))
+            {
+                return settings with { Version = value };
             }
         }
         else if (CanUseLogFolder(root, value))
@@ -215,7 +224,8 @@ internal static class SettingsText
     private static (string Name, string Range) Nearest(string name)
     {
         Number nearest = Numbers.MinBy(rule => Distance(name, rule.Name)) ?? Numbers[0];
-        return Distance(name, LogName) < Distance(name, nearest.Name) ? (LogName, LogRule) : (nearest.Name, nearest.Range);
+        return new[] { (Name: nearest.Name, Range: nearest.Range), (Name: LogName, Range: LogRule), (Name: VersionName, Range: VersionRule) }
+            .MinBy(one => Distance(name, one.Name));
     }
 
     private static int Distance(string written, string known)

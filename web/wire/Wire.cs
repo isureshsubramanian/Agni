@@ -12,7 +12,7 @@ public static class Wire
     public const string PlaceName = "AGNIWEB_PLACE";
     public const string WordName = "AGNIWEB_WORD";
 
-    private static readonly string[] Packed = ["agniweb-front.dll", "agniweb-front.runtimeconfig.json", "agniweb-front.deps.json", "AgniWeb.Core.dll", "AgniWatch.dll"];
+    private static readonly string[] Packed = ["agniweb-front.dll", "agniweb-front.runtimeconfig.json", "agniweb-front.deps.json", "AgniWeb.Core.dll", "Agni.Watch.dll"];
 
     private const string UnpackPrefix = "agniweb-front-";
     private const int EndedWithoutFront = 1;

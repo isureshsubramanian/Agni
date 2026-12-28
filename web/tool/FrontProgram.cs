@@ -6,7 +6,7 @@ internal static class FrontProgram
 {
     public static readonly string FileName = OperatingSystem.IsWindows() ? "agniweb-front.exe" : "agniweb-front";
 
-    private static readonly string[] Packed = ["agniweb-front.dll", "AgniWeb.Core.dll", "AgniWatch.dll"];
+    private static readonly string[] Packed = ["agniweb-front.dll", "AgniWeb.Core.dll", "Agni.Watch.dll"];
 
     public static async Task<string> MakeAsync(DotnetSdk sdk, string folder, CancellationToken cancellationToken)
     {

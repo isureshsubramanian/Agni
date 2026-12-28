@@ -54,7 +54,7 @@ public static class LogChain
         return hash.GetHashAndReset();
     }
 
-    internal static ScanResult Scan(Stream file)
+    internal static ScanResult Scan(Stream file, Action<JsonElement, bool>? visit = null)
     {
         file.Position = 0;
         using IncrementalHash damage = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -72,6 +72,7 @@ public static class LogChain
             {
                 if (reader.Ended && !record.Span.EndsWith("!"u8))
                 {
+                    VisitRest(reader, visit);
                     return new(number, chain, firstBad ?? line, true, null, false);
                 }
 
@@ -89,9 +90,12 @@ public static class LogChain
             string? expected = pending.HasValue ? Damage + Convert.ToBase64String(damage.GetHashAndReset()) : null;
             if (!TryRead(document.RootElement, record.Span, number + 1, chain, expected, out byte[] next))
             {
+                visit?.Invoke(document.RootElement, false);
+                VisitRest(reader, visit);
                 return new(number, chain, firstBad ?? line, true, null, false);
             }
 
+            visit?.Invoke(document.RootElement, true);
             pending = null;
             number++;
             chain = next;
@@ -104,6 +108,18 @@ public static class LogChain
 
         string? detail = pending.HasValue ? Damage + Convert.ToBase64String(damage.GetHashAndReset()) : null;
         return new(number, chain, firstBad, false, detail, pending.HasValue && !reader.Ended) { Day = day, Link = link };
+    }
+
+    private static void VisitRest(LineReader reader, Action<JsonElement, bool>? visit)
+    {
+        while (visit is not null && reader.Read() is { } record)
+        {
+            using JsonDocument? document = reader.Ended && !reader.TooLong ? Parse(record) : null;
+            if (document is not null)
+            {
+                visit(document.RootElement, false);
+            }
+        }
     }
 
     private static DateOnly? DayOf(JsonElement root) =>

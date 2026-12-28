@@ -80,6 +80,16 @@ internal sealed class LogFile : IDisposable
         return Checked(new FileStream(path, options));
     }
 
+    public static void CheckReadable(string folder)
+    {
+        if (!Directory.Exists(folder))
+        {
+            throw new DirectoryNotFoundException(folder);
+        }
+
+        CheckFolder(folder);
+    }
+
     public static FileStream OpenRead(string path)
     {
         RefuseLink(new FileInfo(path));

@@ -25,6 +25,6 @@
     <EmbeddedResource Include="$(FrontPlace)agniweb-front.runtimeconfig.json" LogicalName="agniweb-front.runtimeconfig.json" Visible="false" />
     <EmbeddedResource Include="$(FrontPlace)agniweb-front.deps.json" LogicalName="agniweb-front.deps.json" Visible="false" />
     <EmbeddedResource Include="$(FrontPlace)AgniWeb.Core.dll" LogicalName="AgniWeb.Core.dll" Visible="false" />
-    <EmbeddedResource Include="$(FrontPlace)AgniWatch.dll" LogicalName="AgniWatch.dll" Visible="false" />
+    <EmbeddedResource Include="$(FrontPlace)Agni.Watch.dll" LogicalName="Agni.Watch.dll" Visible="false" />
   </ItemGroup>
 </Project>

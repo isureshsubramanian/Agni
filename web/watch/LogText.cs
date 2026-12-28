@@ -60,6 +60,30 @@ internal static class LogText
         return clean.ToString();
     }
 
+    public static string Show(string value)
+    {
+        StringBuilder shown = new(value.Length);
+        foreach (Rune rune in value.EnumerateRunes())
+        {
+            if (shown.Length >= 2 * Limit)
+            {
+                shown.Append(Cut);
+                break;
+            }
+
+            if (rune.Value != '\\' && MustEscape(rune))
+            {
+                shown.Append(CultureInfo.InvariantCulture, $"\\u{rune.Value:X4}");
+            }
+            else
+            {
+                shown.Append(rune);
+            }
+        }
+
+        return shown.ToString();
+    }
+
     private static bool HasKey(ReadOnlySpan<char> text)
     {
         int digits = 0;

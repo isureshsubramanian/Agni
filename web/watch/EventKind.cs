@@ -38,10 +38,12 @@ public static class Events
     public static EventKind LogNotDeleted { get; } = new(906, "old security log files could not be deleted", Weight.Warning);
     public static EventKind LogNearlyFull { get; } = new(907, "the space of the security log is nearly used up", Weight.Alarm);
 
+    public static EventKind QuestionAsked { get; } = new(1000, "somebody asked the log about people", Weight.Notice);
+
     public static IReadOnlyList<EventKind> All { get; } =
     [
         Started, StartRefused, Stopped, Answered, VisitorLeft, RequestNotClear, UnknownSiteName, NotSignedIn, NotAllowed,
         NoSuchAddress, WrongData, LimitReached, OtherWebsite, CopyRefused, CopyEnded, ProgramFailed, LogNotWritten, LogInterrupted, LogResumed,
-        LogContinues, LogDeleted, LogNotDeleted, LogNearlyFull,
+        LogContinues, LogDeleted, LogNotDeleted, LogNearlyFull, QuestionAsked,
     ];
 }

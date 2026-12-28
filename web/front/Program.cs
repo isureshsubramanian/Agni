@@ -79,7 +79,7 @@ internal static class Program
 
         try
         {
-            return new FileEventLog(Path.Combine(root, settings.LogFolder), LibraryVersion.Text, new LogLimits(settings.LogDays, settings.LogMegabytes * 1024L * 1024L));
+            return new FileEventLog(Path.Combine(root, settings.LogFolder), settings.Version.Length == 0 ? LibraryVersion.Text : settings.Version, new LogLimits(settings.LogDays, settings.LogMegabytes * 1024L * 1024L));
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -158,7 +158,7 @@ internal static class Program
                 await Task.WhenAny(copies.Ready, failed).ConfigureAwait(false);
                 if (copies.Ready.IsCompleted)
                 {
-                    log.Write(new Happening(Events.Started));
+                    log.Write(new Happening(Events.Started) { Detail = "Agni.Web " + LibraryVersion.Text });
                     await TellOpenAsync(port, order.Site.Addresses, people).ConfigureAwait(false);
                 }
 
@@ -207,6 +207,11 @@ internal static class Program
         foreach ((string name, string key) in people.Keys)
         {
             await Console.Out.WriteLineAsync($"Key of {name}: {key}").ConfigureAwait(false);
+        }
+
+        if (people.Keys.Count > 0)
+        {
+            await Console.Out.WriteLineAsync("In the security log: " + string.Join(", ", people.Keys.Select(static (one, place) => string.Create(CultureInfo.InvariantCulture, $"{one.Name} is person {place + 1}")))).ConfigureAwait(false);
         }
     }
 

@@ -17,6 +17,7 @@ public sealed class FileEventLog : IEventLog
     private readonly TimeProvider time;
     private readonly LogLimits limits;
     private readonly Task writer;
+    private readonly Action<string> tell;
     private Task? finish;
     private LogFile? file;
     private long number;
@@ -32,8 +33,9 @@ public sealed class FileEventLog : IEventLog
     {
     }
 
-    internal FileEventLog(string folder, string version, TimeProvider time, LogLimits? limits = null)
+    internal FileEventLog(string folder, string version, TimeProvider time, LogLimits? limits = null, Action<string>? tell = null)
     {
+        this.tell = tell ?? Console.Error.WriteLine;
         ArgumentNullException.ThrowIfNull(folder);
         this.folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         this.version = LogText.Clean(version);
@@ -46,6 +48,8 @@ public sealed class FileEventLog : IEventLog
     }
 
     public bool CanWrite => canWrite;
+
+    internal bool AllWritten => lost == 0;
 
     public string Problem { get; private set; } = "";
 
@@ -146,7 +150,7 @@ public sealed class FileEventLog : IEventLog
             repeats.Finish();
             if (lost > 0)
             {
-                Console.Error.WriteLine(FormattableString.Invariant($"Security log stopped with {lost} event(s) unwritten."));
+                tell(FormattableString.Invariant($"Security log stopped with {lost} event(s) unwritten."));
             }
 
             file?.Dispose();
@@ -287,7 +291,7 @@ public sealed class FileEventLog : IEventLog
         if (file is not null && stored + file.Stream.Length >= limits.Bytes / 10 * 8)
         {
             WriteLine(OwnEvent(Events.LogNearlyFull, "more than 80 percent are used"), null);
-            Console.Error.WriteLine("Alarm WEB-0907. The security log has used more than 80 percent of its space. When it is full, changes and sign-ins stop. Give it more with log_megabytes in web.settings.");
+            tell("Alarm WEB-0907. The security log has used more than 80 percent of its space. When it is full, changes and sign-ins stop. Give it more with log_megabytes in web.settings.");
         }
     }
 
@@ -370,7 +374,7 @@ public sealed class FileEventLog : IEventLog
         file = null;
         if (failedAt == 0)
         {
-            Console.Error.WriteLine($"Alarm WEB-0901. The security log cannot be written. {Problem}");
+            tell($"Alarm WEB-0901. The security log cannot be written. {Problem}");
         }
 
         failedAt = time.GetTimestamp();

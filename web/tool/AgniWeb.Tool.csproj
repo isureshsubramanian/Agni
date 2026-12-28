@@ -20,6 +20,6 @@
     <ProjectReference Include="../front/AgniWeb.Front.csproj" ReferenceOutputAssembly="false" Private="false" PrivateAssets="all" />
     <EmbeddedResource Include="$(FrontPlace)agniweb-front.dll" LogicalName="agniweb-front.dll" Visible="false" />
     <EmbeddedResource Include="$(FrontPlace)AgniWeb.Core.dll" LogicalName="AgniWeb.Core.dll" Visible="false" />
-    <EmbeddedResource Include="$(FrontPlace)AgniWatch.dll" LogicalName="AgniWatch.dll" Visible="false" />
+    <EmbeddedResource Include="$(FrontPlace)Agni.Watch.dll" LogicalName="Agni.Watch.dll" Visible="false" />
   </ItemGroup>
 </Project>
