@@ -17,9 +17,10 @@ internal static class TestCopy
         {
             while (true)
             {
-                Question question = JsonSerializer.Deserialize(await Frame.ReadAsync(stream, Frame.Most, cancellationToken).ConfigureAwait(false), WireJson.Default.Question)!;
+                (ReadOnlyMemory<byte> tag, ReadOnlyMemory<byte> content) = await TaggedFrame.ReadAsync(stream, cancellationToken).ConfigureAwait(false);
+                Question question = JsonSerializer.Deserialize(content.Span, WireJson.Default.Question)!;
                 Reply reply = await AnswerAsync(question, cancellationToken).ConfigureAwait(false);
-                await Frame.WriteAsync(stream, JsonSerializer.SerializeToUtf8Bytes(reply, WireJson.Default.Reply), cancellationToken).ConfigureAwait(false);
+                await TaggedFrame.WriteAsync(stream, tag, JsonSerializer.SerializeToUtf8Bytes(reply, WireJson.Default.Reply), cancellationToken).ConfigureAwait(false);
             }
         }
         catch (IOException)

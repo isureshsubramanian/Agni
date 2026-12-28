@@ -13,6 +13,8 @@
     <Compile Include="../core/Frame.cs" Link="Frame.cs" />
     <Compile Include="../core/Site.cs" Link="Site.cs" />
     <Compile Include="../core/LibraryVersion.cs" Link="LibraryVersion.cs" />
+    <Compile Include="../core/TaggedFrame.cs" Link="TaggedFrame.cs" />
+    <Compile Include="../core/PrivateFolder.cs" Link="PrivateFolder.cs" />
     <ProjectReference Include="../front/AgniWeb.Front.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
   </ItemGroup>
   <PropertyGroup>

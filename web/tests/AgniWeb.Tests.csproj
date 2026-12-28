@@ -11,5 +11,6 @@
     <ProjectReference Include="../front/AgniWeb.Front.csproj" />
     <ProjectReference Include="../tool/AgniWeb.Tool.csproj" />
     <Compile Include="../wire/FrontFile.cs" Link="Shared/FrontFile.cs" />
+    <ProjectReference Include="../wire/AgniWeb.Wire.csproj" Aliases="wire" />
   </ItemGroup>
 </Project>

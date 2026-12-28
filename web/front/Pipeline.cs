@@ -52,6 +52,10 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         {
             refusal = Left;
         }
+        catch (BusyException problem)
+        {
+            refusal = new Refusal(503, "This website is busy. Please try again.", Events.LimitReached, problem.Message, RetryAfterSeconds: 5);
+        }
         catch (BadHttpRequestException problem)
         {
             refusal = problem.StatusCode == StatusCodes.Status413PayloadTooLarge
