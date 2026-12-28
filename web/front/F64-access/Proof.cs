@@ -23,6 +23,8 @@ internal sealed class Proof(Checks? never = null)
     public const string Waiting = "waiting for a free copy";
     public const string Program = "your program";
     public const string Answer = "check of the answer";
+    public const string Log = "security log";
+    public const string Health = "health answer";
     public const string Sending = "sending the answer";
 
     private static readonly Checks[] Needed = Enum.GetValues<Checks>();
@@ -34,6 +36,8 @@ internal sealed class Proof(Checks? never = null)
     public bool Complete => Needed.All(passed.Contains);
 
     public bool WasAsked { get; set; }
+
+    public string? Working { get; set; }
 
     public IReadOnlyList<Taken> Steps => steps;
 
@@ -57,7 +61,7 @@ internal sealed class Proof(Checks? never = null)
     public void Refused()
     {
         Checks[] missing = [.. Needed.Where(check => !passed.Contains(check))];
-        Step(missing.Length > 0 ? NameOf(missing[0]) : WasAsked ? Program : Waiting, refused: true);
+        Step(Working ?? (missing.Length > 0 ? NameOf(missing[0]) : WasAsked ? Program : Waiting), refused: true);
     }
 
     private static string NameOf(Checks check) => check switch

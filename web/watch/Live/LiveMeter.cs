@@ -43,7 +43,7 @@ public sealed class LiveMeter
 
     public void Count(string address, LiveResult result, TimeSpan own)
     {
-        bool judged = result is LiveResult.Answered or LiveResult.Failed;
+        bool judged = result == LiveResult.Answered;
         double milliseconds = judged ? own.TotalMilliseconds : 0;
         LiveCount one = new(1, result == LiveResult.Refused ? 1 : 0, result == LiveResult.Failed ? 1 : 0, judged ? 1 : 0,
             judged && milliseconds > target.Milliseconds ? 1 : 0, milliseconds, milliseconds);
@@ -94,7 +94,7 @@ public sealed class LiveMeter
         return new LiveState(time.GetUtcNow(), started, version, stopped, healthy, target, all.Minute(now), all.FiveMinutes(now), all.All,
             [.. addresses.Select(one => new LiveAddress(one.Key, one.Value.Minute(now), one.Value.All)).Where(static one => one.All.Requests > 0)
                 .OrderByDescending(static one => one.Minute.Requests).ThenByDescending(static one => one.All.Requests).Take(MostShown)],
-            [.. steps.OrderBy(static one => one.Value.Place).Select(static one => one.Value.Tell(one.Key))],
+            [.. steps.ToArray().OrderBy(static one => one.Value.Place).Select(static one => one.Value.Tell(one.Key))],
             [.. gauges.Select(static one => new LiveGauge(one.Name, one.Now(), one.Most(), one.Unit))]);
     }
 

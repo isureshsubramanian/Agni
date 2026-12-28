@@ -32,13 +32,13 @@ public sealed class LogReader
     public LogAnswer Now()
     {
         LogFile.CheckReadable(folder);
-        return new LiveAnswers(wording, time.GetUtcNow()).Now(new LiveFolder(folder).ReadState());
+        return new LiveAnswers(wording, time.GetUtcNow()).Now(new LiveFolder(folder));
     }
 
     public LogAnswer Slow()
     {
         LogFile.CheckReadable(folder);
-        return new LiveAnswers(wording, time.GetUtcNow()).Slow(new LiveFolder(folder).ReadTraces());
+        return new LiveAnswers(wording, time.GetUtcNow()).Slow(new LiveFolder(folder));
     }
 
     public Task<LogAnswer> PersonAsync(string who, string person, int days, CancellationToken cancellationToken) =>

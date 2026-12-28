@@ -39,3 +39,7 @@ dotnet_diagnostic.CA1707.severity = none
 # CA1031 (do not catch general exceptions): these are the last places before a visitor or the start; nothing may leave them unhandled.
 [web/front/Pipeline.cs]
 dotnet_diagnostic.CA1031.severity = none
+
+# CA1031 (do not catch general exceptions): the live view must never stop the website, whatever goes wrong in it.
+[web/watch/Live/LiveWriter.cs]
+dotnet_diagnostic.CA1031.severity = none

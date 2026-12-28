@@ -19,6 +19,7 @@ public sealed class LiveWriter : IAsyncDisposable
     private int missed;
     private int met;
     private bool slow;
+    private bool told;
     private volatile bool stopping;
 
     public LiveWriter(LiveMeter meter, LiveFolder folder, IEventLog log, Func<bool> healthy, TimeProvider time)
@@ -52,7 +53,12 @@ public sealed class LiveWriter : IAsyncDisposable
     internal void JudgeTarget()
     {
         LiveCount count = meter.FiveMinutes();
-        bool isMissed = count.Judged >= FewestJudged && count.InTime < meter.Target.Percent;
+        if (count.Judged < FewestJudged)
+        {
+            return;
+        }
+
+        bool isMissed = count.InTime < meter.Target.Percent;
         missed = isMissed ? missed + 1 : 0;
         met = isMissed ? 0 : met + 1;
         if (!slow && missed == ChecksInARow || slow && met == ChecksInARow)
@@ -60,7 +66,7 @@ public sealed class LiveWriter : IAsyncDisposable
             slow = !slow;
             log.Write(new Happening(slow ? Events.TooSlow : Events.FastAgain)
             {
-                Detail = string.Create(CultureInfo.InvariantCulture, $"{count.InTime:0.0} of 100 answers within {meter.Target.Milliseconds} ms, planned are {meter.Target.Percent}"),
+                Detail = string.Create(CultureInfo.InvariantCulture, $"{count.ShownInTime:0.0} of 100 answers within {meter.Target.Milliseconds} ms, planned are {meter.Target.Percent}"),
             });
         }
     }
@@ -71,8 +77,29 @@ public sealed class LiveWriter : IAsyncDisposable
         using PeriodicTimer timer = new(Often, time);
         while (await timer.WaitForNextTickAsync(stop.Token).ConfigureAwait(false))
         {
+            TryOnce();
+        }
+    }
+
+    private void TryOnce()
+    {
+        try
+        {
             JudgeTarget();
             Write(stopping);
+        }
+        catch (Exception problem)
+        {
+            Tell($"The live view had a problem: {problem.GetType().Name}.");
+        }
+    }
+
+    private void Tell(string problem)
+    {
+        if (!told)
+        {
+            told = true;
+            Console.Error.WriteLine($"{problem} The website goes on, but agniwatch now may be wrong.");
         }
     }
 
@@ -80,7 +107,11 @@ public sealed class LiveWriter : IAsyncDisposable
     {
         lock (gate)
         {
-            folder.Write(meter.Now(healthy(), stopped || stopping));
+            if (!folder.Write(meter.Now(healthy(), stopped || stopping)))
+            {
+                Tell(folder.Problem);
+            }
+
             long changes = meter.TraceChanges;
             if (changes != tracesWritten && folder.Write(meter.Traces()))
             {

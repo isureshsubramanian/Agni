@@ -25,15 +25,33 @@ internal static class CrashNote
         return $"{problem.GetType().Name} {(end > 0 ? line[..end] : "at an unknown place")}";
     }
 
-    public static void TellLastRun(LiveFolder live, IEventLog log)
+    public static async Task<int> GuardAsync(IEventLog log, Func<Task<int>> run)
+    {
+        ArgumentNullException.ThrowIfNull(log);
+        ArgumentNullException.ThrowIfNull(run);
+        try
+        {
+            return await run().ConfigureAwait(false);
+        }
+        catch (Exception problem)
+        {
+            log.Write(new Happening(Events.Crashed) { Detail = Of(problem) });
+            throw;
+        }
+    }
+
+    public static void TellLastRun(LastRun? run, LiveFolder live, IEventLog log)
     {
         ArgumentNullException.ThrowIfNull(live);
         ArgumentNullException.ThrowIfNull(log);
-        if (live.ReadState() is { Stopped: false } last)
+        LiveState? state = live.ReadState();
+        bool suddenly = run is { IsKnown: true } ? run.EndedSuddenly : run?.LastSign is not null && state is { Stopped: false };
+        if (suddenly && run?.LastSign is { } last)
         {
+            last = state is not null && state.Time > last && state.Time <= DateTimeOffset.UtcNow ? state.Time : last;
             log.Write(new Happening(Events.EndedWithoutStop)
             {
-                Detail = string.Create(CultureInfo.InvariantCulture, $"its last sign of life was at {last.Time.UtcDateTime:yyyy-MM-dd'T'HH:mm:ss}Z, nobody had asked it to stop"),
+                Detail = string.Create(CultureInfo.InvariantCulture, $"its last sign of life was at {last.UtcDateTime:yyyy-MM-dd'T'HH:mm:ss}Z, nobody had asked it to stop"),
             });
         }
     }

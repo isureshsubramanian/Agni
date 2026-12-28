@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Text.Json;
 using Agni.TestRunner;
 using AgniWatch;
@@ -18,21 +19,37 @@ internal static class LiveTests
         Check.Equal(405, await site.AskAsync("DELETE", "/health", null, null, cancellationToken));
         for (int at = 0; at < 2; at++)
         {
-            site.Vitals.Visited(false, "planted");
+            site.Vitals.Visited(false, false, "planted");
         }
 
         Check.Equal(200, await site.AskAsync("GET", "/health", null, null, cancellationToken));
-        site.Vitals.Visited(false, "planted");
-        site.Vitals.Visited(false, "planted");
+        site.Vitals.Visited(false, false, "planted");
+        site.Vitals.Visited(false, false, "planted");
         using HttpClient client = new(Loopback.Handler());
         using HttpResponseMessage sick = await client.GetAsync($"http://localhost:{site.Port}/health", cancellationToken);
         string body = await sick.Content.ReadAsStringAsync(cancellationToken);
         Check.Equal(503, (int)sick.StatusCode);
         Check.DoesNotContain("planted", body);
         Check.SameItems(["3 times in a row: planted"], site.Log.Details(Events.NotHealthy));
-        site.Vitals.Visited(true, "");
+        site.Vitals.Visited(true, false, "");
         Check.Equal(200, await site.AskAsync("GET", "/health", null, null, cancellationToken));
         Check.Equal(1, site.Log.Details(Events.HealthyAgain).Count);
+
+        LiveClock clock = new();
+        Vitals busy = new(site.Vitals.Meter, site.Vitals.Memory, site.Log, TimeSpan.FromSeconds(40), clock);
+        foreach ((int seconds, bool healthy) in new[] { (10, true), (10, true), (10, true), (10, true), (1, false) })
+        {
+            clock.Go(TimeSpan.FromSeconds(seconds));
+            busy.Visited(false, true, "status 503");
+            Check.Equal(healthy, busy.Healthy, "long work is allowed; only longer than the longest request is sick");
+        }
+
+        Task<int>[] slow = [.. Enumerable.Range(0, 2).Select(_ => site.AskAsync("GET", "/slow", null, null, cancellationToken))];
+        await LimitSite.UntilAsync(() => site.Limits.PlacesTaken > 0, 5, "a slow request runs", cancellationToken);
+        Check.Equal(200, await site.AskAsync("GET", "/health", null, null, cancellationToken));
+        await Task.WhenAll(slow);
+        LiveState counted = site.Vitals.Meter.Now(true, false);
+        Check.True(counted.Steps.Any(static step => step.Name == "health answer") && counted.Addresses.Single(static one => one.Name == "GET /health").All.Judged == 0, "health questions say nothing about the speed of the program");
 
         Site taken = new(0, [new("GET", "/health", SiteAddress.Everybody, [], [], 0)], []);
         Check.Contains("belongs to the web library", AddressBook.Read(taken, new Settings()).Problems.Single());
@@ -82,8 +99,8 @@ internal static class LiveTests
         MemoryWatch watch = new(100, () => used + garbage, () => { garbage = 0; cleaned++; }, () => machine, clock);
         foreach ((long now, long waste, double load, bool room, int cleanings) in new[]
         {
-            (99L, 0L, 0.5, true, 0), (60L, 80L, 0.5, true, 1), (100L, 0L, 0.5, false, 1), (95L, 0L, 0.5, false, 1),
-            (89L, 0L, 0.5, true, 1), (10L, 0L, 0.95, false, 1), (10L, 0L, 0.94, true, 1),
+            (99L, 0L, 0.5, true, 0), (60L, 80L, 0.5, true, 1), (60L, 80L, 0.5, true, 1), (100L, 0L, 0.5, true, 1), (100L, 0L, 0.5, false, 2), (95L, 0L, 0.5, false, 2),
+            (89L, 0L, 0.5, true, 2), (10L, 0L, 0.95, false, 2), (10L, 0L, 0.94, true, 2),
         })
         {
             (used, garbage, machine) = (now, waste, load);
@@ -102,6 +119,19 @@ internal static class LiveTests
         await Task.Delay(1100, cancellationToken);
         Check.Equal(200, await site.AskAsync("GET", "/hello", null, null, cancellationToken));
         Check.True(MemoryWatch.OfThisProgram(new Settings()).HasRoom(), "a normal computer has room");
+        const long megabyte = 1024 * 1024;
+        Settings little = new() { Copies = 1, Connections = 100 };
+        Check.Equal((512 * megabyte, 192 * megabyte), (MemoryWatch.Limit(little, 16_000 * megabyte), MemoryWatch.Limit(little, 256 * megabyte)), "the limit follows the settings and the computer");
+        Check.True(MemoryWatch.Limit(new Settings(), 16_000 * megabyte) > 1_000 * megabyte, "many connections need more");
+        await using WebSite small = await WebSite.OpenAsync(cancellationToken, new Site(0, [new("POST", "/keep", SiteAddress.SignedIn, [new("title", Field.TextKind, 0, 1_000_000, false)], [], 950_000)], [new("ann", [])]), "copies = 1\nconnections = 100");
+        string large = "{\"title\":\"" + new string('x', 900_000) + "\"}";
+        int busy = 0;
+        for (int at = 0; at < 150; at++)
+        {
+            busy += (await small.SendAsync("POST", "/keep", "ann", large, cancellationToken)).Status == 404 ? 0 : 1;
+        }
+
+        Check.Equal(0, busy, "waste of finished requests is no reason to refuse");
     }
 
     [Test]
@@ -121,9 +151,11 @@ internal static class LiveTests
         }
 
         LiveState state = meter.Now(true, false);
-        Check.Equal(new LiveCount(3, 1, 1, 2, 1, 200, 150), state.Addresses.Single(static one => one.Name == "GET /a").All);
+        Check.Equal(new LiveCount(3, 1, 1, 1, 0, 50, 50), state.Addresses.Single(static one => one.Name == "GET /a").All);
         Check.Equal((0L, 1000L, 1003L, 1003L), (state.Addresses.Single(static one => one.Name == "GET /a").Minute.Requests, state.Minute.Requests, state.FiveMinutes.Requests, state.All.Requests));
-        Check.Equal((50.0, 100.0), (state.FiveMinutes.InTime, state.All.Average));
+        Check.Equal((100.0, 50.0), (state.FiveMinutes.InTime, state.All.Average));
+        Check.Equal(98.9, (LiveCount.None with { Judged = 1000, Late = 11 }).ShownInTime + 0.0);
+        Check.Equal(98.9, (LiveCount.None with { Judged = 10_000, Late = 104 }).ShownInTime + 0.0);
         Check.True(state.Addresses.Count == 2 && state.Steps.Count <= 51, "invented names do not fill the memory");
         clock.Go(TimeSpan.FromSeconds(301));
         Check.Equal(0L, meter.Now(true, false).FiveMinutes.Requests);
@@ -147,9 +179,10 @@ internal static class LiveTests
         await using LiveWriter writer = new(meter, new LiveFolder(place.Folder), log, static () => true, TimeProvider.System);
         foreach ((int count, int took, int judgements, int slow, int fast) in new[]
         {
-            (19, 500, 5, 0, 0), (1, 500, 2, 0, 0), (0, 0, 1, 1, 0), (10, 500, 5, 1, 0), (5000, 10, 2, 1, 0), (0, 0, 5, 1, 1),
+            (19, 500, 5, 0, 0), (1, 500, 2, 0, 0), (0, 0, 1, 1, 0), (10, 500, 5, 1, 0), (0, 301, 5, 1, 0), (10, 500, 5, 1, 0), (20, 10, 2, 1, 0), (0, 302, 5, 1, 0), (20, 10, 2, 1, 0), (0, 0, 5, 1, 1),
         })
         {
+            clock.Go(TimeSpan.FromSeconds(count == 0 ? took : 0));
             for (int at = 0; at < count; at++)
             {
                 meter.Count("GET /a", LiveResult.Answered, TimeSpan.FromMilliseconds(took));
@@ -225,9 +258,13 @@ internal static class LiveTests
             ("sick", () => folder.Write(now with { Healthy = false }), 1, "does NOT answer its own visit"),
             ("old", () => folder.Write(now with { Time = now.Time.AddSeconds(-11) }), 1, "does not run, or it hangs"),
             ("stopped", () => folder.Write(now with { Stopped = true }), 1, "was stopped at"),
-            ("rubbish", () => File.WriteAllText(state, "{\"time\":"), 1, "has not left a sign of life"),
-            ("empty list", () => File.WriteAllText(state, "{}"), 1, "has not left a sign of life"),
-            ("huge", () => File.WriteAllText(state, new string(' ', 2_000_000)), 1, "has not left a sign of life"),
+            ("rubbish", () => File.WriteAllText(state, "{\"time\":"), 3, "is damaged"),
+            ("nothing in a list", () => File.WriteAllText(state, Text(now).Replace("\"steps\":[]", "\"steps\":[null]", StringComparison.Ordinal)), 3, "is damaged"),
+            ("below zero", () => folder.Write(now with { Minute = now.Minute with { Requests = -1 } }), 3, "is damaged"),
+            ("the future", () => folder.Write(now with { Time = now.Time.AddYears(5) }), 3, "in the future"),
+            ("all fails", () => folder.Write(now with { FiveMinutes = now.FiveMinutes with { Requests = 50, Failed = 5 } }), 1, "many requests FAIL"),
+            ("empty list", () => File.WriteAllText(state, "{}"), 3, "is damaged"),
+            ("huge", () => File.WriteAllText(state, new string(' ', 2_000_000)), 3, "too large"),
         })
         {
             change();
@@ -237,6 +274,9 @@ internal static class LiveTests
             Check.True(!text.Contains('\u001b', StringComparison.Ordinal), "nothing controls the terminal");
         }
 
+        File.WriteAllText(Path.Combine(place.Folder, "live", "slow.json"), "[null]");
+        (int slow, string answer) = await AskAsync(place.Folder, "slow", cancellationToken);
+        Check.Equal(3, slow, answer);
         string page = AgniWatch.Tool.LiveScreen.Page(string.Join('\n', Enumerable.Repeat(new string('x', 200), 50)), 80, 24);
         Check.Equal((23, 79), (page.Split('\n').Length, page.Split('\n').Max(static line => line.Length)));
         Check.Contains("make the window taller", page);
@@ -245,15 +285,41 @@ internal static class LiveTests
     [Test]
     private static async Task A_sudden_end_is_told_at_the_next_start(CancellationToken cancellationToken)
     {
-        using Place place = new();
-        LiveFolder live = new(place.Folder);
         LiveState running = new LiveMeter([], new LiveTarget(100, 99), "1", TimeProvider.System).Now(true, false);
-        foreach ((LiveState? last, int told) in new (LiveState?, int)[] { (null, 0), (running with { Stopped = true }, 0), (running, 1) })
+        foreach ((string name, EventKind[] events, bool? stopped, int told) in new (string, EventKind[], bool?, int)[]
         {
+            ("first start", [], null, 0), ("nothing known", [], false, 0), ("proper stop", [Events.Started, Events.AskedToStop, Events.Stopped], null, 0),
+            ("asked, then cut off", [Events.Started, Events.AskedToStop], false, 0), ("sudden", [Events.Started, Events.Answered], true, 1),
+            ("a refused start in between", [Events.Started, Events.StartRefused], null, 1), ("started in an older file", [Events.Answered], false, 1), ("crash", [Events.Started, Events.Crashed], null, 0),
+        })
+        {
+            using Place old = new();
+            LiveFolder before = new(old.Folder);
+            await using (FileEventLog first = new(old.Folder, "1"))
+            {
+                foreach (EventKind kind in events)
+                {
+                    first.Write(new Happening(kind));
+                    await Task.Delay(20, cancellationToken);
+                }
+            }
+
+            _ = stopped is not { } isStopped || before.Write(running with { Stopped = isStopped });
+            await using FileEventLog second = new(old.Folder, "1");
             KeptLog log = new();
-            _ = last is null || live.Write(last);
-            CrashNote.TellLastRun(live, log);
-            Check.Equal(told, log.Details(Events.EndedWithoutStop).Count);
+            CrashNote.TellLastRun(second.LastRun, before, log);
+            Check.Equal(told, log.Details(Events.EndedWithoutStop).Count, name);
+        }
+
+        KeptLog crash = new();
+        try
+        {
+            await CrashNote.GuardAsync(crash, static () => throw new InvalidOperationException("a secret"));
+            Check.Fail("A crash must stay a crash.");
+        }
+        catch (InvalidOperationException)
+        {
+            Check.DoesNotContain("secret", crash.Details(Events.Crashed).Single());
         }
 
         await using (WebSite site = await WebSite.OpenAsync(cancellationToken))
@@ -264,6 +330,11 @@ internal static class LiveTests
             site.AskToStop();
             await RunningSite.WaitAsync(() => new LiveFolder(logs).ReadState() is { Stopped: true }, 5, "the stop is told", cancellationToken);
             Check.True((await site.LogAsync("WEB-0104", cancellationToken)).Count == 1, "the request to stop is in the log");
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            await OpenLiveFolderStopsNothingAsync(cancellationToken);
         }
 
         try
@@ -278,6 +349,41 @@ internal static class LiveTests
         }
 
         Check.Equal(("it crashed", "it was killed, perhaps because the memory was short", "it ended by itself"), (CrashNote.WordsFor(134), CrashNote.WordsFor(137), CrashNote.WordsFor(3)));
+    }
+
+    [UnsupportedOSPlatform("windows")]
+    private static async Task OpenLiveFolderStopsNothingAsync(CancellationToken cancellationToken)
+    {
+        using Place place = new();
+        await using (FileEventLog first = new(place.Folder, "1"))
+        {
+            first.Write(new Happening(Events.Started));
+        }
+
+        LiveFolder live = new(place.Folder);
+        live.Write(new LiveMeter([], new LiveTarget(100, 99), "1", TimeProvider.System).Now(true, false));
+        string folder = Path.Combine(place.Folder, "live");
+        File.SetUnixFileMode(folder, (UnixFileMode)0b111_101_101);
+        KeptLog kept = new();
+        await using FileEventLog second = new(place.Folder, "1");
+        CrashNote.TellLastRun(second.LastRun, live, kept);
+        Check.Equal(1, kept.Details(Events.EndedWithoutStop).Count, "wrong rights on the live folder hide nothing and stop nothing");
+        (int code, string text) = await AskAsync(place.Folder, "now", cancellationToken);
+        Check.Equal(3, code);
+        Check.Contains("chmod 700", text);
+        LiveMeter meter = new(["GET /a"], new LiveTarget(100, 99), "1", TimeProvider.System);
+        await using (new LiveWriter(meter, live, kept, static () => true, TimeProvider.System))
+        {
+            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            await RunningSite.WaitAsync(() => live.ReadState() is { Healthy: true, Addresses.Count: 0 }, 10, "the live view recovers", cancellationToken);
+        }
+    }
+
+    private static string Text(LiveState state)
+    {
+        using Place place = new();
+        new LiveFolder(place.Folder).Write(state);
+        return File.ReadAllText(Path.Combine(place.Folder, "live", "now.json"));
     }
 
     private static LiveStep? Own(LimitSite site) => site.Vitals.Meter.Now(true, false).Steps.SingleOrDefault(static step => step.Name == "own visit");

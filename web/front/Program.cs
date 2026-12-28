@@ -62,7 +62,7 @@ internal static class Program
 
         if (all.Count == 0 && log is not null)
         {
-            return await RunAsync(order, settings, book, log, input).ConfigureAwait(false);
+            return await CrashNote.GuardAsync(log, () => RunAsync(order, settings, book, log, input)).ConfigureAwait(false);
         }
 
         foreach (string problem in all)
@@ -120,7 +120,7 @@ internal static class Program
             await using (app.ConfigureAwait(false))
             {
                 using IDisposable badRequests = app.Services.GetRequiredService<DiagnosticListener>()
-                    .Subscribe(new BadRequestLog(log, limits), static name => name == BadRequestLog.EventName);
+                    .Subscribe(new BadRequestLog(log, limits, vitals.Meter), static name => name == BadRequestLog.EventName);
                 Pipeline? pipeline = null;
                 app.Run(context => (pipeline ?? throw new InvalidOperationException("The website is not open yet.")).HandleAsync(context));
                 try
@@ -169,7 +169,7 @@ internal static class Program
                 }
 
                 LiveFolder live = new(Path.Combine(order.Folder, settings.LogFolder));
-                CrashNote.TellLastRun(live, log);
+                CrashNote.TellLastRun(log.LastRun, live, log);
                 log.Write(new Happening(Events.Started) { Detail = "Agni.Web " + LibraryVersion.Text });
                 await using LiveWriter writer = new(vitals.Meter, live, log, () => vitals.Healthy, TimeProvider.System);
                 OwnVisit visits = new(port, vitals, () => copies.Answers, BetweenVisits);
@@ -177,7 +177,11 @@ internal static class Program
                 {
                     await using CancellationTokenRegistration asked = app.Lifetime.ApplicationStopping.Register(() =>
                     {
-                        log.Write(new Happening(Events.AskedToStop));
+                        if (!copies.GaveUp.IsCompleted)
+                        {
+                            log.Write(new Happening(Events.AskedToStop));
+                        }
+
                         writer.TellStopping();
                     });
                     await TellOpenAsync(port, [.. order.Site.Addresses, Vitals.Health], people).ConfigureAwait(false);
@@ -199,9 +203,9 @@ internal static class Program
         meter.AddGauge("waiting line", "", () => copies.Waiting, () => copies.MostWaiting);
         meter.AddGauge("requests at once", "", () => limits.PlacesTaken, () => limits.MostPlaces);
         meter.AddGauge("connections", "", () => limits.OpenConnections, () => settings.Connections);
-        meter.AddGauge("memory of the front", "MB", () => memory.Used / Megabyte, () => memory.Most / Megabyte);
+        meter.AddGauge("memory of the front, with waste", "MB", () => memory.Used / Megabyte, () => memory.Most / Megabyte);
         meter.AddGauge("memory of the copies", "MB", () => copies.Memory / Megabyte, static () => 0);
-        return new Vitals(meter, memory, log);
+        return new Vitals(meter, memory, log, TimeSpan.FromSeconds(settings.RequestSeconds + 10), TimeProvider.System);
     }
 
     private static string VersionOf(Settings settings) => settings.Version.Length == 0 ? LibraryVersion.Text : settings.Version;

@@ -6,12 +6,15 @@ namespace AgniWeb.Front;
 
 internal sealed class OwnVisit : IAsyncDisposable
 {
+    private const string NoConnection = "no connection";
+    private static readonly TimeSpan LastVisit = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan Longest = TimeSpan.FromSeconds(8);
 
     private readonly HttpClient client;
     private readonly Vitals vitals;
     private readonly Func<long> answers;
     private readonly CancellationTokenSource stop = new();
+    private readonly CancellationTokenSource resting = new();
     private readonly Task work;
     private long seen;
 
@@ -32,10 +35,13 @@ internal sealed class OwnVisit : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        await resting.CancelAsync().ConfigureAwait(false);
+        await work.WaitAsync(LastVisit).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         await stop.CancelAsync().ConfigureAwait(false);
         await work.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         client.Dispose();
         stop.Dispose();
+        resting.Dispose();
     }
 
     private async Task RunAsync(TimeSpan pause)
@@ -47,9 +53,9 @@ internal sealed class OwnVisit : IAsyncDisposable
             stop.Token.ThrowIfCancellationRequested();
             vitals.Meter.Step("own visit", Stopwatch.GetElapsedTime(begin), refused: problem.Length > 0);
             long now = answers();
-            vitals.Visited(problem.Length == 0 || now > seen, problem);
+            vitals.Visited(problem.Length == 0 || now > seen, problem != NoConnection, problem);
             seen = now;
-            await Task.Delay(pause, stop.Token).ConfigureAwait(false);
+            await Task.Delay(pause, resting.Token).ConfigureAwait(false);
         }
     }
 
@@ -64,7 +70,7 @@ internal sealed class OwnVisit : IAsyncDisposable
         }
         catch (HttpRequestException)
         {
-            return "no connection";
+            return NoConnection;
         }
         catch (OperationCanceledException)
         {

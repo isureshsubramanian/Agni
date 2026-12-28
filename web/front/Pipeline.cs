@@ -40,7 +40,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
             refusal = LeaveBodyUnread(context, refusal);
             if (refusal is null && address is not null)
             {
-                refusal = own ? null : limits.TakePlace(context.Connection.RemoteIpAddress, person?.Name ?? "", out place);
+                refusal = ReferenceEquals(address, Vitals.Health) ? null : limits.TakePlace(context.Connection.RemoteIpAddress, person?.Name ?? "", out place);
                 refusal = LeaveBodyUnread(context, refusal);
                 if (refusal is null)
                 {
@@ -89,7 +89,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
 
         if (refusal is null)
         {
-            proof.Step(Proof.Program);
+            proof.Step(proof.WasAsked ? Proof.Program : Proof.Health);
         }
         else
         {
@@ -124,9 +124,9 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         }
 
         int answered = refusal?.Status ?? status;
-        LiveResult result = refusal is null ? LiveResult.Answered
-            : refusal.Kind == Events.VisitorLeft ? LiveResult.Left
-            : answered >= 500 && refusal.Kind != Events.Answered ? LiveResult.Failed
+        LiveResult result = ReferenceEquals(address, Vitals.Health) || refusal?.Kind == Events.VisitorLeft ? LiveResult.NotJudged
+            : refusal is null ? LiveResult.Answered
+            : answered >= 500 && proof.Working != Proof.Receiving ? LiveResult.Failed
             : LiveResult.Refused;
         vitals.Meter.Count(address?.Name ?? LiveMeter.Other, result, own);
         if (result == LiveResult.Failed || result == LiveResult.Answered && own.TotalMilliseconds > vitals.Meter.Target.Milliseconds)
@@ -256,11 +256,19 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         }
 
         proof.Passed(Checks.Origin);
-        return (JudgeLog(address), address, person);
+        return (JudgeLog(address, proof), address, person);
     }
 
-    private Refusal? JudgeLog(SiteAddress address) =>
-        HttpMethods.IsGet(address.Method) || log.CheckNow() ? null : NoLog;
+    private Refusal? JudgeLog(SiteAddress address, Proof proof)
+    {
+        if (HttpMethods.IsGet(address.Method) || log.CheckNow())
+        {
+            return null;
+        }
+
+        proof.Working = Proof.Log;
+        return NoLog;
+    }
 
     private static Refusal NoLog { get; } = new(503, "Changes are not possible at the moment.", Events.LogNotWritten);
 
@@ -300,12 +308,15 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
             size.MaxRequestBodySize = context.Request.ContentLength is null ? (most * WrappingOfPieces) + 1024 : most;
         }
 
+        proof.Working = Proof.Receiving;
         (Refusal? unread, ArrayBufferWriter<byte> body) = await ReadBodyAsync(context, most, cancellationToken).ConfigureAwait(false);
-        proof.Step(Proof.Receiving);
         if (unread is not null)
         {
             return (unread, null);
         }
+
+        proof.Working = null;
+        proof.Step(Proof.Receiving);
 
         if (RequestCheck.JudgeEnd(context) is { } wrongEnd)
         {
@@ -324,7 +335,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
             return (new Refusal(500, "Something went wrong.", Events.ProgramFailed, "a check was left out"), null);
         }
 
-        if (JudgeLog(address) is { } noLog)
+        if (JudgeLog(address, proof) is { } noLog)
         {
             return (noLog, null);
         }
@@ -337,7 +348,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         bool MayAsk()
         {
             proof.Step(Proof.Waiting);
-            return proof.WasAsked = JudgeLog(address) is null;
+            return proof.WasAsked = JudgeLog(address, proof) is null;
         }
 
         return (null, await copies.AskAsync(new Question(address.Name, person?.Name ?? "", data.Clean), MayAsk, cancellationToken).ConfigureAwait(false));

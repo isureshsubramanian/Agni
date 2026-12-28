@@ -6,13 +6,15 @@ using Microsoft.AspNetCore.Http;
 
 namespace AgniWeb.Front;
 
-internal sealed class Vitals(LiveMeter meter, MemoryWatch memory, IEventLog log)
+internal sealed class Vitals(LiveMeter meter, MemoryWatch memory, IEventLog log, TimeSpan longestWork, TimeProvider time)
 {
     public const string HealthPath = "/health";
     public const string OwnHeader = "X-Agni-Own-Visit";
     public const int MostFailures = 3;
     private readonly byte[] word = RandomNumberGenerator.GetBytes(32);
     private int failures;
+    private int sick;
+    private long lastGood = time.GetTimestamp();
 
     public static SiteAddress Health { get; } = new("GET", HealthPath, SiteAddress.Everybody, [], [new Field("healthy", Field.YesNoKind, 0, 0, false)], 0);
 
@@ -24,24 +26,26 @@ internal sealed class Vitals(LiveMeter meter, MemoryWatch memory, IEventLog log)
 
     public string OwnWord => Convert.ToHexString(word);
 
-    public bool Healthy => Volatile.Read(ref failures) < MostFailures;
+    public bool Healthy => Volatile.Read(ref sick) == 0;
 
     public bool IsOwnVisit(HttpRequest request) =>
         request.Path == HealthPath && request.Headers[OwnHeader] is [{ } said]
         && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(said), Encoding.ASCII.GetBytes(OwnWord));
 
-    public void Visited(bool answered, string problem)
+    public void Visited(bool answered, bool maybeBusy, string problem)
     {
         if (answered)
         {
-            if (Interlocked.Exchange(ref failures, 0) >= MostFailures)
+            failures = 0;
+            lastGood = time.GetTimestamp();
+            if (Interlocked.Exchange(ref sick, 0) == 1)
             {
                 log.Write(new Happening(Events.HealthyAgain));
             }
         }
-        else if (Interlocked.Increment(ref failures) == MostFailures)
+        else if (++failures >= MostFailures && (!maybeBusy || time.GetElapsedTime(lastGood) > longestWork) && Interlocked.Exchange(ref sick, 1) == 0)
         {
-            log.Write(new Happening(Events.NotHealthy) { Detail = $"{MostFailures} times in a row: {problem}" });
+            log.Write(new Happening(Events.NotHealthy) { Detail = $"{failures} times in a row: {problem}" });
         }
     }
 }

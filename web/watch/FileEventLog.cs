@@ -51,6 +51,8 @@ public sealed class FileEventLog : IEventLog
 
     public bool CanWrite => canWrite;
 
+    public LastRun? LastRun { get; private set; }
+
     internal bool AllWritten => lost == 0;
 
     public string Problem { get; private set; } = "";
@@ -332,7 +334,8 @@ public sealed class FileEventLog : IEventLog
                 CheckRoom(file);
             }
 
-            LogChain.ScanResult found = LogChain.Scan(file.Stream);
+            LastRun run = new();
+            LogChain.ScanResult found = LogChain.Scan(file.Stream, LastRun is null ? run.Take : null);
             if (found.Refuse || found.Number < number
                 || (found.Number == number && !found.Chain.AsSpan().SequenceEqual(chain)))
             {
@@ -382,6 +385,7 @@ public sealed class FileEventLog : IEventLog
                 lost = 0;
             }
 
+            LastRun ??= run;
             failedAt = 0;
             canWrite = true;
         }

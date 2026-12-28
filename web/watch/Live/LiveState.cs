@@ -7,7 +7,7 @@ public enum LiveResult
     Answered,
     Refused,
     Failed,
-    Left,
+    NotJudged,
 }
 
 public sealed record LiveTarget(int Milliseconds, int Percent);
@@ -21,6 +21,9 @@ public sealed record LiveCount(long Requests, long Refused, long Failed, long Ju
 
     [JsonIgnore]
     public double InTime => Judged == 0 ? 100 : 100.0 * (Judged - Late) / Judged;
+
+    [JsonIgnore]
+    public double ShownInTime => Math.Floor(InTime * 10) / 10;
 
     public LiveCount With(LiveCount other)
     {
