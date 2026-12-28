@@ -226,6 +226,16 @@ Keep the folders private. They can contain visitor numbers and network addresses
 To see who asked a question, use `person` with their computer account name and
 point `--log` at `logs/questions`.
 
+## Check your own website
+
+Run `agniweb attack` from the folder where your website started. Type `yes` to
+begin. It reads the private live files, connects only to this computer, and may
+slow the website for a minute. It tries wrong keys and wrong data, then checks
+the security log. The private report goes in `logs/attack`. For signed-in data
+checks, use `agniweb attack --key-file keys.json`, where the private JSON file
+maps person names to their test keys. Exit code 0 means the checks that ran
+passed, 1 means a check failed, and 2 means the test could not start.
+
 ## Build for a server
 
 With `agniweb` from this source and the matching Agni.Web package, run

@@ -6,6 +6,12 @@ internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
+        if (args is ["attack"] or ["attack", "--key-file", _])
+        {
+            return await Attack.RunAsync(Environment.CurrentDirectory, args.Length == 3 ? args[2] : null,
+                Console.In, Console.Out, CancellationToken.None).ConfigureAwait(false);
+        }
+
         if (args is ["--version"])
         {
             await Console.Out.WriteLineAsync(LibraryVersion.Text).ConfigureAwait(false);

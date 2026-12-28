@@ -14,6 +14,7 @@ internal static class TrapCommand
 
         Usage:
           agniweb build <file.agni>
+          agniweb attack [--key-file <file>]   tests the website of this folder on this computer
           agniweb switch                 shows and sets the emergency switches
           agniweb trap "<name>"
           agniweb trap

@@ -64,6 +64,7 @@ public static class Events
     public static EventKind SwitchNetworkRefused { get; } = new(1104, "a blocked network was refused", Weight.Warning);
     public static EventKind SwitchKeysRefused { get; } = new(1105, "a request that needed sign-in was refused while keys were off", Weight.Notice);
     public static EventKind SwitchFileRestored { get; } = new(1106, "the emergency switch file could be read again", Weight.Notice);
+    public static EventKind AttackStarted { get; } = new(1200, "the owner started a website security self-test", Weight.Notice);
 
     public static IReadOnlyList<EventKind> All { get; } =
     [
@@ -71,6 +72,6 @@ public static class Events
         NoSuchAddress, TrapUsed, WrongData, LimitReached, OtherWebsite, CopyRefused, CopyEnded, ProgramFailed, LogNotWritten, LogInterrupted, LogResumed,
         LogContinues, LogDeleted, LogNotDeleted, LogNearlyFull, LogFileMissing, QuestionAsked, DotnetSafe, DotnetUpdateNeeded, DotnetNotKnown,
         AlarmOpened, AlarmWorse, AlarmEnded, AlarmCounted,
-        SwitchChanged, SwitchFileUnsafe, SwitchReadOnlyRefused, SwitchPersonRefused, SwitchNetworkRefused, SwitchKeysRefused, SwitchFileRestored,
+        SwitchChanged, SwitchFileUnsafe, SwitchReadOnlyRefused, SwitchPersonRefused, SwitchNetworkRefused, SwitchKeysRefused, SwitchFileRestored, AttackStarted,
     ];
 }

@@ -43,6 +43,7 @@ internal static class Explain
         1104 => ("a request came from a blocked network", "Check the switches with agniweb switch before letting the network back in."),
         1105 => ("a request needed sign-in while keys were off", "Check the switches with agniweb switch before turning keys back on."),
         1106 => ("the website can read the emergency switches again", "Run agniweb switch to see the settings."),
+        1200 => ("the owner ran agniweb attack", "Read the private report in logs/attack."),
         _ => ("written by a newer version, or changed by hand", "Use the agniwatch that belongs to your website."),
     };
 
