@@ -30,13 +30,13 @@ internal sealed class LogFile : IDisposable
 
     public void Reopen() => Stream = OpenPrivate(path, FileShare.Read);
 
-    public static LogFile Open(string folder)
+    public static LogFile Open(string folder, string name = Name)
     {
         MakeFolder(folder);
         FileStream only = OpenOnly(Path.Combine(folder, LockName));
         try
         {
-            string path = Path.Combine(folder, Name);
+            string path = Path.Combine(folder, name);
             FileStream stream = OpenPrivate(path, FileShare.Read);
             return new LogFile(folder, path, only, stream);
         }

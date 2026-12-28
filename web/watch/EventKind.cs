@@ -51,10 +51,16 @@ public static class Events
     public static EventKind DotnetUpdateNeeded { get; } = new(1021, "the .NET version has known security problems", Weight.Alarm);
     public static EventKind DotnetNotKnown { get; } = new(1022, "whether the .NET version has security problems is not known", Weight.Notice);
 
+    public static EventKind AlarmOpened { get; } = new(1010, "an alarm began", Weight.Alarm);
+    public static EventKind AlarmWorse { get; } = new(1011, "an alarm became worse", Weight.Alarm);
+    public static EventKind AlarmEnded { get; } = new(1012, "an alarm ended", Weight.Alarm);
+    public static EventKind AlarmCounted { get; } = new(1013, "an alarm count changed", Weight.Alarm);
+
     public static IReadOnlyList<EventKind> All { get; } =
     [
         Started, StartRefused, Stopped, EndedWithoutStop, AskedToStop, Crashed, Answered, TooSlow, FastAgain, NotHealthy, HealthyAgain, VisitorLeft, RequestNotClear, UnknownSiteName, NotSignedIn, NotAllowed,
         NoSuchAddress, WrongData, LimitReached, OtherWebsite, CopyRefused, CopyEnded, ProgramFailed, LogNotWritten, LogInterrupted, LogResumed,
         LogContinues, LogDeleted, LogNotDeleted, LogNearlyFull, LogFileMissing, QuestionAsked, DotnetSafe, DotnetUpdateNeeded, DotnetNotKnown,
+        AlarmOpened, AlarmWorse, AlarmEnded, AlarmCounted,
     ];
 }

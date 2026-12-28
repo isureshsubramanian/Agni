@@ -9,6 +9,7 @@ public sealed class FileEventLog : IEventLog
     private static readonly TimeSpan Retry = TimeSpan.FromSeconds(1);
     private readonly Lock gate = new();
     private readonly string folder;
+    private readonly string name;
     private readonly string version;
     private readonly Channel<Entry> queue = Channel.CreateBounded<Entry>(new BoundedChannelOptions(1024) { SingleReader = true });
     private readonly ArrayBufferWriter<byte> line = new();
@@ -35,8 +36,9 @@ public sealed class FileEventLog : IEventLog
     {
     }
 
-    internal FileEventLog(string folder, string version, TimeProvider time, LogLimits? limits = null, Action<string>? tell = null)
+    internal FileEventLog(string folder, string version, TimeProvider time, LogLimits? limits = null, Action<string>? tell = null, string name = LogFile.Name)
     {
+        this.name = name;
         this.tell = tell ?? Console.Error.WriteLine;
         ArgumentNullException.ThrowIfNull(folder);
         this.folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
@@ -116,6 +118,21 @@ public sealed class FileEventLog : IEventLog
         catch (ChannelClosedException)
         {
             throw new ObjectDisposedException(nameof(FileEventLog));
+        }
+    }
+
+    internal bool WriteAlarm(Happening happening)
+    {
+        lock (gate)
+        {
+            RetryOpen();
+            if (!canWrite)
+            {
+                return false;
+            }
+
+            Write(happening);
+            return canWrite;
         }
     }
 
@@ -326,7 +343,7 @@ public sealed class FileEventLog : IEventLog
     {
         try
         {
-            file = LogFile.Open(folder);
+            file = LogFile.Open(folder, name);
             List<LogArchive> archives = LogArchive.List(folder);
             stored = archives.Sum(static one => one.Length);
             if (!last && !archives.Exists(one => IsOver(one) && !stuck.Contains(one.Name)))

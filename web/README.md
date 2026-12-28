@@ -108,6 +108,8 @@ records.
 | `agniwatch` | Shows help. | `agniwatch shows how your website is doing and answers questions about its security log.` |
 | `agniwatch --help` | Shows help. | `agniwatch shows how your website is doing and answers questions about its security log.` |
 | `agniwatch --version` | Prints the tool's version. | `0.2.0` |
+| `agniwatch watch` | Watches for problems every two seconds. Stop watching with Ctrl+C. | `Watching the website for problems. Press Ctrl+C to stop watching.` |
+| `agniwatch alarms` | Shows up to 50 saved alarms, open ones first. | `The newest alarms, open ones first.` |
 | `agniwatch live` | Shows how the site is doing every two seconds in an interactive command window. Stop the view with Ctrl+C. | `Ctrl+C ends this view. The website goes on.` |
 | `agniwatch now` | Shows how the site is doing once. | `The website works.` |
 | `agniwatch slow` | Lists recent slow and failed requests. | `The newest slow and failed requests` |
@@ -144,6 +146,15 @@ If startup says it could not write the list, check the log folder before using
 the list for review. A list holds at most 1,000 addresses, including health, and
 may be up to 16 MB.
 
+Run `agniwatch watch` beside the website. It tells you when the website stops
+or becomes unhealthy, the security log cannot be trusted, or requests are
+refused or fail much more often than before. It also tells you if the website
+reports replies while the log stays quiet. The watcher reads local files and
+makes no requests to the website. It keeps one alarm for each ongoing problem
+and tells you again when the problem gets much worse or ends. Run
+`agniwatch alarms` to see the latest counts and what to do. Keep running
+`watch` to look for new problems. Use `alarms --json` to read the history as data.
+
 ## /health
 
 `GET /health` is built in. Open `http://localhost:5180/health` with the example
@@ -163,6 +174,7 @@ All paths below are under the folder where you started the website. If you set
 |---|---|
 | `logs` | `security.log` records starts, stops, answers, refusals, and other events. Older files are kept here until they age out. `security.lock` keeps two writers from opening the same log. |
 | `logs/questions` | Its own `security.log` records who ran `number`, `person`, `refused`, or `incident` and what they asked. The tool writes this before giving an answer. |
+| `logs/alarms` | The watcher keeps its own private record in `alarms.log`, with older parts in the same folder. It uses this record to remember alarms after a restart. |
 | `logs/live` | `now.json` holds recent counts and status. `slow.json` holds details of slow and failed requests when there are any to write. |
 | `logs/dotnet` | `last.json` holds the last good result of checking Microsoft's public .NET release list, so `agniwatch dotnet` can answer without network. |
 

@@ -3,7 +3,7 @@ using AgniWatch.Reader;
 
 namespace AgniWatch.Tool;
 
-internal sealed record Question(string Folder, bool Json, bool Live, Func<LogReader, CancellationToken, Task<LogAnswer>> Ask)
+internal sealed record Question(string Folder, bool Json, bool Live, Func<LogReader, CancellationToken, Task<LogAnswer>>? Ask, string AlarmCommand = "")
 {
     private const string Letters = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
     private const int UsualDays = 7;
@@ -45,6 +45,13 @@ internal sealed record Question(string Folder, bool Json, bool Live, Func<LogRea
         if (days is not null && words is not ["person" or "refused", ..])
         {
             return (null, "--days belongs only to person and refused.");
+        }
+
+        if (words is ["watch" or "alarms"])
+        {
+            return json && words[0] == "watch"
+                ? (null, "The watch command shows messages as text. Use agniwatch alarms --json to read saved alarms as data.")
+                : (new Question(folder ?? "logs", json, false, null, words[0]), "");
         }
 
         (Func<LogReader, CancellationToken, Task<LogAnswer>>? ask, string problem) = Choose([.. words], days ?? UsualDays, user, time);

@@ -59,26 +59,28 @@ public static class LogChain
         return hash.GetHashAndReset();
     }
 
-    internal static ScanResult Scan(Stream file, Action<JsonElement, bool>? visit = null)
+    internal static ScanResult Scan(Stream file, Action<JsonElement, bool>? visit = null, ScanResult? previous = null,
+        bool readUnproven = true, CancellationToken cancellationToken = default)
     {
-        file.Position = 0;
+        file.Position = previous?.End ?? 0;
         using IncrementalHash damage = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         LineReader reader = new(file, damage);
-        long number = 0, line = 0;
-        long? firstBad = null, pending = null;
-        byte[] chain = new byte[32];
-        DateOnly? day = null;
-        string? link = null;
+        long number = previous?.Number ?? 0, line = previous?.Lines ?? 0, end = file.Position, lines = line;
+        long? firstBad = previous?.RetainedBad, pending = null, retainedBad = firstBad;
+        byte[] chain = previous?.Chain ?? new byte[32];
+        DateOnly? day = previous?.Day;
+        string? link = previous?.Link;
         while (reader.Read() is { } record)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             line++;
             using JsonDocument? document = reader.Ended && !reader.TooLong ? Parse(record) : null;
             if (document is null)
             {
                 if (reader.Ended && !record.Span.EndsWith("!"u8))
                 {
-                    VisitRest(reader, visit);
-                    return new(number, chain, firstBad ?? line, true, null, false);
+                    VisitRest(reader, readUnproven ? visit : null);
+                    return new(number, chain, firstBad ?? line, true, null, false) { End = end, Lines = lines, Link = link, RetainedBad = retainedBad };
                 }
 
                 firstBad ??= line;
@@ -96,13 +98,16 @@ public static class LogChain
             if (!TryRead(document.RootElement, record.Span, number + 1, chain, expected, out byte[] next))
             {
                 visit?.Invoke(document.RootElement, false);
-                VisitRest(reader, visit);
-                return new(number, chain, firstBad ?? line, true, null, false);
+                VisitRest(reader, readUnproven ? visit : null);
+                return new(number, chain, firstBad ?? line, true, null, false) { End = end, Lines = lines, Link = link, RetainedBad = retainedBad };
             }
 
             visit?.Invoke(document.RootElement, true);
+            retainedBad = firstBad;
             pending = null;
             number++;
+            lines = line;
+            end = file.Position - reader.Unread;
             chain = next;
             if (number <= 2)
             {
@@ -112,7 +117,7 @@ public static class LogChain
         }
 
         string? detail = pending.HasValue ? Damage + Convert.ToBase64String(damage.GetHashAndReset()) : null;
-        return new(number, chain, firstBad, false, detail, pending.HasValue && !reader.Ended) { Day = day, Link = link };
+        return new(number, chain, firstBad, false, detail, pending.HasValue && !reader.Ended) { Day = day, Link = link, End = end, Lines = lines, RetainedBad = retainedBad };
     }
 
     private static void VisitRest(LineReader reader, Action<JsonElement, bool>? visit)
@@ -203,6 +208,9 @@ public static class LogChain
 
     internal sealed record ScanResult(long Number, byte[] Chain, long? FirstBad, bool Refuse, string? DamageDetail, bool NeedsEnd)
     {
+        public long? RetainedBad { get; init; }
+        public long End { get; init; }
+        public long Lines { get; init; }
         public DateOnly? Day { get; init; }
         public string? Link { get; init; }
     }
@@ -214,6 +222,7 @@ public static class LogChain
         private int start;
         private int end;
 
+        public int Unread => end - start;
         public bool Ended { get; private set; }
         public bool TooLong { get; private set; }
 

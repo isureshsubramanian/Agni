@@ -31,6 +31,10 @@ internal static class Explain
         1020 => ("normal", "Nothing."),
         1021 => ("a .NET security update came out after this website was built", "Install the new .NET SDK, run agniweb build again, and copy the files again."),
         1022 => ("no network, or Microsoft's list could not be read", "Run agniwatch dotnet later when the network works."),
+        1010 => ("the watcher found a problem", "Run agniwatch alarms and follow the advice."),
+        1011 => ("a problem became worse", "Run agniwatch alarms and act on the advice now."),
+        1012 => ("a problem has ended", "Run agniwatch alarms to see what cleared."),
+        1013 => ("a problem is still present", "Run agniwatch alarms to see its latest count."),
         _ => ("written by a newer version, or changed by hand", "Use the agniwatch that belongs to your website."),
     };
 

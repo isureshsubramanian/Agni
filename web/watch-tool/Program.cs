@@ -11,6 +11,9 @@ internal static class Program
         agniwatch shows how your website is doing and answers questions about its security log.
         It never changes the website or its security log.
 
+          agniwatch watch                         tells you about problems until Ctrl+C
+          agniwatch alarms                        shows saved alarms, open ones first
+
           agniwatch live                          how it is doing, again every 2 seconds, until Ctrl+C
           agniwatch now                           the same, once
           agniwatch slow                          the newest slow and failed requests
@@ -88,6 +91,11 @@ internal static class Program
 
         try
         {
+            if (question.Ask is not { } ask)
+            {
+                return await AlarmCommand.RunAsync(question, Version, output, errors, time, cancellationToken).ConfigureAwait(false);
+            }
+
             LogReader reader = new(question.Folder, Version, time, question.Json);
             if (question.Live && !question.Json && ReferenceEquals(output, Console.Out) && !Console.IsOutputRedirected)
             {
@@ -95,13 +103,13 @@ internal static class Program
                 return 0;
             }
 
-            LogAnswer answer = await question.Ask(reader, cancellationToken).ConfigureAwait(false);
+            LogAnswer answer = await ask(reader, cancellationToken).ConfigureAwait(false);
             await output.WriteAsync((question.Json ? answer.ToJson() : answer.ToText()).AsMemory(), CancellationToken.None).ConfigureAwait(false);
             return answer.Damage.Count > 0 ? 3 : answer.Found ? 0 : 1;
         }
         catch (OperationCanceledException)
         {
-            await errors.WriteLineAsync(("Stopped.").AsMemory(), CancellationToken.None).ConfigureAwait(false);
+            await errors.WriteLineAsync(("Stopped. Run agniwatch again to start over.").AsMemory(), CancellationToken.None).ConfigureAwait(false);
             return 130;
         }
         catch (Exception missing) when (missing is FileNotFoundException or DirectoryNotFoundException)
