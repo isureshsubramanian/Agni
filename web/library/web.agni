@@ -85,7 +85,7 @@ pub async fn open(site: Site) -> Bool {
             return await Open(written)
         }
         Err(_) => {
-            Refuse("the description of the website has a number outside -9007199254740991 to 9007199254740991.")
+            Refuse("the description of the website has a number outside -9007199254740991 to 9007199254740991, or a text with a letter that is not allowed.")
             return false
         }
     }

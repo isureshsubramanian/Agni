@@ -202,7 +202,7 @@ internal static class DataCheck
 
     private static string Expected(Field field) => field.Kind switch
     {
-        Field.TextKind => string.Create(CultureInfo.InvariantCulture, $" (a text with {field.Least} to {field.Most} letters)"),
+        Field.TextKind => string.Create(CultureInfo.InvariantCulture, $" (a text with {field.Least} to {field.Most} letters, without control characters)"),
         Field.YesNoKind => " (true or false)",
         _ when field is { Least: long.MinValue, Most: long.MaxValue } => " (a whole number)",
         _ => string.Create(CultureInfo.InvariantCulture, $" (a whole number from {field.Least} to {field.Most})"),
@@ -328,7 +328,7 @@ internal static class DataCheck
             int length = 0;
             foreach (Rune letter in name.EnumerateRunes())
             {
-                if (length == 50 || letter.Value == '?')
+                if (length == 50)
                 {
                     break;
                 }

@@ -12,6 +12,7 @@ namespace AgniWeb.Front;
 
 internal sealed class Pipeline(Settings settings, AddressBook book, People people, VisitorLimits limits, CopyPool copies, IEventLog log, int port)
 {
+    private const long WrappingOfPieces = 8;
     private const string Letters = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
 
     public async Task HandleAsync(HttpContext context)
@@ -59,7 +60,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         catch (BadHttpRequestException problem)
         {
             refusal = problem.StatusCode == StatusCodes.Status413PayloadTooLarge
-                ? new Refusal(413, "This is too large.", Events.LimitReached, "body size", CloseConnection: true)
+                ? new Refusal(413, "This is too large.", Events.LimitReached, problem.Message == CopyPool.TooLarge ? problem.Message : "body size", CloseConnection: true)
                 : new Refusal(problem.StatusCode, "The request was not clear.", Events.RequestNotClear, "body", CloseConnection: true);
         }
         catch (Exception problem)
@@ -203,6 +204,29 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
     private Refusal? JudgeLog(SiteAddress address) =>
         HttpMethods.IsGet(address.Method) || log.CheckNow() ? null : new Refusal(503, "Changes are not possible at the moment.", Events.LogNotWritten);
 
+    private static async Task<(Refusal? Refusal, ArrayBufferWriter<byte> Body)> ReadBodyAsync(HttpContext context, int most, CancellationToken cancellationToken)
+    {
+        ArrayBufferWriter<byte> body = new();
+        try
+        {
+            int read;
+            while ((read = await context.Request.Body.ReadAsync(body.GetMemory(4096), cancellationToken).ConfigureAwait(false)) > 0)
+            {
+                body.Advance(read);
+                if (body.WrittenCount > most)
+                {
+                    return (new Refusal(413, "This is too large.", Events.LimitReached, "body size", CloseConnection: true), body);
+                }
+            }
+        }
+        catch (IOException problem) when (problem is not BadHttpRequestException && !context.RequestAborted.IsCancellationRequested)
+        {
+            return (new Refusal(400, "The request was not clear.", Events.RequestNotClear, "body", CloseConnection: true), body);
+        }
+
+        return (null, body);
+    }
+
     private async Task<(Refusal? Refusal, Reply? Reply)> WorkAsync(HttpContext context, SiteAddress address, TestPerson? person, Proof proof, CancellationToken cancellationToken)
     {
         if (DataCheck.JudgeType(context.Request) is { } wrongType)
@@ -213,18 +237,13 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         int most = Math.Min(address.MostBytes, settings.BodyBytes);
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
         {
-            size.MaxRequestBodySize = most;
+            size.MaxRequestBodySize = context.Request.ContentLength is null ? (most * WrappingOfPieces) + 1024 : most;
         }
 
-        ArrayBufferWriter<byte> body = new();
-        int read;
-        while ((read = await context.Request.Body.ReadAsync(body.GetMemory(4096), cancellationToken).ConfigureAwait(false)) > 0)
+        (Refusal? unread, ArrayBufferWriter<byte> body) = await ReadBodyAsync(context, most, cancellationToken).ConfigureAwait(false);
+        if (unread is not null)
         {
-            body.Advance(read);
-            if (body.WrittenCount > most)
-            {
-                return (new Refusal(413, "This is too large.", Events.LimitReached, "body size", CloseConnection: true), null);
-            }
+            return (unread, null);
         }
 
         if (RequestCheck.JudgeEnd(context) is { } wrongEnd)

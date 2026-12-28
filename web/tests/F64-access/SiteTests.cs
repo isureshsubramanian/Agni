@@ -42,6 +42,7 @@ internal static class SiteTests
             ([Good with { Takes = [new("title", "text", 0, 1, false)] }], "GET takes none"),
             ([Change with { MostBytes = -1 }], "below zero"),
             ([Change with { MostBytes = 0 }], "takes data, but its size limit is 0"),
+            ([Change with { MostBytes = 5 }], "size limit is too small"),
             ([Change with { MostBytes = new Settings().BodyBytes + 1 }], "above 1048576 bytes"),
             ([Change with { Takes = [new("", "text", 0, 1, false)] }], "wrong name"),
             ([Change with { Takes = [new("a b", "text", 0, 1, false)] }], "wrong name"),

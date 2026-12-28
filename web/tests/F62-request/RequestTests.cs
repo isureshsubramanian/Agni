@@ -27,11 +27,23 @@ internal static class RequestTests
             FormattableString.Invariant($"Transfer-Encoding: chunked\r\n\r\n{note.Length:x}\r\n{note}\r\n0\r\nX-Note: yes\r\n\r\n"),
             "Transfer-Encoding: chunked, chunked\r\n\r\n0\r\n\r\n",
             "Transfer-Encoding: gzip, chunked\r\n\r\n0\r\n\r\n",
+            "Transfer-Encoding: chunked\r\n\r\n80000000\r\n",
+            "Transfer-Encoding: chunked\r\n\r\nffffffffffffffff\r\n",
+            "Transfer-Encoding: chunked\r\n\r\nxyz\r\n",
             "Trailer: X-Note\r\nContent-Length: 0\r\n\r\n",
         ];
         foreach (string framing in malformed)
         {
             await RefusedAsync(site, $"POST /echo HTTP/1.1\r\n{host}\r\nAuthorization: Bearer {site.Keys["ann"]}\r\nContent-Type: application/json\r\n{framing}", 400, cancellationToken);
+        }
+
+        await RefusedAsync(site, $"GET /hello HTTP/1.1\r\n{host}\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n", 400, cancellationToken);
+        string padded = note + new string(' ', 9_990 - note.Length);
+        foreach ((int length, int status) in ((int, int)[])[(9_990, 200), (10_001, 413)])
+        {
+            string many = string.Concat(padded.PadRight(length).Chunk(5).Select(static piece => FormattableString.Invariant($"{piece.Length:x}\r\n{new string(piece)}\r\n")));
+            RawReply answer = await ExchangeAsync(site, $"POST /echo HTTP/1.1\r\n{host}\r\nAuthorization: Bearer {site.Keys["ann"]}\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n{many}0\r\n\r\n", cancellationToken);
+            Check.Equal(status, answer.Status, FormattableString.Invariant($"{length} bytes in small pieces"));
         }
 
         foreach (string pieces in (string[])[FormattableString.Invariant($"{note.Length:x}\r\n{note}\r\n0\r\n\r\n"), FormattableString.Invariant($"5\r\n{note[..5]}\r\n{note.Length - 5:x}\r\n{note[5..]}\r\n0\r\n\r\n")])

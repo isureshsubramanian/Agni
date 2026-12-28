@@ -37,7 +37,9 @@ internal static class DataTests
         _ = Refuse("""{"title":"a","count":1,"ready":false,"is_admin":true}""", 422);
         _ = Refuse("""{"title":"a","count":1,"\u0063ount":2,"ready":false}""", 422);
         _ = Refuse("""{"title":"a","count":1,"ready":0}""", 422);
-        Check.Contains("wrong field title (a text with 1 to 4 letters)", Refuse("""{"title":"abcde","count":1,"ready":true}""", 422).Sentence);
+        Check.Contains("unknown field title_x", Refuse("""{"title?x":1}""", 422).Sentence);
+        Check.Contains("wrong field title (a text with 1 to 4 letters, without control characters)", Refuse("""{"title":"a\u0000","count":1,"ready":true}""", 422).Sentence);
+        Check.Contains("wrong field title (a text with 1 to 4 letters, without control characters)", Refuse("""{"title":"abcde","count":1,"ready":true}""", 422).Sentence);
         Check.Contains("wrong field size (a whole number from 2 to 5)", DataCheck.CheckTaken("""{"size":6}"""u8.ToArray(), [new("size", Field.NumberKind, 2, 5, false)]).Refusal!.Sentence);
         string longName = "abc\n" + new string('d', 80) + "?inside";
         string many = string.Join(',', Enumerable.Range(0, 25).Select(i => $"\"unknown{i:D2}\":0"));
@@ -233,7 +235,13 @@ internal static class DataTests
 
         Check.Equal((204, ""), await site.SendAsync("GET", "/data-empty", null, null, cancellationToken));
         Check.Equal((200, """{"greeting":"hello"}"""), await site.SendAsync("GET", "/extra", null, null, cancellationToken));
+        using (HttpResponseMessage without = await site.Client.GetAsync(new Uri("/data-empty", UriKind.Relative), cancellationToken))
+        {
+            Check.True(!without.Content.Headers.Contains("Content-Type"), "an empty answer has no type");
+        }
+
         await CheckReplyLogAsync(site, cancellationToken);
+        Check.True((await site.LogAsync("WEB-0900", cancellationToken)).Any(static line => line.GetProperty("detail").GetString()!.StartsWith("the program answered with status", StringComparison.Ordinal)), "the log names the status");
 
         Field[] wide = [new("title", Field.TextKind, 1, 10_000_000, false)];
         Site large = WebSite.Usual with { Addresses = [new("GET", "/hello", SiteAddress.Everybody, [], [new("greeting", Field.TextKind, 0, 200, false)], 0), new("POST", "/echo", SiteAddress.SignedIn, wide, wide, 10_000_000)] };

@@ -150,12 +150,23 @@ internal static class SiteCheck
         {
             yield return "takes data, but its size limit is 0.";
         }
+        else if (address.MostBytes >= 0 && Smallest(address.Takes) is var smallest && address.Takes.Count > 0 && address.MostBytes < smallest)
+        {
+            yield return Text($"takes data, but its size limit is too small. The smallest right data has {smallest} bytes.");
+        }
 
         foreach (string problem in FieldProblems("takes", address.Takes).Concat(FieldProblems("gives", address.Gives)))
         {
             yield return problem;
         }
     }
+
+    private static long Smallest(IReadOnlyList<Field> fields) => 1 + fields.Sum(static field => 4L + System.Text.Encoding.UTF8.GetByteCount(field.Name) + field.Kind switch
+    {
+        Field.TextKind => 2 + Math.Clamp(field.Least, 0, int.MaxValue),
+        Field.YesNoKind => 4,
+        _ => 1,
+    });
 
     private static IEnumerable<string> FieldProblems(string direction, IReadOnlyList<Field> fields)
     {

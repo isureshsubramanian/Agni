@@ -94,6 +94,12 @@ public static class Wire
         }
 
         byte[] content = JsonSerializer.SerializeToUtf8Bytes(new Reply(checked((int)status), body), WireJson.Default.Reply);
+        if (content.Length > Frame.Most - TaggedFrame.TagBytes)
+        {
+            await Console.Error.WriteLineAsync("An answer was too large to be sent.").ConfigureAwait(false);
+            content = JsonSerializer.SerializeToUtf8Bytes(new Reply(500, ""), WireJson.Default.Reply);
+        }
+
         if (Interlocked.Exchange(ref isTaken, 0) == 0)
         {
             throw new InvalidOperationException("This request has its answer already.");
@@ -179,7 +185,7 @@ public static class Wire
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or InvalidOperationException or JsonException or System.ComponentModel.Win32Exception)
         {
-            await Console.Error.WriteLineAsync($"Not started: {problem.Message}").ConfigureAwait(false);
+            await Console.Error.WriteLineAsync($"Not started: {(problem is JsonException ? "the description of the website has a number that is too large, for example a port or a size limit." : problem.Message)}").ConfigureAwait(false);
             Environment.ExitCode = 1;
         }
     }
