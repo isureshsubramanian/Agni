@@ -46,6 +46,8 @@ internal static class TestCopy
                 return new Reply(200, """{"greeting":"hello","secret":"inside"}""");
             case "GET /staff":
                 return new Reply(200, """{"greeting":"staff"}""");
+            case "GET /who":
+                return new Reply(200, $$"""{"greeting":"{{question.Person}}"}""");
             default:
                 return new Reply(404, "");
         }

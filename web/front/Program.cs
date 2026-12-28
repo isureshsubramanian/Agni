@@ -34,7 +34,7 @@ internal static class Program
         Dictionary<string, string> environment = Environment.GetEnvironmentVariables().Cast<DictionaryEntry>()
             .ToDictionary(static entry => (string)entry.Key, static entry => entry.Value as string ?? "", StringComparer.OrdinalIgnoreCase);
         (Settings settings, IReadOnlyList<string> problems) = StartCheck.Check(order, environment);
-        (AddressBook book, IReadOnlyList<string> addressProblems) = AddressBook.Read(order.Site);
+        (AddressBook book, IReadOnlyList<string> addressProblems) = AddressBook.Read(order.Site, settings);
         await using FileEventLog log = new(Path.Combine(order.Folder, settings.LogFolder), Version);
         string[] all = [.. problems, .. addressProblems];
         if (all.Length > 0)

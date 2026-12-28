@@ -1,0 +1,182 @@
+using System.Globalization;
+
+namespace AgniWeb.Front;
+
+internal static class SiteCheck
+{
+    private const int MostAddresses = 1_000;
+    private const int LongestName = 100;
+
+    private static readonly string[] Kinds = [Field.TextKind, Field.NumberKind, Field.YesNoKind];
+
+    public static IReadOnlyList<string> Judge(Site site, Settings settings)
+    {
+        ArgumentNullException.ThrowIfNull(site);
+        ArgumentNullException.ThrowIfNull(settings);
+        return site.Addresses.Count > MostAddresses
+            ? ["The website has more than 1,000 addresses."]
+            : [.. PeopleProblems(site.People), .. AddressProblems(site, settings)];
+    }
+
+    private static IEnumerable<string> PeopleProblems(IReadOnlyList<TestPerson> people)
+    {
+        Dictionary<string, int> names = new(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < people.Count; i++)
+        {
+            if (people[i] is not { } person)
+            {
+                yield return Text($"Person {i + 1} is empty.");
+                continue;
+            }
+
+            if (NameProblem(person.Name) is { } wrong)
+            {
+                yield return Text($"The name of person {i + 1} {wrong}.");
+            }
+            else if (!names.TryAdd(person.Name, i + 1))
+            {
+                yield return Text($"Person {i + 1} has the same name as person {names[person.Name]}.");
+            }
+
+            foreach (string role in person.Roles.Where(static role => string.IsNullOrWhiteSpace(role) || role is SiteAddress.Everybody or SiteAddress.SignedIn))
+            {
+                yield return string.IsNullOrWhiteSpace(role)
+                    ? Text($"Person {i + 1} has an empty role.")
+                    : Text($"Person {i + 1} has the role \"{role}\", but this word has a fixed meaning.");
+            }
+        }
+    }
+
+    private static string? NameProblem(string name) => name switch
+    {
+        _ when string.IsNullOrWhiteSpace(name) => "is empty",
+        _ when name.Length > LongestName => "is too long",
+        _ when name.Any(char.IsControl) || name.Trim().Length != name.Length => "has spaces at its ends or letters that cannot be seen",
+        _ => null,
+    };
+
+    private static IEnumerable<string> AddressProblems(Site site, Settings settings)
+    {
+        HashSet<string> roles = [.. site.People.Where(static person => person is not null).SelectMany(static person => person.Roles)];
+        Dictionary<(string Method, string Path), int> seen = [];
+        for (int i = 0; i < site.Addresses.Count; i++)
+        {
+            if (site.Addresses[i] is not { } address)
+            {
+                yield return Text($"Address {i + 1} is empty.");
+                continue;
+            }
+
+            string name = Text($"Address {i + 1} ({Shown(address.Name)})");
+            if (!seen.TryAdd((address.Method, address.Path), i + 1))
+            {
+                yield return Text($"{name} is the same as address {seen[(address.Method, address.Path)]}.");
+            }
+
+            foreach (string problem in SpellingProblems(address).Concat(AccessProblems(address, roles)).Concat(DataProblems(address, settings)))
+            {
+                yield return $"{name} {problem}";
+            }
+        }
+    }
+
+    private static IEnumerable<string> SpellingProblems(SiteAddress address)
+    {
+        if (!AddressBook.Methods.Contains(address.Method, StringComparer.Ordinal))
+        {
+            yield return address.Method == "HEAD"
+                ? "must not name HEAD: it is answered through GET."
+                : "has an unknown method. Allowed are GET, POST, PUT, PATCH and DELETE.";
+        }
+
+        if (!IsPath(address.Path))
+        {
+            yield return "has a wrong path. A path starts with \"/\", has only small letters, digits, \"-\", \"_\" and \"/\", no empty part and no \"/\" at the end.";
+        }
+    }
+
+    private static bool IsPath(string path) =>
+        path == "/" || (path is ['/', ..] && path[1..].Split('/').All(static part => part.Length > 0 && part.All(IsPathLetter)));
+
+    private static bool IsPathLetter(char letter) => char.IsAsciiLetterLower(letter) || char.IsAsciiDigit(letter) || letter is '-' or '_';
+
+    private static IEnumerable<string> AccessProblems(SiteAddress address, HashSet<string> roles)
+    {
+        if (string.IsNullOrWhiteSpace(address.Access))
+        {
+            yield return "does not say who may use it.";
+        }
+        else if (address.Access is not (SiteAddress.Everybody or SiteAddress.SignedIn) && !roles.Contains(address.Access))
+        {
+            yield return $"asks for the role \"{Shown(address.Access)}\", but no person has this role.";
+        }
+    }
+
+    private static IEnumerable<string> DataProblems(SiteAddress address, Settings settings)
+    {
+        if (address.MostBytes < 0)
+        {
+            yield return "has a size limit below zero.";
+        }
+        else if (address.MostBytes > settings.BodyBytes)
+        {
+            yield return Text($"has a size limit above {settings.BodyBytes} bytes, the most that the settings allow.");
+        }
+
+        if (address.Method == "GET" && address.Takes.Count > 0)
+        {
+            yield return "takes data, but GET takes none.";
+        }
+
+        foreach (string problem in FieldProblems("takes", address.Takes).Concat(FieldProblems("gives", address.Gives)))
+        {
+            yield return problem;
+        }
+    }
+
+    private static IEnumerable<string> FieldProblems(string direction, IReadOnlyList<Field> fields)
+    {
+        HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < fields.Count; i++)
+        {
+            string start = Text($"{direction} field {i + 1}");
+            if (fields[i] is not { } field)
+            {
+                yield return $"{start}, which is empty.";
+                continue;
+            }
+
+            if (!IsFieldName(field.Name))
+            {
+                yield return $"{start} with a wrong name. A name starts with a letter and has only letters, digits, \"-\" and \"_\", at most 100.";
+            }
+            else if (!names.Add(field.Name))
+            {
+                yield return $"{start}, but the name \"{field.Name}\" is already used.";
+            }
+
+            if (!Kinds.Contains(field.Kind, StringComparer.Ordinal))
+            {
+                yield return $"{start} of an unknown kind. Allowed are text, number and yes-no.";
+            }
+
+            if (field.Least > field.Most)
+            {
+                yield return $"{start}, whose least is above its most.";
+            }
+
+            if (field.Kind == Field.TextKind && field.Least < 0)
+            {
+                yield return $"{start}, a text with a length below zero.";
+            }
+        }
+    }
+
+    private static bool IsFieldName(string name) =>
+        !string.IsNullOrEmpty(name) && name.Length <= LongestName && char.IsAsciiLetter(name[0]) && name.All(static letter => char.IsAsciiLetterOrDigit(letter) || letter is '-' or '_');
+
+    private static string Shown(string text) =>
+        string.Concat(text.Take(LongestName).Select(static letter => letter is >= ' ' and <= '~' ? letter : '?'));
+
+    private static string Text(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
+}

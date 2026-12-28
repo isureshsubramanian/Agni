@@ -29,10 +29,12 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         try
         {
             (refusal, address, TestPerson? person) = JudgeHead(context, proof);
-            happening = happening with { Address = address?.Name ?? "", Who = person?.Name ?? "" };
+            happening = happening with { Address = address?.Name ?? "", Who = people.NumberOf(person) };
+            refusal = LeaveBodyUnread(context, refusal);
             if (refusal is null && address is not null)
             {
                 refusal = limits.TakePlace(context.Connection.RemoteIpAddress, person?.Name ?? "", out place);
+                refusal = LeaveBodyUnread(context, refusal);
                 if (refusal is null)
                 {
                     proof.Passed(Checks.Place);
@@ -44,11 +46,19 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         {
             refusal = new Refusal(503, "This took too long. Please try again.", Events.LimitReached, "request time", CloseConnection: true);
         }
+        catch (Exception problem) when (VisitorLeft(context, problem))
+        {
+            refusal = Left;
+        }
         catch (BadHttpRequestException problem)
         {
             refusal = problem.StatusCode == StatusCodes.Status413PayloadTooLarge
                 ? new Refusal(413, "This is too large.", Events.LimitReached, "body size", CloseConnection: true)
                 : new Refusal(problem.StatusCode, "The request was not clear.", Events.RequestNotClear, "body", CloseConnection: true);
+        }
+        catch (Exception problem)
+        {
+            refusal = LeaveBodyUnread(context, Failed(problem));
         }
         finally
         {
@@ -60,14 +70,87 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
             refusal = new Refusal(500, "Something went wrong.", Events.ProgramFailed, proof.Complete ? "no answer" : "a check was left out");
         }
 
-        await SendAsync(context, address, refusal, reply, number).ConfigureAwait(false);
-        log.Write(happening with
+        refusal = await SendSafelyAsync(context, address, refusal, reply, number).ConfigureAwait(false);
+        await WriteLogAsync(happening with
         {
             Kind = refusal?.Kind ?? Events.Answered,
-            Status = context.Response.StatusCode,
+            Status = refusal?.Status ?? context.Response.StatusCode,
             Detail = refusal?.Detail ?? "",
             Milliseconds = (long)Stopwatch.GetElapsedTime(begin).TotalMilliseconds,
-        });
+        }).ConfigureAwait(false);
+    }
+
+    private static Refusal Left { get; } = new(499, "The visitor left.", Events.RequestNotClear, "the visitor left");
+
+    private static bool VisitorLeft(HttpContext context, Exception problem) =>
+        context.RequestAborted.IsCancellationRequested && problem is (OperationCanceledException or IOException);
+
+    private static Refusal Failed(Exception problem) =>
+        new(500, "Something went wrong.", Events.ProgramFailed, "unexpected " + problem.GetType().Name, CloseConnection: true);
+
+    private static Refusal? LeaveBodyUnread(HttpContext context, Refusal? refusal)
+    {
+        if (refusal is null || context.Features.Get<IHttpRequestBodyDetectionFeature>() is { CanHaveBody: false })
+        {
+            return refusal;
+        }
+
+        if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size)
+        {
+            size.MaxRequestBodySize = 0;
+        }
+
+        return refusal with { CloseConnection = true };
+    }
+
+    private async Task<Refusal?> SendSafelyAsync(HttpContext context, SiteAddress? address, Refusal? refusal, Reply? reply, string number)
+    {
+        try
+        {
+            await SendAsync(context, address, refusal, reply, number).ConfigureAwait(false);
+            return refusal;
+        }
+        catch (Exception problem) when (VisitorLeft(context, problem))
+        {
+            return Left;
+        }
+        catch (Exception problem)
+        {
+            Refusal failed = Failed(problem);
+            await SendFailureAsync(context, address, failed, number).ConfigureAwait(false);
+            return refusal is null ? failed : failed with { Detail = $"{refusal.Detail}, then {failed.Detail}" };
+        }
+    }
+
+    private async Task SendFailureAsync(HttpContext context, SiteAddress? address, Refusal failed, string number)
+    {
+        if (context.Response.HasStarted)
+        {
+            context.Abort();
+            return;
+        }
+
+        try
+        {
+            context.Response.Clear();
+            await SendAsync(context, address, failed, null, number).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            context.Abort();
+        }
+    }
+
+    private async Task WriteLogAsync(Happening happening)
+    {
+        try
+        {
+            log.Write(happening);
+        }
+        catch (Exception)
+        {
+            await Console.Error.WriteLineAsync("The security log cannot be written.").ConfigureAwait(false);
+        }
     }
 
     private (Refusal? Refusal, SiteAddress? Address, TestPerson? Person) JudgeHead(HttpContext context, Proof proof)
@@ -85,9 +168,15 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         }
 
         proof.Passed(Checks.Rate);
-        if (book.Find(context.Request.Method, context.Request.Path.Value ?? "") is not { } address)
+        if (People.JudgeKey(context.Request, person) is { } wrongKey)
         {
-            return (new Refusal(404, "This address does not exist.", Events.NoSuchAddress), null, person);
+            return (wrongKey, null, person);
+        }
+
+        proof.Passed(Checks.Key);
+        if (book.Find(context.Request) is not { } address)
+        {
+            return (book.JudgeMissing(context.Request, person), null, person);
         }
 
         proof.Passed(Checks.Address);
@@ -137,6 +226,11 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         }
 
         proof.Passed(Checks.Data);
+        if (!proof.Complete)
+        {
+            return (new Refusal(500, "Something went wrong.", Events.ProgramFailed, "a check was left out"), null);
+        }
+
         return (null, await copies.AskAsync(new Question(address.Name, person?.Name ?? "", data.Clean), cancellationToken).ConfigureAwait(false));
     }
 
@@ -174,18 +268,23 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
                 context.Response.Headers.Connection = "close";
             }
 
+            if (refusal.Allow is { } methods)
+            {
+                context.Response.Headers.Allow = methods;
+            }
+
             if (refusal.RetryAfterSeconds is { } wait)
             {
                 context.Response.Headers.RetryAfter = wait.ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
         }
 
-        BrowserProtection.AddHeaders(context.Response, address?.Access == SiteAddress.Everybody && refusal is null);
+        BrowserProtection.AddHeaders(context.Response, BrowserProtection.IsPublic(address) && refusal is null);
         context.Response.Headers["X-Request-Number"] = number;
         context.Response.ContentType = refusal is null ? "application/json; charset=utf-8" : "application/problem+json; charset=utf-8";
         byte[] bytes = Encoding.UTF8.GetBytes(text);
         context.Response.ContentLength = bytes.Length;
-        if (!HttpMethods.IsHead(context.Request.Method))
+        if (context.Request.Method != "HEAD")
         {
             await context.Response.Body.WriteAsync(bytes, context.RequestAborted).ConfigureAwait(false);
         }
