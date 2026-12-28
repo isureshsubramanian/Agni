@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>agniweb</AssemblyName>
+    <RootNamespace>AgniWeb.Tool</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>agniweb</ToolCommandName>
+    <PackageId>AgniWeb.Tool</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>Agni contributors</Authors>
+    <Description>The agniweb command: builds a website written in Agni into native files for a server.</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <FrontPlace>$(ArtifactsPath)/bin/AgniWeb.Front/$(Configuration.ToLowerInvariant())/</FrontPlace>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgniWeb.Tests" />
+    <Compile Include="../../src/Agni.Cli/F34-nuget-build/NativeTools.cs" Link="Agni/NativeTools.cs" />
+    <ProjectReference Include="../core/AgniWeb.Core.csproj" />
+    <ProjectReference Include="../front/AgniWeb.Front.csproj" ReferenceOutputAssembly="false" Private="false" PrivateAssets="all" />
+    <EmbeddedResource Include="$(FrontPlace)agniweb-front.dll" LogicalName="agniweb-front.dll" Visible="false" />
+    <EmbeddedResource Include="$(FrontPlace)AgniWeb.Core.dll" LogicalName="AgniWeb.Core.dll" Visible="false" />
+    <EmbeddedResource Include="$(FrontPlace)AgniWatch.dll" LogicalName="AgniWatch.dll" Visible="false" />
+  </ItemGroup>
+</Project>

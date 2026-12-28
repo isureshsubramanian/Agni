@@ -1,0 +1,82 @@
+using System.Text;
+
+namespace AgniWeb.Tool;
+
+internal static class Website
+{
+    private const string Wire = "AgniWeb.Wire ";
+
+    public static async Task<int> BuildAsync(string source, string temporary, CancellationToken cancellationToken)
+    {
+        DotnetSdk sdk = DotnetSdk.Find(DotnetSdk.RunningRoot());
+        string ownTemporary = Directory.CreateDirectory(Path.Combine(temporary, "agni")).FullName;
+        AgniCommand agni = new(AgniCommand.Find(Environment.GetEnvironmentVariable("PATH") ?? ""), ownTemporary);
+        await agni.CheckVersionAsync(cancellationToken).ConfigureAwait(false);
+        BuiltProgram built = await BuildAsync(source, agni, token => FrontProgram.MakeAsync(sdk, Directory.CreateDirectory(Path.Combine(temporary, "front")).FullName, token), cancellationToken).ConfigureAwait(false);
+        await TellAsync(source, built, sdk).ConfigureAwait(false);
+        return 0;
+    }
+
+    public static async Task<BuiltProgram> BuildAsync(string source, AgniCommand agni, Func<CancellationToken, Task<string>> makeFront, CancellationToken cancellationToken)
+    {
+        string folder = Path.GetDirectoryName(source) ?? source;
+        string name = Path.GetFileNameWithoutExtension(source);
+        if (name.Equals("agniweb-front", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new NotBuiltException("The front program has the name agniweb-front already. Give your file another name.");
+        }
+
+        await agni.CheckProgramAsync(source, cancellationToken).ConfigureAwait(false);
+        CheckLibrary(folder);
+        using BinFolder bin = new(folder, name);
+        string front = await makeFront(cancellationToken).ConfigureAwait(false);
+        return await bin.FillAsync(front, () => agni.BuildAsync(source, cancellationToken)).ConfigureAwait(false);
+    }
+
+    private static void CheckLibrary(string folder)
+    {
+        string? project = folder;
+        while (project is not null && !File.Exists(Path.Combine(project, "agni.toml")))
+        {
+            project = Path.GetDirectoryName(project);
+        }
+
+        string lockFile = Path.Combine(project ?? folder, "agni.lock");
+        string? line = File.Exists(lockFile) ? File.ReadLines(lockFile).FirstOrDefault(static line => line.StartsWith(Wire, StringComparison.OrdinalIgnoreCase)) : null;
+        string version = line?.Split(' ').ElementAtOrDefault(1) ?? throw new NotBuiltException("This program does not use the package agniweb, so agni build is enough for it.");
+        if (version != LibraryVersion.Text)
+        {
+            throw new NotBuiltException($"The program uses agniweb {version}, and this command is version {LibraryVersion.Text}. Both must be the same: dotnet tool update --global AgniWeb.Tool --version {version}");
+        }
+    }
+
+    private static async Task TellAsync(string source, BuiltProgram built, DotnetSdk sdk)
+    {
+        string settings = Path.Combine(Path.GetDirectoryName(source) ?? "", "web.settings");
+        string front = Path.Combine(Path.GetDirectoryName(built.File) ?? "", FrontProgram.FileName);
+        StringBuilder text = new();
+        text.AppendLine("Built. Copy these files into one folder on the server:");
+        foreach (string file in new[] { built.File, front }.Concat(built.Beside).Concat(File.Exists(settings) ? [settings] : []))
+        {
+            text.Append("  ").AppendLine(file);
+        }
+
+        string inside = await InsideAsync(built.File).ConfigureAwait(false);
+        text.AppendLine(inside == sdk.Runtime ? $".NET {inside} is inside both programs." : $".NET {inside} is inside the program and .NET {sdk.Runtime} inside {FrontProgram.FileName}.");
+        if (OperatingSystem.IsLinux())
+        {
+            text.AppendLine("The server needs no .NET, but it needs the system library OpenSSL 3 (libssl3) and the same Linux version as this computer or a newer one.");
+        }
+
+        text.Append("After a security update of .NET, install the new SDK, run agniweb build again and copy the files again.");
+        await Console.Out.WriteLineAsync(text).ConfigureAwait(false);
+    }
+
+    private static async Task<string> InsideAsync(string program)
+    {
+        byte[] bytes = await File.ReadAllBytesAsync(program).ConfigureAwait(false);
+        int start = bytes.AsSpan().IndexOf("Agni native program\n"u8);
+        string record = start < 0 ? "" : Encoding.UTF8.GetString(bytes.AsSpan(start, Math.Min(200, bytes.Length - start)));
+        return record.Split('\n').FirstOrDefault(static line => line.StartsWith(".NET ", StringComparison.Ordinal))?[5..] ?? "of an unknown version";
+    }
+}
