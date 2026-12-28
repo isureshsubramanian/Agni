@@ -354,6 +354,95 @@ internal static class LogTests
         Check.Equal<long?>(null, LogChain.Check(place.File));
     }
 
+    [Test]
+    private static async Task Every_day_has_its_file_and_old_days_are_deleted(CancellationToken cancellationToken)
+    {
+        using Place place = new();
+        Clock clock = new() { Now = new DateTimeOffset(2026, 1, 30, 23, 59, 59, TimeSpan.Zero) };
+        string foreign = Path.Combine(place.Folder, "security-2020-1-1-001.log");
+        await File.WriteAllTextAsync(foreign, "not ours", cancellationToken);
+        await using (FileEventLog log = new(place.Folder, Version, clock, new LogLimits(3, 1_000_000)))
+        {
+            for (int day = 0; day < 4; day++)
+            {
+                log.Write(new Happening(Events.ProgramFailed) { Who = FormattableString.Invariant($"day {day}") });
+                clock.Now += TimeSpan.FromDays(1);
+            }
+        }
+
+        string[] Names() => [.. Directory.GetFiles(place.Folder, "security-2026*").Select(path => Path.GetFileName(path)).Order(StringComparer.Ordinal)];
+        Check.SameItems(["security-2026-01-30-001.log", "security-2026-01-31-001.log", "security-2026-02-01-001.log"], Names());
+        Check.Equal<string?>(null, LogChain.CheckFolder(place.Folder));
+        JsonElement[] rows = await RowsAsync(place, cancellationToken);
+        Check.SameItems(["WEB-0904", "WEB-0900"], rows.Select(Code));
+        Check.Contains("after security-2026-02-01-001.log, chain ", rows[0].GetProperty("detail").GetString()!);
+
+        await using (FileEventLog log = new(place.Folder, Version, clock, new LogLimits(3, 1_000_000)))
+        {
+            log.Write(new Happening(Events.ProgramFailed) { Who = "after a restart" });
+        }
+
+        Check.SameItems(["security-2026-01-31-001.log", "security-2026-02-01-001.log", "security-2026-02-02-001.log"], Names());
+        Check.True((await RowsAsync(place, cancellationToken)).Concat((await File.ReadAllLinesAsync(Path.Combine(place.Folder, Names()[^1]), cancellationToken)).Select(Parse)).Any(static row => Code(row) == "WEB-0905"), "deleting is logged");
+        Check.True(File.Exists(foreign), "a file with another name stays");
+        Check.Equal<string?>(null, LogChain.CheckFolder(place.Folder));
+
+        File.Delete(Path.Combine(place.Folder, "security-2026-02-01-001.log"));
+        Check.Contains("security-2026-02-02-001.log does not continue security-2026-01-31-001.log", LogChain.CheckFolder(place.Folder)!);
+        File.Delete(place.File);
+        await using (FileEventLog log = new(place.Folder, Version, clock, new LogLimits(3, 1_000_000)))
+        {
+            Check.Equal(true, log.CanWrite, "a stop between two files is repaired");
+        }
+
+        Check.Contains("after security-2026-02-02-001.log, chain ", (await RowsAsync(place, cancellationToken))[0].GetProperty("detail").GetString()!);
+    }
+
+    [Test]
+    private static async Task A_full_log_deletes_nothing_and_refuses_changes_until_there_is_room(CancellationToken cancellationToken)
+    {
+        using Place place = new();
+        using StringWriter screen = new(CultureInfo.InvariantCulture);
+        TextWriter error = Console.Error;
+        Console.SetError(screen);
+        try
+        {
+            Clock clock = new();
+            await using FileEventLog log = new(place.Folder, Version, clock, new LogLimits(90, 100_000));
+            int written = 0;
+            while (log.CheckNow() && written < 2_000)
+            {
+                log.Write(new Happening(Events.ProgramFailed) { Detail = "flood" });
+                written++;
+            }
+
+            FileInfo[] files = [.. new DirectoryInfo(place.Folder).GetFiles("security*.log")];
+            Check.True(written < 2_000 && files.Length >= 9, "the space was used up in several files");
+            Check.True(files.Sum(static file => file.Length) < 102_000, "the limit holds");
+            Check.Equal<string?>(null, LogChain.CheckFolder(place.Folder));
+            Check.Contains("log_megabytes", log.Problem);
+            Check.Contains("Alarm WEB-0907", screen.ToString());
+            Check.Contains("Alarm WEB-0901", screen.ToString());
+            log.Write(new Happening(Events.ProgramFailed));
+            Check.Equal(false, log.CheckNow());
+
+            using Place elsewhere = new();
+            foreach (FileInfo file in files.OrderBy(static file => file.Name, StringComparer.Ordinal).Where(static file => file.Name != "security.log").Take(4))
+            {
+                file.MoveTo(Path.Combine(elsewhere.Folder, file.Name));
+            }
+
+            clock.Advance(TimeSpan.FromSeconds(1));
+            Check.Equal(true, log.CheckNow(), "it goes on when there is room");
+            Check.True((await File.ReadAllTextAsync(place.File, cancellationToken)).Contains("WEB-0903", StringComparison.Ordinal), "the gap is logged");
+            Check.Equal<string?>(null, LogChain.CheckFolder(place.Folder));
+        }
+        finally
+        {
+            Console.SetError(error);
+        }
+    }
+
     private static async Task WaitForAsync(Func<bool> check, CancellationToken cancellationToken)
     {
         long started = Stopwatch.GetTimestamp();
@@ -393,6 +482,10 @@ internal static class LogTests
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
         public override long GetTimestamp() => Interlocked.Read(ref timestamp);
+
+        public DateTimeOffset? Now { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Now ?? base.GetUtcNow();
 
         public void Advance(TimeSpan elapsed) => Interlocked.Add(ref timestamp, elapsed.Ticks);
     }

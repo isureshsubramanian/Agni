@@ -71,7 +71,7 @@ internal sealed class RunningSite : IAsyncDisposable
             Check.Fail("The website did not open: " + screen);
         }
 
-        site.Client.BaseAddress = new Uri(site.Screen.Split('\n').First(static line => line.StartsWith("Open at ", StringComparison.Ordinal)).Split(' ')[2]);
+        site.Client.BaseAddress = new Uri(site.Screen.Split('\n').First(static line => line.Contains(" http://localhost:", StringComparison.Ordinal)).Split(' ').First(static word => word.StartsWith("http:", StringComparison.Ordinal)));
         return site;
     }
 

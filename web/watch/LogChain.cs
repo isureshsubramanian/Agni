@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -18,6 +19,32 @@ public static class LogChain
         return Scan(file).FirstBad;
     }
 
+    public static string? CheckFolder(string folder)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        string? link = null;
+        string before = "";
+        foreach (string name in LogArchive.List(folder).Select(static one => one.Name).Append(LogFile.Name))
+        {
+            using FileStream file = LogFile.OpenRead(Path.Combine(folder, name));
+            ScanResult found = Scan(file);
+            if (found.FirstBad is { } line)
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"{name}: line {line} is damaged.");
+            }
+
+            if (link is not null && found.Link != link)
+            {
+                return $"{name} does not continue {before}. A file between them was changed or removed.";
+            }
+
+            link = LogArchive.Link(name, found.Chain);
+            before = name;
+        }
+
+        return null;
+    }
+
     internal static byte[] Hash(ReadOnlySpan<byte> previous, ReadOnlySpan<byte> body)
     {
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -35,6 +62,8 @@ public static class LogChain
         long number = 0, line = 0;
         long? firstBad = null, pending = null;
         byte[] chain = new byte[32];
+        DateOnly? day = null;
+        string? link = null;
         while (reader.Read() is { } record)
         {
             line++;
@@ -66,11 +95,23 @@ public static class LogChain
             pending = null;
             number++;
             chain = next;
+            if (number <= 2)
+            {
+                day ??= DayOf(document.RootElement);
+                link ??= LinkOf(document.RootElement);
+            }
         }
 
         string? detail = pending.HasValue ? Damage + Convert.ToBase64String(damage.GetHashAndReset()) : null;
-        return new(number, chain, firstBad, false, detail, pending.HasValue && !reader.Ended);
+        return new(number, chain, firstBad, false, detail, pending.HasValue && !reader.Ended) { Day = day, Link = link };
     }
+
+    private static DateOnly? DayOf(JsonElement root) =>
+        root.TryGetProperty("time", out JsonElement time) && time.ValueKind == JsonValueKind.String && time.TryGetDateTimeOffset(out DateTimeOffset at)
+            ? DateOnly.FromDateTime(at.UtcDateTime) : null;
+
+    private static string? LinkOf(JsonElement root) =>
+        root.GetProperty("event").ValueEquals(LogLine.EventCode(Events.LogContinues)) ? root.GetProperty("detail").GetString() : null;
 
     private static JsonDocument? Parse(ReadOnlyMemory<byte> record)
     {
@@ -118,7 +159,11 @@ public static class LogChain
         return record.Slice(offset + ChainField.Length, hex.Length).SequenceEqual(hex);
     }
 
-    internal sealed record ScanResult(long Number, byte[] Chain, long? FirstBad, bool Refuse, string? DamageDetail, bool NeedsEnd);
+    internal sealed record ScanResult(long Number, byte[] Chain, long? FirstBad, bool Refuse, string? DamageDetail, bool NeedsEnd)
+    {
+        public DateOnly? Day { get; init; }
+        public string? Link { get; init; }
+    }
 
     private sealed class LineReader(Stream file, IncrementalHash damage)
     {

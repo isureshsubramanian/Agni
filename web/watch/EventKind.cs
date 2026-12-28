@@ -32,9 +32,15 @@ public static class Events
     public static EventKind LogInterrupted { get; } = new(902, "an incomplete security log line was kept", Weight.Alarm);
     public static EventKind LogResumed { get; } = new(903, "the security log can be written again", Weight.Alarm);
 
+    public static EventKind LogContinues { get; } = new(904, "the security log continues in a new file", Weight.Info);
+    public static EventKind LogDeleted { get; } = new(905, "old security log files were deleted", Weight.Notice);
+    public static EventKind LogNotDeleted { get; } = new(906, "old security log files could not be deleted", Weight.Warning);
+    public static EventKind LogNearlyFull { get; } = new(907, "the space of the security log is nearly used up", Weight.Alarm);
+
     public static IReadOnlyList<EventKind> All { get; } =
     [
         Started, StartRefused, Stopped, Answered, RequestNotClear, UnknownSiteName, NotSignedIn, NotAllowed,
         NoSuchAddress, WrongData, LimitReached, OtherWebsite, CopyRefused, CopyEnded, ProgramFailed, LogNotWritten, LogInterrupted, LogResumed,
+        LogContinues, LogDeleted, LogNotDeleted, LogNearlyFull,
     ];
 }

@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Globalization;
 using System.Threading.Channels;
 
 namespace AgniWatch;
@@ -14,6 +15,7 @@ public sealed class FileEventLog : IEventLog
     private readonly Repeats repeats;
     private readonly ITimer timer;
     private readonly TimeProvider time;
+    private readonly LogLimits limits;
     private readonly Task writer;
     private Task? finish;
     private LogFile? file;
@@ -21,18 +23,21 @@ public sealed class FileEventLog : IEventLog
     private byte[] chain = new byte[32];
     private long lost;
     private long failedAt;
+    private DateOnly day;
+    private long stored;
     private volatile bool canWrite;
 
-    public FileEventLog(string folder, string version) : this(folder, version, TimeProvider.System)
+    public FileEventLog(string folder, string version, LogLimits? limits = null) : this(folder, version, TimeProvider.System, limits)
     {
     }
 
-    internal FileEventLog(string folder, string version, TimeProvider time)
+    internal FileEventLog(string folder, string version, TimeProvider time, LogLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(folder);
         this.folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         this.version = LogText.Clean(version);
         this.time = time;
+        this.limits = limits ?? LogLimits.Usual;
         repeats = new(time, Append);
         TryOpen();
         writer = Task.Run(DrainAsync);
@@ -56,6 +61,7 @@ public sealed class FileEventLog : IEventLog
             try
             {
                 file.CheckPlace();
+                KeepUp(file);
                 return true;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -70,7 +76,7 @@ public sealed class FileEventLog : IEventLog
     {
         ArgumentNullException.ThrowIfNull(happening);
         ArgumentNullException.ThrowIfNull(happening.Kind);
-        if (happening.Kind.Number == Events.LogInterrupted.Number || happening.Kind.Number == Events.LogResumed.Number)
+        if (happening.Kind.Number >= Events.LogInterrupted.Number && happening.Kind.Number <= Events.LogNearlyFull.Number)
         {
             throw new ArgumentException("This event is reserved for the security log.", nameof(happening));
         }
@@ -156,6 +162,11 @@ public sealed class FileEventLog : IEventLog
         try
         {
             RetryOpen();
+            if (file is not null && Today > day)
+            {
+                Try(static log => log.KeepUp(log.file!));
+            }
+
             repeats.Flush(time.GetTimestamp());
         }
         finally
@@ -167,20 +178,114 @@ public sealed class FileEventLog : IEventLog
     private void Append(LogLine happening, long? times)
     {
         RetryOpen();
-        if (file is not null)
+        if (file is null || !Try(log =>
         {
-            try
-            {
-                WriteLine(happening, times);
-                return;
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                Failed(error);
-            }
+            log.KeepUp(log.file!);
+            log.WriteLine(happening, times);
+        }))
+        {
+            lost += times ?? 1;
+        }
+    }
+
+    private bool Try(Action<FileEventLog> work)
+    {
+        try
+        {
+            work(this);
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Failed(error);
+            return false;
+        }
+    }
+
+    private DateOnly Today => DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+
+    private void KeepUp(LogFile current)
+    {
+        if (current.Stream.Position > 0 && (Today > day || current.Stream.Position >= limits.PartBytes))
+        {
+            int part = LogArchive.List(folder).Where(one => one.Day == day).Select(static one => one.Part).DefaultIfEmpty().Max() + 1;
+            string name = LogArchive.NameOf(day, part);
+            string link = LogArchive.Link(name, chain);
+            current.Retire(name);
+            number = 0;
+            chain = new byte[32];
+            List<LogLine> notes = DeleteOld();
+            current.Reopen();
+            day = Today > day ? Today : day;
+            WriteLine(OwnEvent(Events.LogContinues, link), null);
+            WriteNotes(notes);
         }
 
-        lost += times ?? 1;
+        CheckRoom(current);
+    }
+
+    private void CheckRoom(LogFile current)
+    {
+        if (stored + current.Stream.Length >= limits.Bytes)
+        {
+            throw new LogProblemException(string.Create(CultureInfo.InvariantCulture,
+                $"The security log has used up its space of {limits.Bytes / (1024 * 1024)} MB. Give it more with log_megabytes in web.settings, or move the oldest security log files to another place."));
+        }
+    }
+
+    private List<LogLine> DeleteOld()
+    {
+        DateOnly oldest = Today.AddDays(-limits.Days);
+        List<string> deleted = [], kept = [];
+        stored = 0;
+        foreach (LogArchive old in LogArchive.List(folder))
+        {
+            if (old.Day < oldest)
+            {
+                try
+                {
+                    File.Delete(Path.Combine(folder, old.Name));
+                    deleted.Add(old.Name);
+                    continue;
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    kept.Add(old.Name);
+                }
+            }
+
+            stored += old.Length;
+        }
+
+        List<LogLine> notes = [];
+        if (deleted.Count > 0)
+        {
+            notes.Add(OwnEvent(Events.LogDeleted, Range(deleted)));
+        }
+
+        if (kept.Count > 0)
+        {
+            notes.Add(OwnEvent(Events.LogNotDeleted, Range(kept)));
+        }
+
+        return notes;
+    }
+
+    private static string Range(List<string> names) =>
+        string.Create(CultureInfo.InvariantCulture, $"{names.Count} file(s), from {names[0]} to {names[^1]}");
+
+    private void WriteNotes(List<LogLine> notes)
+    {
+        foreach (LogLine note in notes)
+        {
+            WriteLine(note, null);
+        }
+
+        if (file is not null && stored + file.Stream.Length >= limits.Bytes / 10 * 8)
+        {
+            WriteLine(OwnEvent(Events.LogNearlyFull, "more than 80 percent are used"), null);
+            Console.Error.WriteLine("Alarm WEB-0907. The security log has used more than 80 percent of its space. When it is full, changes and sign-ins stop. Give it more with log_megabytes in web.settings.");
+        }
     }
 
     private void RetryOpen()
@@ -196,6 +301,8 @@ public sealed class FileEventLog : IEventLog
         try
         {
             file = LogFile.Open(folder);
+            List<LogLine> notes = DeleteOld();
+            CheckRoom(file);
             LogChain.ScanResult found = LogChain.Scan(file.Stream);
             if (found.Refuse || found.Number < number
                 || (found.Number == number && !found.Chain.AsSpan().SequenceEqual(chain)))
@@ -206,6 +313,9 @@ public sealed class FileEventLog : IEventLog
             file.CheckPlace();
             number = found.Number;
             chain = found.Chain;
+            LogArchive? newest = LogArchive.List(folder).LastOrDefault();
+            day = found.Day ?? Today;
+            day = newest?.Day > day ? newest.Day : day;
             if (found.DamageDetail is { } damage)
             {
                 if (found.NeedsEnd)
@@ -217,6 +327,13 @@ public sealed class FileEventLog : IEventLog
                 WriteLine(OwnEvent(Events.LogInterrupted, damage), null);
             }
 
+            if (found.Number == 0 && newest is not null)
+            {
+                using FileStream old = LogFile.OpenRead(Path.Combine(folder, newest.Name));
+                WriteLine(OwnEvent(Events.LogContinues, LogArchive.Link(newest.Name, LogChain.Scan(old).Chain)), null);
+            }
+
+            WriteNotes(notes);
             if (failedAt != 0)
             {
                 WriteLine(OwnEvent(Events.LogResumed, "events lost while the log could not be written"), lost);

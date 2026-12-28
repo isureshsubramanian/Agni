@@ -2,7 +2,7 @@ namespace AgniWatch;
 
 internal sealed class LogFile : IDisposable
 {
-    private const string Name = "security.log";
+    internal const string Name = "security.log";
     private const string LockName = "security.lock";
     private const UnixFileMode PrivateFolder = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
     private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
@@ -19,7 +19,16 @@ internal sealed class LogFile : IDisposable
         Stream = stream;
     }
 
-    public FileStream Stream { get; }
+    public FileStream Stream { get; private set; }
+
+    public void Retire(string name)
+    {
+        CheckPlace();
+        Stream.Dispose();
+        File.Move(path, Path.Combine(folder, name), overwrite: false);
+    }
+
+    public void Reopen() => Stream = OpenPrivate(path, FileShare.Read);
 
     public static LogFile Open(string folder)
     {

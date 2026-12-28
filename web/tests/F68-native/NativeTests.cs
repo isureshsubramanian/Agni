@@ -73,7 +73,7 @@ internal static class NativeTests
                 (int exitCode, string screen) = await StartFrontAsync(text, cancellationToken);
                 Check.Equal(1, exitCode, text);
                 Check.Contains(said, screen);
-                Check.DoesNotContain("Open at", screen);
+                Check.DoesNotContain("website is running", screen);
             }
 
             Check.True(!Directory.EnumerateFileSystemEntries(folder).Any(), "a refused order must not make files");

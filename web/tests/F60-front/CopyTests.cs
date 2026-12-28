@@ -119,7 +119,7 @@ internal static class CopyTests
         await site.NothingLeftAsync(20, "a program that ends at its start", cancellationToken);
         Check.Equal(1, site.First.ExitCode);
         Check.Contains("The website stopped: the program ends again and again right after its start.", site.Screen);
-        Check.DoesNotContain("Open at", site.Screen);
+        Check.DoesNotContain("website is running", site.Screen);
         string log = await site.LogAsync(cancellationToken);
         Check.Contains("exit code 3", log);
         Check.Contains("\"weight\":\"Alarm\"", log);

@@ -16,5 +16,7 @@ public sealed record Settings
     public int ConnectionsPerNetwork { get; init; } = 200;
     public int RequestsPerMinutePerson { get; init; } = 300;
     public int RequestsPerMinuteNetwork { get; init; } = 1_200;
+    public int LogDays { get; init; } = 90;
+    public int LogMegabytes { get; init; } = 10_000;
     public string LogFolder { get; init; } = "logs";
 }

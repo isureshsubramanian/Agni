@@ -16,6 +16,7 @@ namespace AgniWeb.Front;
 
 internal static class Program
 {
+    private const int MostShown = 20;
     private static readonly TimeSpan LongestStop = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan LongestOrder = TimeSpan.FromSeconds(10);
 
@@ -46,7 +47,7 @@ internal static class Program
         (Settings settings, IReadOnlyList<string> problems) = StartCheck.Check(order, environment);
         (AddressBook book, IReadOnlyList<string> addressProblems) = AddressBook.Read(order.Site, settings);
         List<string> all = [.. problems, .. addressProblems];
-        await using FileEventLog? log = OpenLog(order.Folder, settings.LogFolder);
+        await using FileEventLog? log = OpenLog(order.Folder, settings);
         if (log is null)
         {
             all.Add("The security log could not be opened safely.");
@@ -69,16 +70,16 @@ internal static class Program
         return 1;
     }
 
-    private static FileEventLog? OpenLog(string root, string folder)
+    private static FileEventLog? OpenLog(string root, Settings settings)
     {
-        if (!SettingsText.CanUseLogFolder(root, folder))
+        if (!SettingsText.CanUseLogFolder(root, settings.LogFolder))
         {
             return null;
         }
 
         try
         {
-            return new FileEventLog(Path.Combine(root, folder), LibraryVersion.Text);
+            return new FileEventLog(Path.Combine(root, settings.LogFolder), LibraryVersion.Text, new LogLimits(settings.LogDays, settings.LogMegabytes * 1024L * 1024L));
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -158,7 +159,7 @@ internal static class Program
                 if (copies.Ready.IsCompleted)
                 {
                     log.Write(new Happening(Events.Started));
-                    await TellOpenAsync(port, people).ConfigureAwait(false);
+                    await TellOpenAsync(port, order.Site.Addresses, people).ConfigureAwait(false);
                 }
 
                 await app.WaitForShutdownAsync().ConfigureAwait(false);
@@ -183,9 +184,26 @@ internal static class Program
         }
     }
 
-    private static async Task TellOpenAsync(int port, People people)
+    private static async Task TellOpenAsync(int port, IReadOnlyList<SiteAddress> addresses, People people)
     {
-        await Console.Out.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"Open at http://localhost:{port} (only on this computer)")).ConfigureAwait(false);
+        await Console.Out.WriteLineAsync("Your website is running. Only this computer can open it.").ConfigureAwait(false);
+        int width = addresses.Take(MostShown).Select(static address => address.Path.Length).DefaultIfEmpty().Max();
+        foreach (SiteAddress address in addresses.Take(MostShown))
+        {
+            string who = address.Access switch
+            {
+                SiteAddress.Everybody => "everybody",
+                SiteAddress.SignedIn => "signed in",
+                _ => "role " + address.Access,
+            };
+            await Console.Out.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"  {address.Method,-6} http://localhost:{port}{address.Path.PadRight(width)}  {who}")).ConfigureAwait(false);
+        }
+
+        if (addresses.Count > MostShown)
+        {
+            await Console.Out.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"  and {addresses.Count - MostShown} more")).ConfigureAwait(false);
+        }
+
         foreach ((string name, string key) in people.Keys)
         {
             await Console.Out.WriteLineAsync($"Key of {name}: {key}").ConfigureAwait(false);

@@ -111,7 +111,7 @@ internal static class SiteTests
                 Check.Contains(problem, string.Join('\n', details));
             }
 
-            Check.DoesNotContain("Open at", screen);
+            Check.DoesNotContain("website is running", screen);
         }
         finally
         {

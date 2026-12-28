@@ -33,6 +33,8 @@ internal static class StartTests
             ("connections_per_network", 10, 1000, static s => s.ConnectionsPerNetwork),
             ("requests_per_minute_person", 1, 3000, static s => s.RequestsPerMinutePerson),
             ("requests_per_minute_network", 1, 12000, static s => s.RequestsPerMinuteNetwork),
+            ("log_days", 1, 3650, static s => s.LogDays),
+            ("log_megabytes", 100, 1000000, static s => s.LogMegabytes),
         ];
 
         foreach ((string name, int least, int most, Func<Settings, int> get) in rows)
@@ -271,10 +273,12 @@ internal static class StartTests
         try
         {
             await SendOrderAsync(healthy, order with { Site = order.Site with { Port = 0 } }, cancellationToken);
+            Check.Equal("Your website is running. Only this computer can open it.", await healthy.StandardOutput.ReadLineAsync(cancellationToken));
             string open = await healthy.StandardOutput.ReadLineAsync(cancellationToken) ?? "";
-            Has(open, "Open at http://localhost:");
+            Has(open, "  GET    http://localhost:");
+            Has(open, "/hello  everybody");
             using HttpClient client = new(new SocketsHttpHandler { UseProxy = false });
-            Uri address = new(open.Split(' ')[2]);
+            Uri address = new(open.Split(' ').First(static word => word.StartsWith("http:", StringComparison.Ordinal)));
             string body = await client.GetStringAsync(new Uri(address, "/hello"), cancellationToken);
             Check.Equal("""{"greeting":"hello"}""", body);
             Check.True(File.Exists(Path.Combine(folder.Path, "private", "nested", "security.log")), "The custom log folder was not used.");

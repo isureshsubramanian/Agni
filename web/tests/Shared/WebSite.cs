@@ -70,11 +70,11 @@ internal sealed class WebSite : IAsyncDisposable
                 seen = [.. lines];
             }
 
-            string? open = seen.FirstOrDefault(static line => line.StartsWith("Open at ", StringComparison.Ordinal));
+            string? open = seen.FirstOrDefault(static line => line.Contains(" http://localhost:", StringComparison.Ordinal));
             string[] keys = [.. seen.Where(static line => line.StartsWith("Key of ", StringComparison.Ordinal))];
             if (open is not null && keys.Length == people)
             {
-                int port = new Uri(open.Split(' ')[2]).Port;
+                int port = new Uri(open.Split(' ').First(static word => word.StartsWith("http:", StringComparison.Ordinal))).Port;
                 return new WebSite(front, lines, port, keys.ToDictionary(static line => line.Split(' ')[2].TrimEnd(':'), static line => line.Split(' ')[3]), folder);
             }
 
