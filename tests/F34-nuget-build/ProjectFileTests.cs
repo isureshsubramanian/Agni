@@ -158,6 +158,26 @@ internal static class ProjectFileTests
         Check.Contains("main.agni calls something from .NET that looks up names or makes code", own);
         Check.True(own.EndsWith("It is this call: System.Reflection.Assembly.LoadFrom(String) (IL2026).", StringComparison.Ordinal), own);
 
+        string growing = NativeWarnings.Problems([new NativeWarning("IL3054", "Main.main.poly<T>(T,Int64)", "Generic expansion to 'Main.main.poly<Pair<Int64>>(Pair<Int64>,Int64)' was aborted due to generic recursion.", "main")], "main", "main.agni", packages).Single();
+        Check.Contains("calls itself with a type that grows with every call", growing);
+        Check.DoesNotContain(".NET that looks up", growing);
+        foreach ((string folder, string name, string? expected) in new (string, string, string?)[]
+        {
+            ("/tmp/agni-build-x", "main", null),
+            ("/var/folders/ab_1+c-d/T/agni", "a b(c)'d", null),
+            ("/tmp/my files/agni", "main", "a space"),
+            ("/tmp/a$(b)/agni", "main", "'$'"),
+            ("/tmp/a%b/agni", "main", "'%'"),
+            ("/tmp/agni", "a,b", "','"),
+            ("/tmp/agni", "a$(x)b", "'$'"),
+        })
+        {
+            string? problem = NativeBuild.NameProblem(name) ?? NativeBuild.FolderProblem(folder);
+            Check.True(expected is null ? problem is null || OperatingSystem.IsWindows() : problem?.Contains(expected, StringComparison.Ordinal) == true || OperatingSystem.IsWindows(), folder + " " + name + ": " + problem);
+        }
+
+        Check.Equal(null, NativeBuild.SpaceProblem(NativeBuild.LeastSpace), "enough space");
+        Check.Contains("free space", NativeBuild.SpaceProblem(700_000) ?? string.Empty);
         Check.True(NativeBuild.IsFromOlderAgni(typeof(OlderRecord).Assembly.Location), "data without its description comes from an older Agni");
         Check.True(!NativeBuild.IsFromOlderAgni(typeof(global::Agni.Runtime.SourceLocation).Assembly.Location), "Agni's own library");
         Check.True(!NativeBuild.IsFromOlderAgni(typeof(object).Assembly.Location), "a library without Agni data");

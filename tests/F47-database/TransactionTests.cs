@@ -121,6 +121,9 @@ internal static class TransactionTests
             (Former + Open.Replace("open_database", "database.open", StringComparison.Ordinal), MayChange,
                 ["use package \"Agni.Database\"", "database.Database", "database.DbError", "database.transaction", "database.open"], "Agni.Sqlite", null),
             ("// opening\r\nuse package \"Agni.Sql\"\r\n" + Open.ReplaceLineEndings("\r\n"), MayChange, ["open_database"], "Agni.Sqlite", null),
+            ("// Opens the shop.\npub " + Open, MayChange, ["open_database"], "Agni.Sqlite", null),
+            ("// The shop.\n\n// Opens it.\n// It may fail.\n" + Open, MayChange, ["open_database"], "Agni.Sqlite", null),
+            ("refines slow\n\n// Opens the shop.\n" + Open, MayChange, ["open_database"], "Agni.Sqlite", null),
             (Open, Database.DatabaseCallKit.Settings, ["open_database"], "Agni.Postgres", null),
             (Open, Database.DatabaseCallKit.SettingsFor(Agni.Sql.Checks.DatabaseEngine.SqlServer), ["open_database"], "Agni.SqlServer", null),
             (Open, null, ["open_database"], null, "Set kind under [database]"),
@@ -149,6 +152,17 @@ internal static class TransactionTests
             Check.True(errors.All(static error => error.Fixes is [{ IsMachineSafe: true }]), "each error offers one migration");
             FixResult fixedFile = FixApplier.Apply(old.Tree.File, old.AllDiagnostics);
             Check.True(fixedFile.Succeeded, string.Join(", ", fixedFile.Problems));
+            if (row.Source.Contains("Opens ", StringComparison.Ordinal))
+            {
+                string kept = fixedFile.Text.Replace("use package \"Agni.Sql\"\nuse package \"Agni.Sqlite\"\n\n", string.Empty, StringComparison.Ordinal);
+                Check.Equal(row.Source.Replace("open_database", "sqlite.open", StringComparison.Ordinal), kept, "the imports stand apart from comments and other items");
+                if (row.Source.StartsWith("refines", StringComparison.Ordinal))
+                {
+                    Check.True(fixedFile.Text.StartsWith("refines slow\n\nuse package", StringComparison.Ordinal), fixedFile.Text);
+                    continue;
+                }
+            }
+
             CheckedFile converted = CheckWith(fixedFile.Text, row.Settings);
             Accepted(converted);
             CoreProgram lowered = CoreLowering.Lower(converted);

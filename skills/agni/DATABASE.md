@@ -263,7 +263,8 @@ tests needs `grant select on agni_test_database`. Test
 changes are undone, and number counters can still move on after a test. A test
 cannot show what happens when several users act at once.
 
-Proofs use the type rules and `most:` bounds for database calls. Check actual
+Proofs use the type rules and, for the rows of `read` and `change_read`, the `most:`
+bound. The number that `change` gives is not known to a proof. Check actual
 rows and database behavior through tests and database review.
 
 ## What Agni refuses
@@ -316,5 +317,7 @@ conflicts with the library name before applying the fix.
 
 See the [setup table](#set-up-a-project) for the provider imports. Existing
 `agni.database.json` answers and command approvals still apply when only the
-Agni syntax changes. `Database`, `DbError`, `open_database` and `transaction`
+Agni syntax changes. A function with a promise (`requires` or `ensures`) and a
+database parameter has a new header, so `agni check` reports `AGNI3040` and a
+person approves its promises once more. `Database`, `DbError`, `open_database` and `transaction`
 are available as your own names in declarations.

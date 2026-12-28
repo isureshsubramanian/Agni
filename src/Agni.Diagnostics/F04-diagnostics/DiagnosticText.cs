@@ -17,9 +17,10 @@ public static class DiagnosticText
     {
         ArgumentNullException.ThrowIfNull(diagnostics);
         var text = new StringBuilder();
+        var listed = new HashSet<SuggestedFix>(ReferenceEqualityComparer.Instance);
         foreach (Diagnostic diagnostic in diagnostics)
         {
-            Append(text, diagnostic);
+            Append(text, diagnostic, listed);
             text.Append('\n');
         }
 
@@ -30,11 +31,11 @@ public static class DiagnosticText
     {
         ArgumentNullException.ThrowIfNull(diagnostic);
         var text = new StringBuilder();
-        Append(text, diagnostic);
+        Append(text, diagnostic, []);
         return text.ToString();
     }
 
-    private static void Append(StringBuilder text, Diagnostic diagnostic)
+    private static void Append(StringBuilder text, Diagnostic diagnostic, HashSet<SuggestedFix> listed)
     {
         SourceLocation location = diagnostic.Location;
         text.Append(diagnostic.HasPosition ? Where(location) : ShownPaths.Source(location.File.Path))
@@ -58,9 +59,15 @@ public static class DiagnosticText
 
         foreach (SuggestedFix fix in diagnostic.Fixes)
         {
+            bool again = !listed.Add(fix);
             text.Append(fix.IsMachineSafe ? "  fix (machine-safe): " : "  fix (check before applying): ")
                 .Append(fix.Title)
-                .Append('\n');
+                .Append(again ? " (the same edits as above)\n" : "\n");
+            if (again)
+            {
+                continue;
+            }
+
             foreach (TextEdit edit in fix.Edits)
             {
                 text.Append("    ").Append(DescribeEdit(edit, location.File)).Append('\n');

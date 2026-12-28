@@ -6,7 +6,10 @@ using Agni.Diagnostics;
 
 namespace Agni.Emit;
 
-public sealed record NativeOutputFiles(string Program, IReadOnlyList<string> Beside);
+public sealed record NativeOutputFiles(string Program, IReadOnlyList<string> Beside)
+{
+    public string? Replaced { get; init; }
+}
 
 public sealed record NativeInput(string LocalPath, string Source);
 
@@ -84,6 +87,8 @@ public static class NativeOutput
 
             HashSet<string> remove = await UnusedAsync(folder, records, record, earlier, cancellationToken).ConfigureAwait(false);
             remove.UnionWith(await OldKindAsync(folder, program, inputs, cancellationToken).ConfigureAwait(false));
+            string library = program + ".dll";
+            string? replaced = remove.Contains(library) && File.Exists(Path.Combine(folder, library)) ? Path.Combine(outputFolder, library) : null;
             remove.ExceptWith(files.Keys);
             cancellationToken.ThrowIfCancellationRequested();
             OutputFiles.Commit(staging, folder, [.. remove.Order(StringComparer.Ordinal)]);
@@ -94,7 +99,10 @@ public static class NativeOutput
                 return true;
             }, CancellationToken.None).ConfigureAwait(false);
             return new NativeOutputFiles(Path.Combine(outputFolder, FileName(program)),
-                [.. files.Keys.Where(name => !Names.Equals(name, FileName(program))).Order(StringComparer.Ordinal).Select(name => Path.Combine(outputFolder, name))]);
+                [.. files.Keys.Where(name => !Names.Equals(name, FileName(program))).Order(StringComparer.Ordinal).Select(name => Path.Combine(outputFolder, name))])
+            {
+                Replaced = replaced,
+            };
         }
         finally
         {

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -517,6 +518,56 @@ internal static class CliCheckBuildTests
                         kit.Folder, environment, cancellationToken).ConfigureAwait(false);
                     Check.Equal(0, ran.ExitCode, command + ": " + ran.Error);
                     Check.SameItems(prepared, Directory.EnumerateFileSystemEntries(temp, "agni-*"), "all private files are removed");
+                }
+
+                string missing = Path.Combine(kit.Folder, "missing");
+                var absent = new Dictionary<string, string?>(environment, StringComparer.Ordinal) { ["TMPDIR"] = missing, ["TMP"] = missing, ["TEMP"] = missing };
+                ProcessResult without = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [Agni.Program, "run", "main.agni"], kit.Folder, absent, cancellationToken).ConfigureAwait(false);
+                Check.Equal(2, without.ExitCode, without.Error);
+                Check.Contains("the folder for temporary files does not exist", without.Error);
+                Check.Contains(OperatingSystem.IsWindows() ? "TEMP" : "TMPDIR", without.Error);
+                Check.DoesNotContain("another program", without.Error);
+                if (OperatingSystem.IsWindows())
+                {
+                    return;
+                }
+
+                await kit.WriteAsync("long.agni", "fn main() {\n    print(\"started\")\n    var n = 0\n    while n >= 0 {\n        n = (n + 1) % 1000\n    }\n}\n\ntest \"long\" {\n    main()\n}\n", cancellationToken).ConfigureAwait(false);
+                foreach ((string command, string signal) in new[] { ("run", "-TERM"), ("run", "-HUP"), ("test", "-TERM") })
+                {
+                    var start = new ProcessStartInfo(ProcessRun.DotnetPath(), [Agni.Program, command, "long.agni"])
+                    {
+                        WorkingDirectory = kit.Folder,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                    };
+                    start.Environment["TMPDIR"] = temp;
+                    using Process process = Process.Start(start)!;
+                    try
+                    {
+                        if (command == "run")
+                        {
+                            Check.Equal("started", await process.StandardOutput.ReadLineAsync(cancellationToken).ConfigureAwait(false));
+                        }
+                        else
+                        {
+                            while (!Directory.EnumerateFiles(temp, "long.runtimeconfig.json", SearchOption.AllDirectories).Any())
+                            {
+                                await Task.Delay(50, cancellationToken).ConfigureAwait(false);
+                            }
+                        }
+
+                        using Process kill = Process.Start("/bin/kill", [signal, process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+                        await process.WaitForExitAsync(cancellationToken).WaitAsync(TimeSpan.FromSeconds(20), cancellationToken).ConfigureAwait(false);
+                        Check.SameItems(prepared, Directory.EnumerateFileSystemEntries(temp, "agni-*"), command + " " + signal + ": the private folder is removed");
+                    }
+                    finally
+                    {
+                        if (!process.HasExited)
+                        {
+                            process.Kill(entireProcessTree: true);
+                        }
+                    }
                 }
             }),
             ("two builds of one folder at once both succeed and leave a working program", static async cancellationToken =>

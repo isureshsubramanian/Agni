@@ -149,6 +149,9 @@ internal static class DatabaseSourceTests
         const string Update = "let n = await db.change(sql\"update item set price = 1 where id = 1\", most: 1)?\nprint(\"{n}\")";
         Refused("changes are off", Function(Update), readOnly, DiagnosticCodes.DatabaseChangesOff, "change", "write changes = true");
         Refused("no section, said once", Function(Update + "\n" + Update.Replace("let n", "let m", StringComparison.Ordinal).Replace("{n}", "{m}", StringComparison.Ordinal)), null, DiagnosticCodes.DatabaseSectionMissing, "change", "Add a [database] section");
+        Refused("no section, in a library", Function(Update), null, DiagnosticCodes.DatabaseSectionMissing, "change", "A library cannot use a database");
+        Refused("a failure whose success is not known", "use package \"Agni.Sql\"\n\nfn or_else<T>(answer: Result<T, sql.DbError>, other: T) -> T {\n    return match answer {\n        Ok(x) => x\n        Err(_) => other\n    }\n}\n\nfn f(e: sql.DbError) -> Int {\n    return or_else(Err(e), 7)\n}\n",
+            Describing, DiagnosticCodes.CaseTypeNotKnown, "Err", "Result<Int, sql.DbError>");
         return Task.CompletedTask;
     }
 

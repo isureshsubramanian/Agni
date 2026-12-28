@@ -135,6 +135,11 @@ internal static class AuditCommand
             }
         }
 
+        if (lists.LibraryChanges.Count > 0)
+        {
+            header = "Library promises changed, and a person reviews them." + (status == "clear" || header.Length == 0 ? string.Empty : "\n" + header);
+        }
+
         string text = AuditReport.AppendLists(header, lists);
         if (lists.LibraryChanges.Count > 0)
         {

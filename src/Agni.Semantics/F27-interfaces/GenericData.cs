@@ -179,13 +179,13 @@ internal sealed partial class FileChecker
                 name = construction.SlotName + "_" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
 
-            return $"Before the call, write 'let {name}: {fallbackType} = {literalText}', then use '{name}' in place of this '{literalText}'.";
+            return $"Before the call, write 'let {name}: {ShownType(fallbackType)} = {literalText}', then use '{name}' in place of this '{literalText}'.";
         }
 
         if (_unappliedCallContext is { } call)
         {
             AgniType slot = call.SlotHint is { IsError: false } hinted ? hinted : fallbackType;
-            return $"Put it in a typed 'let' before calling '{call.FunctionName}', as in 'let {call.ParameterName}: {slot} = {literalText}'.";
+            return $"Put it in a typed 'let' before calling '{call.FunctionName}', as in 'let {call.ParameterName}: {ShownType(slot)} = {literalText}'.";
         }
 
         return defaultAdvice;

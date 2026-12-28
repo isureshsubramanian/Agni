@@ -76,7 +76,9 @@ internal static partial class NativeWarnings
         {
             NativeWarning first = group.First();
             string details = $"{first.Member}: {first.Text} ({first.Code}{(group.Count() > 1 ? $", and {group.Count() - 1} more" : string.Empty)})";
-            problems.Add(group.Key == program
+            problems.Add(group.Key == program && group.FirstOrDefault(static warning => warning.Code == "IL3054") is { } growing
+                ? $"A function of {shownSource} calls itself with a type that grows with every call, and a built program needs to know every type beforehand. Let the function call itself with the same types; agni run still runs it. .NET says: {growing.Text} ({growing.Code})"
+                : group.Key == program
                 ? $"{shownSource} calls something from .NET that looks up names or makes code while the program runs, and a built program cannot do that. Call something else; agni run still runs it. {Called(group, details)}"
                 : packages.TryGetValue(group.Key, out string? package)
                     ? $"The package {package} cannot go into a built program: a part of it that this program uses looks up names or makes code while it runs, so it could fail later. Use another package or another version; agni run still runs it. .NET says: {details}"

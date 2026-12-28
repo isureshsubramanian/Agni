@@ -9,11 +9,7 @@ internal sealed partial class FileChecker
 
     private string ShownType(AgniType type)
     {
-        if (_fileScope.Modules is not { } modules)
-        {
-            return type.ToString();
-        }
-
+        ModuleScope? modules = _fileScope.Modules;
         return FormatType(type);
 
         string FormatType(AgniType current)
@@ -35,7 +31,9 @@ internal sealed partial class FileChecker
                 case TypeKind.Function:
                     return "fn(" + string.Join(", ", current.Parameters.Select(FormatType)) + ")"
                         + (current.Element!.Kind == TypeKind.Nothing ? string.Empty : " -> " + FormatType(current.Element));
-                case TypeKind.Record or TypeKind.Choice when current.Data is { IsBuiltIn: false } data:
+                case TypeKind.Handle or TypeKind.Record when HandleLibrary.Of(current) is { } library:
+                    return TypeNameOf(library, current.Name);
+                case TypeKind.Record or TypeKind.Choice when modules is not null && current.Data is { IsBuiltIn: false } data:
                 {
                     string prefix = modules.ModuleNameOf(data.Definition, _tree) is { } mod ? mod + "." : string.Empty;
                     string args = data.Arguments.Count > 0
@@ -43,9 +41,9 @@ internal sealed partial class FileChecker
                         : string.Empty;
                     return prefix + data.Name + args;
                 }
-                case TypeKind.Range when current.Range is { } range:
+                case TypeKind.Range when modules is not null && current.Range is { } range:
                     return (modules.ModuleNameOf(range, _tree) is { } rangeMod ? rangeMod + "." : string.Empty) + range.Name;
-                case TypeKind.Interface when current.Interface is { } iface:
+                case TypeKind.Interface when modules is not null && current.Interface is { } iface:
                     return (modules.ModuleNameOf(iface, _tree) is { } ifaceMod ? ifaceMod + "." : string.Empty) + iface.Name;
                 default:
                     return current.ToString();

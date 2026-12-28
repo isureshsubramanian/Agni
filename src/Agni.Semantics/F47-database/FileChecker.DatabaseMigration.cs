@@ -86,10 +86,11 @@ internal sealed partial class FileChecker
             if (imports.Count > 0)
             {
                 string newline = _file.Text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-                int start = _tree.Root.ChildNodes().First().FirstToken.Span.Start;
-                int lineStart = start == 0 ? 0 : _file.Text.LastIndexOfAny(['\r', '\n'], start - 1) + 1;
+                SyntaxNode first = _tree.Root.ChildNodes().SkipWhile(static node => node.Kind == SyntaxKind.RefinesLine).First();
+                bool joins = first.Kind == SyntaxKind.UseLine;
+                int lineStart = joins ? LineStart(first.FirstToken.Span.Start) : StartWithDescription(first.FirstToken.Span.Start);
                 edits.Add(new TextEdit(Location(new TextSpan(lineStart, 0)),
-                    string.Concat(imports.Select(package => $"use package \"{package}\"{newline}"))));
+                    string.Concat(imports.Select(package => $"use package \"{package}\"{newline}")) + (joins ? string.Empty : newline)));
             }
 
             edits.AddRange(_databaseMigrations.Where(migration => !migration.Opens || (provider is not null && !providerClash))
@@ -98,6 +99,7 @@ internal sealed partial class FileChecker
                 .DistinctBy(static edit => edit.Location.Span));
         }
 
+        SuggestedFix? whole = edits.Count == 0 ? null : new("Migrate database syntax in this file", edits, isMachineSafe: true);
         foreach (DatabaseMigration migration in _databaseMigrations.DistinctBy(static item => item.Span))
         {
             string advice = migration.Advice + " Use 'use package \"Agni.Sql\"' for the shared library.";
@@ -114,11 +116,28 @@ internal sealed partial class FileChecker
                 advice += $" This file already uses '{clash}' as a name. Rename it before importing the library.";
             }
 
-            SuggestedFix[]? fixes = clash is null && (!migration.Opens || provider is not null)
-                ? [new SuggestedFix("Migrate database syntax in this file", edits, isMachineSafe: true)]
+            SuggestedFix[]? fixes = clash is null && (!migration.Opens || provider is not null) && whole is not null
+                ? [whole]
                 : null;
             Report(DiagnosticCodes.OldDatabaseSyntax, migration.Span, advice, fixes: fixes);
         }
+    }
+
+    private int StartWithDescription(int position)
+    {
+        int start = LineStart(position);
+        while (start > 0)
+        {
+            int above = LineStart(start - 1);
+            if (!_file.Text.AsSpan(above, start - above).TrimStart().StartsWith("\u002F\u002F", StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            start = above;
+        }
+
+        return start;
     }
 
     private bool MigrationModuleClashes(string name)

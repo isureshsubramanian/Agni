@@ -200,11 +200,12 @@ internal sealed partial class FileChecker
             Unify(function.ReturnType, expectedResult, hintBindings, function.TypeParameters);
         }
 
+        var hintRanges = new GenericRangeBindings([.. hintBindings.Keys]);
         for (int j = 0; j < arguments.Length && j < function.Parameters.Count; j++)
         {
             if (PeekHintType(TreeReader.FirstExpression(arguments[j])) is { IsError: false } peeked)
             {
-                Unify(function.Parameters[j].Type, peeked, hintBindings, function.TypeParameters);
+                Unify(function.Parameters[j].Type, peeked, hintBindings, function.TypeParameters, hintRanges);
             }
         }
 

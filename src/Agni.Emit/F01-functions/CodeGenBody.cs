@@ -57,11 +57,6 @@ internal sealed partial class CodeGenBody
 
     private void WriteBody()
     {
-        if (WalksDeepValues())
-        {
-            WriteStackHop();
-        }
-
         if (_context.CallsItself(_function.Name))
         {
             WriteDepthCheck();

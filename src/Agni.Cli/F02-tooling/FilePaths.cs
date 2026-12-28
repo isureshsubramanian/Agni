@@ -8,6 +8,8 @@ namespace Agni.Cli;
 
 internal static class FilePaths
 {
+    public static string TemporaryVariable => OperatingSystem.IsWindows() ? "TEMP" : "TMPDIR";
+
     public static string PrivateFolder(string start)
     {
         try
@@ -16,7 +18,10 @@ internal static class FilePaths
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            throw new FileWriteException(Path.GetTempPath(), "Agni cannot make a temporary folder there", exception);
+            string temporary = Path.GetTempPath();
+            throw new FileWriteException(temporary, Directory.Exists(temporary)
+                ? "Agni cannot make a temporary folder there"
+                : $"the folder for temporary files does not exist. Create it, or set {TemporaryVariable} to a folder that exists", exception);
         }
     }
 

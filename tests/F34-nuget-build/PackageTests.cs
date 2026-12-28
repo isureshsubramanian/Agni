@@ -188,6 +188,8 @@ internal static class PackageTests
         Check.Equal(0, placed.ExitCode, placed.Output + placed.Error);
         string name = NativeOutput.FileName("main");
         Check.Equal("Built main.agni into bin/" + name + ". The program needs portable.fixture beside it, so keep them in the same folder.\n", placed.Output, "the line names the file beside the program");
+        Check.Contains("bin/main.dll is gone", placed.Error);
+        Check.Contains("agni build main.agni --msbuild", placed.Error);
         Check.SameItems([name, "notes.txt", "portable.fixture"], Directory.EnumerateFileSystemEntries(bin).Select(static path => Path.GetFileName(path)).Order(StringComparer.Ordinal), "the files of the older kind are gone");
         ProcessResult alone = await ProcessRun.RunAsync(Path.Combine(bin, name), [], kit.Folder, null, cancellationToken).ConfigureAwait(false);
         Check.Equal("Hello, Ana!\n42\n", alone.Output.ReplaceLineEndings("\n"), "the program holds the package " + alone.Error);

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
@@ -14,6 +15,8 @@ internal static class NativeBuild
 
     private static readonly (string Library, string Package)[] Drivers =
         [("Agni.Sqlite.dll", "Microsoft.Data.Sqlite"), ("Agni.Postgres.dll", "Npgsql"), ("Agni.SqlServer.dll", "Microsoft.Data.SqlClient")];
+
+    private static readonly SearchValues<char> UnsafeInFolder = SearchValues.Create(" \t\r\n;,'\"$()&*\\<>|:?%`");
 
     private static readonly string[] SymbolEndings = [".pdb", ".dbg", ".a", ".lib", ".xml"];
 
@@ -74,6 +77,11 @@ internal static class NativeBuild
         }
 
         string program = Path.GetFileNameWithoutExtension(result.Files!.ProgramPath);
+        if ((NameProblem(program) ?? FolderProblem(folder) ?? SpaceProblem(FreeSpace(folder))) is { } unsuitable)
+        {
+            return Refused(result, unsuitable);
+        }
+
         await NativeOutput.PrepareAsync(program, outputFolder, waiting, cancellationToken).ConfigureAwait(false);
         string home = Directory.CreateDirectory(Path.Combine(folder, "home")).FullName;
         string temporary = Directory.CreateDirectory(Path.Combine(folder, "tmp")).FullName;
@@ -100,7 +108,7 @@ internal static class NativeBuild
 
             if (IsFromOlderAgni(library))
             {
-                return Refused(result, $"The package {package} was made with an Agni version before 2.0.0, and such a package cannot go into a built program. Use a newer version of it, or pack it again with this version of Agni; agni run still runs the program.");
+                return Refused(result, $"The package {package} was made with an Agni version before 2.0.0, and such a package cannot go into a built program. Use a newer version of it. If it is your own, raise its version number, pack it again with this version of Agni and use the new number; agni run still runs the program.");
             }
 
             File.Copy(library, Path.Combine(input, name), overwrite: true);
@@ -231,6 +239,34 @@ internal static class NativeBuild
 
     private static string Private(string text, string folder) =>
         text.Replace("/private" + folder, ".", StringComparison.Ordinal).Replace(folder, ".", StringComparison.Ordinal);
+
+    internal const long LeastSpace = 64_000_000;
+
+    internal static string? NameProblem(string program) => program.IndexOfAny([',', ';', '$']) is >= 0 and int at
+        ? $"The tools that make a program cannot take a file name with '{program[at]}'. Give the .agni file another name; agni run still runs it."
+        : null;
+
+    internal static string? FolderProblem(string folder)
+    {
+        int at = OperatingSystem.IsWindows() ? -1 : folder.AsSpan().IndexOfAny(UnsafeInFolder);
+        return at < 0 ? null
+            : $"The tools that make a program cannot work in the folder for temporary files, because its path has {(char.IsWhiteSpace(folder[at]) ? "a space" : $"'{folder[at]}'")} in it: {folder}. Set TMPDIR to a folder without it and build again.";
+    }
+
+    internal static string? SpaceProblem(long free) => free >= LeastSpace ? null
+        : $"There is too little free space in the folder for temporary files ({free / 1_000_000} MB), and making a program needs about {LeastSpace / 1_000_000} MB. Free some space, or set {FilePaths.TemporaryVariable} to a folder on another disk.";
+
+    private static long FreeSpace(string folder)
+    {
+        try
+        {
+            return new DriveInfo(OperatingSystem.IsWindows() ? Path.GetPathRoot(folder)! : folder).AvailableFreeSpace;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return long.MaxValue;
+        }
+    }
 
     internal static void RemoveOldEmpty(string temporary, DateTime before)
     {

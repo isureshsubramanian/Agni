@@ -51,6 +51,11 @@ internal static class FileProblem
             return "agni could not write " + what + " because " + problem.Message + ".";
         }
 
+        if (problem.Target == Path.GetTempPath() && !Directory.Exists(problem.Target))
+        {
+            return "agni could not write " + what + ", so the command stopped: " + problem.Message + ".";
+        }
+
         string advice = problem.ReadOnly
             ? "Make that folder and its files writable, or run the command in a folder agni can write to"
             : "If another program is using it, run the command again when that one has finished";

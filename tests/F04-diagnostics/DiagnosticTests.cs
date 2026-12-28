@@ -126,6 +126,10 @@ internal static class DiagnosticTests
         Check.Contains("  fix (check before applying): fix\n", text);
         Check.Contains("    insert \"pub \" at line 1, column 1\n", text);
         Check.Contains("    delete \"(1)\" from line 1, column 12 to line 1, column 15\n", text);
+        Diagnostic shared = WithEdits(Main, true, (0, 0, "pub "));
+        string twice = DiagnosticText.Format([shared, shared]);
+        Check.Equal(2, twice.Split("insert \"pub \"").Length, "one shared fix lists its edits once");
+        Check.Contains("  fix (machine-safe): fix (the same edits as above)\n", twice);
         string newline = DiagnosticText.Format(WithEdits(Main, true, (14, 1, "\t\"")));
         Check.Contains("replace \"\\n\" from line 1, column 15 to line 2, column 1 with \"\\t\\\"\"", newline);
     }

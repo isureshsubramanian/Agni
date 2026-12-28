@@ -247,7 +247,7 @@ public static class Limits
 
     public const string Json = "it depends on what a JSON text holds, and a proof knows only what Agni checks while reading: the rules of the types and the 'most:' limit; check the value in the program, for example with an 'if'";
 
-    public const string Database = "it depends on what the database gives, and a proof knows only what Agni checks while reading: the rules of the types and the 'most:' limit; other programs can change the data at any time, so check the value in the program, for example with an 'if'";
+    public const string Database = "it depends on what a database or another store gives, and a proof knows only what Agni checks while reading: the rules of the types and, for rows, the 'most:' limit; other programs can change the data at any time, so check the value in the program, for example with an 'if'";
 
     public const string DatabaseNotFollowed = "it uses a database, directly or through another function, and bounded checking cannot follow every answer a database may give";
 

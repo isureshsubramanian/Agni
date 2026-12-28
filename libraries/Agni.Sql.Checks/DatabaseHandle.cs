@@ -20,7 +20,7 @@ public sealed class DatabaseHandle : IHandleLibrary
 
     public HandleSection? Section { get; } = new(
         "database",
-        "This program uses a database, but agni.toml does not say which kind. Add a [database] section with kind = \"sqlite\", \"postgresql\" or \"sqlserver\".")
+        "This program uses a database, but agni.toml does not say which kind. Add a [database] section with kind = \"sqlite\", \"postgresql\" or \"sqlserver\". A library cannot use a database: write the command in the program that uses the library.")
     {
         AllowsChanges = "changes = true",
         CheckCommand = "agni database check",

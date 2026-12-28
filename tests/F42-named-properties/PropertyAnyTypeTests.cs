@@ -40,6 +40,10 @@ internal static class PropertyAnyTypeTests
         ProcessResult run = await kit.AgniAsync(cancellationToken, "run", "checks.agni").ConfigureAwait(false);
         Check.Equal(0, run.ExitCode, "exit code. " + run.Error);
         Check.Equal(ExpectedAnswers, run.Output, "output");
+        ProcessResult built = await kit.AgniAsync(cancellationToken, "build", "checks.agni", "--msbuild").ConfigureAwait(false);
+        Check.Equal(0, built.ExitCode, built.Error);
+        byte[] program = await File.ReadAllBytesAsync(Path.Combine(kit.Folder, "bin", "checks.dll"), cancellationToken).ConfigureAwait(false);
+        Check.True(program.AsSpan().IndexOf("ContinueTyped"u8) < 0, "a built program cannot make calls by name, and these answers need none");
     }
 
     internal static async Task A_sort_of_bytes_is_proved_like_the_whole_number_sort(CancellationToken cancellationToken)

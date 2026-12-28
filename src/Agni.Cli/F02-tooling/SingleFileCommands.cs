@@ -555,6 +555,7 @@ internal static class SingleFileCommands
 
                 w.WriteEndArray();
                 w.WriteEndObject();
+                w.WriteString("replaced", files.Replaced);
                 w.WriteStartArray("notes");
                 foreach (string note in made.Notes)
                 {
@@ -570,6 +571,11 @@ internal static class SingleFileCommands
         foreach (string note in made.Notes)
         {
             await error.WriteLineAsync(("Note from the tools: " + note).AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        if (files.Replaced is { } replaced)
+        {
+            await error.WriteLineAsync($"{ShownPaths.Relative(replaced)} is gone: agni build now makes a program that starts by itself. If a debugger or a script needs the .dll, run {CommandHint.Bare("build", source.Path, " --msbuild")} there.".AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
         string beside = files.Beside.Count == 0 ? string.Empty

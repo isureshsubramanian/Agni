@@ -976,6 +976,9 @@ internal static class LibraryCallerTests
                     ProcessResult refused = await kit.AgniAsync(ct, "build", "main.agni").ConfigureAwait(false);
                     Check.Equal(1, refused.ExitCode, refused.Output + refused.Error);
                     Check.Contains("AGNI3629", refused.Error);
+                    ProcessResult waits = await kit.AgniAsync(ct, "audit", "main.agni").ConfigureAwait(false);
+                    Check.Equal(1, waits.ExitCode, waits.Output + waits.Error);
+                    Check.True(waits.Output.StartsWith("Library promises changed, and a person reviews them.\n", StringComparison.Ordinal), waits.Output + waits.Error);
                     ProcessResult changed = await kit.AgniAsync(ct, "contracts", "main.agni", "--approve").ConfigureAwait(false);
                     Check.Equal(0, changed.ExitCode, changed.Output + changed.Error);
                     Check.Contains("added library assumption: shop 1.1.0, keep, ensures result >= n (Proved)", changed.Output);

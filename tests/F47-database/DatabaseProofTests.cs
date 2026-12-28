@@ -65,7 +65,7 @@ internal static class DatabaseProofTests
 
         Check.Equal(string.Empty, string.Join("\n", wrong), "claims with the wrong answer");
         VerificationReport plain = Verifier.Verify(DatabaseProofKit.Program("fn f() -> Int\n    ensures result >= 0\n{\n    return stored()\n}\n"), cancellationToken);
-        Check.Contains("it depends on what the database gives", ProvedKit.Promise(plain, "f", "ensures result >= 0").Reason);
+        Check.Contains("it depends on what a database or another store gives", ProvedKit.Promise(plain, "f", "ensures result >= 0").Reason);
         return Task.CompletedTask;
     }
 
