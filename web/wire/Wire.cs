@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Threading.Channels;
 
 namespace AgniWeb;
 
@@ -12,44 +14,41 @@ public static class Wire
 
     private static readonly string[] Packed = ["agniweb-front.dll", "agniweb-front.runtimeconfig.json", "agniweb-front.deps.json", "AgniWeb.Core.dll", "AgniWatch.dll"];
 
+    private const string UnpackPrefix = "agniweb-front-";
+    private const int EndedWithoutFront = 1;
+
+    private static readonly TimeSpan OwnEnd = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan LongestStop = TimeSpan.FromSeconds(40);
+    private static readonly Channel<(ReadOnlyMemory<byte> Tag, ReadOnlyMemory<byte> Content)> asked = Channel.CreateUnbounded<(ReadOnlyMemory<byte>, ReadOnlyMemory<byte>)>();
+
     private static NetworkStream? stream;
+    private static IDisposable[] signals = [];
     private static Question question = new("", "", "");
+    private static ReadOnlyMemory<byte> tag;
+    private static int opened;
+    private static int isTaken;
 
     public static async Task<bool> Open(string site)
     {
+        if (Interlocked.Exchange(ref opened, 1) == 1)
+        {
+            await Console.Error.WriteLineAsync("Not started: a program can open its website only once.").ConfigureAwait(false);
+            Environment.ExitCode = 1;
+            return false;
+        }
+
         string? place = Environment.GetEnvironmentVariable(PlaceName);
         string? word = Environment.GetEnvironmentVariable(WordName);
         Environment.SetEnvironmentVariable(PlaceName, null);
         Environment.SetEnvironmentVariable(WordName, null);
         if (place is null || word is null)
         {
-            try
-            {
-                await RunFrontAsync(site, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception problem) when (problem is IOException or InvalidOperationException or JsonException or System.ComponentModel.Win32Exception)
-            {
-                await Console.Error.WriteLineAsync($"Not started: {problem.Message}").ConfigureAwait(false);
-                Environment.ExitCode = 1;
-            }
-
+            await StartAsync(site).ConfigureAwait(false);
             return false;
         }
 
-        Socket socket = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        try
-        {
-            await socket.ConnectAsync(new UnixDomainSocketEndPoint(place)).ConfigureAwait(false);
-            stream = new NetworkStream(socket, ownsSocket: true);
-        }
-        catch (SocketException)
-        {
-            socket.Dispose();
-            return false;
-        }
-
-        await Frame.WriteAsync(stream, Convert.FromHexString(word), CancellationToken.None).ConfigureAwait(false);
-        return true;
+        signals = OnStopSignals(static () => { });
+        return await ConnectAsync(place, word).ConfigureAwait(false);
     }
 
     public static async Task<bool> Next()
@@ -59,16 +58,20 @@ public static class Wire
             return false;
         }
 
-        try
+        if (Volatile.Read(ref isTaken) == 1)
         {
-            byte[] content = await Frame.ReadAsync(stream, Frame.Most, CancellationToken.None).ConfigureAwait(false);
-            question = JsonSerializer.Deserialize(content, WireJson.Default.Question) ?? throw new InvalidDataException("The front program sent nothing.");
-            return true;
+            await Answer(500, "").ConfigureAwait(false);
         }
-        catch (IOException)
+
+        if (!await asked.Reader.WaitToReadAsync().ConfigureAwait(false) || !asked.Reader.TryRead(out (ReadOnlyMemory<byte> Tag, ReadOnlyMemory<byte> Content) next))
         {
             return false;
         }
+
+        tag = next.Tag;
+        Volatile.Write(ref isTaken, 1);
+        question = JsonSerializer.Deserialize(next.Content.Span, WireJson.Default.Question) ?? throw new InvalidDataException("The front program sent nothing.");
+        return true;
     }
 
     public static string AskedAddress() => question.Address;
@@ -85,7 +88,94 @@ public static class Wire
         }
 
         byte[] content = JsonSerializer.SerializeToUtf8Bytes(new Reply(checked((int)status), body), WireJson.Default.Reply);
-        await Frame.WriteAsync(stream, content, CancellationToken.None).ConfigureAwait(false);
+        if (Interlocked.Exchange(ref isTaken, 0) == 0)
+        {
+            throw new InvalidOperationException("This request has its answer already.");
+        }
+
+        try
+        {
+            await TaggedFrame.WriteAsync(stream, tag, content, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (IOException)
+        {
+            return;
+        }
+    }
+
+    private static async Task<bool> ConnectAsync(string place, string word)
+    {
+        Socket socket = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        try
+        {
+            await socket.ConnectAsync(new UnixDomainSocketEndPoint(place)).ConfigureAwait(false);
+            stream = new NetworkStream(socket, ownsSocket: true);
+            await Frame.WriteAsync(stream, Convert.FromHexString(word), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception problem) when (problem is SocketException or IOException)
+        {
+            socket.Dispose();
+            stream = null;
+            await Console.Error.WriteLineAsync("A copy of the program could not reach its front program and ends.").ConfigureAwait(false);
+            Environment.ExitCode = EndedWithoutFront;
+            return false;
+        }
+
+        _ = ListenAsync(stream);
+        return true;
+    }
+
+    private static async Task ListenAsync(NetworkStream front)
+    {
+        try
+        {
+            while (true)
+            {
+                (ReadOnlyMemory<byte>, ReadOnlyMemory<byte>) next = await TaggedFrame.ReadAsync(front, CancellationToken.None).ConfigureAwait(false);
+                asked.Writer.TryWrite(next);
+            }
+        }
+        catch (Exception problem) when (problem is IOException or InvalidDataException or ObjectDisposedException)
+        {
+            asked.Writer.TryComplete();
+        }
+
+        if (Volatile.Read(ref isTaken) == 0)
+        {
+            await Task.Delay(OwnEnd).ConfigureAwait(false);
+        }
+
+        Environment.Exit(EndedWithoutFront);
+    }
+
+    private static IDisposable[] OnStopSignals(Action act)
+    {
+        void Handle(PosixSignalContext signal)
+        {
+            signal.Cancel = true;
+            act();
+        }
+
+        return
+        [
+            PosixSignalRegistration.Create(PosixSignal.SIGINT, Handle),
+            PosixSignalRegistration.Create(PosixSignal.SIGTERM, Handle),
+            PosixSignalRegistration.Create(PosixSignal.SIGHUP, Handle),
+            PosixSignalRegistration.Create(PosixSignal.SIGQUIT, Handle),
+        ];
+    }
+
+    private static async Task StartAsync(string site)
+    {
+        try
+        {
+            await RunFrontAsync(site, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or InvalidOperationException or JsonException or System.ComponentModel.Win32Exception)
+        {
+            await Console.Error.WriteLineAsync($"Not started: {problem.Message}").ConfigureAwait(false);
+            Environment.ExitCode = 1;
+        }
     }
 
     private static async Task RunFrontAsync(string siteText, CancellationToken cancellationToken)
@@ -98,24 +188,64 @@ public static class Wire
         bool byDotnet = Path.GetFileNameWithoutExtension(program).Equals("dotnet", StringComparison.OrdinalIgnoreCase);
         StartOrder order = new(site, settings, Environment.CurrentDirectory, program, byDotnet ? line : line[1..]);
 
-        string unpacked = Directory.CreateTempSubdirectory("agniweb-front-").FullName;
+        using PrivateFolder unpacked = PrivateFolder.Create(UnpackPrefix);
+        unpacked.RemoveLeftOver(UnpackPrefix);
+        ProcessStartInfo start = await FrontProgramAsync(unpacked.Place, cancellationToken).ConfigureAwait(false);
+        start.RedirectStandardInput = true;
+        start.Environment["DOTNET_EnableDiagnostics"] = "0";
+        using CancellationTokenSource stop = new();
+        signals = OnStopSignals(stop.Cancel);
+        using Process front = Process.Start(start) ?? throw new InvalidOperationException("The front program did not start.");
         try
         {
-            ProcessStartInfo start = FrontProgram(unpacked);
-            start.RedirectStandardInput = true;
-            start.Environment["DOTNET_EnableDiagnostics"] = "0";
-            using Process front = Process.Start(start) ?? throw new InvalidOperationException("The front program did not start.");
             await Frame.WriteAsync(front.StandardInput.BaseStream, JsonSerializer.SerializeToUtf8Bytes(order, WireJson.Default.StartOrder), cancellationToken).ConfigureAwait(false);
-            await front.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            Environment.ExitCode = front.ExitCode;
         }
-        finally
+        catch (IOException)
         {
-            Directory.Delete(unpacked, recursive: true);
+            await front.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await FollowAsync(front, stop.Token).ConfigureAwait(false);
+        foreach (IDisposable signal in signals)
+        {
+            signal.Dispose();
         }
     }
 
-    private static ProcessStartInfo FrontProgram(string unpackInto)
+    private static async Task FollowAsync(Process front, CancellationToken stop)
+    {
+        try
+        {
+            await front.WaitForExitAsync(stop).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            front.StandardInput.Close();
+            await StopAsync(front).ConfigureAwait(false);
+        }
+
+        Environment.ExitCode = front.ExitCode;
+        if (front.ExitCode is not (0 or 1 or 2))
+        {
+            await Console.Error.WriteLineAsync("The website stopped: its front program ended unexpectedly.".AsMemory(), CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task StopAsync(Process front)
+    {
+        using CancellationTokenSource limit = new(LongestStop);
+        try
+        {
+            await front.WaitForExitAsync(limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            front.Kill(entireProcessTree: true);
+            await front.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<ProcessStartInfo> FrontProgramAsync(string unpackInto, CancellationToken cancellationToken)
     {
         string native = Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "agniweb-front.exe" : "agniweb-front");
         if (File.Exists(native))
@@ -130,13 +260,23 @@ public static class Wire
 
         foreach (string name in Packed)
         {
-            using Stream packed = typeof(Wire).Assembly.GetManifestResourceStream(name) ?? throw new FileNotFoundException($"The library lacks its part {name}.");
-            using FileStream file = new(Path.Combine(unpackInto, name), FileMode.CreateNew, FileAccess.Write);
-            packed.CopyTo(file);
+            await using Stream packed = typeof(Wire).Assembly.GetManifestResourceStream(name) ?? throw new FileNotFoundException($"The library lacks its part {name}.");
+            await using FileStream file = new(Path.Combine(unpackInto, name), FileMode.CreateNew, FileAccess.Write);
+            await packed.CopyToAsync(file, cancellationToken).ConfigureAwait(false);
         }
 
-        ProcessStartInfo start = new("dotnet");
+        ProcessStartInfo start = new(DotnetPlace());
         start.ArgumentList.Add(Path.Combine(unpackInto, Packed[0]));
         return start;
+    }
+
+    private static string DotnetPlace()
+    {
+        string name = OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet";
+        string beside = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", "..", name));
+        IEnumerable<string> onPath = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
+            .Where(Path.IsPathFullyQualified)
+            .Select(folder => Path.Combine(folder, name));
+        return onPath.Prepend(beside).FirstOrDefault(File.Exists) ?? throw new FileNotFoundException("The program dotnet was not found.");
     }
 }

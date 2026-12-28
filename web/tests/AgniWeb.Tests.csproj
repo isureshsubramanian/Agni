@@ -9,5 +9,6 @@
     <ProjectReference Include="../core/AgniWeb.Core.csproj" />
     <ProjectReference Include="../watch/AgniWatch.csproj" />
     <ProjectReference Include="../front/AgniWeb.Front.csproj" />
+    <ProjectReference Include="../wire/AgniWeb.Wire.csproj" Aliases="wire" />
   </ItemGroup>
 </Project>

@@ -44,6 +44,15 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         {
             refusal = new Refusal(503, "This took too long. Please try again.", Events.LimitReached, "request time", CloseConnection: true);
         }
+        catch (OperationCanceledException)
+        {
+            context.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
+            refusal = new Refusal(StatusCodes.Status499ClientClosedRequest, "", Events.LimitReached, "the connection ended before the answer", CloseConnection: true);
+        }
+        catch (BusyException problem)
+        {
+            refusal = new Refusal(503, "This website is busy. Please try again.", Events.LimitReached, problem.Message, RetryAfterSeconds: 5);
+        }
         catch (BadHttpRequestException problem)
         {
             refusal = problem.StatusCode == StatusCodes.Status413PayloadTooLarge
