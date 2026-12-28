@@ -4,6 +4,12 @@ The Agni extension for Visual Studio 2022 (17.14 or later) and 2026. What it doe
 
 It starts the same language server as the [VS Code extension](../vscode), from `../vscode/server`, and uses the same colour rules. Agni itself does not depend on anything here. This folder alone uses Microsoft's Visual Studio packages, which a Visual Studio extension cannot be built without; none of them is shipped inside it.
 
+The Marketplace overview covers [SQL](extension/overview.md#database-code) and
+[Redis](extension/overview.md#redis-code) colouring, hover and completion.
+**Run This File** uses `agni run`. Build a managed debug target
+with `agni build main.agni --msbuild`, or run `agni build main.agni` to build
+a native executable.
+
 ## Build and test
 
 On Windows, with the .NET 11 SDK:

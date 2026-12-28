@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Agni.SqlServer/Agni.SqlServer.csproj" />
+    <ProjectReference Include="../Agni.Sql.Checks/Agni.Sql.Checks.csproj" />
+  </ItemGroup>
+</Project>

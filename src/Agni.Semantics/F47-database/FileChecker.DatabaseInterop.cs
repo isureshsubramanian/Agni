@@ -13,7 +13,13 @@ internal sealed partial class FileChecker
     {
         foreach (PackageUse package in PackageUses.CollectWritten(_tree))
         {
-            if (package.Name is { } name && DatabaseInterop.IsDatabaseLibrary(name))
+            if (package.Name == HandleLibrary.DatabasePackage)
+            {
+                SyntaxNode line = _tree.Root.ChildNodes().First(node => node.Kind == SyntaxKind.UseLine
+                    && node.ChildNodes().FirstOrDefault()?.Span == package.Location.Span);
+                _databaseMigrations.Add(new(line.Span, "Replace the former 'Agni.Database' package with the split libraries.", string.Empty));
+            }
+            else if (package.Name is { } name && DatabaseInterop.IsDatabaseLibrary(name))
             {
                 Report(DiagnosticCodes.DatabasePackageUse, package.Location.Span, DatabaseInterop.UseDatabase);
             }

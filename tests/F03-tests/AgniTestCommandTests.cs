@@ -444,7 +444,7 @@ internal static class AgniTestCommandTests
         ProcessResult result = await kit.AgniAsync(cancellationToken, "test", "--help").ConfigureAwait(false);
         Check.Equal(0, result.ExitCode, "exit code");
         Check.Contains("Usage: agni test <file.agni> [name filter] [options]", result.Output);
-        Check.Contains("Status: works on one .agni file", result.Output);
+        Check.DoesNotContain("not built yet.", result.Output);
         Check.Contains("10 minutes", result.Output);
     }
 }

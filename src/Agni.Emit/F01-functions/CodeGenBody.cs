@@ -57,11 +57,6 @@ internal sealed partial class CodeGenBody
 
     private void WriteBody()
     {
-        if (WalksDeepValues())
-        {
-            WriteStackHop();
-        }
-
         if (_context.CallsItself(_function.Name))
         {
             WriteDepthCheck();
@@ -408,11 +403,11 @@ internal sealed partial class CodeGenBody
             case CoreFunctionValue made:
                 WriteFunctionValue(made);
                 break;
-            case CoreDatabaseCall database:
-                WriteDatabaseCall(database);
+            case CoreHandleCall database:
+                WriteHandleCall(database);
                 break;
-            case CoreDatabaseValue database:
-                WriteDatabaseValue(database);
+            case CoreHandleValue database:
+                WriteHandleValue(database);
                 break;
             case CoreAwait awaited:
                 WriteExpression(awaited.Call);
@@ -470,8 +465,16 @@ internal sealed partial class CodeGenBody
         {
             WriteExpression(value);
             BoxIfValue(value.Type);
-            WriteExpression(aliases);
-            _method.Call(_context.Runtime.Method(ClrType.Runtime("Agni.Runtime", "InterfaceText"), "Format", ObjectType, ClrType.AgniText));
+            ClrType formatter = ClrType.Runtime("Agni.Runtime", "InterfaceText");
+            if (aliases is CoreConstant { Value: "" })
+            {
+                _method.Call(_context.Runtime.Method(formatter, "FormatOpaque", ObjectType));
+            }
+            else
+            {
+                WriteExpression(aliases);
+                _method.Call(_context.Runtime.Method(formatter, "Format", ObjectType, ClrType.AgniText));
+            }
             return;
         }
 
@@ -603,7 +606,7 @@ internal sealed partial class CodeGenBody
             case CoreOperation.Concat:
                 for (int i = 1; i < primitive.Arguments.Count; i++)
                 {
-                    _method.Call(library.Concat);
+                    CallAtSequencePoint(library.Concat, primitive.Span);
                 }
 
                 break;
@@ -706,11 +709,7 @@ internal sealed partial class CodeGenBody
 
     private void CallChecked(MethodTarget operation, TextSpan span)
     {
-        RuntimeLocation location = Locate(span);
-        _method.LoadText(location.File);
-        _method.LoadInt32(location.Line);
-        _method.LoadInt32(location.Column);
-        _method.NewObject(_context.Library.NewSourceLocation);
+        LoadLocation(span);
         _method.Call(operation);
     }
 
@@ -724,6 +723,16 @@ internal sealed partial class CodeGenBody
 
     private RuntimeLocation Locate(TextSpan span) => _context.Locate(span);
 
+    private RuntimeLocation? _sequencePointLocation;
+
+    private void CallAtSequencePoint(MethodTarget operation, TextSpan span)
+    {
+        LoadSequencePointLocation(span);
+        _method.Call(operation);
+    }
+
+    private void LoadSequencePointLocation(TextSpan span) => LoadLocation(_sequencePointLocation ?? Locate(span));
+
     private void MarkLine(TextSpan span)
     {
         SourceFile source = _context.Program.SourceOf(_function);
@@ -733,8 +742,10 @@ internal sealed partial class CodeGenBody
         LinePosition end = source.GetPosition(endOffset);
         int startColumn = Math.Min(start.Column, SourceSpan.MaxColumn - 1);
         int endColumn = end.Line == start.Line ? Math.Max(end.Column, startColumn + 1) : Math.Max(end.Column, 1);
+        SourceDocument document = _method.Document!;
+        _sequencePointLocation = new RuntimeLocation(document.Name[DocumentPaths.Root.Length..], start.Line, startColumn);
         _method.MarkSequencePoint(
-            _method.Document!,
+            document,
             new SourceSpan(start.Line, startColumn, Math.Max(end.Line, start.Line), Math.Min(endColumn, SourceSpan.MaxColumn)));
     }
 }

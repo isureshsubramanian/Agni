@@ -13,7 +13,7 @@ public enum CoreDataOrigin
 
     ForeignError,
 
-    DatabaseError,
+    LibraryError,
 
     Json,
 }
@@ -100,8 +100,8 @@ public static partial class CoreBuiltInData
                     [new CoreCase(ForeignErrorName, 0, [new CoreField("method", CoreType.Text), new CoreField("kind", CoreType.Text)])],
                     nowhere)
                 { Origin = CoreDataOrigin.ForeignError };
-            case TypeKind.Record when IsDatabaseError(type):
-                return DescribeDatabaseError();
+            case TypeKind.Record when IsLibraryError(type):
+                return DescribeLibraryError(names.TypeOf(type).Name, type.Name);
             case TypeKind.Record when BuiltInTypes.IsJson(type):
                 return DescribeJson(type, names);
             default:

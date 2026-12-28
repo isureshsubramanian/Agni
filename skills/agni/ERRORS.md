@@ -13,7 +13,7 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
   **machine-safe** can be applied as it is; read any other fix before applying it.
 - Exit codes of `agni`: `0` success; `1` the file has mistakes, a test failed, or a layout check
   failed; `2` the command was used wrongly; `3` this command is not built yet; `130` stopped with
-  Ctrl+C. `agni run` gives the program's own exit code, and `70` when Agni stopped it. When
+  Ctrl+C, by another program or by closing the terminal window. `agni run` gives the program's own exit code, and `70` when Agni stopped it. When
   nothing reads the output any more (`agni run app.agni | head -1`), the program ends quietly at
   its next `print`, with exit code `141`.
 - If `agni` itself has a bug, it prints one line, `agni has a bug (internal error): <reason>.
@@ -60,7 +60,7 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
     `"command"` is `null` when the command is not known). Contracts treats `--examples` with
     `--answer`, and `--approve` with `--clear`, as usage errors.
   - a command that is not built yet: `not-available`
-  - any command stopped with Ctrl+C: `cancelled` (exit code `130`)
+  - any command stopped with Ctrl+C or by another program: `cancelled` (exit code `130`)
   - any command, when `agni` itself has a bug: `internal-error` (exit code `70`)
   - a command that could not write its output (a read-only folder, or a file another program is
     using): `not-written` with `"code": "AGNI3680"` (exit code `2`). This includes failures writing
@@ -117,15 +117,17 @@ A folder passed where a source file is expected is a usage error. For example,
 | `AGNI2406` | `Result` without two types, or with a `Nothing` failure | `Result<Int, Text>` |
 | `AGNI2407` | a type absent twice, `Int??` | one `?`, or a choice saying why it is missing |
 | `AGNI2005` | `.unwrap()` cannot show the error of a `Result` when it stops. Keepers, opaque .NET objects, functions and sequences have no text form, even inside another value or when supplied for a type parameter. | use `match` to handle the error |
-| `AGNI2600` | `mut` missing at a call that changes a value | write `mut` in front of the value, or of the `mut fn` call |
-| `AGNI2601` | `owned` missing at a call that takes a value over | write `owned` in front of the value |
-| `AGNI2602` | `mut` or `owned` where the function does not ask for it | remove it, or write the one it asks for |
+| `AGNI2600` | `mut` missing at a call that changes a value | mark a writable argument with `mut`, or put a `mut fn` call on its own line with `mut` in front |
+| `AGNI2601` | `owned` missing at a call that takes a value over | write `owned` in front of the argument. For a field, a `mut` parameter, or a value you still need, copy it into a fresh `var` and pass that variable with `owned` |
+| `AGNI2602` | `mut` or `owned` where the function does not ask for it | remove an extra marker or use the required one. The same writable-place and handover rules apply |
 | `AGNI2603` | `mut` in front of a value worked out on the spot | store it in a `var` first |
-| `AGNI2604` | a value used after it was handed over with `owned` | use it before, or pass it without `owned` |
-| `AGNI2605` | one call changes the same value twice, or changes it inside another change | pass it once; separate lines |
-| `AGNI2606` | a value changed after `frozen` | change it before `frozen` |
-| `AGNI2607` | `mut fn` outside a record | mark the parameter `mut` instead |
+| `AGNI2604` | a value used after it was handed over with `owned` | use it before the handover, or pass a fresh copy with `owned` |
+| `AGNI2605` | one call changes the same value twice, or changes it inside another change | give the call distinct places or change its signature to take the value once. Separate nested changes |
+| `AGNI2606` | a value changed after `frozen` | change it before `frozen`, or change a copy in a new `var` |
+| `AGNI2607` | `mut fn` outside a record | remove the declaration marker. Mark any parameter that needs to change with `mut` in its declaration and at each call |
 | `AGNI2608` | `frozen` with no effect | remove `frozen` |
+| `AGNI1108` | handing over a field or a `mut` parameter directly | copy it into a fresh `var` and pass that variable with `owned` |
+| `AGNI1108` | a `mut fn` with a return value | split the change and the read into two functions |
 | `AGNI2700` | a call of an `async fn` without `await` | write `await` in front of the call |
 | `AGNI2701` | `await` in a function that is not `async` | write `async fn` |
 | `AGNI2702` | `await` in front of something that does not wait | remove `await` |
@@ -195,6 +197,11 @@ A folder passed where a source file is expected is a usage error. For example,
 | `AGNI3532` | `Seq` has missing or invalid type arguments | give exactly one item type with values, as in `Seq<Int>` |
 | `AGNI3533` | a sequence method other than `.to_list()`, or arguments passed to `.to_list()` | use `.to_list()` with no arguments for a finite sequence, or read items with `for` |
 
+For example, inside a visit, write `var handover = box.seen` before the call and pass
+`owned handover` while still inside the visit. For an expression-only `parallel` item,
+create the copy before the block and hand it over to one item. Keep field and
+parameter copies close to the call so they read the intended value.
+
 ## When a program stops
 
 Some mistakes can only be seen while the program runs. Agni then stops the program, prints one
@@ -230,7 +237,7 @@ same program gives the same bytes on Windows, macOS and Linux.
 
 ### When C# makes a bad call
 
-A stop in Agni code that a C# app called does not close the app. The app gets an `AgniStopException` (from `Agni.Runtime`) with the reason in `Kind`, the place in `Location` and a message that starts with `Agni stopped this call: `. From an `async fn` it arrives at the `await`.
+A stop in Agni code that a C# app called does not close the app. The app gets an `AgniStopException` (from `Agni.Runtime`) with the reason in `Kind`, the place in `Location` and a message that starts with `Agni stopped this call: `. From an `async fn` it arrives at the `await`. The example assumes `pricing/orders.agni` exposes `pub fn share(amount: Int, people: Int) -> Int` with `requires people > 0`.
 
 ```csharp
 try
@@ -426,7 +433,7 @@ A command that cannot write its output stops with `AGNI3680` and exit code `2`, 
 `agni contracts --approve` when the baseline cannot be written. For example,
 `agni fmt` on a read-only file prints `error AGNI3680: agni could not write 'main.agni', so the command stopped: agni may not write there (the folder or the file is read-only). Make that folder and its files writable, or run the command in a folder agni can write to.` Its JSON status is `not-written`.
 An unreadable runtime dependency is a build failure that names
-the asset. A build whose output folder already holds `Agni.Runtime.dll` from another Agni version
+the asset. A library build, or a build through `Agni.Sdk`, whose output folder already holds `Agni.Runtime.dll` from another Agni version
 stops with `AGNI3681` before writing anything, for example `error: AGNI3681: The output folder '/home/asha/shop/bin' already holds Agni.Runtime.dll from Agni 1.0.0, but this build uses Agni 1.0.1, so nothing was written. Programs and libraries built by different Agni versions cannot share one folder. Delete the old outputs in that folder (with Agni.Sdk, run dotnet clean), then build again.` A build stages its outputs before replacing individual files. If publication fails,
 Agni attempts to restore the previous files. If restoration fails, Agni reports the recovery
 folder and keeps the backups. The next build attempts to recover an interrupted publication
@@ -434,7 +441,7 @@ before writing new output. Recovery replaces or removes only files that are exac
 interrupted build wrote. If another program wrote a file at an output path after the interruption,
 recovery leaves it as it is and reports a conflict that names the file
 (`Another program wrote this file after the interrupted build, so Agni left it as it is.`):
-move it out of the output folder or delete it, then build again. A plain library build and the next pack also clean up what a killed
+move it out of the output folder or delete it, then build again. `agni build` of a program also leaves a file of the program's name that Agni did not write as it is, and stops with `AGNI3680`. A plain library build and the next pack also clean up what a killed
 `agni build --pack` left behind (`.agni/pack-stage` and `bin/.agni-pack-*`). If that clean-up
 cannot finish, the message names the leftover (`Agni could not clean up '<path>', left by an interrupted agni build --pack: ...`):
 close programs that use files in `bin/`, make the leftover writable or move it out of the project folder, then build again. Other programs opening files in `bin/` during publication can see
@@ -549,7 +556,7 @@ Restore errors can include the message from the .NET SDK.
 
 ## Database access
 
-How a program uses a database is in [DATABASE.md](DATABASE.md#open-the-database-and-call-it). `agni check`
+Database examples are in [DATABASE.md](DATABASE.md#open-the-database-and-call-it). Checked text and handle errors in these tables can also come from other libraries. Follow the named library’s limits and command format. `agni check`
 reports the codes of the first two tables. `AGNI3717` and `AGNI3718` are warnings: the check still succeeds.
 
 | Code | Fix |
@@ -568,25 +575,25 @@ reports the codes of the first two tables. `AGNI3717` and `AGNI3718` are warning
 | `AGNI3711` | Run `agni database check <file>` after a command is new or changed. |
 | `AGNI3712` | Change the field or value type the message names, or convert the value in the command. |
 | `AGNI3713` | Run `agni database check <file>`; it shows the command that creates the table `agni_changes`. A person runs that command. |
-| `AGNI3714` | Pass the `Database` as a parameter, also instead of using it from outside an inline function. A function that opens it returns `Result<Database, DbError>`. |
-| `AGNI3715` | Get a `Database` from `open_database()`. Do not make, compare or print one, and do not make a `DbError`. |
+| `AGNI3714` | Pass the `sql.Database` as a parameter, also instead of using it from outside an inline function. A function that opens it returns `Result<sql.Database, sql.DbError>`. |
+| `AGNI3715` | Get a `sql.Database` by awaiting `sqlite.open()`, `postgres.open()` or `sqlserver.open()` from the matching package. Do not make, compare or print one, and do not make a `sql.DbError`. |
 | `AGNI3716` | Give `with_limit` 1 to 3,600 seconds. |
 | `AGNI3717` | Read all the rows with one command before the loop, for example with `in ($1)` and a list. |
 | `AGNI3718` | Work in parts of at most 100,000 rows. |
 | `AGNI3719` | Read from the database before the `parallel` block and pass the rows in. |
 
-Inside and around `await transaction db { ... }?`:
+Inside and around `await sql.transaction db { ... }?`:
 
 | Code | Fix |
 |---|---|
-| `AGNI3730` | Write a local or a parameter of type `Database` after `transaction`. |
-| `AGNI3731` | Write `await` in front of `transaction`; the fix is safe. |
+| `AGNI3730` | Write a local or a parameter of type `sql.Database` after `sql.transaction`. |
+| `AGNI3731` | Write `await` in front of `sql.transaction`; the fix is safe. |
 | `AGNI3732` | If the program is meant to change data, write `changes = true` under `[database]`; for reads, leave the transaction out. |
 | `AGNI3733` | Keep one transaction: remove the inner one, or move it after the outer one. |
 | `AGNI3734` | Keep the answer in a `var` declared before the block and write `return`, `break` or `continue` after the block. |
 | `AGNI3735` | Do all other waiting before or after the block; inside, wait only for calls on its own database. |
-| `AGNI3736` | Handle a value that is not a `DbError` failure with `match`; `?` passes on only a `DbError`. |
-| `AGNI3737` | Use `for_user` and `with_limit` before the block, then write `transaction` with the database they give. |
+| `AGNI3736` | Handle a value that is not a `sql.DbError` failure with `match`; `?` passes on only a `sql.DbError`. |
+| `AGNI3737` | Use `for_user` and `with_limit` before the block, then write `sql.transaction` with the database they give. |
 
 `agni database check` reports `AGNI3740` to `AGNI3744` and writes no `agni.database.json` then:
 
@@ -609,7 +616,8 @@ Approval, project settings and database libraries:
 | `AGNI3767` | Write `changes = true` or `changes = false`, without quotes. |
 | `AGNI3768` | Keep one `[database]` section with both settings. |
 | `AGNI3769` | Remove the address, user name or password from `agni.toml`; a person sets `DATABASE_URL`. |
-| `AGNI3770`, `AGNI3771`, `AGNI3772` | Remove the `foreign` block, the `use package` line or the binding of a database library. Use `open_database()` and `sql"..."`. |
+| `AGNI3770`, `AGNI3771`, `AGNI3772` | Remove the `foreign` block, the `use package` line or the binding for the .NET database driver. Use `Agni.Sql` for `sql"..."` and the matching [database package](DATABASE.md#set-up-a-project) to open the connection. |
+| `AGNI3773` | Apply the [migration fix](DATABASE.md#moving-from-the-old-form) for the retired database syntax. Set `[database].kind` first if the opening provider is unknown, and rename conflicting names before importing a library. |
 
 `AGNI3764` to `AGNI3769` are mistakes in `agni.toml`: they stop the command with exit code `2`.
 

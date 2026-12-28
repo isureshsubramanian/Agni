@@ -4,7 +4,9 @@ using Agni.Syntax;
 
 namespace Agni.LanguageServer;
 
-internal sealed record CompletionItem(string Label, int Kind, string? Detail);
+internal sealed record CompletionEdit(Range Range, string NewText);
+
+internal sealed record CompletionItem(string Label, int Kind, string? Detail, CompletionEdit? TextEdit = null);
 
 internal static class Completion
 {
@@ -48,14 +50,24 @@ internal static class Completion
         }
 
         Analysis analysis = await workspace.AnalyseAsync(document, cancellationToken).ConfigureAwait(false);
-        if (analysis.Entry is not { } index || IsInTextOrComment(index, offset))
+        if (analysis.Entry is not { } index)
+        {
+            return [];
+        }
+
+        if (index.PackageTextAt(offset) is { } package)
+        {
+            return Packages(index, package, offset);
+        }
+
+        if (IsInTextOrComment(index, offset))
         {
             return [];
         }
 
         if (start == 0 || text[start - 1] != '.')
         {
-            return Named(index, start);
+            return RequiredLabel(index, start, offset) is { } label ? [label] : Named(index, start);
         }
 
         if (start > 1 && text[start - 2] == '.')
@@ -81,6 +93,65 @@ internal static class Completion
         }
 
         return [];
+    }
+
+    private static CompletionItem[] Packages(FileIndex index, SyntaxToken token, int offset)
+    {
+        string text = index.TextOf(token);
+        int beginning = token.Span.Start + 1;
+        bool closed = text.Length > 1 && text[^1] == '"';
+        int end = token.Span.End - (closed ? 1 : 0);
+        if (offset < beginning || offset > end)
+        {
+            return [];
+        }
+
+        string prefix = index.Source.Text[beginning..offset];
+        Range replacement = Places.Of(index.Source, TextSpan.FromBounds(beginning, end));
+        return [.. HandleLibrary.BundledPackages
+            .Where(name => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            .Select(name => new CompletionItem(name, ModuleItem, "bundled Agni package",
+                new CompletionEdit(replacement, closed ? name : name + "\"")))];
+    }
+
+    private static CompletionItem? RequiredLabel(FileIndex index, int start, int offset)
+    {
+        SyntaxNode? arguments = index.Nodes.LastOrDefault(node => node.Kind == SyntaxKind.ArgumentList
+            && node.ChildToken(TokenKind.OpenParen) is { } open && start >= open.Span.End
+            && node.ChildToken(TokenKind.CloseParen) is { } close && offset <= close.Span.Start);
+        if (arguments is null || index.ParentOf(arguments) is not { } call || index.File.SymbolOf(call) is not FunctionSymbol function
+            || HandleLibrary.Owner(function) is not { } library || !library.Functions.Contains(function))
+        {
+            return null;
+        }
+
+        SyntaxNode[] given = [.. arguments.ChildNodes().Where(static node => node.Kind == SyntaxKind.Argument)];
+        int position = given.Count(arg => arg.Span.Start < start);
+        if (position < given.Length && (given[position].Span.Start != start || new ArgumentSyntax(given[position]).Label is not null))
+        {
+            return null;
+        }
+
+        var values = library.DeclarationOf(function).Values;
+        if (position >= values.Count || !values[position].RequiresLabel)
+        {
+            return null;
+        }
+
+        var value = values[position];
+        if (!value.Name.StartsWith(index.Source.Text[start..offset], StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        int end = offset;
+        while (end < index.Source.Text.Length && (char.IsAsciiLetterOrDigit(index.Source.Text[end]) || index.Source.Text[end] == '_'))
+        {
+            end++;
+        }
+
+        return new CompletionItem(value.Name + ":", FieldItem, value.Type,
+            new CompletionEdit(Places.Of(index.Source, TextSpan.FromBounds(start, end)), value.Name + ": "));
     }
 
     private static List<string> MissingClosers(ReadOnlySpan<char> before)
@@ -135,8 +206,13 @@ internal static class Completion
 
     private static List<CompletionItem> AfterDot(FileIndex index, Analysis analysis, int dot)
     {
-        if (index.TokenAt(dot) is { } token && token.Span.End == dot)
+        if (dot > 0 && index.TokenAt(dot - 1) is { } token && token.Span.End == dot)
         {
+            if (index.HandleModuleOf(token) is { } used)
+            {
+                return [.. LibraryMembers(used)];
+            }
+
             if (index.ModuleOf(token) is { } module && index.Resolve(token) is null)
             {
                 return [.. PublicOf(module)];
@@ -153,6 +229,26 @@ internal static class Completion
             .OrderByDescending(static node => node.Span.Length)
             .FirstOrDefault();
         return receiver is null || analysis.Program is null ? [] : [.. MembersOf(index.File.TypeOf(receiver)).DistinctBy(static item => item.Label)];
+    }
+
+    private static IEnumerable<CompletionItem> LibraryMembers(LibraryModule used)
+    {
+        HandleLibrary library = used.Library;
+        if (used.HoldsTypes)
+        {
+            yield return new CompletionItem(library.Declaration.HandleName, TypeItem, "library handle");
+            yield return new CompletionItem(library.Declaration.ErrorName, TypeItem, "library error");
+        }
+
+        if (used.Open is { } open)
+        {
+            yield return new CompletionItem(open.Name, FunctionItem, Describe.LibraryOpen(used, open));
+        }
+
+        if (used.HoldsTypes && library.Declaration.BlockName is { Length: > 0 } block)
+        {
+            yield return new CompletionItem(block, KeywordItem, Describe.LibraryBlock(library));
+        }
     }
 
     private static IEnumerable<CompletionItem> MembersOf(AgniType type)
@@ -172,9 +268,9 @@ internal static class Completion
             }
         }
 
-        if (plain.Kind == TypeKind.Database)
+        if (HandleLibrary.Of(plain) is { } library)
         {
-            foreach (FunctionSymbol method in DatabaseFunctions.Methods)
+            foreach (FunctionSymbol method in library.Functions)
             {
                 yield return method.ReturnType.IsError ? new CompletionItem(method.Name, MethodItem, null) : Method(method);
             }
@@ -248,6 +344,7 @@ internal static class Completion
         items.AddRange(index.File.Functions.Select(static function => new CompletionItem(function.Name, FunctionItem, Describe.Signature(function))));
         items.AddRange(TypesOf(index.File, publicOnly: false));
         items.AddRange(index.Imports().Select(static name => new CompletionItem(name, ModuleItem, "module")));
+        items.AddRange(index.LibraryModules.Select(static library => new CompletionItem(library.Name, ModuleItem, library.Package)));
         items.AddRange(BuiltIns.Functions.Select(static function => new CompletionItem(function.Name, FunctionItem, Describe.Signature(function))));
         items.AddRange(AgniType.Named.Select(static type => new CompletionItem(type.Name, TypeItem, "built-in type")));
         items.AddRange(BuiltInTypeNames.Select(static name => new CompletionItem(name, TypeItem, "built-in type")));
@@ -310,7 +407,7 @@ internal static class Completion
                 return false;
             }
 
-            if (token.Kind is TokenKind.TextLiteral or TokenKind.SqlLiteral or TokenKind.TextStart or TokenKind.TextMiddle or TokenKind.TextEnd
+            if (token.Kind is TokenKind.TextLiteral or TokenKind.CheckedTextLiteral or TokenKind.TextStart or TokenKind.TextMiddle or TokenKind.TextEnd
                 && token.Span.Start < offset && offset < token.Span.End)
             {
                 return true;

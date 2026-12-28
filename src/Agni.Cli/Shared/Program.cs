@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Agni.Runtime;
 
 namespace Agni.Cli;
@@ -31,6 +32,17 @@ internal static class Program
             cancellation.Cancel();
         };
 
+        async void End(PosixSignalContext context)
+        {
+            context.Cancel = true;
+            cancellation.Cancel();
+            await Task.Delay(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
+            Environment.Exit(ExitCodes.Cancelled);
+        }
+
+        bool listens = !mcp && !OperatingSystem.IsWindows();
+        using PosixSignalRegistration? onTerminate = listens ? PosixSignalRegistration.Create(PosixSignal.SIGTERM, End) : null;
+        using PosixSignalRegistration? onHangUp = listens ? PosixSignalRegistration.Create(PosixSignal.SIGHUP, End) : null;
         int code = await AgniCommandLine.RunAsync(args, output, Console.Error, cancellation.Token).ConfigureAwait(false);
         await output.FlushAsync(CancellationToken.None).ConfigureAwait(false);
         await Console.Error.FlushAsync(CancellationToken.None).ConfigureAwait(false);

@@ -94,7 +94,9 @@ public sealed record CoreProgram(SourceFile Source, IReadOnlyList<CoreFunction> 
     public IReadOnlyDictionary<string, Agni.Semantics.PackageContractType> LibraryTypes { get; init; } =
         new Dictionary<string, Agni.Semantics.PackageContractType>(StringComparer.Ordinal);
 
-    public DatabaseSettings? Database { get; init; }
+    public LibrarySettings? Database { get; init; }
+
+    public IReadOnlyList<string> HandleLibraries { get; init; } = [];
 
     public IReadOnlyList<CoreDataType> DataTypes { get; init; } = [];
 

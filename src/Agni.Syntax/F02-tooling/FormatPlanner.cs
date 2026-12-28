@@ -212,7 +212,8 @@ internal sealed partial class FormatPlanner
             case SyntaxKind.ParallelForExpression:
                 AnnotateParallelFor(node);
                 break;
-            case SyntaxKind.TransactionExpression:
+            case SyntaxKind.ObsoleteBlockExpression:
+            case SyntaxKind.LibraryBlockExpression:
             case SyntaxKind.FunctionExpression:
                 if (node.ChildNode(SyntaxKind.Block) is { } body)
                 {

@@ -4,10 +4,10 @@
 
 Security fixes go into the latest published version.
 
-| Version | Supported |
-|---|---|
-| Latest 1.x | Yes |
-| Earlier 1.x and all `1.0.0-preview` versions | No: update with `dotnet tool update -g Agni` |
+Update to the latest published Agni tool with `dotnet tool update -g Agni`. Update
+any SDK and editor installations you use, and rebuild and redeploy your applications.
+A Native AOT executable contains its runtime, so updating the tool alone leaves the
+deployed executable on the runtime it was built with.
 
 ## Reporting a vulnerability
 
@@ -33,8 +33,12 @@ to nuget.org and the advisory is made public with credit to you, unless you pref
 - **The tools harming your machine.** `agni` or `Agni.Sdk` writing, deleting or exposing files
   outside the project and its output folders, running code it should not, or sending data
   anywhere.
-- **The packages themselves.** A problem in `Agni`, `Agni.Runtime` or `Agni.Sdk` as published on
-  nuget.org.
+- **The packages themselves.** A problem in `Agni`, `Agni.Runtime`, `Agni.Sdk`
+  or a bundled library (`Agni.Sql`, `Agni.Sqlite`, `Agni.Postgres`, `Agni.SqlServer`
+  or `Agni.Redis`), including its compiler checks.
+- **Database or Redis protections failing.** Examples include a SQL command bypassing its
+  required review, a command changing the database structure, Redis accepting an untrusted
+  remote connection, or either library exposing credentials in diagnostics.
 
 A program that stops with a clear message, a "not sure" verdict, or a slow proof is not a security
 problem; please open a normal issue for those.

@@ -10,10 +10,14 @@ internal sealed class FileIndex
 
     private readonly CheckedProgram _program;
 
+    private readonly LibraryModule[] _libraryModules;
+
     public FileIndex(CheckedProgram program, CheckedFile file)
     {
         _program = program;
         File = file;
+        _libraryModules = [.. PackageUses.CollectWritten(file.Tree).Select(static use => use.Name).OfType<string>()
+            .Distinct(StringComparer.Ordinal).Select(LibraryModule.Find).OfType<LibraryModule>()];
         Nodes = [.. file.Tree.Root.DescendantNodesAndSelf()];
         foreach (SyntaxNode node in Nodes)
         {
@@ -64,6 +68,12 @@ internal sealed class FileIndex
         return before;
     }
 
+    public SyntaxToken? PackageTextAt(int offset) =>
+        TokenAt(offset) is { Kind: TokenKind.TextLiteral } token
+            && ParentOf(token) is { } literal && ParentOf(literal) is { Kind: SyntaxKind.UseLine } use
+            && use.ChildTokens().Any(word => word.Kind == TokenKind.Name && TextOf(word) == "package")
+            ? token : null;
+
     public Symbol? Resolve(SyntaxToken token)
     {
         string name = TextOf(token);
@@ -92,7 +102,28 @@ internal sealed class FileIndex
             }
         }
 
-        return token.Kind == TokenKind.TypeName ? TypeNamed(File, name) : null;
+        return token.Kind == TokenKind.TypeName && HandleQualificationOf(token) is null ? TypeNamed(File, name) : null;
+    }
+
+    public IEnumerable<LibraryModule> LibraryModules => _libraryModules;
+
+    public LibraryModule? HandleModuleOf(SyntaxToken token) =>
+        token.Kind == TokenKind.Name && Resolve(token) is null
+            ? _libraryModules.FirstOrDefault(library => library.Name == TextOf(token)) : null;
+
+    public (LibraryModule Library, SyntaxToken Module)? HandleQualificationOf(SyntaxToken token)
+    {
+        SyntaxNode? parent = ParentOf(token);
+        SyntaxToken? module = parent?.Kind switch
+        {
+            SyntaxKind.TypeReference when parent.ChildToken(TokenKind.Dot) is not null => parent.FirstToken,
+            SyntaxKind.LibraryBlockExpression => new LibraryBlockSyntax(parent).Module,
+            SyntaxKind.FieldAccessExpression when parent.ChildNodes().FirstOrDefault() is { Kind: SyntaxKind.NameExpression } receiver => receiver.FirstToken,
+            SyntaxKind.NameExpression when ParentOf(parent) is { Kind: SyntaxKind.FieldAccessExpression } field
+                && ReferenceEquals(field.ChildNodes().FirstOrDefault(), parent) => token,
+            _ => null,
+        };
+        return module is not null && HandleModuleOf(module) is { } library ? (library, module) : null;
     }
 
     public CheckedFile? ModuleOf(SyntaxToken token)

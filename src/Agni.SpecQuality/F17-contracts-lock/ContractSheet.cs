@@ -147,7 +147,7 @@ public sealed record ContractSheet(
 
     public IReadOnlyList<SheetJsonType> JsonNames { get; init; } = [];
 
-    public IReadOnlyList<SheetDatabaseCommand> DatabaseCommands { get; init; } = [];
+    public IReadOnlyList<SheetLibraryText> LibraryTexts { get; init; } = [];
 
     public int AssumptionCount => Foreign.Count + ProofHoles + AcceptedLowerCount + LibraryAssumptions.Count;
 }

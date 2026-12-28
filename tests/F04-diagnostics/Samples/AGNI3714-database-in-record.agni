@@ -1,4 +1,6 @@
-record Shop { name: Text, db: Database }
+use package "Agni.Sql"
+
+record Shop { name: Text, db: sql.Database }
 
 fn main() {
     print("hi")

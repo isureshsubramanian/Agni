@@ -1,3 +1,4 @@
+using Agni.Sql.Checks;
 using Agni.Diagnostics;
 using Agni.Semantics;
 using Agni.Syntax;
@@ -9,20 +10,24 @@ namespace Agni.Tests.DatabaseGroup;
 
 internal static class DatabaseSourceTests
 {
+    private const string Sql = TransactionKit.Sql;
+
+    private const string Sqlite = "use package \"Agni.Sqlite\"\n";
+
     private const string Select = "select id, name, price from item where id = $1";
 
-    private const string Types =
-        "type Price = Int where value >= 0\n\n"
+    private const string Types = Sql
+        + "type Price = Int where value >= 0\n\n"
         + "record Item { id: Int, name: Text, price: Price? }\n\n"
         + "record NewItem { name: Text, price: Int }\n\n"
         + "record Tagged { id: Int, tags: List<Text> }\n\n";
 
-    private static readonly DatabaseSettings Describing = new(DatabaseEngine.Sqlite, true, null) { IsDescribing = true };
+    private static readonly LibrarySettings Describing = Database.DatabaseCallKit.SettingsFor(DatabaseEngine.Sqlite);
 
-    private static CheckedFile CheckWith(string source, DatabaseSettings? settings) =>
+    private static CheckedFile CheckWith(string source, LibrarySettings? settings) =>
         Checker.Check(Parser.Parse(new SourceFile("test.agni", source)), null, settings);
 
-    private static string Function(string body) => Types + "async fn work(db: Database, word: Text, ids: List<Int>, fresh: List<NewItem>) -> Result<Int, DbError> {\n    " + body.Replace("\n", "\n    ", StringComparison.Ordinal) + "\n    return Ok(0)\n}\n";
+    private static string Function(string body) => Types + "async fn work(db: sql.Database, word: Text, ids: List<Int>, fresh: List<NewItem>) -> Result<Int, sql.DbError> {\n    " + body.Replace("\n", "\n    ", StringComparison.Ordinal) + "\n    return Ok(0)\n}\n";
 
     [Test(Smoke = true)]
     private static Task A_command_is_one_token_and_sql_stays_a_name(CancellationToken cancellationToken)
@@ -40,9 +45,9 @@ internal static class DatabaseSourceTests
             string source = "fn main() {\n    let x = " + text + "\n}\n";
             SyntaxTree tree = Parser.Parse(new SourceFile("test.agni", source));
             Check.Equal(0, tree.Diagnostics.Count, text + " has no syntax error");
-            SyntaxToken? token = tree.Root.DescendantTokens().FirstOrDefault(static t => t.Kind == TokenKind.SqlLiteral);
+            SyntaxToken? token = tree.Root.DescendantTokens().FirstOrDefault(static t => t.Kind == TokenKind.CheckedTextLiteral);
             Check.Equal(value, token?.Token.TextValue, text);
-            Check.Equal(value is not null, tree.Root.DescendantNodesAndSelf().Any(static n => n.Kind == SyntaxKind.SqlExpression), text + " makes a command node");
+            Check.Equal(value is not null, tree.Root.DescendantNodesAndSelf().Any(static n => n.Kind == SyntaxKind.CheckedTextExpression), text + " makes a command node");
             Check.Equal(source, Formatter.Format(tree), text + " is kept by the formatter");
         }
 
@@ -58,17 +63,17 @@ internal static class DatabaseSourceTests
         Problems wrong = new();
         foreach ((string label, string body, string expected) in (ValueTuple<string, string, string>[])
         [
-            ("rows from the let type", $"let items: List<Item> = await db.read({Read}, 1, most: 10)?", "Read|1|Item|Int|id Int,name Text,price Int?"),
-            ("rows from a whole Result", $"let items: Result<List<Item>, DbError> = await db.read({Read}, 1, most: 10)", "Read|1|Item|Int|id Int,name Text,price Int?"),
-            ("brackets around await", $"let items: List<Item> = (await db.read({Read}, 1, most: 10))?", "Read|1|Item|Int|id Int,name Text,price Int?"),
-            ("one row", $"let item: Item? = await db.read_one({Read}, ids[0])?", "ReadOne|1|Item|Int|id Int,name Text,price Int?"),
-            ("a match arm with a known type", $"let items: List<Item> = match word {{\n    \"a\" => await db.read({Read}, 1, most: 10)?\n    _ => []\n}}", "Read|1|Item|Int|id Int,name Text,price Int?"),
-            ("a change", "let n = await db.change(sql\"update item set price = $2 where id = $1\", 1, 5, most: 1)?\nprint(\"{n}\")", "Change|2||Int,Int|"),
-            ("a change that gives rows", $"let made: List<Item> = await db.change_read(sql\"insert into item (name) values ($1) returning id, name, price\", word, most: 1)?", "ChangeRead|1|Item|Text|id Int,name Text,price Int?"),
-            ("many rows", "let n = await db.change_many(sql\"insert into item (name, price) values ($1, $2)\", fresh, most: 1000)?\nprint(\"{n}\")", "ChangeMany|1|NewItem|Text,Int|"),
-            ("a list as a value", "let items: List<Item> = await db.read(sql\"select id, name, price from item where id in ($1)\", ids, most: 10)?", "Read|1|Item|Int|id Int,name Text,price Int?"),
-            ("a list of a type with a rule", "let prices: List<Price> = [1, 2]\nlet items: List<Item> = await db.with_limit(3_600).read(sql\"select id, name, price from item where price in ($1)\", prices, most: 1)?", "Read|1|Item|Int|id Int,name Text,price Int?"),
-            ("a value that may be absent, and $1 twice", "let p: Price? = None\nlet items: List<Item> = await db.read(sql\"select id, name, price from item where price = $1 or $1 = $2\", p, 1, most: 10)?", "Read|2|Item|Int?,Int|id Int,name Text,price Int?"),
+            ("rows from the let type", $"let items: List<Item> = await db.read({Read}, 1, most: 10)?", "read|1|Item|Int|id Int,name Text,price Int?"),
+            ("rows from a whole Result", $"let items: Result<List<Item>, sql.DbError> = await db.read({Read}, 1, most: 10)", "read|1|Item|Int|id Int,name Text,price Int?"),
+            ("brackets around await", $"let items: List<Item> = (await db.read({Read}, 1, most: 10))?", "read|1|Item|Int|id Int,name Text,price Int?"),
+            ("one row", $"let item: Item? = await db.read_one({Read}, ids[0])?", "read_one|1|Item|Int|id Int,name Text,price Int?"),
+            ("a match arm with a known type", $"let items: List<Item> = match word {{\n    \"a\" => await db.read({Read}, 1, most: 10)?\n    _ => []\n}}", "read|1|Item|Int|id Int,name Text,price Int?"),
+            ("a change", "let n = await db.change(sql\"update item set price = $2 where id = $1\", 1, 5, most: 1)?\nprint(\"{n}\")", "change|2||Int,Int|"),
+            ("a change that gives rows", $"let made: List<Item> = await db.change_read(sql\"insert into item (name) values ($1) returning id, name, price\", word, most: 1)?", "change_read|1|Item|Text|id Int,name Text,price Int?"),
+            ("many rows", "let n = await db.change_many(sql\"insert into item (name, price) values ($1, $2)\", fresh, most: 1000)?\nprint(\"{n}\")", "change_many|1|NewItem|Text,Int|"),
+            ("a list as a value", "let items: List<Item> = await db.read(sql\"select id, name, price from item where id in ($1)\", ids, most: 10)?", "read|1|Item|Int|id Int,name Text,price Int?"),
+            ("a list of a type with a rule", "let prices: List<Price> = [1, 2]\nlet items: List<Item> = await db.with_limit(3_600).read(sql\"select id, name, price from item where price in ($1)\", prices, most: 1)?", "read|1|Item|Int|id Int,name Text,price Int?"),
+            ("a value that may be absent, and $1 twice", "let p: Price? = None\nlet items: List<Item> = await db.read(sql\"select id, name, price from item where price = $1 or $1 = $2\", p, 1, most: 10)?", "read|2|Item|Int?,Int|id Int,name Text,price Int?"),
         ])
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -76,21 +81,21 @@ internal static class DatabaseSourceTests
             {
                 CheckedFile file = CheckWith(Function(body), Describing);
                 Check.True(!file.AllDiagnostics.Any(), label + ": expected no diagnostics but got:\n" + DiagnosticText.Format(file.AllDiagnostics));
-                DatabaseCall call = file.DatabaseCalls.Values.Single(static c => c.Kind != DatabaseCallKind.WithLimit);
-                DatabaseCommandUse use = file.DatabaseCommands.Single();
-                Check.Equal(expected, $"{call.Kind}|{call.Values.Count}|{call.Row}|{string.Join(",", use.Values)}|{string.Join(",", (use.Fields ?? []).Select(static f => f.Name + " " + f.Type))}", label);
-                Check.Equal(call.Kind == DatabaseCallKind.ReadOne, call.Most is null, label + ": most");
+                HandleCall call = file.HandleCalls.Values.Single(static c => c.Function!.Waits);
+                CheckedTextUse use = file.CheckedTexts.Single();
+                Check.Equal(expected, $"{call.Function!.Name}|{call.Values.Count}|{call.Row}|{string.Join(",", use.Values)}|{string.Join(",", (use.Fields ?? []).Select(static f => f.Name + " " + f.Type))}", label);
+                Check.Equal(!call.Function!.HasMost, call.Most is null, label + ": most");
             });
         }
 
         wrong.Report();
 
         CheckedFile program = CheckWith(
-            Types + "async fn find(db: Database) -> Result<List<Item>, DbError> {\n    let mine = db.for_user(\"ann\").with_limit(seconds: 120)\n    return await mine.read(sql\"select id, name, price from item\", most: 100)\n}\n\n"
-            + "async fn main() {\n    match await open_database() {\n        Ok(db) => {\n            let found: Result<List<Item>, DbError> = await find(db)\n            print(\"{found}\")\n        }\n        Err(problem) => print(\"no connection: {problem} {problem.kind} {problem.message}\")\n    }\n}\n",
+            Sqlite + Types + "async fn find(db: sql.Database) -> Result<List<Item>, sql.DbError> {\n    let mine = db.for_user(\"ann\").with_limit(seconds: 120)\n    return await mine.read(sql\"select id, name, price from item\", most: 100)\n}\n\n"
+            + "async fn main() {\n    match await sqlite.open() {\n        Ok(db) => {\n            let found: Result<List<Item>, sql.DbError> = await find(db)\n            print(\"{found}\")\n        }\n        Err(problem) => print(\"no connection: {problem} {problem.kind} {problem.message}\")\n    }\n}\n",
             Describing);
         Check.True(!program.AllDiagnostics.Any(), "a whole program:\n" + DiagnosticText.Format(program.AllDiagnostics));
-        Check.Equal("ForUser,Open,Read,WithLimit", string.Join(",", program.DatabaseCalls.Values.Select(static c => c.Kind.ToString()).Order(StringComparer.Ordinal)), "all kinds of calls are noted");
+        Check.Equal("for_user,open,read,with_limit", string.Join(",", program.HandleCalls.Values.Select(static c => c.Function?.Name ?? "open").Order(StringComparer.Ordinal)), "all kinds of calls are noted");
         return Task.CompletedTask;
     }
 
@@ -134,15 +139,19 @@ internal static class DatabaseSourceTests
         ])
         {
             cancellationToken.ThrowIfCancellationRequested();
-            wrong.Try(() => Refused(label, Function(body), Describing, code, underlined, message));
+            string source = (label == "a command as a value" ? "use package \"Agni.Sql\"\n" : string.Empty) + Function(body);
+            wrong.Try(() => Refused(label, source, Describing, code, underlined, message));
         }
 
         wrong.Report();
 
-        DatabaseSettings readOnly = Describing with { Changes = false };
+        LibrarySettings readOnly = Database.DatabaseCallKit.SettingsFor(DatabaseEngine.Sqlite, changes: false);
         const string Update = "let n = await db.change(sql\"update item set price = 1 where id = 1\", most: 1)?\nprint(\"{n}\")";
         Refused("changes are off", Function(Update), readOnly, DiagnosticCodes.DatabaseChangesOff, "change", "write changes = true");
         Refused("no section, said once", Function(Update + "\n" + Update.Replace("let n", "let m", StringComparison.Ordinal).Replace("{n}", "{m}", StringComparison.Ordinal)), null, DiagnosticCodes.DatabaseSectionMissing, "change", "Add a [database] section");
+        Refused("no section, in a library", Function(Update), null, DiagnosticCodes.DatabaseSectionMissing, "change", "A library cannot use a database");
+        Refused("a failure whose success is not known", "use package \"Agni.Sql\"\n\nfn or_else<T>(answer: Result<T, sql.DbError>, other: T) -> T {\n    return match answer {\n        Ok(x) => x\n        Err(_) => other\n    }\n}\n\nfn f(e: sql.DbError) -> Int {\n    return or_else(Err(e), 7)\n}\n",
+            Describing, DiagnosticCodes.CaseTypeNotKnown, "Err", "Result<Int, sql.DbError>");
         return Task.CompletedTask;
     }
 
@@ -152,27 +161,30 @@ internal static class DatabaseSourceTests
         Problems wrong = new();
         foreach ((string label, string source, DiagnosticCodeInfo code, string underlined) in (ValueTuple<string, string, DiagnosticCodeInfo, string>[])
         [
-            ("a field", "record Shop { db: Database }\n", DiagnosticCodes.DatabaseMisplaced, "Database"),
-            ("a list type", "fn f(xs: List<Database>) {\n}\n", DiagnosticCodes.DatabaseMisplaced, "Database"),
-            ("a type that may be absent", "fn f(x: Database?) {\n}\n", DiagnosticCodes.DatabaseMisplaced, "Database?"),
-            ("the failure of a Result", "fn f(x: Result<Int, Database>) {\n}\n", DiagnosticCodes.DatabaseMisplaced, "Database"),
-            ("a list value", "fn f(db: Database) {\n    let xs = [db]\n}\n", DiagnosticCodes.DatabaseMisplaced, "[db]"),
-            ("an absent value", "fn f(db: Database) {\n    let x = Some(db)\n}\n", DiagnosticCodes.DatabaseMisplaced, "Some(db)"),
-            ("a type parameter", "fn same<T>(x: T) -> T {\n    return x\n}\n\nfn f(db: Database) {\n    let x = same(db)\n}\n", DiagnosticCodes.DatabaseMisplaced, "same(db)"),
-            ("compared", "fn f(db: Database) -> Bool {\n    return db == db\n}\n", DiagnosticCodes.DatabaseUsedAsValue, "=="),
-            ("in a text", "fn f(db: Database) {\n    print(\"{db}\")\n}\n", DiagnosticCodes.DatabaseUsedAsValue, "db"),
-            ("a Result in a text", "async fn f() {\n    print(\"{await open_database()}\")\n}\n", DiagnosticCodes.DatabaseUsedAsValue, "await open_database()"),
-            ("made by hand", "fn f() {\n    let db = Database()\n}\n", DiagnosticCodes.DatabaseUsedAsValue, "Database"),
-            ("a DbError made by hand", "fn f() {\n    let e = DbError(\"a\", \"b\")\n}\n", DiagnosticCodes.DatabaseUsedAsValue, "DbError"),
-            ("a type of the same name", "record DbError { text: Text }\n", DiagnosticCodes.TypeDeclaredTwice, "DbError"),
-            ("in a promise", "fn fits(db: Database) -> Bool {\n    return true\n}\n\nfn f(db: Database) -> Int\n    requires fits(db.with_limit(1))\n{\n    return 1\n}\n", DiagnosticCodes.PromiseHasSideEffect, "with_limit"),
-            ("captured in parallel", "async fn count(db: Database) -> Int {\n    return 1\n}\n\nasync fn f(db: Database) {\n    let (a, b) = await parallel { count(db), count(db) }\n    print(\"{a}{b}\")\n}\n", DiagnosticCodes.DatabaseInParallel, "db"),
-            ("kept in an inline function", "fn count(db: Database) -> Int {\n    let _ = db.for_user(\"ann\")\n    return 1\n}\n\nfn f(db: Database) {\n    let step = fn() -> Int { count(db) }\n    print(\"{step()}\")\n}\n", DiagnosticCodes.DatabaseMisplaced, "fn() -> Int { count(db) }"),
-            ("waited for in parallel, inside a function", "async fn count() -> Int {\n    match await open_database() {\n        Ok(_) => return 1\n        Err(_) => return 0\n    }\n}\n\nasync fn f(xs: List<Int>) {\n    let all = await parallel for x in xs {\n        count()\n    }\n    print(\"{all}\")\n}\n", DiagnosticCodes.DatabaseInParallel, "count()"),
+            ("a field", "record Shop { db: sql.Database }\n", DiagnosticCodes.DatabaseMisplaced, "sql.Database"),
+            ("a list type", "fn f(xs: List<sql.Database>) {\n}\n", DiagnosticCodes.DatabaseMisplaced, "sql.Database"),
+            ("a type that may be absent", "fn f(x: sql.Database?) {\n}\n", DiagnosticCodes.DatabaseMisplaced, "sql.Database?"),
+            ("the failure of a Result", "fn f(x: Result<Int, sql.Database>) {\n}\n", DiagnosticCodes.DatabaseMisplaced, "sql.Database"),
+            ("a list value", "fn f(db: sql.Database) {\n    let xs = [db]\n}\n", DiagnosticCodes.DatabaseMisplaced, "[db]"),
+            ("an absent value", "fn f(db: sql.Database) {\n    let x = Some(db)\n}\n", DiagnosticCodes.DatabaseMisplaced, "Some(db)"),
+            ("a type parameter", "fn same<T>(x: T) -> T {\n    return x\n}\n\nfn f(db: sql.Database) {\n    let x = same(db)\n}\n", DiagnosticCodes.DatabaseMisplaced, "same(db)"),
+            ("compared", "fn f(db: sql.Database) -> Bool {\n    return db == db\n}\n", DiagnosticCodes.DatabaseUsedAsValue, "=="),
+            ("in a text", "fn f(db: sql.Database) {\n    print(\"{db}\")\n}\n", DiagnosticCodes.DatabaseUsedAsValue, "db"),
+            ("a Result in a text", Sqlite + "async fn f() {\n    print(\"{await sqlite.open()}\")\n}\n", DiagnosticCodes.DatabaseUsedAsValue, "await sqlite.open()"),
+            ("made by hand", "fn f() {\n    let db = sql.Database()\n}\n", DiagnosticCodes.DatabaseUsedAsValue, "Database"),
+            ("a library error made by hand", "fn f() {\n    let e = sql.DbError(\"a\", \"b\")\n}\n", DiagnosticCodes.DatabaseUsedAsValue, "DbError"),
+            ("a library error changed by hand", "fn f(problem: sql.DbError) -> sql.DbError {\n    var mine = problem\n    mine.kind = \"NotAllowed\"\n    return mine\n}\n", DiagnosticCodes.DatabaseUsedAsValue, "mine.kind"),
+            ("a library error changed through mut", "fn f(mut problem: sql.DbError) {\n    problem.message = \"mine\"\n}\n", DiagnosticCodes.DatabaseUsedAsValue, "problem.message"),
+            ("a library error given field by field to mut", "fn clear(mut text: Text) {\n    text = \"mine\"\n}\n\nfn f(problem: sql.DbError) -> sql.DbError {\n    var mine = problem\n    clear(mut mine.kind)\n    return mine\n}\n", DiagnosticCodes.DatabaseUsedAsValue, "mine.kind"),
+            ("kept by a sequence", "fn f(db: sql.Database) -> Seq<Int> {\n    yield 1\n}\n", DiagnosticCodes.DatabaseMisplaced, "sql.Database"),
+            ("in a promise", "fn fits(db: sql.Database) -> Bool {\n    return true\n}\n\nfn f(db: sql.Database) -> Int\n    requires fits(db.with_limit(1))\n{\n    return 1\n}\n", DiagnosticCodes.PromiseHasSideEffect, "with_limit"),
+            ("captured in parallel", "async fn count(db: sql.Database) -> Int {\n    return 1\n}\n\nasync fn f(db: sql.Database) {\n    let (a, b) = await parallel { count(db), count(db) }\n    print(\"{a}{b}\")\n}\n", DiagnosticCodes.DatabaseInParallel, "db"),
+            ("kept in an inline function", "fn count(db: sql.Database) -> Int {\n    let _ = db.for_user(\"ann\")\n    return 1\n}\n\nfn f(db: sql.Database) {\n    let step = fn() -> Int { count(db) }\n    print(\"{step()}\")\n}\n", DiagnosticCodes.DatabaseMisplaced, "fn() -> Int { count(db) }"),
+            ("waited for in parallel, inside a function", Sqlite + "async fn count() -> Int {\n    match await sqlite.open() {\n        Ok(_) => return 1\n        Err(_) => return 0\n    }\n}\n\nasync fn f(xs: List<Int>) {\n    let all = await parallel for x in xs {\n        count()\n    }\n    print(\"{all}\")\n}\n", DiagnosticCodes.DatabaseInParallel, "count()"),
         ])
         {
             cancellationToken.ThrowIfCancellationRequested();
-            wrong.Try(() => Refused(label, source, Describing, code, underlined, string.Empty));
+            wrong.Try(() => Refused(label, Sql + source, Describing, code, underlined, string.Empty));
         }
 
         wrong.Report();
@@ -187,20 +199,28 @@ internal static class DatabaseSourceTests
         const string Write = "delete from item where id = $1";
         DescribedColumn[] columns = [new("id", "bigint", false), new("name", "text", false), new("price", "bigint", true)];
         DatabaseDescription described = new(DatabaseEngine.Sqlite, true, [new DescribedCommand(Select, SqlUse.Read, ["bigint"], columns), new DescribedCommand(Write, SqlUse.Change, ["bigint"], [])]);
-        DatabaseSettings settings = new(DatabaseEngine.Sqlite, true, described);
+        LibrarySettings settings = Database.DatabaseCallKit.SavedFor(described);
         string right = Function(Read.Replace("VALUE", "1", StringComparison.Ordinal));
+        string old = right.Replace(Sql, string.Empty, StringComparison.Ordinal).Replace("sql.Database", "Database", StringComparison.Ordinal)
+            .Replace("sql.DbError", "DbError", StringComparison.Ordinal);
+        CheckedFile legacy = CheckWith(old, settings);
+        Check.Equal(2, legacy.AllDiagnostics.Count(diagnostic => diagnostic.Code == DiagnosticCodes.OldDatabaseSyntax.Code));
+        CheckedFile migrated = CheckWith(ApplySafeFixes(legacy), settings);
+        Check.True(!migrated.AllDiagnostics.Any(), "the existing saved answers still fit:\n" + DiagnosticText.Format(migrated.AllDiagnostics));
+        Check.Equal(settings.Saved, migrated.LibrarySettings?.Saved);
+        Check.Equal(Select, migrated.CheckedTexts.Single().Written);
         CheckedFile accepted = CheckWith(right, settings);
         Check.True(!accepted.AllDiagnostics.Any(), "a described command:\n" + DiagnosticText.Format(accepted.AllDiagnostics));
         string change = Function("let n = await db.change(sql\"" + Write + "\", 1, most: 1)?\nprint(\"{n}\")");
         Problems wrong = new();
-        foreach ((string label, string source, DatabaseSettings used, DiagnosticCodeInfo code, string message) in (ValueTuple<string, string, DatabaseSettings, DiagnosticCodeInfo, string>[])
+        foreach ((string label, string source, LibrarySettings used, DiagnosticCodeInfo code, string message) in (ValueTuple<string, string, LibrarySettings, DiagnosticCodeInfo, string>[])
         [
-            ("no file", right, settings with { Description = null }, DiagnosticCodes.DatabaseCommandNotDescribed, "Run 'agni database check'"),
-            ("a file of another database", right, settings with { Engine = DatabaseEngine.Postgres }, DiagnosticCodes.DatabaseCommandNotDescribed, "another kind of database"),
+            ("no file", right, settings with { Saved = null }, DiagnosticCodes.DatabaseCommandNotDescribed, "Run 'agni database check'"),
+            ("a file of another database", right, settings with { Values = Database.DatabaseCallKit.Settings.Values }, DiagnosticCodes.DatabaseCommandNotDescribed, "another kind of database"),
             ("a changed command", right.Replace("select id,", "select  id,", StringComparison.Ordinal), settings, DiagnosticCodes.DatabaseCommandNotDescribed, "new or changed"),
             ("a value of another type", Function(Read.Replace("VALUE", "word", StringComparison.Ordinal)), settings, DiagnosticCodes.DatabaseCommandDoesNotFit, "Value 1 is Text, but the database expects Int."),
-            ("a column that may be empty", right, settings with { Description = described with { Commands = [new DescribedCommand(Select, SqlUse.Read, ["bigint"], [columns[0], columns[1] with { MayBeEmpty = true }, columns[2]])] } }, DiagnosticCodes.DatabaseCommandDoesNotFit, "The column name may be empty"),
-            ("no record of changes", change, settings with { Description = described with { HasChangeRecord = false } }, DiagnosticCodes.DatabaseChangeRecordMissing, "record of changes"),
+            ("a column that may be empty", right, Database.DatabaseCallKit.SavedFor(described with { Commands = [new DescribedCommand(Select, SqlUse.Read, ["bigint"], [columns[0], columns[1] with { MayBeEmpty = true }, columns[2]])] }), DiagnosticCodes.DatabaseCommandDoesNotFit, "The column name may be empty"),
+            ("no record of changes", change, Database.DatabaseCallKit.SavedFor(described with { HasChangeRecord = false }), DiagnosticCodes.DatabaseChangeRecordMissing, "record of changes"),
         ])
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -216,15 +236,15 @@ internal static class DatabaseSourceTests
     private static Task Waiting_and_slow_use_are_pointed_out(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        const string Body = "let items: Result<List<Item>, DbError> = await db.read(sql\"select 1\", most: 100_000)";
+        const string Body = "let items: Result<List<Item>, sql.DbError> = await db.read(sql\"select 1\", most: 100_000)";
         string right = Function(Body);
         CheckedFile noAwait = CheckWith(right.Replace("await ", string.Empty, StringComparison.Ordinal), Describing);
         Diagnostic missing = Only(noAwait, DiagnosticCodes.AwaitMissing);
         Check.Contains("'await db.read(...)'", missing.Message);
         Check.Equal(0, missing.Related.Count, "a built-in function has no place of declaration");
         Check.Equal(right, ApplySafeFixes(noAwait), "the fix writes 'await'");
-        CheckedFile notAsync = CheckWith("fn main() {\n    let db = open_database()\n}\n", Describing);
-        Check.Equal("async fn main() {\n    let db = await open_database()\n}\n", FixApplier.Apply(notAsync.Tree.File, [.. notAsync.AllDiagnostics.Select(static d =>
+        CheckedFile notAsync = CheckWith(Sqlite + "fn main() {\n    let db = sqlite.open()\n}\n", Describing);
+        Check.Equal(Sqlite + "async fn main() {\n    let db = await sqlite.open()\n}\n", FixApplier.Apply(notAsync.Tree.File, [.. notAsync.AllDiagnostics.Select(static d =>
             new Diagnostic(d.Code, d.Severity, d.Message, d.Location, d.Related, [.. d.Fixes.Select(static f => new SuggestedFix(f.Title, f.Edits, true))]))]).Text, "'async' and 'await' together");
 
         Problems wrong = new();
@@ -252,14 +272,45 @@ internal static class DatabaseSourceTests
         string folder = Directory.CreateTempSubdirectory("agni-f47-").FullName;
         try
         {
-            await File.WriteAllTextAsync(Path.Combine(folder, "store.agni"), "pub record Item { id: Int }\n\n// Loads all items.\npub async fn load(db: Database) -> Result<List<Item>, DbError> {\n    return await db.read(sql\"select id from item\", most: 5)\n}\n", cancellationToken).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(folder, "store.agni"), Sql + "pub record Item { id: Int }\n\n// Loads all items.\npub async fn load(db: sql.Database) -> Result<List<Item>, sql.DbError> {\n    return await db.read(sql\"select id from item\", most: 5)\n}\n", cancellationToken).ConfigureAwait(false);
             string main = Path.Combine(folder, "main.agni");
-            await File.WriteAllTextAsync(main, "use store\n\nasync fn main() {\n    match await open_database() {\n        Ok(db) => print(\"{await store.load(db)}\")\n        Err(e) => print(\"{e}\")\n    }\n}\n", cancellationToken).ConfigureAwait(false);
+            await File.WriteAllTextAsync(main, Sqlite + "use store\n\nasync fn main() {\n    match await sqlite.open() {\n        Ok(db) => print(\"{await store.load(db)}\")\n        Err(e) => print(\"{e}\")\n    }\n}\n", cancellationToken).ConfigureAwait(false);
             CheckedProgram program = await ProgramLoader.LoadAsync(main, cancellationToken, database: Describing).ConfigureAwait(false);
             Check.True(!program.AllDiagnostics.Any(), DiagnosticText.Format(program.AllDiagnostics));
-            Check.Equal("select id from item", program.Files["store"].DatabaseCommands.Single().Written, "the command of the other file");
+            Check.Equal("select id from item", program.Files["store"].CheckedTexts.Single().Written, "the command of the other file");
             CheckedProgram without = await ProgramLoader.LoadAsync(main, cancellationToken).ConfigureAwait(false);
             Check.True(without.AllDiagnostics.All(static d => d.Code == DiagnosticCodes.DatabaseSectionMissing.Code) && without.HasErrors, DiagnosticText.Format(without.AllDiagnostics));
+
+            string splitStore = await File.ReadAllTextAsync(Path.Combine(folder, "store.agni"), cancellationToken).ConfigureAwait(false);
+            const string Entry = """
+                use store
+                use package "Agni.Sqlite"
+
+                async fn main() {
+                    match await sqlite.open() {
+                        Ok(db) => print("{await store.load(db)}")
+                        Err(e) => print("{e}")
+                    }
+                }
+                """;
+            foreach (bool secondProvider in new[] { false, true })
+            {
+                string store = secondProvider ? "use package \"Agni.Postgres\"\n" + splitStore
+                    + "\nasync fn connect() { let opened = await postgres.open() }\n" : splitStore;
+                await File.WriteAllTextAsync(Path.Combine(folder, "store.agni"), store, cancellationToken).ConfigureAwait(false);
+                CheckedProgram split = await ProgramLoader.LoadAsync(main, Entry, cancellationToken, database: Describing).ConfigureAwait(false);
+                if (secondProvider)
+                {
+                    Diagnostic conflict = split.AllDiagnostics.Single(d => d.Message.Contains("opens both", StringComparison.Ordinal));
+                    Check.Contains("\"postgresql\" and \"sqlite\"", conflict.Message);
+                    Check.Equal("the other provider opens here", conflict.Related.Single().Label);
+                }
+                else
+                {
+                    Check.True(!split.HasErrors, DiagnosticText.Format(split.AllDiagnostics));
+                    Check.Equal("select id from item", split.Files["store"].CheckedTexts.Single().Written);
+                }
+            }
         }
         finally
         {
@@ -267,7 +318,7 @@ internal static class DatabaseSourceTests
         }
     }
 
-    private static void Refused(string label, string source, DatabaseSettings? settings, DiagnosticCodeInfo code, string? underlined, string message)
+    private static void Refused(string label, string source, LibrarySettings? settings, DiagnosticCodeInfo code, string? underlined, string message)
     {
         CheckedFile file = CheckWith(source, settings);
         Check.True(

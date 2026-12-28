@@ -2,7 +2,7 @@
   "name": "agni",
   "displayName": "Agni",
   "description": "Agni language support: colours, errors as you type, proofs beside promises, and run, test and verify buttons.",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "publisher": "SureshSubramanian",
   "license": "Apache-2.0",
   "icon": "images/icon.png",
@@ -69,6 +69,12 @@
         "language": "agni",
         "scopeName": "source.agni",
         "path": "./syntaxes/agni.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "agni",
+        "path": "./snippets/redis.json"
       }
     ],
     "configurationDefaults": {
@@ -173,7 +179,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "bundle": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --minify --outfile=dist/extension.js",
-    "server": "dotnet publish server -c Release -p:ContinuousIntegrationBuild=true -o dist/server",
+    "server": "node -e \"require('node:fs').rmSync('dist/server', { recursive: true, force: true })\" && dotnet publish server -c Release -p:ContinuousIntegrationBuild=true -o dist/server",
     "build": "npm run typecheck && npm run lint && npm run notices && npm run bundle && npm run server",
     "package": "npm run build && vsce package --no-dependencies --out dist/agni.vsix",
     "notices": "node notices.mjs"

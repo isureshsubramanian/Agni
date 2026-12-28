@@ -328,9 +328,9 @@ internal sealed partial class FileChecker
             return type;
         }
 
-        if (InTransaction)
+        if (InBlock)
         {
-            return PassOutOfTransaction(type, mark);
+            return PassOutOfBlock(type, mark);
         }
 
         AgniType target = _body.ReturnType;

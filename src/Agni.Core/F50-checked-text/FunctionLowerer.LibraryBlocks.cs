@@ -1,0 +1,94 @@
+using Agni.Diagnostics;
+using Agni.Semantics;
+using Agni.Syntax;
+
+namespace Agni.Core;
+
+internal sealed partial class FunctionLowerer
+{
+    private OpenBlock? _block;
+
+    private CoreType PassedOnType => _block is { } open ? open.Result.Type : _returnType;
+
+    private IReadOnlyList<CoreStatement> PassOn(CoreExpression failure, TextSpan at) =>
+        _block is { } open
+            ? [Set(open.Result, failure, at), new CoreJump(CoreJumpKind.Break, open.Loop, null, at)]
+            : [new CoreJump(CoreJumpKind.Return, null, failure, at)];
+
+    private CoreRead LowerBlockOf(SyntaxNode node, List<CoreStatement> into)
+    {
+        if (_block is not null)
+        {
+            throw Unexpected(node, "opens a library block inside another one");
+        }
+
+        var syntax = new LibraryBlockSyntax(node);
+        TextSpan at = syntax.Keyword.Span;
+        TextSpan end = syntax.Body.LastToken.Span;
+        Symbol symbol = _file.SymbolOf(syntax.Handle) ?? throw Unexpected(node, "names no library handle");
+        CoreLocal outside = LocalOf(syntax.Handle);
+        CoreLocal result = Temporary(TypeOf(node), at);
+        CoreRead opening = Hold(BlockWait(CoreHandleAction.Begin, outside, CoreType.LibraryOpening, at), at, into);
+
+        CoreLocal inside = Declare(symbol, CoreLocalKind.Let);
+        var work = new List<CoreStatement>
+        {
+            Set(inside, new CoreHandleValue(CoreHandlePart.Opened, [opening], outside.Type, at), at),
+            Set(result, new CoreConstruct(result.Type, BuiltInTypes.Ok, [], at), at),
+        };
+        work.AddRange(RunOnce(syntax.Body, result, at));
+        _bySymbol[symbol] = outside;
+
+        var save = new List<CoreStatement>();
+        CoreRead saved = Hold(BlockWait(CoreHandleAction.Save, inside, CoreType.LibraryAnswer, end), end, save);
+        save.Add(new CoreIf(BlockFailed(saved, end), [Set(result, LibraryFailure(result.Type, saved, end), end)], [], end));
+        work.Add(new CoreIf(
+            new CoreIsCase(new CoreRead(result, end), BuiltInTypes.Ok, end),
+            save,
+            [new CoreDo(BlockWait(CoreHandleAction.Undo, inside, CoreType.LibraryAnswer, end), end)],
+            end));
+        into.Add(new CoreIf(BlockFailed(opening, at), [Set(result, LibraryFailure(result.Type, opening, at), at)], work, at));
+        return new CoreRead(result, node.Span);
+    }
+
+    private List<CoreStatement> RunOnce(SyntaxNode body, CoreLocal result, TextSpan at)
+    {
+        CoreLocal counter = Temporary(CoreType.IntType, at);
+        CoreLocal rounds = Temporary(CoreType.IntType, at);
+        int id = _nextLoop++;
+        _block = new OpenBlock(result, id);
+        _loops.Push(id);
+        List<CoreStatement> block;
+        try
+        {
+            block = LowerBlock(body);
+        }
+        finally
+        {
+            _loops.Pop();
+            _block = null;
+        }
+
+        var one = new CoreConstant(CoreType.IntType, 1L, at);
+        var step = new CorePrimitive(CoreOperation.AddInt, [new CoreRead(counter, at), one], CoreType.IntType, at) { IsLoopIncrement = true };
+        var condition = new CorePrimitive(CoreOperation.Less, [new CoreRead(counter, at), new CoreRead(rounds, at)], CoreType.Bool, at);
+        return
+        [
+            Set(counter, new CoreConstant(CoreType.IntType, 0L, at), at),
+            Set(rounds, one, at),
+            new CoreLoop(id, [], condition, block, [Set(counter, step, at)], at) { Counter = new CoreLoopCounter(counter, rounds) },
+        ];
+    }
+
+    private static CoreAwait BlockWait(CoreHandleAction action, CoreLocal handle, CoreType answer, TextSpan at) =>
+        new(new CoreHandleCall(action, null, new CoreRead(handle, at), null, null, answer, at), at);
+
+    private static CoreHandleValue BlockFailed(CoreExpression answer, TextSpan at) =>
+        new(CoreHandlePart.Failed, [answer], CoreType.Bool, at);
+
+    private static CoreConstruct LibraryFailure(CoreType result, CoreExpression answer, TextSpan at) =>
+        CallFailed(result, Part(CoreHandlePart.FailureKind, CoreType.Text, at, answer),
+            Part(CoreHandlePart.FailureMessage, CoreType.Text, at, answer), at);
+
+    private sealed record OpenBlock(CoreLocal Result, int Loop);
+}

@@ -1,5 +1,7 @@
+use package "Agni.Sql"
+
 // Removes one item.
-async fn remove_item(db: Database, id: Int) -> Result<Int, DbError> {
+async fn remove_item(db: sql.Database, id: Int) -> Result<Int, sql.DbError> {
     return await db.change(sql"delete from item where id = $1", id, most: 1)
 }
 

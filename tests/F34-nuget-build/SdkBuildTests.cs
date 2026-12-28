@@ -10,18 +10,23 @@ namespace Agni.Tests.NugetBuild;
 
 internal static class SdkBuildTests
 {
+    private static readonly string[] DatabasePackages = ["Agni.Sql", "Agni.Sqlite", "Agni.Postgres", "Agni.SqlServer"];
+
+    private static readonly string[] LibraryPackages = [.. DatabasePackages, "Agni.Redis"];
+
     [Test(TimeoutSeconds = 240)]
     private static Task Dotnet_build_uses_the_Agni_SDK(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
             [
                 ("build, run and clean a program", BuildProgramAsync),
+                ("publish and reference the exact database runtimes", PublishDatabaseAsync),
                 ("report an error at its source location", ReportErrorAsync),
                 ("report a missing agni.toml, an ignored TargetFramework and failed builds without MSBuild's own lines", ReportProjectMistakesAsync),
                 ("build and call an Agni library from C#", BuildReferenceAsync),
                 ("report the failing C# list item and field at its parameter", ReportListFieldAsync),
                 ("call a program built from main.agni in inventory.agniproj from C# as Inventory.main", CallProgramByFileClassAsync),
                 ("build a library with no main.agni and pass it an AgniList from C# with only a ProjectReference", BuildLibraryWithoutMainAsync),
-                ("pack the three release packages and keep the release workflow manual", PackReleaseAsync),
+                ("pack the eight release packages and keep the release workflow manual", PackReleaseAsync),
             ],
             cancellationToken);
 
@@ -45,6 +50,95 @@ internal static class SdkBuildTests
         await File.WriteAllTextAsync(unrelated, "keep", cancellationToken).ConfigureAwait(false);
         await kit.SucceedAsync(["clean", project], cancellationToken).ConfigureAwait(false);
         Check.SameItems(["keep.txt"], Directory.GetFiles(bin).Select(Path.GetFileName), "cleaned output");
+
+        const string ReservedProject = "shop/aGNI.sQL.agniproj";
+        await kit.WriteAsync(ReservedProject, """<Project Sdk="Agni.Sdk/1.0.0" />""", cancellationToken).ConfigureAwait(false);
+        string bundled = Path.Combine(bin, "aGNI.sQL.dll");
+        await File.WriteAllTextAsync(bundled, "keep", cancellationToken).ConfigureAwait(false);
+        foreach (string target in new[] { "build", "clean" })
+        {
+            ProcessResult refused = await kit.DotnetAsync([target, ReservedProject], cancellationToken).ConfigureAwait(false);
+            Check.True(refused.ExitCode != 0, target + " refuses a reserved assembly name");
+            Check.Contains("aGNI.sQL is reserved for the bundled library", refused.Output);
+            Check.Equal("keep", await File.ReadAllTextAsync(bundled, cancellationToken).ConfigureAwait(false), "the bundled filename is protected");
+        }
+    }
+
+    private static async Task PublishDatabaseAsync(CancellationToken cancellationToken)
+    {
+        foreach (string? opening in new[] { null, "sqlite.open()" })
+        {
+            using var kit = new SdkFixture();
+            bool database = opening is not null;
+            string source = opening switch
+            {
+                null => "fn main() { print(\"plain\") }",
+                _ => "use package \"Agni.Sql\"\nuse package \"Agni.Sqlite\"\nuse package \"Agni.Postgres\"\nasync fn main() { let found = await sqlite.open() }",
+            };
+            source += "\n" + new string('/', 2) + " Returns one.\npub fn one() -> Int { return 1 }\n";
+            string project = await kit.ProjectAsync(source, database ? "[database]\nkind = \"sqlite\"\n" : "", cancellationToken).ConfigureAwait(false);
+            await kit.SucceedAsync(["build", project], cancellationToken).ConfigureAwait(false);
+            string[] expected = database ? ["Agni.Sql", "Agni.Sqlite"] : [];
+            void CheckDatabaseFiles(string folder, string label) =>
+                Check.SameItems(expected, DatabasePackages.Where(name => File.Exists(Path.Combine(folder, name + ".dll"))), label);
+
+            CheckDatabaseFiles(Path.Combine(kit.Folder, "shop", "bin"), "SDK build");
+
+            await kit.WriteAsync("client/client.csproj", """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup>
+                    <OutputType>Exe</OutputType>
+                    <TargetFramework>net11.0</TargetFramework>
+                  </PropertyGroup>
+                  <ItemGroup>
+                    <ProjectReference Include="../shop/shop.agniproj" />
+                  </ItemGroup>
+                </Project>
+                """, cancellationToken).ConfigureAwait(false);
+            await kit.WriteAsync("client/Program.cs", "System.Console.WriteLine(Shop.main.one());", cancellationToken).ConfigureAwait(false);
+            await kit.SucceedAsync(["build", "client/client.csproj"], cancellationToken).ConfigureAwait(false);
+            string clientBin = Path.Combine(kit.Folder, "client", "bin", "Debug", "net11.0");
+            CheckDatabaseFiles(clientBin, "C# build");
+            await kit.CheckOutputAsync(Path.Combine(clientBin, "client.dll"), "1", cancellationToken).ConfigureAwait(false);
+            await kit.SucceedAsync(["publish", "client/client.csproj", "-o", "client-published"], cancellationToken).ConfigureAwait(false);
+            CheckDatabaseFiles(Path.Combine(kit.Folder, "client-published"), "C# publish");
+
+            if (database)
+            {
+                if (opening == "sqlite.open()")
+                {
+                    await kit.WriteAsync("client/Program.cs", """
+                        System.Console.WriteLine(Shop.main.one());
+                        var result = await Agni.Runtime.LibraryHandle.OpenLibrary("Agni.Sqlite", []);
+                        System.Console.WriteLine(result.FailureMessage);
+                        """, cancellationToken).ConfigureAwait(false);
+                    ProcessResult packed = await kit.DotnetAsync(["publish", "client/client.csproj", "-o", "single", "-p:PublishSingleFile=true",
+                        "-p:SelfContained=false", "-p:EnableSingleFileAnalyzer=false"], cancellationToken).ConfigureAwait(false);
+                    bool hasNoHost = OperatingSystem.IsLinux() && packed.Output.Contains("Unable to find package Microsoft.NETCore.App.Host.", StringComparison.Ordinal);
+                    if (!hasNoHost)
+                    {
+                        Check.Equal(0, packed.ExitCode, packed.Output + packed.Error);
+                        Check.SameItems([], expected.Where(name => File.Exists(Path.Combine(kit.Folder, "single", name + ".dll"))),
+                            "the .NET SDK bundled the database DLLs");
+                        string executable = Path.Combine(kit.Folder, "single", OperatingSystem.IsWindows() ? "client.exe" : "client");
+                        ProcessResult single = await ProcessRun.RunAsync(executable, [], kit.Folder, environment: null, cancellationToken).ConfigureAwait(false);
+                        Check.Equal(0, single.ExitCode, single.Error);
+                        Check.Contains("Publish without the single-file option", single.Output);
+                    }
+
+                    await kit.WriteAsync("client/Program.cs", "System.Console.WriteLine(Shop.main.one());", cancellationToken).ConfigureAwait(false);
+                }
+
+                await kit.WriteAsync("shop/main.agni", "fn main() {}\n" + new string('/', 2) + " Returns one.\npub fn one() -> Int { return 1 }\n", cancellationToken).ConfigureAwait(false);
+                await kit.SucceedAsync(["build", project], cancellationToken).ConfigureAwait(false);
+                await kit.SucceedAsync(["build", "client/client.csproj"], cancellationToken).ConfigureAwait(false);
+                await kit.SucceedAsync(["publish", "client/client.csproj", "-o", "client-published"], cancellationToken).ConfigureAwait(false);
+                foreach (string folder in new[] { Path.Combine(kit.Folder, "shop", "bin"), clientBin, Path.Combine(kit.Folder, "client-published") })
+                {
+                    Check.SameItems([], DatabasePackages.Where(name => File.Exists(Path.Combine(folder, name + ".dll"))), "rebuild and republish remove unused database DLLs from " + Path.GetFileName(folder));
+                }
+            }
+        }
     }
 
     private static async Task ReportErrorAsync(CancellationToken cancellationToken)
@@ -307,18 +401,21 @@ internal static class SdkBuildTests
             string configuration = string.Equals(Path.GetFileName(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)), "release", StringComparison.OrdinalIgnoreCase)
                 ? "Release"
                 : "Debug";
-            foreach (string project in new[] { "Agni.Cli", "Agni.Runtime", "Agni.Sdk" })
+            foreach ((string parent, string project) in new[] { ("src", "Agni.Cli"), ("src", "Agni.Runtime"), ("src", "Agni.Sdk") }
+                .Concat(LibraryPackages.Select(static name => ("libraries", name))))
             {
                 ProcessResult packed = await ProcessRun.RunAsync(ProcessRun.DotnetPath(),
-                    ["pack", Path.Combine("src", project, project + ".csproj"), "--no-build", "-c", configuration, "-o", folder,
+                    ["pack", Path.Combine(parent, project, project + ".csproj"), "--no-build", "-c", configuration, "-o", folder,
                         "-nologo", "-v:q", "-m:1", "-p:UseSharedCompilation=false", "-nr:false"],
                     Repo.Root, environment: null, cancellationToken).ConfigureAwait(false);
                 Check.Equal(0, packed.ExitCode, packed.Output + packed.Error);
             }
 
             string version = typeof(Agni.Runtime.SourceLocation).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
-            string[] ids = ["Agni", "Agni.Runtime", "Agni.Sdk"];
-            Check.SameItems(ids.Select(id => id + "." + version + ".nupkg"),
+            string[] ids = ["Agni", "Agni.Runtime", "Agni.Sdk", .. LibraryPackages];
+            string[] bundled = [.. LibraryPackages.SelectMany(static name => new[] { name + ".dll", name + ".Checks.dll" })
+                .Order(StringComparer.Ordinal)];
+            Check.SameItems(ids.Select(id => id + "." + version + ".nupkg").Order(StringComparer.Ordinal),
                 Directory.GetFiles(folder, "*.nupkg").Select(Path.GetFileName).Order(StringComparer.Ordinal), "packages at the one version");
             foreach (string id in ids)
             {
@@ -340,7 +437,9 @@ internal static class SdkBuildTests
                 string[] outside = [.. all.Where(static e => e.Name.LocalName == "dependency")
                     .Select(static e => (string?)e.Attribute("id") ?? "")
                     .Where(d => !ids.Contains(d, StringComparer.OrdinalIgnoreCase))];
-                Check.SameItems([], outside, id + " dependencies outside the three");
+                Check.SameItems([], outside, id + " dependencies outside the release");
+                Check.SameItems([], entries.Where(static file => file.Contains("Agni.Drafts", StringComparison.Ordinal)
+                    || file.Contains("Agni.Days", StringComparison.Ordinal)), "no test library ships");
                 string[] types = [.. all.Where(static e => e.Name.LocalName == "packageType").Select(static e => (string?)e.Attribute("name") ?? "")];
                 if (id == "Agni")
                 {
@@ -349,7 +448,10 @@ internal static class SdkBuildTests
                     using Stream stream = package.GetEntry(settings)!.Open();
                     XElement command = XDocument.Load(stream).Descendants().Single(static e => e.Name.LocalName == "Command");
                     Check.Equal("agni", (string?)command.Attribute("Name"), "tool command name");
-                    Check.True(entries.Contains(settings[..(settings.LastIndexOf('/') + 1)] + "Agni.Runtime.dll"), "the tool carries the runtime library");
+                    string toolFolder = settings[..(settings.LastIndexOf('/') + 1)];
+                    Check.True(entries.Contains(toolFolder + "Agni.Runtime.dll"), "the tool carries the runtime library");
+                    Check.SameItems(bundled.Select(file => toolFolder + "libraries/" + file),
+                        entries.Where(static file => file.Contains("/libraries/", StringComparison.Ordinal)).Order(StringComparer.Ordinal), "tool libraries");
                 }
                 else if (id == "Agni.Sdk")
                 {
@@ -358,6 +460,17 @@ internal static class SdkBuildTests
                     {
                         Check.True(entries.Contains(file), "Agni.Sdk holds " + file);
                     }
+                    Check.SameItems(bundled.Select(static file => "tools/libraries/" + file),
+                        entries.Where(static file => file.Contains("/libraries/", StringComparison.Ordinal)).Order(StringComparer.Ordinal), "SDK libraries");
+                }
+                else if (LibraryPackages.Contains(id))
+                {
+                    Check.True(entries.Contains("lib/net11.0/" + id + ".dll"), id + " holds its library");
+                    XElement dependency = all.Single(static e => e.Name.LocalName == "dependency");
+                    Check.Equal(id is "Agni.Sql" or "Agni.Redis" ? "Agni.Runtime" : "Agni.Sql", (string?)dependency.Attribute("id"));
+                    Check.Equal("[" + version + "]", (string?)dependency.Attribute("version"));
+                    using ZipArchive symbols = ZipFile.OpenRead(Path.Combine(folder, id + "." + version + ".snupkg"));
+                    Check.True(symbols.GetEntry("lib/net11.0/" + id + ".pdb") is not null, id + " ships debug symbols");
                 }
                 else
                 {

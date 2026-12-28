@@ -120,6 +120,19 @@ internal static class KernelBoundaryTests
         string solution = await File.ReadAllTextAsync(Path.Combine(Repo.Root, "Agni.slnx"), cancellationToken).ConfigureAwait(false);
         Check.Contains("src/Agni.Kernel/Agni.Kernel.csproj", solution);
         Check.Contains("src/Agni.Kernel.Second/Agni.Kernel.Second.csproj", solution);
+
+        string[] listed = [.. XDocument.Parse(solution).Descendants("Project").Select(static e => Path.GetFullPath(Path.Combine(Repo.Root, (string)e.Attribute("Path")!)))];
+        var missing = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (string file in listed)
+        {
+            XDocument project = await LoadAsync(file, cancellationToken).ConfigureAwait(false);
+            missing.UnionWith(project.Descendants("ProjectReference")
+                .Select(e => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, (string)e.Attribute("Include")!)))
+                .Except(listed, StringComparer.Ordinal)
+                .Select(static path => Path.GetFileName(path)));
+        }
+
+        Check.SameItems([], missing.ToArray(), "projects a clean build needs that Agni.slnx does not list");
     }
 
     [Test]

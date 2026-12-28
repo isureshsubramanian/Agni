@@ -7,6 +7,7 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Agni.Extension.Tests" />
     <ProjectReference Include="../../../src/Agni.Cli/Agni.Cli.csproj" />
     <ProjectReference Include="../../../src/Agni.Cache/Agni.Cache.csproj" />
     <ProjectReference Include="../../../src/Agni.Core/Agni.Core.csproj" />

@@ -1,9 +1,12 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using ParameterExpression = System.Linq.Expressions.ParameterExpression;
 using System.Text;
 
 namespace Agni.Runtime;
+
+internal interface ILibraryError;
 
 public static class ValueText
 {
@@ -17,21 +20,46 @@ public static class ValueText
 
     public static string Write(object? value, bool quoteText) => Write(value, quoteText, null);
 
-    internal static string WriteInterface(object? value, bool quoteText, string aliases) =>
-        Write(value, quoteText, null, aliases);
+    internal static string WriteInterface(object? value, bool quoteText, string aliases, Func<object?, string, string> hiddenName) =>
+        Write(value, quoteText, null, (aliases, hiddenName));
 
-    internal static Shape ShapeOf(Type type) => s_shapes.GetValue(type, static made => Shape.Of(made));
+    internal static Shape ShapeOf(IAgniData data)
+    {
+        Type type = data.GetType();
+        if (s_shapes.TryGetValue(type, out Shape? shape))
+        {
+            return shape;
+        }
+
+        return AddShape(type, data);
+    }
+
+    private static Shape AddShape(Type type, IAgniData data) =>
+        s_shapes.GetValue(type, _ => data is IAgniDataMetadata metadata
+            ? Shape.Of(metadata.DataType())
+            : LegacyShape(type));
+
+    [UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "Only untrimmed JIT programs can use pre-AOT Agni assemblies. Native programs require emitted data metadata.")]
+    private static Shape LegacyShape(Type type)
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            throw new NotSupportedException("Recompile this Agni library before using it in a native program.");
+        }
+
+        return Shape.Of(type);
+    }
 
     [ThreadStatic]
     private static Buffers? t_buffers;
 
-    private static string Write(object? value, bool quoteText, SourceLocation? location, string? aliases = null)
+    private static string Write(object? value, bool quoteText, SourceLocation? location, (string Aliases, Func<object?, string, string> Name)? hidden = null)
     {
         Buffers buffers = t_buffers ?? new Buffers();
         t_buffers = null;
         try
         {
-            return Write(value, quoteText, location, buffers, aliases);
+            return Write(value, quoteText, location, buffers, hidden);
         }
         finally
         {
@@ -63,7 +91,7 @@ public static class ValueText
         }
     }
 
-    private static string Write(object? value, bool quoteText, SourceLocation? location, Buffers buffers, string? aliases)
+    private static string Write(object? value, bool quoteText, SourceLocation? location, Buffers buffers, (string Aliases, Func<object?, string, string> Name)? hidden)
     {
         StringBuilder text = buffers.Text;
         Stack<Piece> pending = buffers.Pending;
@@ -104,9 +132,9 @@ public static class ValueText
                 case IAgniData or TextBoundary.ICollection:
                     if (!open.Add(piece.Value))
                     {
-                        if (aliases is not null)
+                        if (hidden is { } cycleName)
                         {
-                            text.Append(InterfaceText.HiddenName(piece.Value, aliases));
+                            text.Append(cycleName.Name(piece.Value, cycleName.Aliases));
                             break;
                         }
 
@@ -136,9 +164,9 @@ public static class ValueText
 
                     break;
                 default:
-                    if (aliases is not null)
+                    if (hidden is { } fallback)
                     {
-                        text.Append(InterfaceText.HiddenName(piece.Value, aliases));
+                        text.Append(fallback.Name(piece.Value, fallback.Aliases));
                         break;
                     }
 
@@ -156,14 +184,14 @@ public static class ValueText
 
     private static void DataParts(IAgniData data, List<Piece> parts)
     {
-        Shape shape = ShapeOf(data.GetType());
+        Shape shape = ShapeOf(data);
         if (shape.IsForeignError)
         {
             parts.Add(Literal(ForeignErrorText + (string?)shape.Fields[0](data) + " (" + (string?)shape.Fields[1](data) + ")"));
             return;
         }
 
-        if (shape.IsDatabaseError)
+        if (shape.IsLibraryError)
         {
             parts.Add(Literal((string?)shape.Fields[1](data) ?? string.Empty));
             return;
@@ -278,7 +306,7 @@ public static class ValueText
 
         public bool IsForeignError { get; init; }
 
-        public bool IsDatabaseError { get; init; }
+        public bool IsLibraryError { get; init; }
 
         public bool Writable { get; init; }
 
@@ -299,6 +327,11 @@ public static class ValueText
 
         private static Func<object?[], object> Maker(ConstructorInfo constructor)
         {
+            if (!RuntimeFeature.IsDynamicCodeSupported)
+            {
+                return parts => constructor.Invoke(parts);
+            }
+
             ParameterExpression parts = System.Linq.Expressions.Expression.Parameter(typeof(object?[]), "parts");
             System.Linq.Expressions.Expression[] arguments = [.. constructor.GetParameters().Select((p, i) => System.Linq.Expressions.Expression.Convert(
                 System.Linq.Expressions.Expression.ArrayIndex(parts, System.Linq.Expressions.Expression.Constant(i)), p.ParameterType))];
@@ -308,7 +341,7 @@ public static class ValueText
 
         public IReadOnlyList<string> Labels { get; } = [.. Names.Select((field, i) => (i == 0 ? Name + "(" : ", ") + field + ": ")];
 
-        public static Shape Of(Type type)
+        public static Shape Of([DynamicallyAccessedMembers(IAgniDataMetadata.Members)] Type type)
         {
             string name = type.Name.Split('`')[0];
             ConstructorInfo[] constructors = type.GetConstructors();
@@ -324,7 +357,11 @@ public static class ValueText
 
             ParameterInfo[] parameters = constructors[0].GetParameters();
             string[] names = [.. parameters.Select(static p => p.Name!)];
-            Func<object, object?>[] fields = [.. names.Select(field => Reader(type, field))];
+            var fields = new Func<object, object?>[names.Length];
+            for (int i = 0; i < names.Length; i++)
+            {
+                fields[i] = Reader(type, names[i]);
+            }
             bool isRuntime = type.Namespace == "Agni.Runtime" && type != typeof(JsonError) && type != typeof(JsonProblem);
             return new Shape(name, isRuntime, names, fields, constructors[0])
             {
@@ -332,15 +369,20 @@ public static class ValueText
                 Writable = type.GetFields(BindingFlags.Instance | BindingFlags.Public).Any(static f => !f.IsInitOnly)
                     || type.GetProperties(BindingFlags.Instance | BindingFlags.Public).Any(static p => p.SetMethod is { IsPublic: true }),
                 IsForeignError = !isRuntime && name == "ForeignError" && names is ["method", "kind"],
-                IsDatabaseError = !isRuntime && name == "DbError" && names is ["kind", "message"],
+                IsLibraryError = !isRuntime && typeof(ILibraryError).IsAssignableFrom(type) && names is ["kind", "message"],
             };
         }
 
-        private static Func<object, object?> Reader(Type type, string name)
+        private static Func<object, object?> Reader([DynamicallyAccessedMembers(IAgniDataMetadata.Members)] Type type, string name)
         {
             MemberInfo member = (MemberInfo?)type.GetField(name, Members)
                 ?? type.GetProperty(name, Members | BindingFlags.IgnoreCase)
                 ?? throw new InvalidOperationException("The value of type " + type.Name + " has no field " + name + ".");
+            if (!RuntimeFeature.IsDynamicCodeSupported)
+            {
+                return member is FieldInfo field ? field.GetValue : ((PropertyInfo)member).GetValue;
+            }
+
             ParameterExpression value = System.Linq.Expressions.Expression.Parameter(typeof(object), "value");
             System.Linq.Expressions.Expression read = System.Linq.Expressions.Expression.MakeMemberAccess(
                 System.Linq.Expressions.Expression.Convert(value, type), member);

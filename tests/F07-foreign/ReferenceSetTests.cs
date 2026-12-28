@@ -34,6 +34,7 @@ internal static class ReferenceSetTests
         [
             ("System.IO.FileSystem", new TypeKey("System.IO", "File"), "System.Runtime", true),
             ("mscorlib", new TypeKey("System", "Object"), "System.Runtime", false),
+            ("mscorlib", new TypeKey("System", "Environment+SpecialFolder"), "System.Runtime", false),
             ("netstandard", new TypeKey("System", "Object"), "System.Runtime", false),
             ("No.Such.Library", new TypeKey("System", "Object"), null, false),
         ];

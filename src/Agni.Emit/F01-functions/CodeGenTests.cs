@@ -42,7 +42,7 @@ public static class CodeGenTests
             return Outcome.Failed<ProgramWriter>(string.Join(" ", readVariable.Problems));
         }
 
-        Outcome<MethodTarget> databaseStart = DatabaseTestCode.FindStart(catalog);
+        Outcome<MethodTarget> databaseStart = HandleTestCode.FindStart(catalog);
         if (!databaseStart.Succeeded)
         {
             return Outcome.Failed<ProgramWriter>(string.Join(" ", databaseStart.Problems));

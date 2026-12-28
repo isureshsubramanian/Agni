@@ -277,7 +277,7 @@ public static class TextBoundary
 
     private static bool MayHoldReferences(object value) => value switch
     {
-        IAgniData data => ValueText.ShapeOf(data.GetType()).HoldsReferences,
+        IAgniData data => ValueText.ShapeOf(data).HoldsReferences,
         ICollection collection => collection.MayHoldReferences,
         _ => true,
     };
@@ -302,7 +302,7 @@ public static class TextBoundary
         {
             case IAgniData data:
             {
-                ValueText.Shape shape = ValueText.ShapeOf(data.GetType());
+                ValueText.Shape shape = ValueText.ShapeOf(data);
                 return "." + shape.Names[index];
             }
 
@@ -426,12 +426,12 @@ public static class TextBoundary
             return new Node(list, static items => ImmutableList.CreateRange(items));
         }
 
-        if (value is not IAgniData)
+        if (value is not IAgniData data)
         {
             return null;
         }
 
-        ValueText.Shape shape = ValueText.ShapeOf(value.GetType());
+        ValueText.Shape shape = ValueText.ShapeOf(data);
         ConstructorInfo constructor = shape.Constructor!;
         return new Node([.. shape.Fields.Select(field => field(value))], fields => constructor.Invoke(fields));
     }

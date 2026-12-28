@@ -54,15 +54,15 @@ public sealed class CheckedFile
     internal bool? EvaluateRule(RangeTypeSymbol range, object value) =>
         new RuleEvaluator(_symbols, _types).Holds(range.Rule, range.Value, value);
 
-    public IReadOnlyDictionary<SyntaxNode, DatabaseCall> DatabaseCalls { get; init; } = new Dictionary<SyntaxNode, DatabaseCall>(ReferenceEqualityComparer.Instance);
+    public IReadOnlyDictionary<SyntaxNode, HandleCall> HandleCalls { get; init; } = new Dictionary<SyntaxNode, HandleCall>(ReferenceEqualityComparer.Instance);
 
-    public IReadOnlyList<DatabaseCommandUse> DatabaseCommands { get; init; } = [];
+    public IReadOnlyList<CheckedTextUse> CheckedTexts { get; init; } = [];
 
-    internal IReadOnlySet<FunctionSymbol> DatabaseUsers { get; init; } = new HashSet<FunctionSymbol>();
+    internal IReadOnlyDictionary<FunctionSymbol, HandleLibrary> HandleUsers { get; init; } = new Dictionary<FunctionSymbol, HandleLibrary>();
 
     public IReadOnlyDictionary<SyntaxNode, JsonCall> JsonCalls { get; init; } = new Dictionary<SyntaxNode, JsonCall>(ReferenceEqualityComparer.Instance);
 
-    public DatabaseSettings? DatabaseSettings { get; init; }
+    public LibrarySettings? LibrarySettings { get; init; }
 
     public string? ModuleName { get; internal set; }
 

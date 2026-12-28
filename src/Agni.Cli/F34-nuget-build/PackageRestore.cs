@@ -19,7 +19,10 @@ internal sealed record RestoredPackage(
     IReadOnlyList<string> Runtime,
     IReadOnlyList<PackageRuntimeAsset> Assets);
 
-internal sealed record RestoreOutcome(IReadOnlyList<RestoredPackage> Packages, IReadOnlyList<string> Problems);
+internal sealed record RestoreOutcome(IReadOnlyList<RestoredPackage> Packages, IReadOnlyList<string> Problems)
+{
+    public IReadOnlyList<string> SecurityWarnings { get; init; } = [];
+}
 
 internal static class PackageRestore
 {
@@ -118,13 +121,71 @@ internal static class PackageRestore
                 return Failed([.. problems]);
             }
 
-            return await ReadPackagesAsync(document.RootElement, project.Target.Moniker, lines, cancellationToken).ConfigureAwait(false);
+            RestoreOutcome restored = await ReadPackagesAsync(document.RootElement, project.Target.Moniker, lines, cancellationToken).ConfigureAwait(false);
+            return restored with { SecurityWarnings = KnownSecurityProblems(document.RootElement, restored.Packages) };
         }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         {
             return Failed(lines.Section(DiagnosticCodes.PackageRestoreFailed,
                 $"Agni could not read what the .NET SDK wrote in '{ShownPaths.Slashes(assetsPath)}': {exception.Message}"));
         }
+    }
+
+    public static async Task WriteSecurityWarningsAsync(IReadOnlyList<string> warnings, TextWriter error, CancellationToken cancellationToken)
+    {
+        foreach (string warning in warnings)
+        {
+            await error.WriteLineAsync(("Warning: " + warning).AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    public static void WriteSecurityWarnings(IReadOnlyList<string> warnings, Utf8JsonWriter writer)
+    {
+        if (warnings.Count == 0)
+        {
+            return;
+        }
+
+        writer.WriteStartArray("securityWarnings");
+        foreach (string warning in warnings)
+        {
+            writer.WriteStringValue(warning);
+        }
+
+        writer.WriteEndArray();
+    }
+
+    private static string[] KnownSecurityProblems(JsonElement root, IReadOnlyList<RestoredPackage> packages)
+    {
+        if (!root.TryGetProperty("logs", out JsonElement logs) || logs.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        var warnings = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (JsonElement log in logs.EnumerateArray())
+        {
+            string? severity = Text(log, "code") switch
+            {
+                "NU1901" => "low",
+                "NU1902" => "moderate",
+                "NU1903" => "high",
+                "NU1904" => "critical",
+                _ => null,
+            };
+            string? library = Text(log, "libraryId");
+            RestoredPackage? package = packages.FirstOrDefault(p => string.Equals(p.Name, library, StringComparison.OrdinalIgnoreCase));
+            if (severity is null || package is null)
+            {
+                continue;
+            }
+
+            string last = (Text(log, "message") ?? string.Empty).Split(' ')[^1];
+            string more = Uri.TryCreate(last, UriKind.Absolute, out Uri? address) && address.Scheme == Uri.UriSchemeHttps ? ": " + address.AbsoluteUri : string.Empty;
+            warnings.Add($"the package {package.Name} {package.Version} has a known security problem ({severity}){more}. If a repaired version exists, 'agni add {package.Name}' brings it.");
+        }
+
+        return [.. warnings];
     }
 
     private static RestoreOutcome Failed(params string[] problems) => new([], problems);

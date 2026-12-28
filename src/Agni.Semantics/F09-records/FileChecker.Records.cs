@@ -199,13 +199,21 @@ internal sealed partial class FileChecker
     private bool ClaimTypeName(string name, TextSpan span)
     {
         string? builtIn = AgniType.FromName(name) is not null || LaterFeatureTypes.Contains(name) || TypeParameterLimit.IsBuiltInName(name)
-            || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal) || IsDatabaseTypeName(name) || IsJsonTypeName(name)
+            || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal) || IsJsonTypeName(name)
             ? "the built-in type"
             : BuiltInCaseNames.Contains(name) ? "a built-in case" : null;
         if (builtIn is not null)
         {
             _clashedTypeNames.Add(name);
             Report(DiagnosticCodes.TypeDeclaredTwice, span, $"'{name}' is the name of {builtIn}; choose another name.");
+            return false;
+        }
+
+        if (HandleLibraries.FirstOrDefault(library => library.Declaration.ErrorName == name) is { } owner)
+        {
+            _clashedTypeNames.Add(name);
+            Report(DiagnosticCodes.TypeDeclaredTwice, span,
+                $"'{name}' is the error type of the library '{owner.Declaration.ModuleName}', which this file uses ('use package'); choose another name for your own type.");
             return false;
         }
 
@@ -594,7 +602,7 @@ internal sealed partial class FileChecker
 
         if (explicitType is null && made.Owner.TypeParameters.Count > 0)
         {
-            return CheckGenericConstruction(call, callee, made, arguments, expected ?? _genericValueHint);
+            return CheckGenericConstruction(call, callee, made, arguments, expected);
         }
 
         bool orderReported = false;
@@ -764,7 +772,7 @@ internal sealed partial class FileChecker
     {
         AgniType targetType = CheckExpression(place);
         AgniType valueType = value is null ? AgniType.Error : CheckValue(value, op.Kind == TokenKind.Equal ? targetType : null);
-        if (targetType.IsError)
+        if (targetType.IsError || ReportHandleErrorChanged(place))
         {
             return;
         }

@@ -120,7 +120,8 @@ internal static class GeneratedTestCommand
         {
             if (twin.TwinSource is { } twinFile)
             {
-                saved[twin] = new Saving(SaveKind.NotSaved, string.Empty, TwinNotAsked(ShownPaths.FromEntry(source.Path, twinFile), source.Path));
+                saved[twin] = new Saving(SaveKind.NotSaved, string.Empty,
+                    twin.SaveProblem ?? TwinNotAsked(ShownPaths.FromEntry(source.Path, twinFile), source.Path));
             }
         }
         watch.Stop();
@@ -183,6 +184,12 @@ internal static class GeneratedTestCommand
         HashSet<string> existing = await SavedTestBodies.OfAsync(source.Path, text, cancellationToken).ConfigureAwait(false);
         foreach (GeneratedFunctionReport function in failures)
         {
+            if (function.SaveProblem is { } unsupported)
+            {
+                saved[function] = new Saving(SaveKind.NotSaved, string.Empty, unsupported);
+                continue;
+            }
+
             string body = SavedTest.Body(function);
             if (existing.Contains(SavedTestBodies.Block(body)))
             {
@@ -293,9 +300,10 @@ internal static class GeneratedTestCommand
     internal static async Task<(string? Mismatch, string? Unavailable)> RepeatsAsync(
         string path, string text, string name, string expected, CancellationToken cancellationToken, string? ownerModule = null)
     {
-        string folder = Path.Combine(Path.GetTempPath(), "agni-test", Guid.NewGuid().ToString("N"));
+        string? folder = null;
         try
         {
+            folder = FilePaths.PrivateFolder("agni-test-");
             CheckedProgram checkedProgram = await ProgramCommands.LoadAsync(path, text, cancellationToken).ConfigureAwait(false);
             string[] uses = MissingTestUses(checkedProgram);
             if (uses.Length > 0)
@@ -366,7 +374,10 @@ internal static class GeneratedTestCommand
         }
         finally
         {
-            SingleFileCommands.TryDelete(folder);
+            if (folder is not null)
+            {
+                SingleFileCommands.TryDelete(folder);
+            }
         }
     }
 

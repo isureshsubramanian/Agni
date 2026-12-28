@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
-using Agni.Semantics;
+using Agni.Sql.Checks;
 using Agni.TestRunner;
 
 namespace Agni.Tests.Database;
@@ -98,6 +98,15 @@ internal static partial class SqlCommandTests
             (SqlUse.Change, "insert into agni_changes_backup (at_ms) values ($1)", null),
             (SqlUse.Change, "insert into my_agni_changes (at_ms) values ($1)", null),
             (SqlUse.Change, "update item set note = 'delete from agni_changes' where id = $1", null),
+            (SqlUse.Change, "insert into 'agni_changes' (at_ms) values ($1)", "'agni_changes'"),
+            (SqlUse.Change, "delete from \"\uD835\uDC1Agni_changes\" where 1 = 1", "\"\uD835\uDC1Agni_changes\""),
+            (SqlUse.Change, "delete from \"agni_ch\uA7BAnges\" where 1 = 1", "\"agni_ch\uA7BAnges\""),
+            (SqlUse.Change, "update only agni_changes set changed_by = $1 where 1 = 1", "agni_changes"),
+            (SqlUse.Change, "delete top (1) agni_changes where 1 = 1", "agni_changes"),
+            (SqlUse.Change, "with c as (select changed_by from agni_changes) delete from c where 1 = 1", "agni_changes"),
+            (SqlUse.Change, "delete from \"agni_changes \" where 1 = 1", "\"agni_changes \""),
+            (SqlUse.Change, "delete from \"\uFF21gni_changes\" where 1 = 1", "\"\uFF21gni_changes\""),
+            (SqlUse.Change, "delete from \"agni_\u200Bch\u00E1nges\" where 1 = 1", "\"agni_\u200Bch\u00E1nges\""),
             (SqlUse.Read, "select command, changed_by from agni_changes order by at_ms", null),
             (SqlUse.Read, "select command from agni_changes where changed_by = $1", null),
         ];
@@ -202,6 +211,12 @@ internal static partial class SqlCommandTests
                 var (command, problem) = SqlCommands.Check(sql, SqlUse.Read, engine, lists);
                 Check.True(command is null && problem is not null, sql);
                 Check.Equal("$1", sql.Substring(problem!.Offset, problem.Length), sql);
+            }
+
+            if (engine == DatabaseEngine.Postgres)
+            {
+                Check.Equal("delete from U & \"\\0061gni_changes\" where 1 = 1",
+                    SqlCommands.Check("delete from U&\"\\0061gni_changes\" where 1 = 1", SqlUse.Change, engine).Command?.Sent, "an escaped name is sent as an operator, never as a name");
             }
 
             const string normalization = "select .5, 1 - -2, $02, $1 /\u002A comment \u002A/;";

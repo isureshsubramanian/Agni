@@ -1,12 +1,18 @@
 using System.Text;
 using Agni.Diagnostics;
 using Agni.Emit;
+using Agni.Semantics;
 
 namespace Agni.Cli;
 
 public sealed record ProjectPackage(string Name, string Version);
 
-public sealed record ProjectDatabase(Agni.Semantics.DatabaseEngine Engine, bool Changes);
+public sealed record LibrarySection(string Package, IReadOnlyDictionary<string, string> Values)
+{
+    public IReadOnlyList<string> Packages { get; init; } = [];
+
+    public bool NeedsCultures { get; init; }
+}
 
 public sealed record ProjectFile(
     string Path,
@@ -16,7 +22,7 @@ public sealed record ProjectFile(
     string Kind,
     IReadOnlyList<ProjectPackage> Packages)
 {
-    public ProjectDatabase? Database { get; init; }
+    public LibrarySection? Library { get; init; }
 
     public string? Checks { get; init; }
 
@@ -123,17 +129,7 @@ public static partial class ProjectFileReader
             ReadLine(state, span.Start, LineEnd(text, span));
         }
 
-        if (state.DatabaseHeader is { } header && !state.DatabaseKeys.Contains("kind"))
-        {
-            state.Add(DiagnosticCodes.ProjectDatabaseKindInvalid, header.Start, header.End, DatabaseKindHint);
-        }
-
-        if (state.DatabaseHeader is { } inLibrary && state.Values.GetValueOrDefault("kind") == LibraryKind)
-        {
-            state.Add(DiagnosticCodes.ProjectDatabaseInLibrary, inLibrary.Start, inLibrary.End,
-                "A library cannot use a database. Remove [database] here and put it in the agni.toml of the program that uses the library.");
-        }
-
+        LibrarySection? library = ReadLibrary(state, state.Values.GetValueOrDefault("kind") == LibraryKind);
         if (state.Diagnostics.Count > 0)
         {
             return new ProjectFileReading(null, state.Diagnostics);
@@ -147,7 +143,7 @@ public static partial class ProjectFileReader
             state.Values.GetValueOrDefault("kind") ?? ProgramKind,
             state.Packages)
         {
-            Database = state.DatabaseEngine is { } engine ? new ProjectDatabase(engine, state.DatabaseChanges) : null,
+            Library = library,
             Checks = state.Values.GetValueOrDefault("checks"),
             Authors = state.Values.GetValueOrDefault("authors"),
             Description = state.Values.GetValueOrDefault("description"),
@@ -383,9 +379,15 @@ public static partial class ProjectFileReader
 
         string key = text[first..keyEnd];
         int valueStart = SkipSpaces(text, equals + 1, last);
-        if (state.InDatabase || (!state.InPackages && IsDatabaseCredential(key)))
+        if (state.InLibrary)
         {
-            ReadDatabaseSetting(state, key, first, keyEnd, valueStart, last);
+            state.LibrarySettings.Add(new WrittenSetting(LibrarySettingAt(state, key, valueStart, last),
+                TextSpan.FromBounds(first, keyEnd), TextSpan.FromBounds(valueStart, last), state.Diagnostics.Count));
+            return;
+        }
+
+        if (!state.InPackages && RefusedOutside(state, key, first, keyEnd))
+        {
             return;
         }
 
@@ -416,17 +418,18 @@ public static partial class ProjectFileReader
         }
 
         string name = text[(first + 1)..(last - 1)].Trim(' ', '\t');
-        if (name == DatabaseSection)
+        if (name != PackagesSection && ProjectLibrary.OfSection(name) is { } library)
         {
             state.InPackages = false;
-            state.InDatabase = true;
-            if (state.DatabaseHeader is not null)
+            state.InLibrary = true;
+            if (state.Library is not null)
             {
-                state.Add(DiagnosticCodes.ProjectDatabaseSectionRepeated, first, last, "Keep one [database] section.");
+                state.Add(DiagnosticCodes.ProjectDatabaseSectionRepeated, first, last, $"Keep one [{state.Library.Section}] section.");
             }
             else
             {
-                state.DatabaseHeader = TextSpan.FromBounds(first, last);
+                state.Library = library;
+                state.LibraryHeader = TextSpan.FromBounds(first, last);
             }
 
             return;
@@ -435,11 +438,11 @@ public static partial class ProjectFileReader
         if (name != PackagesSection)
         {
             state.Add(DiagnosticCodes.ProjectFileUnknownSection, first, last,
-                $"'[{name}]' is not a section of agni.toml. The sections are [packages] and [database].");
+                $"'[{name}]' is not a section of agni.toml. The sections are [packages]{string.Concat(ProjectLibrary.All.Select(static library => $" and [{library.Section}]"))}.");
             return;
         }
 
-        state.InDatabase = false;
+        state.InLibrary = false;
         state.InPackages = true;
         if (state.PackagesLine is int earlier)
         {
@@ -580,6 +583,13 @@ public static partial class ProjectFileReader
             return;
         }
 
+        if (Agni.Semantics.HandleLibrary.IsBundled(name) || string.Equals(name, Agni.Semantics.HandleLibrary.DatabasePackage, StringComparison.OrdinalIgnoreCase))
+        {
+            state.Add(DiagnosticCodes.ProjectFileValueNotText, keyStart, keyEnd,
+                $"Remove the {name} line under [packages]. {name} comes with Agni.");
+            return;
+        }
+
         if (state.PackageLines.TryGetValue(name, out int earlier))
         {
             state.Add(DiagnosticCodes.ProjectFileWrittenTwice, keyStart, keyEnd,
@@ -633,15 +643,13 @@ public static partial class ProjectFileReader
 
         public bool InPackages { get; set; }
 
-        public bool InDatabase { get; set; }
+        public bool InLibrary { get; set; }
 
-        public TextSpan? DatabaseHeader { get; set; }
+        public ProjectLibrary? Library { get; set; }
 
-        public HashSet<string> DatabaseKeys { get; } = new(StringComparer.Ordinal);
+        public TextSpan LibraryHeader { get; set; }
 
-        public Agni.Semantics.DatabaseEngine? DatabaseEngine { get; set; }
-
-        public bool DatabaseChanges { get; set; }
+        public List<WrittenSetting> LibrarySettings { get; } = [];
 
         public int? PackagesLine { get; set; }
 

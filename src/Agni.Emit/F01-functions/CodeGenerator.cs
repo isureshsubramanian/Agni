@@ -73,7 +73,7 @@ public static class CodeGenerator
     }
 
     public static Outcome<ProgramWriter> Generate(CoreProgram program, ReferenceCatalog catalog, TargetProfile profile, string programName, bool allowLibrary = false,
-        string? namespaceName = null, string? assemblyName = null)
+        string? namespaceName = null, string? assemblyName = null, bool linksLibraries = false)
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(catalog);
@@ -130,7 +130,7 @@ public static class CodeGenerator
             return Outcome.Failed<ProgramWriter>(string.Join(" ", wrappers.Problems));
         }
 
-        var context = new CodeGenContext(program, type.Document!, library.Value, methods, ShownPath) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog, Runtime = runtime, Entries = entries };
+        var context = new CodeGenContext(program, type.Document!, library.Value, methods, ShownPath) { ForeignWrappers = wrappers.Value, Data = data, Catalog = catalog, Runtime = runtime, Entries = entries, LinksLibraries = linksLibraries };
         InterfaceWriter.Define(writer, context);
         CodeGenBody.WriteFunctions(context, entries, imports.Value);
 
@@ -220,10 +220,10 @@ public static class CodeGenerator
         CoreTypeKind.Function => DelegateOf(type),
         CoreTypeKind.Started => AsyncCode.StartedOf(type),
         CoreTypeKind.Captures => ClrType.ArrayOf(ClrType.FromPrimitive(System.Reflection.Metadata.PrimitiveTypeCode.Object)),
-        CoreTypeKind.Database => DatabaseCode.Database,
-        CoreTypeKind.DatabaseOpening => DatabaseCode.Opening,
-        CoreTypeKind.DatabaseAnswer => DatabaseCode.Answer,
-        CoreTypeKind.DatabaseValues => DatabaseCode.Values,
+        CoreTypeKind.Handle => HandleCode.Handle,
+        CoreTypeKind.LibraryOpening => HandleCode.Opening,
+        CoreTypeKind.LibraryAnswer => HandleCode.Answer,
+        CoreTypeKind.LibraryValues => HandleCode.Values,
         CoreTypeKind.JsonInput => JsonCode.Input,
         CoreTypeKind.JsonOutput => JsonCode.Output,
         _ => ClrType.Void,
@@ -246,6 +246,8 @@ internal sealed record CodeGenContext(
     public RuntimeData Runtime { get; init; } = null!;
 
     public IReadOnlyDictionary<string, MethodWriter> Entries { get; init; } = new Dictionary<string, MethodWriter>(StringComparer.Ordinal);
+
+    public bool LinksLibraries { get; init; }
 
     private IReadOnlySet<string>? keepsChecks;
 

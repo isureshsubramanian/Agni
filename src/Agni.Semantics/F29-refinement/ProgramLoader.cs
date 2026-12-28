@@ -34,11 +34,11 @@ public static class ProgramLoader
     public static string ModuleNameFor(string path) =>
         string.Concat((Path.GetFileNameWithoutExtension(path) ?? string.Empty).Select(static c => char.IsControl(c) ? '?' : c));
 
-    public static Task<CheckedProgram> LoadAsync(string entryPath, CancellationToken cancellationToken, ReferenceSet? references = null, DatabaseSettings? database = null) =>
+    public static Task<CheckedProgram> LoadAsync(string entryPath, CancellationToken cancellationToken, ReferenceSet? references = null, LibrarySettings? database = null) =>
         LoadAsync(entryPath, entryText: null, cancellationToken, references, database: database);
 
     public static async Task<CheckedProgram> LoadAsync(string entryPath, string? entryText, CancellationToken cancellationToken, ReferenceSet? references = null,
-        IReadOnlyList<PackageContractModule>? contracts = null, IReadOnlyDictionary<string, string>? sources = null, DatabaseSettings? database = null)
+        IReadOnlyList<PackageContractModule>? contracts = null, IReadOnlyDictionary<string, string>? sources = null, LibrarySettings? database = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(entryPath);
         string path = ShownPaths.ExistingPath(entryPath);
@@ -217,6 +217,7 @@ public static class ProgramLoader
         CheckMainDeclarations(checkedFiles.Values.Prepend(entry).Distinct());
         ParallelInterfaces.Check(checkedFiles.Values, cancellationToken);
         KeeperInterfaces.Check(checkedFiles.Values, cancellationToken);
+        OpeningConflicts.Check(checkedFiles.Values);
         return new CheckedProgram(entry, checkedFiles, declarations) { Contracts = contractModules };
     }
 

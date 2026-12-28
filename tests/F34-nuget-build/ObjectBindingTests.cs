@@ -107,7 +107,7 @@ internal static class ObjectBindingTests
                     print("{seen} {bag.items.length}")
                 }
                 """, "3 2\n", true),
-            ("mut parameters of handles and built-in objects", Builder + """
+            ("mut parameters of handles and built-in objects", "use package \"Agni.Sql\"\n" + Builder + """
                 fn reset(mut b: Builder) { b = Append(new(), "abc") }
                 fn twice(mut b: Builder) -> Int {
                     let before = Length(b)
@@ -115,7 +115,7 @@ internal static class ObjectBindingTests
                     return before * 100 + Length(b)
                 }
                 fn keep(mut p: JsonProblem, q: JsonProblem) { p = q }
-                fn named(mut db: Database) { db = db.for_user("ann") }
+                fn named(mut db: sql.Database) { db = db.for_user("ann") }
                 fn main() {
                     var b = Append(new(), "x")
                     print("{twice(mut b)} {Length(b)}")

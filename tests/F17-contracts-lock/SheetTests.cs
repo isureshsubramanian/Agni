@@ -158,7 +158,7 @@ internal static class SheetTests
         using CliKit kit = CliKit.Open("f17-help");
         ProcessResult result = await kit.AgniAsync(cancellationToken, "contracts", "--help").ConfigureAwait(false);
         Check.Equal(0, result.ExitCode, "exit code");
-        Check.Contains("Status: works on one .agni file", result.Output);
+        Check.DoesNotContain("not built yet.", result.Output);
         Check.Contains("name.baseline.json", result.Output);
     }
 }

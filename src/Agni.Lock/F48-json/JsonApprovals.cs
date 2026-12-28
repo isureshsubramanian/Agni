@@ -118,6 +118,6 @@ internal static class JsonApprovals
         string[] gone = [.. before.Names.Except(current, StringComparer.Ordinal)];
         string[] added = [.. current.Except(before.Names, StringComparer.Ordinal)];
         string[] parts = [.. gone.Select(static n => n + " is gone"), .. added.Select(static n => n + " is new")];
-        return parts.Length == 0 ? null : DatabaseSheet.Shown(string.Join("; ", parts));
+        return parts.Length == 0 ? null : LibraryTextSheet.Shown(string.Join("; ", parts));
     }
 }

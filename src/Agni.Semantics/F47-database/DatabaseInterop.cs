@@ -4,7 +4,7 @@ namespace Agni.Semantics;
 
 internal static class DatabaseInterop
 {
-    internal const string UseDatabase = "Use open_database() and db to access the database.";
+    internal const string UseDatabase = "Use Agni.Sql and an Agni database provider to access the database.";
 
     private static readonly string[] LibraryNames =
     [

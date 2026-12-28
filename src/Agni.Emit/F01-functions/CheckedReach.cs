@@ -229,11 +229,11 @@ internal static class CheckedReach
                 case CoreForeignCall foreign:
                     parts = foreign.Arguments;
                     break;
-                case CoreDatabaseCall database:
+                case CoreHandleCall database:
                     parts = database.Parts;
-                    needsGuard |= database.Action == CoreDatabaseAction.Begin;
+                    needsGuard |= database.Action == CoreHandleAction.Begin;
                     break;
-                case CoreDatabaseValue database:
+                case CoreHandleValue database:
                     parts = database.Arguments;
                     break;
                 case CoreAwait awaited:

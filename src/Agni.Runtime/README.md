@@ -5,7 +5,7 @@
 ## About this package
 
 Every program and library compiled by Agni uses this library. You usually do not add it yourself:
-`agni build` copies it next to each program, a library packed with `agni build --pack` brings it in
+`agni build` puts it into each program, a library packed with `agni build --pack` brings it in
 as a dependency, and a C# project that references an Agni project gets it automatically. To add it
 by hand, with the same version as your `agni` command (`agni --version`):
 
@@ -219,7 +219,7 @@ agni explain main.agni:7
 | Format the code | `agni fmt main.agni` |
 | Understand a result | `agni explain main.agni:12` |
 | List promises in plain words | `agni contracts main.agni` |
-| Build a .NET assembly | `agni build main.agni` |
+| Make a program that runs without .NET, in `bin/` | `agni build main.agni` |
 | Add a NuGet package | `agni add Humanizer` |
 
 Run `agni <command> --help` for every option. Commands exit with `0` on success, `1` when

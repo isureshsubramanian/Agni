@@ -206,6 +206,12 @@ internal sealed partial class FileChecker
                 fixes: [new SuggestedFix("Rename the local declaration",
                     [new TextEdit(Location(symbol.NameSpan), symbol.Name + "_value")], isMachineSafe: false)]);
         }
+        else if (IsLibraryModule(symbol.Name))
+        {
+            Report(DiagnosticCodes.ModuleNameConflict, symbol.NameSpan, LibraryNameClash(symbol.Name),
+                fixes: [new SuggestedFix("Rename the local declaration",
+                    [new TextEdit(Location(symbol.NameSpan), symbol.Name + "_value")], isMachineSafe: false)]);
+        }
         else if (_scope.LookupInsideFunction(symbol.Name) is { } earlier)
         {
             Report(
@@ -263,7 +269,7 @@ internal sealed partial class FileChecker
     {
         _cancellationToken.ThrowIfCancellationRequested();
         ReportLeavingTask(statement);
-        if (ReportLeavingTransaction(statement))
+        if (ReportLeavingBlock(statement))
         {
             return;
         }
@@ -454,7 +460,7 @@ internal sealed partial class FileChecker
 
     private bool CanBeReturned(AgniType type) =>
         _body is { IsTest: false } body
-        && !InTransaction
+        && !InBlock
         && !body.ReturnType.IsError
         && body.ReturnType.Kind != TypeKind.Nothing
         && type == body.ReturnType;
@@ -680,7 +686,7 @@ internal sealed partial class FileChecker
 
     private void ReportCannotChange(SyntaxNode place, Symbol symbol)
     {
-        if (ReportChangeFromInline(place, symbol) || ReportTransactionDatabaseChanged(place, symbol))
+        if (ReportChangeFromInline(place, symbol) || ReportBlockHandleChanged(place, symbol))
         {
             return;
         }

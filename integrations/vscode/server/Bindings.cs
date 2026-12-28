@@ -34,7 +34,11 @@ internal sealed class Bindings
             SyntaxToken? before = null;
             foreach (SyntaxToken token in file.File.Tree.Root.DescendantTokens().Where(static token => !token.IsMissing))
             {
-                if (dot is not null && before is not null && file.ModuleOf(before) is { } module && file.Resolve(before) is null)
+                if (token.Kind is TokenKind.Name or TokenKind.TypeName && file.HandleQualificationOf(token) is not null)
+                {
+                    _packageNames.Add(token);
+                }
+                else if (dot is not null && before is not null && file.ModuleOf(before) is { } module && file.Resolve(before) is null)
                 {
                     _qualified[token] = module;
                 }
@@ -75,7 +79,8 @@ internal sealed class Bindings
     }
 
     public string? KeyOf(FileIndex file, SyntaxToken token) =>
-        TypeParameterOf(file, token) is { } parameter ? KeyAt(file.Source.Path, parameter.Span.Start)
+        _packageNames.Contains(token) ? null
+        : TypeParameterOf(file, token) is { } parameter ? KeyAt(file.Source.Path, parameter.Span.Start)
         : SymbolOf(file, token) is { } symbol ? KeyOf(file, symbol) : null;
 
     public bool IsForeign(Symbol? symbol)

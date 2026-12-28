@@ -10,7 +10,7 @@ public sealed class AgniGuard
     private object?[][]? _before;
     private List<Task>? _started;
     private int _sweepAt = FirstSweep;
-    private AgniDatabase? _transaction;
+    private LibraryHandle? _block;
     private ExceptionDispatchInfo? _failure;
 
     public static void Enter(AgniKeeper[] keepers, AgniGuard guard)
@@ -47,12 +47,12 @@ public sealed class AgniGuard
         started.Add(item);
     }
 
-    public static void Began(AgniDatabase transaction, AgniGuard guard)
+    public static void Began(LibraryHandle transaction, AgniGuard guard)
     {
         ArgumentNullException.ThrowIfNull(guard);
-        if (transaction is { InTransaction: true })
+        if (transaction is { InBlock: true })
         {
-            guard._transaction = transaction;
+            guard._block = transaction;
         }
     }
 
@@ -88,7 +88,7 @@ public sealed class AgniGuard
             await Task.WhenAll(started).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
 
-        if (_transaction is { } transaction)
+        if (_block is { } transaction)
         {
             await transaction.Undo().ConfigureAwait(false);
         }

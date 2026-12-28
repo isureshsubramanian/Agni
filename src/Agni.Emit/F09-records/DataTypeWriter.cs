@@ -29,6 +29,8 @@ internal sealed class DataTypeWriter
 
     public bool IsChoice { get; }
 
+    public bool IsLibraryError { get; set; }
+
     public IReadOnlyList<string> Parameters { get; } = [];
 
     public IReadOnlyList<ClrType?> ParameterLimits { get; init; } = [];
@@ -169,6 +171,7 @@ internal static class DataTypes
                 data.Add(made.Name, [.. made.Fields.Select(f => new NamedParameter(f.Name, FieldType(CodeGenerator.ClrTypeOf(f.Type))))]);
             }
 
+            data.IsLibraryError = type.Origin == CoreDataOrigin.LibraryError;
             defined.Add(name, data);
         }
 

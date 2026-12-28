@@ -13,11 +13,11 @@ public static class ForeignCheck
         return tree.Root.ChildNodes().Any(n => n.Kind == SyntaxKind.ForeignDeclaration);
     }
 
-    public static Task<CheckedFile> CheckAsync(SyntaxTree tree, TargetProfile profile, string dotnetRoot, CancellationToken cancellationToken, DatabaseSettings? database = null) =>
+    public static Task<CheckedFile> CheckAsync(SyntaxTree tree, TargetProfile profile, string dotnetRoot, CancellationToken cancellationToken, LibrarySettings? database = null) =>
         CheckAsync(tree, profile, dotnetRoot, PackageLibraries.Current, cancellationToken, database);
 
     internal static async Task<CheckedFile> CheckAsync(SyntaxTree tree, TargetProfile profile, string dotnetRoot,
-        PackageLibrarySet libraries, CancellationToken cancellationToken, DatabaseSettings? database = null)
+        PackageLibrarySet libraries, CancellationToken cancellationToken, LibrarySettings? database = null)
     {
         ArgumentNullException.ThrowIfNull(tree);
         ArgumentNullException.ThrowIfNull(profile);

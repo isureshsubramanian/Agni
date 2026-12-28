@@ -12,6 +12,8 @@ public sealed record TypeLookupResult(TypeLocation? Location, string? Problem)
 public sealed record MemberLookupResult(ImmutableArray<ForeignMember> Members, string? Problem)
 {
     public bool Found => Problem is null;
+
+    public string? SignatureProblem { get; init; }
 }
 
 public static class ForeignLookup
@@ -54,6 +56,13 @@ public static class ForeignLookup
             return new MemberLookupResult([], type.Problem);
         }
 
+        return FindMembers(references, location, memberName, detailed);
+    }
+
+    public static MemberLookupResult FindMembers(ReferenceSet references, TypeLocation location, string memberName, bool detailed = false)
+    {
+        ArgumentNullException.ThrowIfNull(references);
+        ArgumentNullException.ThrowIfNull(location);
         string? memberProblem = CheckName(memberName, "member");
         if (memberProblem is not null)
         {
@@ -61,31 +70,65 @@ public static class ForeignLookup
         }
 
         string wanted = memberName.Trim();
-        var reader = new TypeReader(references, location, detailed);
-        ImmutableArray<ForeignMember> members = reader.Members(wanted);
-        if (!members.IsEmpty)
+        try
         {
-            return new MemberLookupResult(members, null);
-        }
+            var reader = new TypeReader(references, location, detailed);
+            ImmutableArray<ForeignMember> members = reader.Members(wanted);
+            if (!members.IsEmpty || reader.SignatureProblem is { Length: > 0 })
+            {
+                return new MemberLookupResult(members, members.IsEmpty ? reader.SignatureProblem : null)
+                {
+                    SignatureProblem = reader.SignatureProblem,
+                };
+            }
 
-        ImmutableArray<string> sameNameIgnoringCase = [.. reader.PublicMemberNames()
-            .Where(name => string.Equals(name, wanted, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.Ordinal)];
-        string hint = sameNameIgnoringCase.IsEmpty
-            ? string.Empty
-            : " Did you mean " + string.Join(" or ", sameNameIgnoringCase.Select(static n => $"'{n}'")) + "? Names are case-sensitive.";
-        return new MemberLookupResult(
-            [],
-            $"The type '{location.Key.FullName}' has no public method, property or constructor named '{wanted}'.{hint}");
+            ImmutableArray<string> sameNameIgnoringCase = [.. reader.PublicMemberNames()
+                .Where(name => string.Equals(name, wanted, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.Ordinal)];
+            string hint = sameNameIgnoringCase.IsEmpty
+                ? string.Empty
+                : " Did you mean " + string.Join(" or ", sameNameIgnoringCase.Select(static n => $"'{n}'")) + "? Names are case-sensitive.";
+            return new MemberLookupResult(
+                [],
+                $"The type '{location.Key.FullName}' has no public method, property or constructor named '{wanted}'.{hint}");
+        }
+        catch (Exception exception) when (IsSignatureFailure(exception))
+        {
+            string problem = CannotRead(location.Key.FullName, wanted, exception);
+            return new MemberLookupResult([], problem) { SignatureProblem = problem };
+        }
     }
 
     public static MemberLookupResult FindConstructors(ReferenceSet references, string typeName) =>
         FindMembers(references, typeName, ConstructorName);
 
-    public static ForeignTypeDefinition DescribeType(ReferenceSet references, TypeLocation location)
+    public static ForeignTypeDefinition DescribeType(ReferenceSet references, TypeLocation location, bool includeMembers = true)
     {
         ArgumentNullException.ThrowIfNull(references);
         ArgumentNullException.ThrowIfNull(location);
-        return new TypeReader(references, location, detailed: true).Describe();
+        try
+        {
+            return new TypeReader(references, location, detailed: true).Describe(includeMembers);
+        }
+        catch (Exception exception) when (IsSignatureFailure(exception))
+        {
+            var type = new NamedType(location.Key.Namespace, location.Key.Name, location.Library.Name, NamedTypeKind.Unknown);
+            return new ForeignTypeDefinition(type, [], [], [], false, null)
+            {
+                Problem = CannotRead(location.Key.FullName, null, exception),
+            };
+        }
+    }
+
+    private static bool IsSignatureFailure(Exception exception) =>
+        exception is BadImageFormatException or UnreadableSignatureException or InsufficientExecutionStackException;
+
+    private static string CannotRead(string type, string? member, Exception exception)
+    {
+        string subject = member is null ? type : type + "." + member;
+        string reason = exception is UnreadableSignatureException
+            ? exception.Message
+            : "the .NET metadata is invalid or unsupported";
+        return $"Cannot read the .NET signature of '{subject}': {reason}.";
     }
 
     private static string? CheckName(string? name, string what)
@@ -108,7 +151,8 @@ public static class ForeignLookup
         private readonly SignatureTypeDecoder _decoder;
         private readonly NamedType _declaringType;
         private readonly ImmutableArray<string> _typeGenericNames;
-        private readonly HashSet<MethodDefinitionHandle> _accessors = [];
+        private readonly List<string> _memberProblems = [];
+        private HashSet<MethodDefinitionHandle>? _accessors;
 
         public TypeReader(ReferenceSet references, TypeLocation location, bool detailed = false)
         {
@@ -124,84 +168,100 @@ public static class ForeignLookup
                 _library.Name,
                 SignatureTypeDecoder.KindOfDefinition(_library, location.Handle));
             _typeGenericNames = GenericNames(_type.GetGenericParameters());
+        }
+
+        public string? SignatureProblem => _memberProblems.Count == 0 ? null : _memberProblems[0];
+
+        private HashSet<MethodDefinitionHandle> Accessors()
+        {
+            if (_accessors is not null)
+            {
+                return _accessors;
+            }
+
+            var handles = new HashSet<MethodDefinitionHandle>();
             foreach (PropertyDefinitionHandle handle in _type.GetProperties())
             {
                 PropertyAccessors accessors = _reader.GetPropertyDefinition(handle).GetAccessors();
-                AddAccessor(accessors.Getter);
-                AddAccessor(accessors.Setter);
+                AddAccessor(handles, accessors.Getter);
+                AddAccessor(handles, accessors.Setter);
                 foreach (MethodDefinitionHandle other in accessors.Others)
                 {
-                    AddAccessor(other);
+                    AddAccessor(handles, other);
                 }
             }
 
             foreach (EventDefinitionHandle handle in _type.GetEvents())
             {
                 EventAccessors accessors = _reader.GetEventDefinition(handle).GetAccessors();
-                AddAccessor(accessors.Adder);
-                AddAccessor(accessors.Remover);
-                AddAccessor(accessors.Raiser);
+                AddAccessor(handles, accessors.Adder);
+                AddAccessor(handles, accessors.Remover);
+                AddAccessor(handles, accessors.Raiser);
                 foreach (MethodDefinitionHandle other in accessors.Others)
                 {
-                    AddAccessor(other);
+                    AddAccessor(handles, other);
                 }
             }
+
+            return _accessors = handles;
         }
 
-        public ForeignTypeDefinition Describe()
+        public ForeignTypeDefinition Describe(bool includeMembers)
         {
             var context = new GenericParameterNames(_typeGenericNames, []);
             var members = ImmutableArray.CreateBuilder<ForeignMember>();
             ForeignMember? invoke = null;
             string? baseType = SignatureTypeDecoder.BaseTypeName(_library, _location.Handle);
             bool isDelegate = baseType == "System.MulticastDelegate";
-            foreach (MethodDefinitionHandle handle in _type.GetMethods())
+            if (includeMembers)
             {
-                MethodDefinition method = _reader.GetMethodDefinition(handle);
-                if (IsPublic(method) && !_accessors.Contains(handle))
+                foreach (MethodDefinitionHandle handle in _type.GetMethods())
                 {
-                    ForeignMember member = MethodMember(method);
-                    members.Add(member);
-                    if (isDelegate && !member.IsStatic && member.Name == "Invoke")
+                    MethodDefinition method = _reader.GetMethodDefinition(handle);
+                    if (IsPublic(method) && !Accessors().Contains(handle)
+                        && ReadMember(method.Name, () => MethodMember(method)) is { } member)
                     {
-                        invoke = member;
+                        members.Add(member);
+                        if (isDelegate && !member.IsStatic && member.Name == "Invoke")
+                        {
+                            invoke = member;
+                        }
+                    }
+                }
+
+                foreach (PropertyDefinitionHandle handle in _type.GetProperties())
+                {
+                    PropertyDefinition property = _reader.GetPropertyDefinition(handle);
+                    if (ReadMember(property.Name, () => PropertyMember(property)) is { } member)
+                    {
+                        members.Add(member);
+                    }
+                }
+
+                foreach (FieldDefinitionHandle handle in _type.GetFields())
+                {
+                    FieldDefinition field = _reader.GetFieldDefinition(handle);
+                    if ((field.Attributes & FieldAttributes.FieldAccessMask) == FieldAttributes.Public
+                        && ReadMember(field.Name, () => FieldMember(field, context)) is { } member)
+                    {
+                        members.Add(member);
+                    }
+                }
+
+                foreach (EventDefinitionHandle handle in _type.GetEvents())
+                {
+                    EventDefinition @event = _reader.GetEventDefinition(handle);
+                    if (ReadMember(@event.Name, () => EventMember(@event, context)) is { } member)
+                    {
+                        members.Add(member);
                     }
                 }
             }
 
-            foreach (PropertyDefinitionHandle handle in _type.GetProperties())
-            {
-                if (PropertyMember(_reader.GetPropertyDefinition(handle)) is ForeignMember property)
-                {
-                    members.Add(property);
-                }
-            }
-
-            foreach (FieldDefinitionHandle handle in _type.GetFields())
-            {
-                FieldDefinition field = _reader.GetFieldDefinition(handle);
-                if ((field.Attributes & FieldAttributes.FieldAccessMask) == FieldAttributes.Public)
-                {
-                    CustomAttributeHandleCollection attributes = field.GetCustomAttributes();
-                    members.Add(new ForeignMember(ForeignMemberKind.Field, _declaringType, _reader.GetString(field.Name),
-                        (field.Attributes & FieldAttributes.Static) != 0, [], [],
-                        ApplyNullability(field.DecodeSignature(_decoder, context), attributes, NullableContext(attributes)),
-                        AttributeReader.Obsolete(_reader, attributes), CanRead: true,
-                        CanWrite: (field.Attributes & (FieldAttributes.Literal | FieldAttributes.InitOnly)) == 0));
-                }
-            }
-
-            foreach (EventDefinitionHandle handle in _type.GetEvents())
-            {
-                if (EventMember(_reader.GetEventDefinition(handle), context) is ForeignMember @event)
-                {
-                    members.Add(@event);
-                }
-            }
-
             return new ForeignTypeDefinition(_declaringType, GenericParameters(_type.GetGenericParameters(), context, NullableContext(null)),
-                members.ToImmutable(), [.. _type.GetNestedTypes().Where(_library.IsVisible).Select(_library.KeyOf)], isDelegate, invoke)
+                members.ToImmutable(), includeMembers ? [.. _type.GetNestedTypes().Where(_library.IsVisible).Select(_library.KeyOf)] : [], isDelegate, invoke)
             {
+                MemberProblems = [.. _memberProblems],
                 IsBoxableStruct = baseType == "System.ValueType" && !AttributeReader.Has(_reader, _type.GetCustomAttributes(),
                     "System.Runtime.CompilerServices", "IsByRefLikeAttribute"),
             };
@@ -213,16 +273,19 @@ public static class ForeignLookup
             foreach (MethodDefinitionHandle handle in _type.GetMethods())
             {
                 MethodDefinition method = _reader.GetMethodDefinition(handle);
-                if (IsPublic(method) && !_accessors.Contains(handle) && _reader.StringComparer.Equals(method.Name, name))
+                if (_reader.StringComparer.Equals(method.Name, name) && IsPublic(method) && !Accessors().Contains(handle))
                 {
-                    members.Add(MethodMember(method));
+                    if (ReadMember(method.Name, () => MethodMember(method)) is { } member)
+                    {
+                        members.Add(member);
+                    }
                 }
             }
 
             foreach (PropertyDefinitionHandle handle in _type.GetProperties())
             {
                 PropertyDefinition property = _reader.GetPropertyDefinition(handle);
-                if (_reader.StringComparer.Equals(property.Name, name) && PropertyMember(property) is ForeignMember member)
+                if (_reader.StringComparer.Equals(property.Name, name) && ReadMember(property.Name, () => PropertyMember(property)) is ForeignMember member)
                 {
                     members.Add(member);
                 }
@@ -236,7 +299,7 @@ public static class ForeignLookup
             foreach (MethodDefinitionHandle handle in _type.GetMethods())
             {
                 MethodDefinition method = _reader.GetMethodDefinition(handle);
-                if (IsPublic(method) && !_accessors.Contains(handle))
+                if (IsPublic(method) && !Accessors().Contains(handle))
                 {
                     yield return _reader.GetString(method.Name);
                 }
@@ -248,11 +311,40 @@ public static class ForeignLookup
             }
         }
 
+        private ForeignMember? ReadMember(StringHandle name, Func<ForeignMember?> read)
+        {
+            try
+            {
+                return read();
+            }
+            catch (Exception exception) when (IsSignatureFailure(exception))
+            {
+                _memberProblems.Add(CannotRead(_declaringType.FullName, _reader.GetString(name), exception));
+                return null;
+            }
+        }
+
+        private ForeignMember FieldMember(FieldDefinition field, GenericParameterNames context)
+        {
+            CustomAttributeHandleCollection attributes = field.GetCustomAttributes();
+            return new ForeignMember(ForeignMemberKind.Field, _declaringType, _reader.GetString(field.Name),
+                (field.Attributes & FieldAttributes.Static) != 0, [], [],
+                ApplyNullability(_decoder.DecodeField(field.Signature, context), attributes, NullableContext(attributes)),
+                AttributeReader.Obsolete(_reader, attributes), CanRead: true,
+                CanWrite: (field.Attributes & (FieldAttributes.Literal | FieldAttributes.InitOnly)) == 0);
+        }
+
         private ForeignMember MethodMember(MethodDefinition method)
         {
             ImmutableArray<string> methodGenericNames = GenericNames(method.GetGenericParameters());
             var context = new GenericParameterNames(_typeGenericNames, methodGenericNames);
-            MethodSignature<ForeignType> signature = method.DecodeSignature(_decoder, context);
+            MethodSignature<ForeignType> signature = _decoder.DecodeMethod(method.Signature, context);
+            if (signature.Header.Kind != SignatureKind.Method || signature.GenericParameterCount != methodGenericNames.Length
+                || signature.Header.IsInstance == ((method.Attributes & MethodAttributes.Static) != 0))
+            {
+                throw new BadImageFormatException();
+            }
+
             byte? contextFlag = NullableContext(method.GetCustomAttributes());
             Parameter?[] rows = ParameterRows(method, signature.ParameterTypes.Length);
             CustomAttributeHandleCollection? returnAttributes = rows[0]?.GetCustomAttributes();
@@ -263,6 +355,11 @@ public static class ForeignLookup
             }
 
             bool isConstructor = _reader.StringComparer.Equals(method.Name, ConstructorName);
+            if (isConstructor && (!signature.Header.IsInstance || signature.ReturnType is not PrimitiveType { IsVoid: true }))
+            {
+                throw new BadImageFormatException();
+            }
+
             return new ForeignMember(
                 isConstructor ? ForeignMemberKind.Constructor : ForeignMemberKind.Method,
                 _declaringType,
@@ -290,15 +387,20 @@ public static class ForeignLookup
             }
 
             var context = new GenericParameterNames(_typeGenericNames, []);
-            MethodSignature<ForeignType> signature = property.DecodeSignature(_decoder, context);
+            MethodSignature<ForeignType> signature = _decoder.DecodeMethod(property.Signature, context);
+            if (signature.Header.Kind != SignatureKind.Property)
+            {
+                throw new BadImageFormatException();
+            }
+
             MethodDefinitionHandle anyAccessor = canRead ? accessors.Getter : accessors.Setter;
             MethodDefinition accessor = _reader.GetMethodDefinition(anyAccessor);
             byte? accessorContext = NullableContext(accessor.GetCustomAttributes());
             byte? typeContext = NullableContext(null);
             CustomAttributeHandleCollection attributes = property.GetCustomAttributes();
             ForeignType type = ApplyNullability(signature.ReturnType, attributes, typeContext);
-            ForeignMember? getter = _detailed ? PublicAccessor(accessors.Getter) : null;
-            ForeignMember? setter = _detailed ? PublicAccessor(accessors.Setter) : null;
+            ForeignMember? getter = PublicAccessor(accessors.Getter);
+            ForeignMember? setter = PublicAccessor(accessors.Setter);
             if (_detailed)
             {
                 type = ApplyNullability(signature.ReturnType, attributes, accessorContext);
@@ -314,7 +416,7 @@ public static class ForeignLookup
                     setter = setter with { Parameters = setter.Parameters.SetItem(setter.Parameters.Length - 1, value) };
                 }
             }
-            Parameter?[] rows = ParameterRows(accessor, signature.ParameterTypes.Length);
+            Parameter?[] rows = ParameterRows(accessor, signature.ParameterTypes.Length + (canRead ? 0 : 1));
             ObsoleteInfo? obsolete = AttributeReader.Obsolete(_reader, property.GetCustomAttributes())
                 ?? AttributeReader.Obsolete(_reader, accessor.GetCustomAttributes());
             return new ForeignMember(
@@ -326,11 +428,11 @@ public static class ForeignLookup
                 Parameters(signature.ParameterTypes, rows, accessorContext),
                 type,
                 obsolete,
-                canRead,
-                canWrite)
+                CanRead: getter is not null,
+                CanWrite: setter is not null)
             {
-                Getter = getter,
-                Setter = setter,
+                Getter = _detailed ? getter : null,
+                Setter = _detailed ? setter : null,
             };
         }
 
@@ -356,8 +458,16 @@ public static class ForeignLookup
             };
         }
 
-        private ForeignMember? PublicAccessor(MethodDefinitionHandle handle) =>
-            IsPublicAccessor(handle) ? MethodMember(_reader.GetMethodDefinition(handle)) : null;
+        private ForeignMember? PublicAccessor(MethodDefinitionHandle handle)
+        {
+            if (!IsPublicAccessor(handle))
+            {
+                return null;
+            }
+
+            MethodDefinition method = _reader.GetMethodDefinition(handle);
+            return ReadMember(method.Name, () => MethodMember(method));
+        }
 
         private ImmutableArray<ForeignGenericParameter> GenericParameters(
             GenericParameterHandleCollection handles, GenericParameterNames context, byte? contextFlag)
@@ -448,10 +558,13 @@ public static class ForeignLookup
             foreach (ParameterHandle handle in method.GetParameters())
             {
                 Parameter parameter = _reader.GetParameter(handle);
-                if (parameter.SequenceNumber >= 0 && parameter.SequenceNumber <= parameterCount)
+                int index = parameter.SequenceNumber;
+                if ((uint)index > (uint)parameterCount || rows[index] is not null)
                 {
-                    rows[parameter.SequenceNumber] = parameter;
+                    throw new BadImageFormatException();
                 }
+
+                rows[index] = parameter;
             }
 
             return rows;
@@ -508,11 +621,11 @@ public static class ForeignLookup
         private ImmutableArray<string> GenericNames(GenericParameterHandleCollection handles) =>
             [.. handles.Select(handle => _reader.GetString(_reader.GetGenericParameter(handle).Name))];
 
-        private void AddAccessor(MethodDefinitionHandle handle)
+        private static void AddAccessor(HashSet<MethodDefinitionHandle> accessors, MethodDefinitionHandle handle)
         {
             if (!handle.IsNil)
             {
-                _accessors.Add(handle);
+                accessors.Add(handle);
             }
         }
     }

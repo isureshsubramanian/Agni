@@ -406,7 +406,7 @@ internal static class ContractsCommand
             return (null, await RefuseAsync(source, refusal.Code.Code, refusal.Message, json, output, error, cancellationToken, location).ConfigureAwait(false));
         }
 
-        ContractSheet approved = await DatabaseApprovals.KeepUsedElsewhereAsync(ApprovalLock.Accept(sheet, old), old, source.Path, cancellationToken).ConfigureAwait(false);
+        ContractSheet approved = await LibraryTextApprovals.KeepUsedElsewhereAsync(ApprovalLock.Accept(sheet, old), old, source.Path, cancellationToken).ConfigureAwait(false);
         var approvals = NamedApprovals.Accept(approved, old, reviewer);
         foreach (string function in old?.Important ?? [])
         {

@@ -7,6 +7,8 @@ namespace Agni.Tests.Functions;
 
 internal sealed class CodeGenKit : IDisposable
 {
+    public const string SampleLibraryOption = "--sample-library-program";
+
     private CodeGenKit(string folder)
     {
         Folder = folder;
@@ -39,10 +41,11 @@ internal sealed class CodeGenKit : IDisposable
         return result.Files!;
     }
 
-    public async Task<ProcessResult> RunAsync(ProgramFiles files, CancellationToken cancellationToken)
+    public async Task<ProcessResult> RunAsync(ProgramFiles files, CancellationToken cancellationToken, bool sampleLibrary = false)
     {
+        string[] start = sampleLibrary ? [typeof(CodeGenKit).Assembly.Location, SampleLibraryOption, files.ProgramPath] : [files.ProgramPath];
         ProcessResult run = await ProcessRun
-            .RunAsync(ProcessRun.DotnetPath(), [files.ProgramPath], Folder, environment: null, cancellationToken)
+            .RunAsync(ProcessRun.DotnetPath(), start, Folder, environment: null, cancellationToken)
             .ConfigureAwait(false);
         return new ProcessResult(run.ExitCode, run.Output.ReplaceLineEndings("\n"), run.Error.ReplaceLineEndings("\n"));
     }

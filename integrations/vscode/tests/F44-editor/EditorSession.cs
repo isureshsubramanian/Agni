@@ -39,7 +39,7 @@ internal sealed class EditorSession : IAsyncDisposable
 
     public bool IsRunning => !_server.HasExited;
 
-    public static async Task<EditorSession> StartAsync(string? sample, CancellationToken cancellationToken, bool initialize = true)
+    public static async Task<EditorSession> StartAsync(string? sample, CancellationToken cancellationToken, bool initialize = true, bool sampleLibrary = false)
     {
         string folder = Path.Combine(Path.GetTempPath(), "agni-editor-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
@@ -51,7 +51,10 @@ internal sealed class EditorSession : IAsyncDisposable
             }
         }
 
-        var start = new ProcessStartInfo(ProcessRun.DotnetPath(), [Path.Combine(AppContext.BaseDirectory, "agni-language-server.dll")])
+        string[] args = sampleLibrary
+            ? [typeof(EditorSession).Assembly.Location, "--sample-library-server"]
+            : [Path.Combine(AppContext.BaseDirectory, "agni-language-server.dll")];
+        var start = new ProcessStartInfo(ProcessRun.DotnetPath(), args)
         {
             WorkingDirectory = folder,
             RedirectStandardInput = true,

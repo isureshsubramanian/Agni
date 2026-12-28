@@ -24,3 +24,10 @@ dotnet_diagnostic.CA1707.severity = none
 # CA1031 (do not catch general exceptions): a test may throw anything, and the runner reports every exception as that test's failure.
 [src/Agni.TestRunner/Shared/TestExecutor.cs]
 dotnet_diagnostic.CA1031.severity = none
+
+# Trim warnings: only programs that run in memory load a library by its name. A native program links its libraries, and agni build stops when it finds a warning from this file.
+[src/Agni.Runtime/F50-checked-text/LibraryHandle.cs]
+dotnet_diagnostic.IL2026.severity = none
+dotnet_diagnostic.IL2072.severity = none
+dotnet_diagnostic.IL2075.severity = none
+dotnet_diagnostic.IL3000.severity = none

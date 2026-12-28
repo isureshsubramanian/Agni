@@ -1,5 +1,7 @@
+use package "Agni.Sqlite"
+
 async fn main() {
-    match await open_database() {
+    match await sqlite.open() {
         Ok(_) => print("open")
         Err(problem) => print("{problem}")
     }

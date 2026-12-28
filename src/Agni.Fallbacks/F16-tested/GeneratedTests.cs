@@ -78,6 +78,8 @@ public sealed record GeneratedFunctionReport(
 
     public string? TwinBody { get; init; }
 
+    public string? SaveProblem { get; init; }
+
     public string? TwinSource { get; init; }
 
     public string Target { get; init; } = Name;
@@ -259,14 +261,14 @@ public static partial class GeneratedTests
         string? twinSource = simple is null ? null : program.SourceAt(function.Span).Path;
         GeneratedFunctionReport Skip(string reason) => new(name, GeneratedOutcome.NotTested, promises, 0, 0, reason) { TwinSource = twinSource };
 
-        if (reach.UsesDatabase(function.Name))
+        if (reach.UsesHandle(function.Name))
         {
-            return Skip(DatabaseUse.NotRun);
+            return Skip(HandleUse.NotRun);
         }
 
         if (simple is not null && (TwinReplay.Unsupported(simple, reach) is { } ||
-            !TwinReplay.SupportsReturnEquality(program, function)
-            || function.Parameters.Any(p => p.Kind == CoreLocalKind.MutParameter && !TwinReplay.SupportsEquality(program, p.Type))))
+            !TwinReplay.SupportsReturnEquality(program, function, compareCollections: true)
+            || function.Parameters.Any(p => p.Kind == CoreLocalKind.MutParameter && !TwinReplay.SupportsEquality(program, p.Type, compareCollections: true))))
         {
             return Skip(TwinReplay.Unsupported(simple, reach) ?? TwinReplay.UnsupportedEquality);
         }
@@ -323,6 +325,7 @@ public static partial class GeneratedTests
         bool[] collections = [.. function.Parameters.Select(p => ValueMaker.IsCollection(p.Type) && (requiresAny || p.RangeShape is not null || p.RangeType is not null))];
         var metLengths = new List<int?[]>();
         List<int?[]> explicitLengths = ExplicitLengths(program, function, requires, out int? exceededLimit);
+        RepeatTarget[] repeatTargets = RepeatTargets(program, function, explicitLengths);
         int?[][] largeTextPlans = [.. explicitLengths.Where(plan => plan.Where((length, i) =>
             length > MostOrdinaryLength && function.Parameters[i].Type.Kind == CoreTypeKind.Text).Any())];
         int[] textSlots = [.. Enumerable.Range(0, function.Parameters.Count).Where(i =>
@@ -363,6 +366,15 @@ public static partial class GeneratedTests
                 }
             }
 
+            int repeat = attempts / RepeatInterval;
+            RepeatTarget? target = !explicitLength && repeatTargets.Length > 0 && attempts % RepeatInterval == RepeatInterval - 1
+                ? repeatTargets[repeat % repeatTargets.Length] : null;
+            if (target is { Plans.Length: > 0 })
+            {
+                int?[] plan = target.Plans[repeat / repeatTargets.Length % target.Plans.Length];
+                lengths = [.. lengths.Select((length, i) => plan[i] ?? length)];
+            }
+
             Generated[] inputs;
             var rangeBudget = hasRangeMembers ? new RangeInputs.CollectionBudget(limits.StepBudget) : null;
             try
@@ -377,6 +389,11 @@ public static partial class GeneratedTests
                 }
 
                 return Skip(cannot.Message);
+            }
+
+            if (target is { } selected)
+            {
+                RepeatItems(inputs, selected, repeat / repeatTargets.Length, lengths);
             }
 
             if (rangeBudget is { Exhausted: true })
@@ -495,12 +512,14 @@ public static partial class GeneratedTests
                 (Generated[] smallest, string message) = await ShrinkAsync(errors,
                     program, function, simple, requires, inputs, run, limits, Spend, cancellationToken).ConfigureAwait(false);
                 string difference = simple is null ? message : message.Split('\n', 2)[1];
+                string? saveProblem = simple is null ? null : SavedTest.TwinSaveProblem(program, function);
                 return Broken(program, function with { Name = name }, promises, tried, skipped, smallest, difference) with
                 {
                     StoppedBy = run.Outcome,
                     StopKey = InputStopKey(message, simple),
                     TwinSource = twinSource,
-                    TwinBody = simple is null ? null : SavedTest.TwinBody(program, function, simple, smallest, difference),
+                    TwinBody = simple is null || saveProblem is not null ? null : SavedTest.TwinBody(program, function, simple, smallest, difference),
+                    SaveProblem = saveProblem,
                     PackageSkipped = packageSkips,
                     DepthSkipped = depthSkipped,
                 };
@@ -591,7 +610,7 @@ public static partial class GeneratedTests
             return await CoreInterpreter.CallAsync(program, function.Name, values, TextWriter.Null, limits, cancellationToken).ConfigureAwait(false);
         }
 
-        TwinRun run = await TwinReplay.CompareAsync(program, function, simple, values, limits, cancellationToken).ConfigureAwait(false);
+        TwinRun run = await TwinReplay.CompareAsync(program, function, simple, values, limits, cancellationToken, compareCollections: true).ConfigureAwait(false);
         return run.Difference is { } difference
             ? new CoreRunResult(CoreRunOutcome.Stopped, null, (run.Compared ? "assert failed" : run.StopKey) + "\n" + difference, null, run.Steps)
             : new CoreRunResult(run.Compared ? CoreRunOutcome.Finished

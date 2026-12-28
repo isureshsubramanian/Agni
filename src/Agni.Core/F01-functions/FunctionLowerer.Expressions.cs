@@ -28,6 +28,8 @@ internal sealed partial class FunctionLowerer
                 return Compute(Expression(expression), into);
             case SyntaxKind.LiteralExpression when _file.TypeOf(expression) == AgniType.Byte:
                 return new CoreConstant(CoreType.Byte, checked((byte)expression.ChildTokens().First().Token.IntegerValue), expression.Span);
+            case SyntaxKind.CheckedTextExpression:
+                return new CoreConstant(CoreType.Text, expression.FirstToken.Token.TextValue ?? string.Empty, expression.Span);
             case SyntaxKind.LiteralExpression:
                 return Literal(expression.ChildTokens().First(), negated: false, expression.Span);
             case SyntaxKind.TextExpression:
@@ -243,9 +245,9 @@ internal sealed partial class FunctionLowerer
 
     private CoreExpression LowerCall(SyntaxNode call, List<CoreStatement> into)
     {
-        if (_file.DatabaseCalls.TryGetValue(call, out DatabaseCall? database))
+        if (_file.HandleCalls.TryGetValue(call, out HandleCall? database))
         {
-            return LowerDatabaseChoice(call, database, into);
+            return LowerHandleChoice(call, database, into);
         }
 
         if (_file.JsonCalls.TryGetValue(call, out JsonCall? json))

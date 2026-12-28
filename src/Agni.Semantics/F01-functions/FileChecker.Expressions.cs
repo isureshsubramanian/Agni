@@ -65,8 +65,8 @@ internal sealed partial class FileChecker
             case SyntaxKind.TextExpression:
                 CheckTextHoles(expression);
                 return AgniType.Text;
-            case SyntaxKind.SqlExpression:
-                return ReportCommandOutsideCall(expression);
+            case SyntaxKind.CheckedTextExpression:
+                return CheckTextAlone(expression);
             case SyntaxKind.NameExpression:
                 return CheckName(expression, expected);
             case SyntaxKind.ParenthesizedExpression:
@@ -77,7 +77,7 @@ internal sealed partial class FileChecker
                 NoteWantedRows(expression, expected);
                 return CheckUnary(expression, expected);
             case SyntaxKind.CallExpression:
-                return CheckedInTransaction(expression, CheckCall(expression, expected));
+                return CheckedInBlock(expression, CheckCall(expression, expected));
             case SyntaxKind.IfExpression:
                 return CheckIfValue(expression, expected);
             case SyntaxKind.ListExpression:
@@ -106,8 +106,10 @@ internal sealed partial class FileChecker
                 return CheckParallelFor(expression);
             case SyntaxKind.WithExpression:
                 return CheckWithValue(expression, expected);
-            case SyntaxKind.TransactionExpression:
-                return CheckTransaction(expression);
+            case SyntaxKind.ObsoleteBlockExpression:
+                return NoteOldBlock(expression, expression.FirstToken.Span.Start, expression.FirstToken.Span.End);
+            case SyntaxKind.LibraryBlockExpression:
+                return CheckLibraryBlock(expression);
             default:
                 return AgniType.Error;
         }
@@ -132,7 +134,7 @@ internal sealed partial class FileChecker
             }
 
             AgniType type = CheckValue(inserted);
-            if (ReportDatabasePrinting(inserted, type) || ReportForeignObjectPrinting(inserted, type) || ReportSequencePrinting(inserted, type) || ReportKeeperPrinted(inserted, type))
+            if (ReportHandlePrinting(inserted, type) || ReportForeignObjectPrinting(inserted, type) || ReportSequencePrinting(inserted, type) || ReportKeeperPrinted(inserted, type))
             {
                 continue;
             }
@@ -323,7 +325,7 @@ internal sealed partial class FileChecker
 
         if (op.Kind == TokenKind.AwaitKeyword)
         {
-            return CheckAwaitOrTransaction(expression, op, operand);
+            return CheckAwaitOrBlock(expression, op, operand, expected);
         }
 
         AgniType type = CheckValue(operand).Plain;
@@ -380,7 +382,7 @@ internal sealed partial class FileChecker
 
         AgniType leftType = CheckValue(left).Plain;
         AgniType rightType = (op.Kind is TokenKind.EqualEqual or TokenKind.BangEqual ? CheckValue(right, leftType) : CheckValue(right)).Plain;
-        if (ReportDatabaseComparison(op, leftType, rightType))
+        if (ReportHandleComparison(op, leftType, rightType))
         {
             return AgniType.Error;
         }
@@ -743,7 +745,7 @@ internal sealed partial class FileChecker
             return CheckConstruction(call, callee, maker, arguments, argumentList, expected);
         }
 
-        if (ReportDatabaseTypeMade(token, arguments) || ReportJsonTypeMade(token, arguments))
+        if (ReportJsonTypeMade(token, arguments))
         {
             return AgniType.Error;
         }
@@ -761,6 +763,12 @@ internal sealed partial class FileChecker
 
         if (token.Kind != TokenKind.Name && _scope.Lookup(TextOf(token)) is null)
         {
+            if (NoteOldType(token.Span, TextOf(token)))
+            {
+                CheckArgumentsQuietly(arguments);
+                return AgniType.Error;
+            }
+
             int before = _diagnostics.Count;
             ReportUnknownCapitalName(token, call: true);
             AgniType[] given = [.. arguments.Select(a => TreeReader.FirstExpression(a) is { } value ? CheckValue(value) : AgniType.Error)];
@@ -776,6 +784,13 @@ internal sealed partial class FileChecker
         Symbol? symbol = _scope.Lookup(name);
         if (symbol is null)
         {
+            if (name == "open_database")
+            {
+                CheckArgumentsQuietly(arguments);
+                NoteOldOpening(token.Span);
+                return AgniType.Error;
+            }
+
             int reported = _diagnostics.Count;
             ReportUnknownName(token, wantFunction: true);
             AgniType[] types = [.. arguments.Select(a => TreeReader.FirstExpression(a) is { } value ? CheckValue(value, AgniType.Error) : AgniType.Error)];
@@ -847,7 +862,7 @@ internal sealed partial class FileChecker
         }
 
         CheckArguments(call, function, arguments, argumentList);
-        NoteDatabaseOpened(call, function);
+        NoteHandleOpened(call, function);
         if (_body?.Owner is { TypeParameters.Count: > 0 } owner && owner.Members.Any(member => member.Function == function))
         {
             RecordGenericUse(function, token.Span, owner.TypeParameters, owner.TypeParameters);
@@ -908,7 +923,7 @@ internal sealed partial class FileChecker
     {
         foreach (SyntaxNode argument in arguments)
         {
-            if (TreeReader.FirstExpression(argument) is { } value && TreeReader.Unwrap(value).Kind != SyntaxKind.SqlExpression)
+            if (TreeReader.FirstExpression(argument) is { } value && TreeReader.Unwrap(value).Kind != SyntaxKind.CheckedTextExpression)
             {
                 CheckValue(value, AgniType.Error);
             }
@@ -1106,6 +1121,11 @@ internal sealed partial class FileChecker
             return AgniType.Error;
         }
 
+        if (CheckLibraryCall(call, callee, receiver, nameToken, arguments) is { } opened)
+        {
+            return opened;
+        }
+
         if (TryGetModule(receiver, out string moduleName, out CheckedFile? module))
         {
             return CheckModuleCall(call, callee, arguments, nameToken, moduleName, module, expected);
@@ -1128,9 +1148,9 @@ internal sealed partial class FileChecker
             return refused;
         }
 
-        if (known.Kind == TypeKind.Database)
+        if (known.Kind == TypeKind.Handle)
         {
-            return CheckDatabaseCall(call, callee, receiver, nameToken, arguments, expected);
+            return CheckHandleCall(call, callee, receiver, nameToken, arguments, known, expected);
         }
 
         if (known.Kind == TypeKind.TypeParameter)

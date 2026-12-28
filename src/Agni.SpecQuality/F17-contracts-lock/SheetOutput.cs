@@ -39,9 +39,9 @@ public static class SheetOutput
             text.Append(CultureInfo.InvariantCulture, $", {Count(guarded.Length, "Guarded library promise")} checked at run time");
         }
 
-        if (sheet.DatabaseCommands.Count > 0)
+        foreach (IGrouping<string, SheetLibraryText> library in sheet.LibraryTexts.GroupBy(static item => item.Package))
         {
-            text.Append(CultureInfo.InvariantCulture, $", {Count(sheet.DatabaseCommands.Count, "database command")}");
+            text.Append(CultureInfo.InvariantCulture, $", {Count(library.Count(), LibraryTextSheet.WordsOf(library.Key).Name)}");
         }
 
         text.Append(".\n");
@@ -130,7 +130,7 @@ public static class SheetOutput
         }
 
         JsonNameSheet.WriteText(text, sheet.JsonNames);
-        DatabaseSheet.WriteText(text, sheet.DatabaseCommands);
+        LibraryTextSheet.WriteText(text, sheet.LibraryTexts);
         text.Append(CultureInfo.InvariantCulture, $"\nTaken on trust: {sheet.AssumptionCount - guarded.Length} ");
         if (trusted.Length > 0)
         {
@@ -297,7 +297,7 @@ public static class SheetOutput
         }
 
         JsonNameSheet.Write(writer, sheet.JsonNames);
-        DatabaseSheet.Write(writer, sheet.DatabaseCommands, forBaseline);
+        LibraryTextSheet.Write(writer, sheet.LibraryTexts, forBaseline);
         if (forBaseline)
         {
             LibraryAssumption.Write(writer, sheet.LibraryAssumptions);

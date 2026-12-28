@@ -65,7 +65,7 @@ internal static class DatabaseProofTests
 
         Check.Equal(string.Empty, string.Join("\n", wrong), "claims with the wrong answer");
         VerificationReport plain = Verifier.Verify(DatabaseProofKit.Program("fn f() -> Int\n    ensures result >= 0\n{\n    return stored()\n}\n"), cancellationToken);
-        Check.Contains("it depends on what the database gives", ProvedKit.Promise(plain, "f", "ensures result >= 0").Reason);
+        Check.Contains("it depends on what a database or another store gives", ProvedKit.Promise(plain, "f", "ensures result >= 0").Reason);
         return Task.CompletedTask;
     }
 
@@ -85,14 +85,14 @@ internal static class DatabaseProofTests
             VerificationReport searched = await Counterexamples.VerifyAsync(each, runMain: true, cancellationToken).ConfigureAwait(false);
             foreach (string function in functions)
             {
-                Holds(DatabaseUse.NotRun, generated.Functions.Single(f => string.Equals(f.Name, function, StringComparison.Ordinal)).ToString()!, function + " in generated tests");
-                Holds(DatabaseUse.NotRun, examples.Single(f => string.Equals(f.Name, function, StringComparison.Ordinal)).Reason, function + " in examples");
+                Holds(HandleUse.NotRun, generated.Functions.Single(f => string.Equals(f.Name, function, StringComparison.Ordinal)).ToString()!, function + " in generated tests");
+                Holds(HandleUse.NotRun, examples.Single(f => string.Equals(f.Name, function, StringComparison.Ordinal)).Reason, function + " in examples");
                 PromiseVerdict limited = ProvedKit.Promise(bounded, function, "ensures result >= 0");
                 Check.True(!limited.Proved && limited.Counterexample is null, function + " has no verdict from bounded checking");
                 Holds(Limits.DatabaseNotFollowed, limited.Reason, function + " in bounded checking");
                 PromiseVerdict open = ProvedKit.Promise(searched, function, "ensures result >= 0");
                 Check.True(!open.Proved && open.Counterexample is null, function + " has no counterexample");
-                Holds(DatabaseUse.NotRun, open.Reason, function + " in the counterexample search");
+                Holds(HandleUse.NotRun, open.Reason, function + " in the counterexample search");
             }
         }
     }
@@ -123,7 +123,7 @@ internal static class DatabaseProofTests
                 ? await CoreInterpreter.RunMainAsync(program, output, null, cancellationToken).ConfigureAwait(false)
                 : await CoreInterpreter.RunTestAsync(program, test, output, null, cancellationToken).ConfigureAwait(false);
             Check.Equal(expected, output.Seen, "test database while running " + (test ?? "main"));
-            Check.True(!AgniDatabase.ForTests, "the test database is off after " + (test ?? "main"));
+            Check.True(!LibraryTests.IsActive, "the test database is off after " + (test ?? "main"));
         }
 
         using CodeGenKit kit = CodeGenKit.Open("database-tests");
@@ -132,8 +132,10 @@ internal static class DatabaseProofTests
             Source, "tested.agni", Path.Combine(kit.Folder, "tests"), TargetProfiles.Default, ProcessRun.DotnetRoot()!, WriterKit.RuntimeLibraryPath, cancellationToken).ConfigureAwait(false);
         foreach ((string path, bool expected) in new[] { (run.ProgramPath, false), (build.Files!.ProgramPath, true) })
         {
+            Check.True(!Directory.EnumerateFiles(Path.GetDirectoryName(path)!, "Agni.*.dll")
+                .Any(static file => Path.GetFileName(file) is "Agni.Sql.dll" or "Agni.Sqlite.dll" or "Agni.Postgres.dll" or "Agni.SqlServer.dll"), "programs without database calls do not ship the library");
             byte[] bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
-            Check.Equal(expected, bytes.AsSpan().IndexOf("DatabaseTests"u8) >= 0, "the test database in " + Path.GetFileName(path));
+            Check.Equal(expected, bytes.AsSpan().IndexOf("LibraryTests"u8) >= 0, "the test database in " + Path.GetFileName(path));
         }
 
         foreach ((string index, int code) in new[] { ("0", 0), ("1", 70) })
@@ -153,13 +155,13 @@ internal static class DatabaseProofTests
 
         public override void Write(string? value)
         {
-            Seen = AgniDatabase.ForTests;
+            Seen = LibraryTests.IsActive;
             base.Write(value);
         }
 
         public override void Write(char value)
         {
-            Seen = AgniDatabase.ForTests;
+            Seen = LibraryTests.IsActive;
             base.Write(value);
         }
     }

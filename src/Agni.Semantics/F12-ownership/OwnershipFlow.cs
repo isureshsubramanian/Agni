@@ -12,7 +12,7 @@ internal sealed class OwnershipFlow
     private readonly SourceFile _file;
     private readonly Action<DiagnosticCodeInfo, TextSpan, string, IReadOnlyList<RelatedLocation>?> _report;
     private readonly Stack<LoopExits> _loops = new();
-    private readonly Stack<List<FlowState?>> _transactions = new();
+    private readonly Stack<List<FlowState?>> _blocks = new();
     private readonly HashSet<Symbol> _reportedMoved = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Symbol> _reportedFrozen = new(ReferenceEqualityComparer.Instance);
     private readonly List<Place> _changing = [];
@@ -230,8 +230,8 @@ internal sealed class OwnershipFlow
                 return Match(expression, state);
             case SyntaxKind.WithExpression:
                 return Visit(expression, state);
-            case SyntaxKind.TransactionExpression:
-                return Transaction(expression, state);
+            case SyntaxKind.LibraryBlockExpression:
+                return LibraryBlock(expression, state);
             case SyntaxKind.TryExpression:
                 return Try(expression, state);
             case SyntaxKind.FunctionExpression:
@@ -258,24 +258,24 @@ internal sealed class OwnershipFlow
         }
     }
 
-    private FlowState? Transaction(SyntaxNode transaction, FlowState state)
+    private FlowState? LibraryBlock(SyntaxNode block, FlowState state)
     {
-        var syntax = new TransactionSyntax(transaction);
+        var syntax = new LibraryBlockSyntax(block);
         var failures = new List<FlowState?>();
-        FlowState? before = Value(syntax.Database, state);
+        FlowState? before = Value(syntax.Handle, state);
         failures.Add(before?.Copy());
-        _transactions.Push(failures);
+        _blocks.Push(failures);
         FlowState? end = Block(syntax.Body, before);
-        _transactions.Pop();
+        _blocks.Pop();
         return FlowState.Join([end, .. failures]);
     }
 
     private FlowState? Try(SyntaxNode expression, FlowState state)
     {
         FlowState? after = Value(TreeReader.FirstExpression(expression), state);
-        if (_transactions.Count > 0)
+        if (_blocks.Count > 0)
         {
-            _transactions.Peek().Add(after?.Copy());
+            _blocks.Peek().Add(after?.Copy());
         }
 
         return after;
@@ -601,7 +601,7 @@ internal sealed class OwnershipFlow
 
         string message = _taskHandOvers.Contains(handedOver)
             ? $"'{symbol.Name}' was handed over with 'owned' to a task of the 'parallel' block on line {LineOf(handedOver)}, so it can no longer be used here. Use it before the block, or pass the task a copy."
-            : $"'{symbol.Name}' was handed over with 'owned' on line {LineOf(handedOver)}, so it can no longer be used here. Use it before that line, or pass it without 'owned' if the function does not need to keep it.";
+            : $"'{symbol.Name}' was handed over with 'owned' on line {LineOf(handedOver)}, so it can no longer be used here. Use it before the handover, or copy it into a fresh 'var' before the call and pass that variable with 'owned'.";
         _report(
             DiagnosticCodes.UsedAfterHandedOver,
             name.Span,
@@ -672,7 +672,7 @@ internal sealed class OwnershipFlow
             _report(
                 DiagnosticCodes.TwoChangesAtOnce,
                 at,
-                $"This call already changes '{earlierText}', so it cannot also change or take over '{string.Join('.', [place.Root.Name, .. place.Path])}': the two would overlap. Pass it once, or make two calls one after the other.",
+                $"This call already changes '{earlierText}', so it cannot also change or take over '{string.Join('.', [place.Root.Name, .. place.Path])}': the two would overlap. Pass distinct, non-overlapping values, or change the function to take the value only once.",
                 [new RelatedLocation(new SourceLocation(_file, earlier.RootNode.Span), "the first change in this call")]);
             return;
         }

@@ -51,7 +51,7 @@ internal static class FeedbackCliTests
         using JsonDocument doc = JsonDocument.Parse(run.Output);
         Check.Equal("not-built", doc.RootElement.GetProperty("status").GetString(), "status");
         Check.Equal("AGNI3100", doc.RootElement.GetProperty("diagnostics")[0].GetProperty("code").GetString(), "code");
-        ProcessResult build = await kit.AgniAsync(cancellationToken, "build", Bank).ConfigureAwait(false);
+        ProcessResult build = await kit.AgniAsync(cancellationToken, "build", Bank, "--msbuild").ConfigureAwait(false);
         Check.Equal(1, build.ExitCode, "build refused");
         Check.True(!Directory.Exists(Path.Combine(kit.Folder, "bin")), "nothing built");
         Check.Equal(0, (await FlagsAsync(kit, cancellationToken).ConfigureAwait(false)).Length, "nothing ran, so nothing is flagged");
@@ -186,7 +186,7 @@ internal static class FeedbackCliTests
         Check.Equal(70, again.ExitCode, "stopped again");
         Check.Contains("is flagged for re-review", again.Error);
         await kit.AgniAsync(cancellationToken, "check", Bank).ConfigureAwait(false);
-        await kit.AgniAsync(cancellationToken, "build", Bank).ConfigureAwait(false);
+        await kit.AgniAsync(cancellationToken, "build", Bank, "--msbuild").ConfigureAwait(false);
         await kit.AgniAsync(cancellationToken, "test", Bank).ConfigureAwait(false);
         await kit.AgniAsync(cancellationToken, "contracts", Bank).ConfigureAwait(false);
         Check.Equal(flagged, await BaselineAsync(kit, cancellationToken).ConfigureAwait(false), "one flag per promise, and nothing but approval removes it");
@@ -380,7 +380,7 @@ internal static class FeedbackCliTests
         using CliKit kit = CliKit.Open("f43-help");
         ProcessResult help = await kit.AgniAsync(cancellationToken, "audit", "--help").ConfigureAwait(false);
         Check.Equal(0, help.ExitCode, "help");
-        Check.Contains("Status: works on one .agni file; the rest is not built yet.", help.Output);
+        Check.DoesNotContain("not built yet.", help.Output);
         Check.Contains("Never clear a flag yourself: only a person does, with --clear.", help.Output);
         ProcessResult run = await kit.AgniAsync(cancellationToken, "run", "--help").ConfigureAwait(false);
         Check.Contains("that promise is flagged for re-review in it until a person clears it with --clear <function>.", run.Output);

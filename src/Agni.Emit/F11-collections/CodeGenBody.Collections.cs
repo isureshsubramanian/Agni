@@ -148,7 +148,9 @@ internal sealed partial class CodeGenBody
                 bool isMap = primitive.Operation == CoreOperation.MapMake;
                 _method.LoadInt(isMap ? primitive.Arguments.Count / 2 : primitive.Arguments.Count);
                 _method.NewObject(runtime.Method(owner, ".ctor", ClrType.AgniInt));
-                MethodTarget add = isMap ? runtime.Method(owner, "Add", key, item) : runtime.Method(owner, "Add", item);
+                MethodTarget add = isMap
+                    ? runtime.Method(owner, "AddAt", key, item, _context.Library.SourceLocation)
+                    : runtime.Method(owner, "AddAt", item, _context.Library.SourceLocation);
                 int step = isMap ? 2 : 1;
                 for (int i = 0; i < primitive.Arguments.Count; i += step)
                 {
@@ -157,7 +159,7 @@ internal sealed partial class CodeGenBody
                         WriteExpression(primitive.Arguments[i + j]);
                     }
 
-                    _method.Call(add);
+                    CallAtSequencePoint(add, primitive.Span);
                 }
 
                 return true;
@@ -183,7 +185,7 @@ internal sealed partial class CodeGenBody
             case CoreOperation.ListPush:
                 WriteOperand(primitive.Arguments[0], quietFirst);
                 WriteExpression(primitive.Arguments[1]);
-                _method.Call(runtime.Method(owner, "Push", item));
+                CallAtSequencePoint(runtime.Method(owner, "PushAt", item, _context.Library.SourceLocation), primitive.Span);
                 return true;
             case CoreOperation.MapGet:
                 WriteOperand(primitive.Arguments[0], quiet: true);
@@ -199,14 +201,15 @@ internal sealed partial class CodeGenBody
                 WriteOperand(primitive.Arguments[0], quietFirst);
                 WriteExpression(primitive.Arguments[1]);
                 WriteExpression(primitive.Arguments[2]);
-                _method.Call(runtime.Method(owner, "Set", key, item));
+                CallAtSequencePoint(runtime.Method(owner, "SetAt", key, item, _context.Library.SourceLocation), primitive.Span);
                 return true;
         }
     }
 
-    private void LoadLocation(Agni.Diagnostics.TextSpan span)
+    private void LoadLocation(Agni.Diagnostics.TextSpan span) => LoadLocation(Locate(span));
+
+    private void LoadLocation(Agni.Runtime.SourceLocation location)
     {
-        Agni.Runtime.SourceLocation location = Locate(span);
         _method.LoadText(location.File);
         _method.LoadInt32(location.Line);
         _method.LoadInt32(location.Column);

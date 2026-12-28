@@ -372,7 +372,13 @@ internal sealed partial class FileChecker
         bool constructor = name == "new" && objectType is not null;
         bool setter = name.StartsWith("set_", StringComparison.Ordinal) && objectType is not null;
         string lookupName = constructor ? ForeignLookup.ConstructorName : setter ? name[4..] : name;
-        MemberLookupResult found = ForeignLookup.FindMembers(References!, typeName, lookupName, detailed: objectType is not null);
+        MemberLookupResult found = ForeignLookup.FindMembers(References!, location, lookupName, detailed: objectType is not null);
+        if (found.Members.IsEmpty && found.SignatureProblem is { } signatureProblem)
+        {
+            Report(DiagnosticCodes.ForeignNoMatchingOverload, nameToken.Span, signatureProblem);
+            return null;
+        }
+
         if (!found.Found)
         {
             ReportMemberNotFound(typeName, nameToken, found.Problem);
@@ -382,7 +388,7 @@ internal sealed partial class FileChecker
         if (constructor || setter || found.Members.Any(m => !m.IsStatic && m.Kind is ForeignMemberKind.Method or ForeignMemberKind.Property))
         {
             ComparedMethod? result = CompareObjectMember(location, nameToken, header, parameters, declared, parameterList, returnTypeNode,
-                isAsync, objectType, found.Members, constructor, setter, out bool handled);
+                isAsync, objectType, found.Members, found.SignatureProblem, constructor, setter, out bool handled);
             if (handled)
             {
                 return result;
@@ -424,7 +430,15 @@ internal sealed partial class FileChecker
 
         if (exact is null)
         {
-            ReportNoMatchingOverload(typeName, nameToken, header, parameters, statics, parameterList, returnTypeNode);
+            if (found.SignatureProblem is { } problem)
+            {
+                Report(DiagnosticCodes.ForeignNoMatchingOverload, nameToken.Span, problem);
+            }
+            else
+            {
+                ReportNoMatchingOverload(typeName, nameToken, header, parameters, statics, parameterList, returnTypeNode);
+            }
+
             return null;
         }
 

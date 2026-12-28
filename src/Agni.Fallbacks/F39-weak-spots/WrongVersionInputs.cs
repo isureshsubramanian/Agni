@@ -16,7 +16,7 @@ public static class WrongVersionInputs
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(function);
-        return DatabaseUse.Of(program).Uses(function.Name) ? DatabaseUse.NotRun : null;
+        return HandleUse.Of(program).Uses(function.Name) ? HandleUse.NotRun : null;
     }
 
     public static bool CanRun(CoreProgram program, CoreFunction function)

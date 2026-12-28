@@ -28,8 +28,8 @@ internal static class SingleFileCommands
     {
         "database" => "Checks the commands in an Agni program using DATABASE_URL and writes agni.database.json when they fit.",
         "check" => "Checks one file for errors and writes nothing. When the file has promises, it also says how many were proved; agni verify gives the reasons.",
-        "build" => "Writes name.dll, name.pdb, name.runtimeconfig.json and Agni.Runtime.dll into a bin folder next to the file. Nothing is written when the file has errors." + StrictBuild.Detail + LibraryBuild.Detail,
-        "run" => "Builds into a temporary folder and runs the program. Nothing may follow the file name, because Agni programs cannot read extra words yet. The exit code is the program's own: 0, the number main gives back, or 70 when Agni stopped the program. Ctrl+C gives 130. "
+        "build" => "Builds a Native AOT executable for this system in bin/name, or bin/name.exe on Windows. The people who run it need no .NET. Keep any companion files named by the build beside the executable. Nothing is written when the file has errors." + StrictBuild.Detail + LibraryBuild.Detail,
+        "run" => "Compiles into a private temporary folder, runs the program and deletes the folder. Give one .agni file. Agni programs cannot read extra words yet. The exit code is the program's own: 0, the number main gives back, or 70 when Agni stopped the program. Ctrl+C gives 130. "
             + "When a broken promise stops the program and name.baseline.json exists, that promise is flagged for re-review in it until a person clears it with --clear <function>.",
         "fmt" => "Rewrites the file in the one standard layout. A file with syntax errors is left as it is. With --check nothing is changed: it gives 0 when the file is already in the standard layout and 1 when it is not.",
         "test" => TestCommand.Detail,
@@ -146,7 +146,7 @@ internal static class SingleFileCommands
 
                 if (editProject is not null)
                 {
-                    ProjectTarget.UseProject(editProject.File, editProject.FullPath, editProject.ShownPath, editProject.Text, editProject.DatabaseSettings);
+                    ProjectTarget.UseProject(editProject.File, editProject.FullPath, editProject.ShownPath, editProject.Text, editProject.LibrarySettings);
                 }
             }
 
@@ -228,7 +228,7 @@ internal static class SingleFileCommands
         }
 
         (ProjectFound? project, IReadOnlyList<Diagnostic> diagnostics, string? projectReadError) =
-            await ReadProjectAsync(path, cancellationToken, describingDatabase: command.Name == "database").ConfigureAwait(false);
+            await ReadProjectAsync(path, cancellationToken, describing: command.Name == "database").ConfigureAwait(false);
         if (msbuild && diagnostics.Count > 0)
         {
             await WriteBuildDiagnosticsAsync(error, path, diagnostics, [], cancellationToken).ConfigureAwait(false);
@@ -243,7 +243,7 @@ internal static class SingleFileCommands
 
         if (project is not null)
         {
-            ProjectTarget.UseProject(project.File, project.FullPath, project.ShownPath, project.Text, project.DatabaseSettings);
+            ProjectTarget.UseProject(project.File, project.FullPath, project.ShownPath, project.Text, project.LibrarySettings);
         }
 
         if (command.Name == "build" && LibraryBuild.UsageProblem(input, project is null ? null : ProjectTarget.Project) is { } libraryProblem)
@@ -255,6 +255,12 @@ internal static class SingleFileCommands
         if (getTargetName)
         {
             string targetName = library ? project!.File.Name! : assemblyName!;
+            if (HandleLibrary.IsBundled(targetName) || targetName.Equals(HandleLibrary.DatabasePackage, StringComparison.OrdinalIgnoreCase))
+            {
+                return await ReportInputProblemsAsync(path, [$"{targetName} is reserved for the bundled library. Choose a different assembly name."],
+                    msbuild, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
             await output.WriteLineAsync(targetName.AsMemory(), cancellationToken).ConfigureAwait(false);
             return ExitCodes.Success;
         }
@@ -315,7 +321,7 @@ internal static class SingleFileCommands
         }
         if (command.Name == "database")
         {
-            return await DatabaseCheckCommand.RunAsync(source, input.Json, output, error, cancellationToken).ConfigureAwait(false);
+            return await ProjectCheckCommand.RunAsync(command.Name, source, input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
         CheckedProgram? program = null;
@@ -346,8 +352,8 @@ internal static class SingleFileCommands
         }
 
         bool usesModules = program is not null && AgniCompiler.UsesModules(program.EntryFile.Tree);
-        bool wholeProgram = usesModules || (program is not null && (ProjectTarget.Project?.Project.Database is not null || PackageUses.Collect(program).Count > 0));
-        if (program is { HasErrors: false } && (command.Name == "run" || (command.Name == "build" && !usesModules))
+        bool wholeProgram = usesModules || (program is not null && (ProjectTarget.Project?.Project.Library is not null || PackageUses.Collect(program).Count > 0));
+        if (program is { HasErrors: false } && (command.Name == "run" || (command.Name == "build" && !msbuild))
             && program.Files.Values.All(file => file.Main is null || ProofCode.IsProofFile(file.Tree.File.Path)))
         {
             return await RefuseLibraryAsync(command.Name, source.Path, input.Json, output, error, cancellationToken).ConfigureAwait(false);
@@ -498,51 +504,91 @@ internal static class SingleFileCommands
                 return strict;
             }
 
-            string shownFolder = FileProblem.Shown(folder);
+            void Waiting() => error.WriteLine($"Waiting for another agni build that is writing {FileProblem.Shown(folder)} to finish.");
+            if (!msbuild)
+            {
+                NativeOutcome made = await NativeBuild.RunAsync(ShownPaths.Slashes(source.Path), folder, ProjectTarget.Project,
+                    (input, record) => CompileAsync(source, modules, input, allowLibrary: false, store, null, cancellationToken,
+                        lockPath: Path.Combine(Path.GetDirectoryName(input)!, ".lock"), nativeRecord: record),
+                    error, Waiting, cancellationToken).ConfigureAwait(false);
+                return await ReportNativeAsync(source, made, folder, json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
             result = await CompileAsync(source, modules, folder, allowLibrary: true, store, input.Options.GetValueOrDefault("--assembly-name"), cancellationToken,
-                waiting: () => error.WriteLine($"Waiting for another agni build that is writing {shownFolder} to finish.")).ConfigureAwait(false);
+                waiting: Waiting).ConfigureAwait(false);
         }
         finally
         {
             ProofCache.Close(store);
         }
 
-        if (msbuild)
+        if (result.Succeeded)
         {
-            if (result.Succeeded)
-            {
-                string entryName = ShownPaths.Slashes(Path.GetFileName(source.Path));
-                string built = ShownPaths.Relative(result.Files!.ProgramPath);
-                await output.WriteLineAsync($"Built {entryName} into {built}.".AsMemory(), cancellationToken).ConfigureAwait(false);
-            }
-
-            return await ReportBuildResultAsync(source.Path, result, error, cancellationToken).ConfigureAwait(false);
+            string entryName = ShownPaths.Slashes(Path.GetFileName(source.Path));
+            string built = ShownPaths.Relative(result.Files!.ProgramPath);
+            await output.WriteLineAsync($"Built {entryName} into {built}.".AsMemory(), cancellationToken).ConfigureAwait(false);
+            await PackageRestore.WriteSecurityWarningsAsync(ProjectTarget.Project?.SecurityWarnings ?? [], error, cancellationToken).ConfigureAwait(false);
         }
 
-        if (!result.Succeeded)
+        return await ReportBuildResultAsync(source.Path, result, error, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<int> ReportNativeAsync(SourceInput source, NativeOutcome made, string folder, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<string> problems = [.. made.Compiled.Problems, .. made.Problems];
+        if (made.Files is not { } files)
         {
-            return await ReportRefusedAsync("build", source.Path, result, json, output, error, cancellationToken).ConfigureAwait(false);
+            return await ReportRefusedAsync("build", source.Path, made.Compiled.Diagnostics, problems, json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        ProgramFiles files = result.Files!;
         if (json)
         {
-            await WriteJsonAsync(output, "build", source.Path, "built", ExitCodes.Success, result.Diagnostics, result.Problems, w =>
+            await WriteJsonAsync(output, "build", source.Path, "built", ExitCodes.Success, made.Compiled.Diagnostics, problems, w =>
             {
                 w.WriteString("outputFolder", folder);
                 w.WriteStartObject("files");
-                w.WriteString("program", files.ProgramPath);
-                w.WriteString("debug", files.PdbPath);
-                w.WriteString("runtimeConfig", files.RuntimeConfigPath);
-                w.WriteString("runtimeLibrary", result.RuntimeLibraryPath);
+                w.WriteString("program", files.Program);
+                w.WriteStartArray("beside");
+                foreach (string file in files.Beside)
+                {
+                    w.WriteStringValue(file);
+                }
+
+                w.WriteEndArray();
                 w.WriteEndObject();
+                w.WriteString("replaced", files.Replaced);
+                w.WriteStartArray("notes");
+                foreach (string note in made.Notes)
+                {
+                    w.WriteStringValue(note);
+                }
+
+                w.WriteEndArray();
+                PackageRestore.WriteSecurityWarnings(ProjectTarget.Project?.SecurityWarnings ?? [], w);
             }, cancellationToken).ConfigureAwait(false);
             return ExitCodes.Success;
         }
 
-        await WriteDiagnosticsAsync(error, result.Diagnostics, result.Problems, cancellationToken).ConfigureAwait(false);
-        string shown = ShownPaths.Relative(files.ProgramPath);
-        await output.WriteLineAsync($"Built {ShownPaths.Slashes(source.Path)} into {shown}.".AsMemory(), cancellationToken).ConfigureAwait(false);
+        await WriteDiagnosticsAsync(error, made.Compiled.Diagnostics, problems, cancellationToken).ConfigureAwait(false);
+        foreach (string note in made.Notes)
+        {
+            await error.WriteLineAsync(("Note from the tools: " + note).AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        await PackageRestore.WriteSecurityWarningsAsync(ProjectTarget.Project?.SecurityWarnings ?? [], error, cancellationToken).ConfigureAwait(false);
+        if (files.Replaced is { } replaced)
+        {
+            await error.WriteLineAsync($"{ShownPaths.Relative(replaced)} is gone: agni build now makes a program that starts by itself. If a debugger or a script needs the .dll, run {CommandHint.Bare("build", source.Path, " --msbuild")} there.".AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        string beside = files.Beside.Count == 0 ? string.Empty
+            : $" The program needs {string.Join(" and ", files.Beside.Select(static file => Path.GetFileName(file)))} beside it, so keep them in the same folder.";
+        await output.WriteLineAsync($"Built {ShownPaths.Slashes(source.Path)} into {ShownPaths.Relative(files.Program)}.{beside}".AsMemory(), cancellationToken).ConfigureAwait(false);
+        if (OperatingSystem.IsLinux() && ProjectTarget.Project?.Libraries.NeedsCultures == true)
+        {
+            await output.WriteLineAsync("The SQL Server driver needs the ICU library on every machine that runs the program. Its package is named libicu, or libicu with a number.".AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
         return ExitCodes.Success;
     }
 
@@ -565,7 +611,7 @@ internal static class SingleFileCommands
             return strict;
         }
 
-        string folder = Path.Combine(Path.GetTempPath(), "agni-run", Guid.NewGuid().ToString("N"));
+        string folder = FilePaths.PrivateFolder("agni-run-");
         try
         {
             CompileResult result = await CompileAsync(source, modules, folder, allowLibrary: false, null, null, cancellationToken,
@@ -611,8 +657,8 @@ internal static class SingleFileCommands
     {
         CheckedProgram program = modules ?? await ProgramCommands.LoadAsync(source.Path, source.Text, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<Diagnostic> refused = await ProgramCommands.LockAsync(program, null, null, cancellationToken).ConfigureAwait(false);
-        IReadOnlyList<Diagnostic> database = await ProgramCommands.DatabaseApprovalsAsync(program, cancellationToken).ConfigureAwait(false);
-        refused = [.. refused, .. database.Where(d => !refused.Any(r => r.Code == d.Code && r.Message == d.Message))];
+        IReadOnlyList<Diagnostic> notApproved = await ProgramCommands.LibraryApprovalsAsync(program, cancellationToken).ConfigureAwait(false);
+        refused = [.. refused, .. notApproved.Where(d => !refused.Any(r => r.Code == d.Code && r.Message == d.Message))];
         if (refused.Count == 0)
         {
             return null;
@@ -709,7 +755,7 @@ internal static class SingleFileCommands
         return code;
     }
 
-    internal sealed record ProjectFound(ProjectFile File, string FullPath, string ShownPath, string Text, DatabaseSettings? DatabaseSettings);
+    internal sealed record ProjectFound(ProjectFile File, string FullPath, string ShownPath, string Text, LibrarySettings? LibrarySettings);
 
     internal static async Task<(ProjectFound? Project, IReadOnlyList<string> Problems)> ProjectForAsync(string sourcePath, CancellationToken cancellationToken)
     {
@@ -722,7 +768,7 @@ internal static class SingleFileCommands
         problem is null ? [.. diagnostics.Select(ProjectProblem)] : [problem];
 
     private static async Task<(ProjectFound? Project, IReadOnlyList<Diagnostic> Diagnostics, string? Problem)> ReadProjectAsync(
-        string sourcePath, CancellationToken cancellationToken, bool describingDatabase = false)
+        string sourcePath, CancellationToken cancellationToken, bool describing = false)
     {
         string? found = ProjectFileReader.Find(sourcePath);
         if (found is null)
@@ -747,12 +793,12 @@ internal static class SingleFileCommands
             return (null, reading.Diagnostics, null);
         }
 
-        DatabaseSettings? settings;
+        LibrarySettings? settings;
         try
         {
-            settings = describingDatabase
-                ? reading.Project.Database is { } database ? new DatabaseSettings(database.Engine, database.Changes, null) { IsDescribing = true } : null
-                : ProjectDatabaseSettings.Load(reading.Project with { Path = found });
+            settings = describing
+                ? reading.Project.Library is { } used ? new LibrarySettings(used.Package, used.Values, null) { IsDescribing = true } : null
+                : ProjectLibraryFiles.Load(reading.Project with { Path = found });
         }
         catch (IOException exception)
         {
@@ -780,7 +826,7 @@ internal static class SingleFileCommands
 
     private static Task<CompileResult> CompileAsync(SourceInput source, CheckedProgram? modules, string folder,
         bool allowLibrary, Agni.Cache.ICertificateStore? store, string? assemblyName, CancellationToken cancellationToken,
-        string? lockPath = null, Action? waiting = null)
+        string? lockPath = null, Action? waiting = null, string? nativeRecord = null)
     {
         var options = new CompileOptions
         {
@@ -788,18 +834,25 @@ internal static class SingleFileCommands
             Libraries = ProjectTarget.Project?.Libraries,
             CertificateStore = store,
             AssemblyName = assemblyName,
+            WritePublishManifest = assemblyName is not null,
             LockPath = lockPath,
             Waiting = waiting,
+            NativeRecord = nativeRecord,
         };
         return modules is null
             ? AgniCompiler.CompileAsync(source.Text, source.Path, folder, ProjectTarget.Current, options, CompileRoot(), cancellationToken)
             : AgniCompiler.CompileAsync(modules, folder, ProjectTarget.Current, options, CompileRoot(), allowLibrary, cancellationToken);
     }
 
-    internal static async Task<int> ReportRefusedAsync(
+    internal static Task<int> ReportRefusedAsync(
+        string command, string path, CompileResult result, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken) =>
+        ReportRefusedAsync(command, path, result.Diagnostics, result.Problems, json, output, error, cancellationToken);
+
+    private static async Task<int> ReportRefusedAsync(
         string command,
         string path,
-        CompileResult result,
+        IReadOnlyList<Diagnostic> diagnostics,
+        IReadOnlyList<string> problems,
         bool json,
         TextWriter output,
         TextWriter error,
@@ -808,13 +861,13 @@ internal static class SingleFileCommands
         if (json)
         {
             string status = command == "run" ? "not-built" : "errors";
-            await WriteJsonAsync(output, command, path, status, ExitCodes.Failures, result.Diagnostics, result.Problems, _ => { }, cancellationToken)
+            await WriteJsonAsync(output, command, path, status, ExitCodes.Failures, diagnostics, problems, _ => { }, cancellationToken)
                 .ConfigureAwait(false);
         }
         else
         {
-            await WriteDiagnosticsAsync(error, result.Diagnostics, result.Problems, cancellationToken).ConfigureAwait(false);
-            await error.WriteLineAsync(Summary(path, result.Diagnostics, result.Problems).AsMemory(), cancellationToken).ConfigureAwait(false);
+            await WriteDiagnosticsAsync(error, diagnostics, problems, cancellationToken).ConfigureAwait(false);
+            await error.WriteLineAsync(Summary(path, diagnostics, problems).AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
         return ExitCodes.Failures;

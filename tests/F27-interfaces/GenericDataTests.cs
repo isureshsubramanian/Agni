@@ -154,6 +154,8 @@ internal static class GenericDataTests
                 DiagnosticCodes.CaseTypeNotKnown, "B<Int>("),
             ("fn pair<T>(a: T?, b: T) -> T { return b }\n" + ProgramWithMain("let p: Int = pair(None, 3)"),
                 DiagnosticCodes.CaseTypeNotKnown, "Int?"),
+            ("type Small = Int where value <= 10\nfn pair<T>(a: T?, b: T, c: T) -> T { return b }\n" + ProgramWithMain("let s: Small = 1\nlet p = pair(None, s, 30)"),
+                DiagnosticCodes.CaseTypeNotKnown, "'let a: Int? = None'"),
         ];
         foreach ((string source, DiagnosticCodeInfo code, string expected) in cases)
         {

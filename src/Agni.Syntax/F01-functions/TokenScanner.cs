@@ -145,9 +145,10 @@ internal sealed partial class TokenScanner
                 _pos++;
             }
 
-            if (At(_pos, '"') && _text.AsSpan(start, _pos - start).SequenceEqual("sql"))
+            if (At(_pos, '"') && TokenFacts.WordKind(_text.AsSpan(start, _pos - start)) == TokenKind.Name
+                && _text.AsSpan(start, _pos - start) is not ("json" or "package"))
             {
-                ScanDatabaseCommand();
+                ScanCheckedText();
                 return;
             }
 

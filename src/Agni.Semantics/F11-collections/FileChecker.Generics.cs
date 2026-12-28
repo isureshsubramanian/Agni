@@ -38,7 +38,7 @@ internal sealed partial class FileChecker
             }
 
             if (AgniType.FromName(name) is not null || LaterFeatureTypes.Contains(name) || _dataTypes.ContainsKey(name) || TypeParameterLimit.IsBuiltInName(name)
-                || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal) || IsDatabaseTypeName(name) || IsJsonTypeName(name) || BuiltInTypes.IsCaseName(name))
+                || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal) || IsJsonTypeName(name) || BuiltInTypes.IsCaseName(name))
             {
                 string what = _dataTypes.TryGetValue(name, out DataTypeSymbol? data)
                     ? $"the {(data.IsChoice ? "choice" : "record")} '{name}' of this file"
@@ -104,7 +104,7 @@ internal sealed partial class FileChecker
         {
             if (argumentList is not null && (AgniType.FromName(name) is not null || _dataTypes.ContainsKey(name)
                 || _rangeTypes.ContainsKey(name) || _interfaces.ContainsKey(name)
-                || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal) || IsDatabaseTypeName(name) || IsJsonTypeName(name)))
+                || string.Equals(name, BuiltInTypes.ForeignErrorName, StringComparison.Ordinal) || IsJsonTypeName(name)))
             {
                 foreach (SyntaxNode argument in arguments)
                 {
@@ -187,17 +187,25 @@ internal sealed partial class FileChecker
             Unify(function.ReturnType, expectedResult, bindings, function.TypeParameters);
         }
 
+        var rangeBindings = new GenericRangeBindings(bindings.Keys);
+        if (expectedResult is { IsError: false, Kind: not TypeKind.Range }
+            && function.ReturnType.Kind != TypeKind.TypeParameter)
+        {
+            Unify(function.ReturnType, expectedResult, rangeBindings.Written, function.TypeParameters);
+        }
+
         var hintBindings = new Dictionary<AgniType, AgniType>(ReferenceEqualityComparer.Instance);
         if (expectedResult is { IsError: false })
         {
             Unify(function.ReturnType, expectedResult, hintBindings, function.TypeParameters);
         }
 
+        var hintRanges = new GenericRangeBindings([.. hintBindings.Keys]);
         for (int j = 0; j < arguments.Length && j < function.Parameters.Count; j++)
         {
             if (PeekHintType(TreeReader.FirstExpression(arguments[j])) is { IsError: false } peeked)
             {
-                Unify(function.Parameters[j].Type, peeked, hintBindings, function.TypeParameters);
+                Unify(function.Parameters[j].Type, peeked, hintBindings, function.TypeParameters, hintRanges);
             }
         }
 
@@ -205,11 +213,11 @@ internal sealed partial class FileChecker
         {
             if (function.Parameters[j].Marker == ParameterMarker.Mut && PeekHintType(TreeReader.FirstExpression(arguments[j])) is { IsError: false } changed)
             {
-                Unify(function.Parameters[j].Type, changed, bindings, function.TypeParameters);
+                Unify(function.Parameters[j].Type, changed, bindings, function.TypeParameters, rangeBindings, invariant: true);
             }
         }
 
-        var pending = new List<(ParameterSymbol Parameter, SyntaxNode Value, AgniType Type)>();
+        var given = new List<(SyntaxNode Argument, ParameterSymbol Parameter, SyntaxNode Value, AgniType? Type)>();
         for (int i = 0; i < arguments.Length; i++)
         {
             SyntaxNode argument = arguments[i];
@@ -221,11 +229,19 @@ internal sealed partial class FileChecker
                 hintBindings[param] = bound;
             }
 
+            if (value is not null && expected is not null && parameter.Marker == ParameterMarker.None
+                && DeferGenericContext(value, parameter.Type, expected, bindings, rangeBindings))
+            {
+                CheckArgumentLabel(argument, parameter, function);
+                given.Add((argument, parameter, value, null));
+                continue;
+            }
+
             AgniType? slotHint = SubstituteHint(parameter.Type, hintBindings, function.TypeParameters);
             AgniType type = value is null
                 ? AgniType.Error
                 : complete
-                    ? CheckValue(value, expected)
+                    ? CheckValue(value, GenericSlotContext(value, parameter.Type, expected, rangeBindings))
                     : WithGenericHintContext(
                         slotHint,
                         null,
@@ -238,26 +254,28 @@ internal sealed partial class FileChecker
             }
 
             broken |= type.IsError;
-            Unify(parameter.Type, type, bindings, function.TypeParameters);
+            Unify(parameter.Type, type, bindings, function.TypeParameters, rangeBindings, invariant: parameter.Marker == ParameterMarker.Mut);
             foreach (AgniType bound in bindings.Keys)
             {
                 origins.TryAdd(bound, value.Span);
             }
-            AgniType wanted = Substitute(parameter.Type, bindings, function.TypeParameters, out complete)!;
+
             CheckArgumentLabel(argument, parameter, function);
-            if (!complete)
-            {
-                pending.Add((parameter, value, type));
-            }
-            else if (ReportMutInterfaceArgument(argument, type, parameter, function, value, wanted)
-                || ReportMutRangeArgument(argument, type, parameter, function, value, wanted))
+            given.Add((argument, parameter, value, type));
+        }
+
+        foreach (var (argument, parameter, value, checkedType) in given)
+        {
+            AgniType? wanted = Substitute(parameter.Type, bindings, function.TypeParameters, out _);
+            AgniType type = checkedType ?? CheckValue(value, wanted);
+            broken |= type.IsError;
+            if (wanted is not null
+                && (ReportMutInterfaceArgument(argument, type, parameter, function, value, wanted)
+                    || ReportMutRangeArgument(argument, type, parameter, function, value, wanted)
+                    || !ExpectType(wanted, type, value, $"Parameter '{parameter.Name}' of '{function.Name}' is {wanted}")))
             {
                 broken = true;
                 continue;
-            }
-            else if (!ExpectType(wanted, type, value, $"Parameter '{parameter.Name}' of '{function.Name}' is {wanted}"))
-            {
-                broken = true;
             }
 
             CheckArgumentMarker(argument, value, type, parameter, function);
@@ -276,12 +294,6 @@ internal sealed partial class FileChecker
             }
 
             return AgniType.Error;
-        }
-
-        foreach ((ParameterSymbol parameter, SyntaxNode value, AgniType type) in pending)
-        {
-            AgniType wanted = Substitute(parameter.Type, bindings, function.TypeParameters, out _)!;
-            broken |= !ExpectType(wanted, type, value, $"Parameter '{parameter.Name}' of '{function.Name}' is {wanted}");
         }
 
         if (broken || _diagnostics.Count != before)
@@ -319,7 +331,52 @@ internal sealed partial class FileChecker
         return result;
     }
 
-    private static void Unify(AgniType pattern, AgniType actual, Dictionary<AgniType, AgniType> bindings, IReadOnlyList<AgniType> parameters)
+    private static AgniType? GenericSlotContext(SyntaxNode value, AgniType pattern, AgniType? expected, GenericRangeBindings rangeBindings)
+    {
+        if (pattern.Kind != TypeKind.TypeParameter || expected is not { Kind: TypeKind.Range } || rangeBindings.IsFixed(pattern))
+        {
+            return expected;
+        }
+
+        return expected.Plain == AgniType.Byte && TreeReader.Unwrap(value).Kind is SyntaxKind.IfExpression or SyntaxKind.MatchExpression
+            ? expected
+            : null;
+    }
+
+    private bool DeferGenericContext(
+        SyntaxNode expression, AgniType pattern, AgniType wanted, Dictionary<AgniType, AgniType> bindings, GenericRangeBindings rangeBindings)
+    {
+        if (pattern.Kind == TypeKind.TypeParameter || !rangeBindings.HasOpenRange(pattern, bindings))
+        {
+            return false;
+        }
+
+        SyntaxNode node = TreeReader.Unwrap(expression);
+        switch (node.Kind)
+        {
+            case SyntaxKind.ListExpression:
+                return wanted is { Kind: TypeKind.List, Element.Kind: TypeKind.Range } || !TreeReader.Expressions(node).Any();
+            case SyntaxKind.MapExpression:
+                return !node.ChildNodes().Any(n => n.Kind == SyntaxKind.MapEntry);
+            case SyntaxKind.NameExpression:
+                string name = TextOf(node.FirstToken);
+                return name == BuiltInTypes.None || _scope.Lookup(name) is FunctionSymbol { IsGeneric: true };
+            case SyntaxKind.CallExpression when node.ChildNodes().FirstOrDefault() is { Kind: SyntaxKind.NameExpression } callee:
+                return TextOf(callee.FirstToken) switch
+                {
+                    BuiltInTypes.Some => wanted is { Kind: TypeKind.Option, Element.Kind: TypeKind.Range },
+                    BuiltInTypes.Ok => wanted is { Kind: TypeKind.Result, Element.Kind: TypeKind.Range or TypeKind.Nothing },
+                    BuiltInTypes.Err => wanted is { Kind: TypeKind.Result, Failure.Kind: TypeKind.Range },
+                    _ => false,
+                };
+            default:
+                return false;
+        }
+    }
+
+    private static void Unify(
+        AgniType pattern, AgniType actual, Dictionary<AgniType, AgniType> bindings, IReadOnlyList<AgniType> parameters,
+        GenericRangeBindings? rangeBindings = null, bool invariant = false)
     {
         if (actual.IsError)
         {
@@ -328,7 +385,15 @@ internal sealed partial class FileChecker
 
         if (pattern.Kind == TypeKind.TypeParameter && parameters.Contains(pattern))
         {
-            bindings.TryAdd(pattern, actual);
+            if (rangeBindings is null)
+            {
+                bindings.TryAdd(pattern, actual);
+            }
+            else
+            {
+                rangeBindings.Bind(pattern, actual, bindings, invariant);
+            }
+
             return;
         }
 
@@ -343,41 +408,91 @@ internal sealed partial class FileChecker
             case TypeKind.Seq:
             case TypeKind.Option:
             case TypeKind.Set:
-                Unify(pattern.Element!, actual.Element!, bindings, parameters);
+                UnifyPart(pattern.Element!, actual.Element!);
                 break;
             case TypeKind.ForeignObject when pattern.ForeignObject == actual.ForeignObject:
                 for (int i = 0; i < pattern.Parameters.Count; i++)
                 {
-                    Unify(pattern.Parameters[i], actual.Parameters[i], bindings, parameters);
+                    UnifyPart(pattern.Parameters[i], actual.Parameters[i]);
                 }
 
                 break;
             case TypeKind.Function when pattern.Parameters.Count == actual.Parameters.Count:
                 for (int i = 0; i < pattern.Parameters.Count; i++)
                 {
-                    Unify(pattern.Parameters[i], actual.Parameters[i], bindings, parameters);
+                    UnifyPart(pattern.Parameters[i], actual.Parameters[i]);
                 }
 
-                Unify(pattern.Element!, actual.Element!, bindings, parameters);
+                UnifyPart(pattern.Element!, actual.Element!);
                 break;
             case TypeKind.Map:
-                Unify(pattern.Key!, actual.Key!, bindings, parameters);
-                Unify(pattern.Element!, actual.Element!, bindings, parameters);
+                UnifyPart(pattern.Key!, actual.Key!);
+                UnifyPart(pattern.Element!, actual.Element!);
                 break;
             case TypeKind.Result:
-                Unify(pattern.Element!, actual.Element!, bindings, parameters);
-                Unify(pattern.Failure!, actual.Failure!, bindings, parameters);
+                UnifyPart(pattern.Element!, actual.Element!);
+                UnifyPart(pattern.Failure!, actual.Failure!);
                 break;
             case TypeKind.Record or TypeKind.Choice when pattern.Data is { } patternData && actual.Data is { } actualData
                 && patternData.Definition == actualData.Definition:
                 for (int i = 0; i < patternData.Arguments.Count; i++)
                 {
-                    Unify(patternData.Arguments[i], actualData.Arguments[i], bindings, parameters);
+                    UnifyPart(patternData.Arguments[i], actualData.Arguments[i]);
                 }
 
                 break;
             default:
                 break;
+        }
+
+        void UnifyPart(AgniType part, AgniType given) =>
+            Unify(part, given, bindings, parameters, rangeBindings, invariant: true);
+    }
+
+    private sealed class GenericRangeBindings(IEnumerable<AgniType> fixedParameters)
+    {
+        private readonly HashSet<AgniType> _exact = new(fixedParameters, ReferenceEqualityComparer.Instance);
+
+        public Dictionary<AgniType, AgniType> Written { get; } = new(ReferenceEqualityComparer.Instance);
+
+        public bool IsFixed(AgniType parameter) => _exact.Contains(parameter);
+
+        public bool HasOpenRange(AgniType pattern, Dictionary<AgniType, AgniType> bindings)
+        {
+            bool open = false;
+            GenericData.Replace(pattern, parameter =>
+            {
+                open |= !IsFixed(parameter) && bindings.GetValueOrDefault(parameter)?.Kind == TypeKind.Range;
+                return parameter;
+            });
+            return open;
+        }
+
+        public void Bind(AgniType parameter, AgniType actual, Dictionary<AgniType, AgniType> bindings, bool invariant)
+        {
+            if (_exact.Contains(parameter))
+            {
+                return;
+            }
+
+            AgniType? prior = bindings.GetValueOrDefault(parameter);
+            if (prior is not null && prior.Plain != actual.Plain)
+            {
+                return;
+            }
+
+            if (Written.TryGetValue(parameter, out AgniType? written) && written.Plain == actual.Plain)
+            {
+                bindings[parameter] = written;
+                _exact.Add(parameter);
+                return;
+            }
+
+            bindings[parameter] = prior is null || prior == actual || invariant ? actual : actual.Plain;
+            if (invariant)
+            {
+                _exact.Add(parameter);
+            }
         }
     }
 

@@ -57,7 +57,8 @@ public static partial class CoreLowering
         {
             RangeTypes = [.. file.RangeTypes.Select(range => FunctionLowerer.DescribeRange(range, names))],
             Lemmas = lemmas,
-            Database = file.DatabaseSettings,
+            Database = file.LibrarySettings,
+            HandleLibraries = UsedHandleLibraries(file),
             Interfaces = DescribeInterfaces(file, names),
             ProvidedInterfaces = ProvidedInterfaces(file, names),
             InterfaceContracts = InterfaceContracts([file], names),
@@ -66,4 +67,11 @@ public static partial class CoreLowering
         };
     }
 
+    private static IReadOnlyList<string> UsedHandleLibraries(CheckedFile file)
+    {
+        IEnumerable<string> libraries = HandleLibrary.UsedBy(file.Tree)
+            .Concat(file.HandleCalls.Values.Select(static call => call.RuntimePackage))
+            .Concat(file.HandleCalls.Values.Select(static call => call.Library.Package));
+        return [.. libraries.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+    }
 }

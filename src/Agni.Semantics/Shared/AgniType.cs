@@ -44,7 +44,7 @@ public enum TypeKind
 
     ForeignObject,
 
-    Database,
+    Handle,
 }
 
 public sealed class AgniType
@@ -68,8 +68,6 @@ public sealed class AgniType
     public static AgniType Text { get; } = new(TypeKind.Text, "Text");
 
     public static AgniType Byte { get; } = new(TypeKind.Byte, "Byte");
-
-    public static AgniType Database { get; } = new(TypeKind.Database, DatabaseTypes.DatabaseName);
 
     public DataTypeSymbol? Data { get; private set; }
 
@@ -99,7 +97,7 @@ public sealed class AgniType
 
     public IReadOnlyList<AgniType> Parameters { get; private set; } = [];
 
-    public bool IsBuiltInData => Kind is TypeKind.Option or TypeKind.Result || ReferenceEquals(this, BuiltInTypes.ForeignError) || ReferenceEquals(this, BuiltInTypes.DatabaseError) || BuiltInTypes.IsJson(this);
+    public bool IsBuiltInData => Kind is TypeKind.Option or TypeKind.Result || ReferenceEquals(this, BuiltInTypes.ForeignError) || IsHandleError || BuiltInTypes.IsJson(this);
 
     public static IReadOnlyList<AgniType> Named { get; } = [IntType, FloatType, Bool, Text, Byte, Nothing];
 
@@ -144,6 +142,12 @@ public sealed class AgniType
             ForeignObject = definition,
             Parameters = arguments,
         };
+
+    public HandleLibrary? Library { get; internal set; }
+
+    public bool IsHandleError { get; internal set; }
+
+    internal static AgniType ForHandle(string name, HandleLibrary library) => new(TypeKind.Handle, name) { Library = library };
 
     internal static AgniType ForInterface(string name) => new(TypeKind.Interface, name);
 

@@ -1,6 +1,8 @@
-async fn remove_item(db: Database, id: Int) -> Result<Nothing, DbError> {
-    await transaction db {
-        await transaction db {
+use package "Agni.Sql"
+
+async fn remove_item(db: sql.Database, id: Int) -> Result<Nothing, sql.DbError> {
+    await sql.transaction db {
+        await sql.transaction db {
             let _ = await db.change(sql"delete from item where id = $1", id, most: 1)?
         }?
     }?

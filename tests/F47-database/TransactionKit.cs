@@ -1,4 +1,5 @@
 using Agni.Core;
+using Agni.Sql.Checks;
 using Agni.Diagnostics;
 using Agni.Semantics;
 using Agni.Syntax;
@@ -8,18 +9,26 @@ namespace Agni.Tests.DatabaseGroup;
 
 internal static class TransactionKit
 {
-    public static DatabaseSettings MayChange { get; } = new(DatabaseEngine.Sqlite, true, null) { IsDescribing = true };
+    public static LibrarySettings MayChange { get; } = Database.DatabaseCallKit.SettingsFor(DatabaseEngine.Sqlite);
 
-    public static DatabaseSettings MayOnlyRead { get; } = new(DatabaseEngine.Sqlite, false, null) { IsDescribing = true };
+    public static LibrarySettings MayOnlyRead { get; } = Database.DatabaseCallKit.SettingsFor(DatabaseEngine.Sqlite, changes: false);
 
-    public static CheckedFile CheckWith(string text, DatabaseSettings? settings) =>
+    public static CheckedFile CheckWith(string text, LibrarySettings? settings) =>
         Checker.Check(Parser.Parse(new SourceFile("transaction.agni", text)), null, settings);
 
     public static string Command(string table) => $"sql\"update {table} set v = 1 where v = 2\"";
 
-    public static string Work(params string[] lines) =>
-        "async fn work(db: Database) -> Result<Int, DbError> {\n    var total = 0\n"
+    public static string Work(params string[] lines) => Sql + WorkBody(lines);
+
+    public const string Sql = "use package \"Agni.Sql\"\n\n";
+
+    private static string WorkBody(string[] lines) =>
+        "async fn work(db: sql.Database) -> Result<Int, sql.DbError> {\n    var total = 0\n"
         + string.Concat(lines.Select(line => "    " + line + "\n")) + "    return Ok(total)\n}\n";
+
+    public static string Draft(params string[] lines) =>
+        "use package \"Agni.Drafts\"\n\n" + WorkBody(lines).Replace("db: sql.Database", "d: drafts.Draft", StringComparison.Ordinal)
+            .Replace("sql.DbError", "drafts.DraftError", StringComparison.Ordinal);
 
     public static string Run(string text, params string[] failures)
     {
@@ -80,7 +89,7 @@ internal static class TransactionKit
 
         private static string Shown(object? value) => value switch
         {
-            Made { Case: DatabaseTypes.ErrorName } error => $"{error.Fields[0]}",
+            Made { Case: "DbError" } error => $"{error.Fields[0]}",
             Made made => $"{made.Case}({string.Join(", ", made.Fields.Select(Shown))})",
             _ => $"{value}",
         };
@@ -175,11 +184,11 @@ internal static class TransactionKit
                     return Call(call.Function, [.. call.Arguments.Select(argument => Evaluate(argument, frame))]);
                 case CoreAwait awaited:
                     return Evaluate(awaited.Call, frame);
-                case CoreDatabaseCall call:
+                case CoreHandleCall call:
                     return Database(call, (FakeDatabase)Evaluate(call.Database!, frame)!);
-                case CoreDatabaseValue { Part: CoreDatabasePart.NewValues }:
+                case CoreHandleValue { Part: CoreHandlePart.NewValues }:
                     return null;
-                case CoreDatabaseValue value:
+                case CoreHandleValue value:
                     return Part(value.Part, (Answer)Evaluate(value.Arguments[0], frame)!);
                 case CorePrimitive primitive:
                     return Apply(primitive, [.. primitive.Arguments.Select(argument => Evaluate(argument, frame))]);
@@ -188,21 +197,21 @@ internal static class TransactionKit
             }
         }
 
-        private Answer Database(CoreDatabaseCall call, FakeDatabase database)
+        private Answer Database(CoreHandleCall call, FakeDatabase database)
         {
-            string step = call.Action == CoreDatabaseAction.Change ? call.Command!.Written.Split(' ')[1] : $"{call.Action}";
+            string step = call.Function == "change" ? call.Command!.Written.Split(' ')[1] : $"{call.Action}";
             _events.Add($"{database.Name}.{step}");
             return new Answer(
                 failures.Contains(step) ? step + " failed" : null,
-                call.Action == CoreDatabaseAction.Begin ? new FakeDatabase("inside") : null);
+                call.Action == CoreHandleAction.Begin ? new FakeDatabase("inside") : null);
         }
 
-        private static object? Part(CoreDatabasePart part, Answer answer) => part switch
+        private static object? Part(CoreHandlePart part, Answer answer) => part switch
         {
-            CoreDatabasePart.Failed => answer.Failure is not null,
-            CoreDatabasePart.FailureKind or CoreDatabasePart.FailureMessage => answer.Failure ?? throw new CheckFailedException("a failure was read from a success"),
-            CoreDatabasePart.Opened => answer.Database ?? throw new CheckFailedException("no database was opened"),
-            CoreDatabasePart.Changed => 1L,
+            CoreHandlePart.Failed => answer.Failure is not null,
+            CoreHandlePart.FailureKind or CoreHandlePart.FailureMessage => answer.Failure ?? throw new CheckFailedException("a failure was read from a success"),
+            CoreHandlePart.Opened => answer.Database ?? throw new CheckFailedException("no database was opened"),
+            CoreHandlePart.Changed => 1L,
             _ => throw new CheckFailedException($"unexpected part {part}"),
         };
 

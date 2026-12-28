@@ -47,9 +47,11 @@ internal static class KitFiles
 
     public static string DatabasePath => Path.Combine(SkillFolder, "DATABASE.md");
 
+    public static string RedisPath => Path.Combine(SkillFolder, "REDIS.md");
+
     public static string JsonPath => Path.Combine(SkillFolder, "JSON.md");
 
-    public static IReadOnlyList<string> TextPaths => [SkillPath, LanguagePath, DatabasePath, JsonPath, ProofsPath, ProofMessagesPath, ErrorsPath];
+    public static IReadOnlyList<string> TextPaths => [SkillPath, LanguagePath, DatabasePath, RedisPath, JsonPath, ProofsPath, ProofMessagesPath, ErrorsPath];
 
     public const int MostLinesPerTextFile = 800;
 

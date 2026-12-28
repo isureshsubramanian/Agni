@@ -81,7 +81,7 @@ internal sealed partial class FileChecker
         return true;
     }
 
-    private AgniType CheckAwait(SyntaxNode expression, SyntaxToken op, SyntaxNode operand)
+    private AgniType CheckAwait(SyntaxNode expression, SyntaxToken op, SyntaxNode operand, AgniType? expected = null)
     {
         if (_body is { IsSequence: true } sequence)
         {
@@ -120,7 +120,16 @@ internal sealed partial class FileChecker
         }
 
         int reported = _diagnostics.Count;
-        AgniType type = CheckValueOrNothing(operand);
+        SyntaxNode? callee = expected is not null && target.Kind == SyntaxKind.CallExpression ? target.ChildNodes().FirstOrDefault() : null;
+        Symbol? awaiting = callee switch
+        {
+            { Kind: SyntaxKind.NameExpression } named => _scope.Lookup(TextOf(named.FirstToken)),
+            { Kind: SyntaxKind.FieldAccessExpression } qualified when TreeReader.FirstExpression(qualified) is { } receiver
+                && TryGetModule(receiver, out _, out CheckedFile? module) && module is not null =>
+                FindModuleValue(module, TextOf(qualified.LastToken)),
+            _ => null,
+        };
+        AgniType type = CheckValueOrNothing(operand, awaiting is FunctionSymbol { IsGeneric: true, IsAsync: true } ? expected : null);
         foreach (SyntaxNode call in receiverCalls)
         {
             _awaitChainCalls.Remove(call);

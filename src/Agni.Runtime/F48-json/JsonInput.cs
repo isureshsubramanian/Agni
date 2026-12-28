@@ -28,10 +28,10 @@ public sealed partial class JsonInput
     private string? _stopped;
     private long _failures;
 
-    internal JsonInput(string text, long most, bool ignoreUnknown)
+    internal JsonInput(string text, long most, bool ignoreUnknown, SourceLocation location)
     {
         ArgumentNullException.ThrowIfNull(text);
-        JsonVersion.Check();
+        JsonVersion.Check(location);
         _most = most;
         _ignoreUnknown = ignoreUnknown;
         _chunk.NextState = new JsonReaderState(new JsonReaderOptions { MaxDepth = JsonText.DeepestLevel + 1 });

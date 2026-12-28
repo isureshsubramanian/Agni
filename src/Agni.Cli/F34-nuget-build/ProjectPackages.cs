@@ -41,9 +41,13 @@ internal sealed class ProjectPackages
 
     public PackageLibrarySet Libraries { get; }
 
+    public IReadOnlyList<string> SecurityWarnings { get; private set; } = [];
+
     public IReadOnlyList<RestoredPackage> Reached { get; private set; } = [];
 
     public IReadOnlyList<UsedLibrary> Contracts { get; private set; } = [];
+
+    public IReadOnlyList<PackageRuntimeAsset> ForThisSystem { get; private set; } = [];
 
     public static IReadOnlyList<Diagnostic> CheckUses(IReadOnlyList<PackageUse> uses, ProjectFile? project)
     {
@@ -121,6 +125,7 @@ internal sealed class ProjectPackages
             return new PackagePreparation(restored.Problems, []);
         }
 
+        SecurityWarnings = restored.SecurityWarnings;
         IReadOnlyList<string> changed = PackageLock.CheckHashes(shownLock, locked.Packages, restored.Packages);
         if (changed.Count > 0)
         {
@@ -164,17 +169,42 @@ internal sealed class ProjectPackages
             }
         }
 
+        string matchingVersion = LibraryBuild.RuntimeVersion();
+        var databasePackages = new List<string>();
+        foreach (RestoredPackage package in reached)
+        {
+            if (package.Name.Equals(HandleLibrary.DatabasePackage, StringComparison.OrdinalIgnoreCase))
+            {
+                return Refused(PackageLock.Problem(DiagnosticCodes.PackageVersionConflict, ShownPath, 1,
+                    $"The dependency '{package.Name}' uses the former database runtime. Repack the library with this version of Agni."));
+            }
+
+            if (HandleLibrary.DatabaseLibraries.FirstOrDefault(name => name.Equals(package.Name, StringComparison.OrdinalIgnoreCase)) is not { } bundled)
+            {
+                continue;
+            }
+
+            if (!package.Version.Equals(matchingVersion, StringComparison.OrdinalIgnoreCase))
+            {
+                return Refused(PackageLock.Problem(DiagnosticCodes.PackageVersionConflict, ShownPath, 1,
+                    $"A dependency needs a different version of {bundled}. Use the matching version of Agni."));
+            }
+
+            databasePackages.Add(bundled);
+        }
+
+        RestoredPackage[] external = [.. reached.Where(static package => !HandleLibrary.IsBundled(package.Name))];
         string[] withoutLibrary = [.. used.Where(name => byName.TryGetValue(name, out RestoredPackage? p) && p.References.Count == 0 && p.Dependencies.Count == 0)];
         HashSet<string> framework = await FrameworkLibrariesAsync(cancellationToken).ConfigureAwait(false);
         var references = new Dictionary<string, (string Path, string Package)>(StringComparer.OrdinalIgnoreCase);
         var runtime = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var problems = new List<string>();
-        foreach (RestoredPackage package in reached.OrderBy(static p => p.Name, StringComparer.OrdinalIgnoreCase))
+        foreach (RestoredPackage package in external.OrderBy(static p => p.Name, StringComparer.OrdinalIgnoreCase))
         {
             foreach (string library in package.References)
             {
                 string name = Path.GetFileNameWithoutExtension(library);
-                if (framework.Contains(name))
+                if (framework.Contains(name) || IsBundledAsset(library))
                 {
                     continue;
                 }
@@ -192,7 +222,7 @@ internal sealed class ProjectPackages
             foreach (string library in package.Runtime)
             {
                 string name = Path.GetFileNameWithoutExtension(library);
-                if (!framework.Contains(name))
+                if (!framework.Contains(name) && !IsBundledAsset(library))
                 {
                     runtime.TryAdd(name, library);
                 }
@@ -205,16 +235,20 @@ internal sealed class ProjectPackages
         }
 
         (IReadOnlyList<UsedLibrary> contracts, IReadOnlyList<string> contractProblems) = LibraryImports.Read(
-            reached.Where(p => UsedForContracts(p, used, byName)), ShownPath, reached);
+            external.Where(p => UsedForContracts(p, used, byName)), ShownPath, external);
         if (contractProblems.Count > 0)
         {
             return new PackagePreparation(contractProblems, []);
         }
 
-        Contracts = contracts;
-        Reached = reached;
         foreach (UsedLibrary contract in contracts)
         {
+            if (IsBundledAsset(contract.RuntimePath))
+            {
+                return Refused(PackageLock.Problem(DiagnosticCodes.PackageVersionConflict, ShownPath, 1,
+                    $"The package '{contract.Module.Package}' uses a reserved Agni library filename."));
+            }
+
             string name = Path.GetFileNameWithoutExtension(contract.RuntimePath);
             if (references.ContainsKey(name))
             {
@@ -222,23 +256,36 @@ internal sealed class ProjectPackages
             }
         }
 
+        Contracts = contracts;
+        Reached = reached;
         string[] runtimePaths = [.. runtime.Values.Order(StringComparer.Ordinal)];
-        Libraries.Use([.. references.Values.Select(static r => r.Path).Order(StringComparer.Ordinal)], runtimePaths);
-        if (reached.SelectMany(static p => p.Assets).Any(static a => a.Rid is not null || a.Kind == "native"
+        Libraries.Use([.. references.Values.Select(static r => r.Path).Order(StringComparer.Ordinal)], runtimePaths, databasePackages);
+        IEnumerable<PackageRuntimeAsset> externalAssets = external.SelectMany(static p => p.Assets).Where(static a => !IsBundledAsset(a.LocalPath));
+        if (externalAssets.Any(static a => a.Rid is not null || a.Kind == "native"
             || (a.Kind == "runtime" && !a.Source.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))))
         {
             var copiedRuntime = runtimePaths.ToHashSet(StringComparer.Ordinal);
-            Libraries.UsePortableRuntime([.. reached.Select(p => new PackageRuntimeGroup(p.Name, p.Version,
-                [.. p.Assets.Where(a => a.Rid is not null || a.Kind != "runtime"
-                    || !a.Source.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || copiedRuntime.Contains(a.Source))]))]);
+            Libraries.UsePortableRuntime([.. external.Select(p => new PackageRuntimeGroup(p.Name, p.Version,
+                [.. p.Assets.Where(a => !IsBundledAsset(a.LocalPath)
+                    && (a.Rid is not null || a.Kind != "runtime"
+                        || !a.Source.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || copiedRuntime.Contains(a.Source)))]))]);
         }
 
-        PackageRuntimeAsset[] here = [.. reached.SelectMany(static p => p.Assets).Where(static a => a.Rid is not null && RidOrder(a.Rid) >= 0)
+        PackageRuntimeAsset[] here = [.. externalAssets.Where(static a => a.Rid is not null && RidOrder(a.Rid) >= 0)
             .OrderBy(static a => RidOrder(a.Rid!))];
+        ForThisSystem = here;
         ForeignLibraries.Register(
             [.. here.Where(static a => a.Kind == "runtime" && a.Source.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).Select(static a => a.Source), .. runtimePaths],
             here.Where(static a => a.Kind == "native").Select(static a => a.Source));
         return new PackagePreparation([], withoutLibrary);
+    }
+
+    private static bool IsBundledAsset(string path)
+    {
+        string name = Path.GetFileNameWithoutExtension(path);
+        return HandleLibrary.IsBundled(name)
+            || name.Equals(HandleLibrary.DatabasePackage, StringComparison.OrdinalIgnoreCase)
+            || (name.EndsWith(".Checks", StringComparison.OrdinalIgnoreCase) && HandleLibrary.IsBundled(name[..^7]));
     }
 
     private static int RidOrder(string rid) => Array.IndexOf(RidsHere, rid);

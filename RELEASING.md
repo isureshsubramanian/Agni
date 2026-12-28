@@ -1,14 +1,21 @@
 # Releasing Agni
 
-Agni ships as three NuGet packages, always at the same version:
+Agni's NuGet packages share the same version:
 
 - `Agni`: the `agni` command, installed with `dotnet tool install -g Agni`.
-- `Agni.Runtime`: the library that compiled Agni programs and libraries use.
+- `Agni.Runtime`: the support library used by managed builds and linked into native programs.
 - `Agni.Sdk`: lets `dotnet build` build `.agniproj` projects. It carries its own copy of the compiler.
+- `Agni.Sql`: shared database types, checked SQL and transactions.
+- `Agni.Sqlite`, `Agni.Postgres` and `Agni.SqlServer`: SQL providers. Each uses a separate .NET driver.
+- `Agni.Redis`: short-lived values and counters, with its own connection code.
 
-They are published to nuget.org by one GitHub Actions workflow, `.github/workflows/release.yml`. It runs only when you start a release. Ordinary pushes, branches and pull requests never run it, and nothing else in the repository runs on GitHub.
+The five libraries are packed separately and bundled with the Agni tool, the SDK and the
+editors. Each has a runtime assembly and a checking assembly.
 
-The workflow uses nuget.org **Trusted Publishing**: instead of a stored password (an "API key"), GitHub vouches for the workflow each time it runs and nuget.org hands it a key that works for about an hour. There is no key to keep, rotate or leak, and the repository has no `NUGET_API_KEY` secret.
+The NuGet packages are published to nuget.org by one GitHub Actions workflow, `.github/workflows/release.yml`. It runs only when you start a release. Ordinary pushes, branches and pull requests never run it, and nothing else in the repository runs on GitHub.
+
+The release job in this repository's `release.yml` grants `id-token: write` for
+nuget.org **Trusted Publishing**. Instead of a stored password (an "API key"), GitHub vouches for the workflow each time it runs and nuget.org hands it a key that works for about an hour. There is no key to keep, rotate or leak, and the repository has no `NUGET_API_KEY` secret.
 
 ## One-time setup
 
@@ -23,9 +30,13 @@ The workflow uses nuget.org **Trusted Publishing**: instead of a stored password
 
 ## Choosing the version
 
-The version lives in one place, `Version` in `Directory.Build.props` (now `1.6.0`). A release uses the version in the tag instead, so `v1.0.0` publishes 1.0.0 and `v1.1.0-preview.1` publishes 1.1.0-preview.1. Keep `Directory.Build.props` in step with the last release so local builds report the same version. Libraries packed with `agni build --pack` depend on `Agni.Runtime` at this same version.
+The version lives in one place, `Version` in `Directory.Build.props` (now `2.0.0`). A release uses the version in the tag instead, so `v1.0.0` publishes 1.0.0 and `v1.1.0-preview.1` publishes 1.1.0-preview.1. Keep `Directory.Build.props` in step with the last release so local builds report the same version. Libraries packed with `agni build --pack` depend on `Agni.Runtime` at this same version.
 
 ## Starting a release
+
+In the platform test runs,
+verify the native executable can start without .NET, `run` and `test` work,
+and the managed debug build still produces a DLL.
 
 First run every test on macOS, Linux and Windows, on exactly the commit to release. On a Mac, from a clean checkout, with the names of a Linux and a Windows machine you can reach over SSH:
 
@@ -35,14 +46,14 @@ eng/release-tests.sh <linux host> <windows host>
 
 It copies the commit to each machine, builds it there and runs all tests. When every test passes on all three, it writes a record: one line per system with the counts and the commit. Then either:
 
-- push a tag that carries the record: `git tag -a v1.6.0 -F <record file>` then `git push origin v1.6.0`; or
-- start it by hand: on GitHub open **Actions → release → Run workflow** and pick the tag (for example `v1.6.0`) under "Use workflow from". Starting it from a branch stops with a message; a release always comes from a tag.
+- push a tag that carries the record: `git tag -a v2.0.0 -F <record file>` then `git push origin v2.0.0`; or
+- start it by hand: on GitHub open **Actions → release → Run workflow** and pick the tag (for example `v2.0.0`) under "Use workflow from". Starting it from a branch stops with a message; a release always comes from a tag.
 
 The workflow then:
 
 1. checks out the tagged code, and stops before anything else unless the tag's record shows the same full run (at least 1,000 tests, none failed, cancelled or skipped) on all three systems for this commit (`eng/release-check.sh`);
 2. installs .NET 11 as `global.json` says;
-3. packs `Agni`, `Agni.Runtime` and `Agni.Sdk` in Release mode at the tag's version (the `.nupkg` packages and the `.snupkg` symbol packages);
+3. runs `eng/release-pack.sh` to build the packages in Release mode at the tag's version (the `.nupkg` packages and the `.snupkg` symbol packages where supported);
 4. signs in to nuget.org through Trusted Publishing as `NUGET_USER`;
 5. pushes the packages and the symbol packages.
 

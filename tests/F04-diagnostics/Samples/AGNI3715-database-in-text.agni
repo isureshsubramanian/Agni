@@ -1,4 +1,6 @@
-fn show(db: Database) {
+use package "Agni.Sql"
+
+fn show(db: sql.Database) {
     print("{db}")
 }
 

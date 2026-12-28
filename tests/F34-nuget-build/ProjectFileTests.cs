@@ -34,6 +34,8 @@ internal static class ProjectFileTests
                 ("commands find the project file", Commands_find_the_project_file_by_walking_up),
                 ("strict checks", A_strict_project_refuses_what_may_stop),
                 ("agni new", New_creates_a_project_that_checks),
+                ("a built program is made by a project of its own", The_native_project_is_closed_and_complete),
+                ("what a built program may hold", Only_known_warnings_and_new_dotnet_versions_pass),
                 ("agni new --lib", static async cancellationToken =>
                 {
                     using CliKit kit = CliKit.Open("f34-new-lib");
@@ -62,6 +64,139 @@ internal static class ProjectFileTests
                 }),
             ],
             cancellationToken);
+
+    private static Task The_native_project_is_closed_and_complete(CancellationToken cancellationToken)
+    {
+        foreach ((string system, string[] linker, string[] absent) in new (string, string[], string[])[]
+        {
+            ("win-x64", ["/Brepro", "/PDBALTPATH:%25_PDB%25", "/DEPENDENTLOADFLAG:0x800", "<ControlFlowGuard>Guard</ControlFlowGuard>"], ["-Wl,"]),
+            ("osx-arm64", ["-Wl,-reproducible"], ["ControlFlowGuard", "/Brepro"]),
+            ("linux-x64", ["-Wl,-s"], ["ControlFlowGuard", "/Brepro", "-reproducible"]),
+        })
+        {
+            IReadOnlyDictionary<string, string> files = NativeProject.Files(new NativeSettings("ma;in", "net11.0", system, Cultures: system == "linux-x64", ["Agni.Runtime.dll"]), "11.0.101");
+            string project = files[NativeProject.FileName];
+            foreach (string part in linker.Concat(["<PublishAot>true</PublishAot>", "<PublishTrimmed>true</PublishTrimmed>", "<OptimizationPreference>Speed</OptimizationPreference>",
+                "<TrimmerSingleWarn>false</TrimmerSingleWarn>", "<AssemblyName>ma%3Bin</AssemblyName>", "<HintPath>in/Agni.Runtime.dll</HintPath>",
+                "<InvariantGlobalization>" + (system == "linux-x64" ? "false" : "true") + "</InvariantGlobalization>"]))
+            {
+                Check.Contains(part, project);
+            }
+
+            foreach (string part in absent)
+            {
+                Check.DoesNotContain(part, project);
+            }
+
+            foreach (string name in new[] { "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props" })
+            {
+                Check.Equal("<Project />\n", files[name], name);
+            }
+
+            Check.Equal(string.Empty, files["Directory.Build.rsp"], "response file");
+            Check.Contains("<clear />", files["nuget.config"]);
+            Check.Contains(NativeProject.PackageSource, files["nuget.config"]);
+            Check.Contains("\"rollForward\": \"disable\"", files["global.json"]);
+        }
+
+        using (CliKit left = CliKit.Open("left-folders"))
+        {
+            string[] made = [Path.Combine(left.Folder, NativeBuild.FolderStart + "empty"), Path.Combine(left.Folder, NativeBuild.FolderStart + "full"), Path.Combine(left.Folder, "someone")];
+            foreach (string path in made)
+            {
+                Directory.CreateDirectory(path);
+            }
+
+            Directory.CreateDirectory(Path.Combine(made[0], "home", "cache"));
+            File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(made[1], "home")).FullName, "file"), "in use");
+            NativeBuild.RemoveOldEmpty(left.Folder, DateTime.UtcNow.AddHours(-1));
+            Check.True(made.All(Directory.Exists), "a new folder may belong to a build that is running");
+            NativeBuild.RemoveOldEmpty(left.Folder, DateTime.UtcNow.AddHours(1));
+            Check.True(!Directory.Exists(made[0]) && Directory.Exists(made[1]) && Directory.Exists(made[2]), "only folders of Agni without any file are removed");
+        }
+
+        Dictionary<string, string> clean = NativeTools.CleanEnvironment("home", "temporary");
+        string[] allowed = OperatingSystem.IsWindows() ? [] : ["PATH", "HOME", "TMPDIR", "LANG", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy"];
+        Check.Equal("1", clean["DOTNET_CLI_TELEMETRY_OPTOUT"], "no telemetry");
+        Check.True(OperatingSystem.IsWindows() || clean.Keys.All(name => allowed.Contains(name, StringComparer.Ordinal) || name.StartsWith("DOTNET_", StringComparison.Ordinal) || name.StartsWith("NUGET_", StringComparison.Ordinal) || name == "MSBUILDDISABLENODEREUSE"), "only named variables: " + string.Join(' ', clean.Keys));
+        foreach ((string release, string advice) in new[]
+        {
+            ("ID=ubuntu\nID_LIKE=debian\n", "sudo apt install gcc libc6-dev"),
+            ("ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"\n", "sudo dnf install gcc glibc-devel"),
+            ("ID=alpine\n", "sudo apk add build-base"),
+            ("ID=unheard\n", "Install the C compiler gcc"),
+        })
+        {
+            Check.Contains(advice, NativeTools.Advice(NativeTools.Distribution(release), "x64"));
+        }
+
+        Check.Contains("xcode-select --install", NativeTools.Advice("mac", "arm64"));
+        Check.Contains("Desktop development with C++", NativeTools.Advice("windows", "x64"));
+        return Task.CompletedTask;
+    }
+
+    private sealed class OlderRecord : global::Agni.Runtime.IAgniData;
+
+    private static Task Only_known_warnings_and_new_dotnet_versions_pass(CancellationToken cancellationToken)
+    {
+        string[] libraries = [typeof(global::Agni.Runtime.SourceLocation).Assembly.Location, typeof(global::Agni.Sql.SqlEngine).Assembly.Location];
+        var packages = new Dictionary<string, string>(StringComparer.Ordinal) { ["Agni.Sql"] = "Some.Package" };
+        foreach ((string line, string expected) in new[]
+        {
+            ("ILC : Trim analysis warning IL2026: Agni.Runtime.SourceLocation.Show(String): Using member 'X' may break. [/tmp/native.csproj]", "This is a mistake in Agni, not in your program."),
+            ("ILC : Trim analysis warning IL2026: Agni.Runtime.LibraryHandle.<OpenLibrary>d__5.MoveNext(): Using member 'X' may break. [/tmp/native.csproj]", "A package of this program opens one of Agni's own libraries"),
+            ("ILC : AOT analysis warning IL3050: Agni.Sql.SqlEngine..ctor(): Using member 'Y' may break. [/tmp/native.csproj]", "The package Some.Package cannot go into a built program"),
+            ("ILC : AOT analysis warning IL3050: Nobody.Knows(): Using member 'Z' may break.", "This is a mistake in Agni, not in your program."),
+        })
+        {
+            string problem = NativeWarnings.Problems(NativeWarnings.Read(line, libraries), "main", "main.agni", packages).Single();
+            Check.Contains(expected, problem);
+            Check.DoesNotContain("/tmp/", problem);
+        }
+
+        string own = NativeWarnings.Problems([new NativeWarning("IL2026", "Main.main.$foreign0$LoadFrom(String,Int64)", "Using member 'System.Reflection.Assembly.LoadFrom(String)' which has 'RequiresUnreferencedCodeAttribute' can break.", "main")], "main", "main.agni", packages).Single();
+        Check.Contains("main.agni calls something from .NET that looks up names or makes code", own);
+        Check.True(own.EndsWith("It is this call: System.Reflection.Assembly.LoadFrom(String) (IL2026).", StringComparison.Ordinal), own);
+
+        string growing = NativeWarnings.Problems([new NativeWarning("IL3054", "Main.main.poly<T>(T,Int64)", "Generic expansion to 'Main.main.poly<Pair<Int64>>(Pair<Int64>,Int64)' was aborted due to generic recursion.", "main")], "main", "main.agni", packages).Single();
+        Check.Contains("calls itself with a type that grows with every call", growing);
+        Check.DoesNotContain(".NET that looks up", growing);
+        foreach ((string folder, string name, string? expected) in new (string, string, string?)[]
+        {
+            ("/tmp/agni-build-x", "main", null),
+            ("/var/folders/ab_1+c-d/T/agni", "a b(c)'d", null),
+            ("/tmp/my files/agni", "main", "a space"),
+            ("/tmp/a$(b)/agni", "main", "'$'"),
+            ("/tmp/a%b/agni", "main", "'%'"),
+            ("/tmp/agni", "a,b", "','"),
+            ("/tmp/agni", "a$(x)b", "'$'"),
+        })
+        {
+            string? problem = NativeBuild.NameProblem(name) ?? NativeBuild.FolderProblem(folder);
+            Check.True(expected is null ? problem is null || OperatingSystem.IsWindows() : problem?.Contains(expected, StringComparison.Ordinal) == true || OperatingSystem.IsWindows(), folder + " " + name + ": " + problem);
+        }
+
+        Check.Equal(null, NativeBuild.SpaceProblem(NativeBuild.LeastSpace), "enough space");
+        Check.Contains("free space", NativeBuild.SpaceProblem(700_000) ?? string.Empty);
+        Check.True(NativeBuild.IsFromOlderAgni(typeof(OlderRecord).Assembly.Location), "data without its description comes from an older Agni");
+        Check.True(!NativeBuild.IsFromOlderAgni(typeof(global::Agni.Runtime.SourceLocation).Assembly.Location), "Agni's own library");
+        Check.True(!NativeBuild.IsFromOlderAgni(typeof(object).Assembly.Location), "a library without Agni data");
+        AcceptedWarning known = NativeWarnings.Accepted[0];
+        Check.True(NativeWarnings.IsAccepted(new NativeWarning(known.Code, known.Member, "text", known.Library)), "a named warning passes");
+        Check.True(!NativeWarnings.IsAccepted(new NativeWarning(known.Code, known.Member, "text", "Other")), "the same member elsewhere does not");
+        Check.True(!NativeWarnings.IsAccepted(new NativeWarning("IL3051", known.Member, "text", known.Library)), "another warning of it does not");
+        Check.Equal(1, NativeWarnings.Others("ld: warning: something\nILC : warning IL2026: A.B(): text\nfine\n").Count, "other tool warnings are kept");
+        Check.Contains("known security holes", NativeVersion.TooOld("11.0.0") ?? string.Empty);
+        Check.Contains("known security holes", NativeVersion.TooOld("11.0.1-rc.1") ?? string.Empty);
+        Check.Equal(null, NativeVersion.TooOld(global::Agni.Runtime.JsonVersion.Oldest), "the oldest safe version");
+        var version = new NativeVersion("11.0.101", "11.0.1");
+        const string used = "-r:/home/a/.nuget/packages/microsoft.netcore.app.runtime.nativeaot.linux-x64/";
+        Check.Equal(null, version.UsedProblem([used + "11.0.1/runtimes/a.dll"]), "the version asked for");
+        Check.Contains("known security holes", version.UsedProblem([used + "11.0.0/runtimes/a.dll"]) ?? string.Empty);
+        Check.Contains("asked for 11.0.1", version.UsedProblem([used + "11.0.2/runtimes/a.dll"]) ?? string.Empty);
+        Check.Contains("could not see", version.UsedProblem([]) ?? string.Empty);
+        return Task.CompletedTask;
+    }
 
     private static Task A_good_project_file_is_read(CancellationToken cancellationToken)
     {
@@ -170,7 +305,7 @@ internal static class ProjectFileTests
         [
             ("strict build", Risky, true, "build", 1, string.Empty, 3),
             ("strict run", Risky, true, "run", 1, string.Empty, 3),
-            ("build without the setting", Risky, false, "build", 0, "Built main.agni into bin/main.dll.\n", 0),
+            ("build without the setting", Risky, false, "build", 0, "Built main.agni into bin/" + NativeOutput.FileName("main") + ".\n", 0),
             ("repaired", Safe, true, "run", 0, "Total: 21\nWe do not sell pizza\n'hello' is not a number\nThe count must be 1 to 1,000\n", 0),
             ("a test block does not count", OnlyTests, true, "run", 0, "hi\n", 0),
         ];
@@ -277,6 +412,30 @@ internal static class ProjectFileTests
             using JsonDocument document = JsonDocument.Parse(
                 await File.ReadAllTextAsync(Path.Combine(folder, file), cancellationToken).ConfigureAwait(false));
             Check.Equal(JsonValueKind.Object, document.RootElement.ValueKind, file);
+        }
+
+        using JsonDocument tasks = JsonDocument.Parse(await File.ReadAllTextAsync(
+            Path.Combine(folder, ".vscode", "tasks.json"), cancellationToken).ConfigureAwait(false));
+        Dictionary<string, JsonElement> byLabel = tasks.RootElement.GetProperty("tasks").EnumerateArray()
+            .ToDictionary(static task => task.GetProperty("label").GetString()!, StringComparer.Ordinal);
+        (string Label, string[] Arguments)[] commands = library
+            ? [("agni build", ["build", source])]
+            : [("agni build", ["build", source]), ("agni run", ["run", source]), ("agni build for debugging", ["build", source, "--msbuild"])];
+        foreach ((string label, string[] arguments) in commands)
+        {
+            JsonElement task = byLabel[label];
+            Check.Equal("agni", task.GetProperty("command").GetString(), label);
+            Check.Equal(string.Join(' ', arguments), string.Join(' ', task.GetProperty("args").EnumerateArray().Select(static arg => arg.GetString())), label);
+        }
+
+        if (!library)
+        {
+            using JsonDocument launch = JsonDocument.Parse(await File.ReadAllTextAsync(
+                Path.Combine(folder, ".vscode", "launch.json"), cancellationToken).ConfigureAwait(false));
+            JsonElement configuration = launch.RootElement.GetProperty("configurations")[0];
+            Check.Equal("coreclr", configuration.GetProperty("type").GetString(), "debugger");
+            Check.Equal("agni build for debugging", configuration.GetProperty("preLaunchTask").GetString(), "managed debug task");
+            Check.Equal("${workspaceFolder}/bin/main.dll", configuration.GetProperty("program").GetString(), "managed debug target");
         }
     }
 

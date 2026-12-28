@@ -1,6 +1,6 @@
 namespace Agni.Runtime;
 
-public sealed class JsonError : IAgniData
+public sealed class JsonError : IAgniData, IAgniDataMetadata<JsonError>
 {
     public JsonError(string kind, AgniList<JsonProblem> problems)
     {
@@ -13,7 +13,7 @@ public sealed class JsonError : IAgniData
     public AgniList<JsonProblem> Problems { get; }
 }
 
-public sealed class JsonProblem : IAgniData
+public sealed class JsonProblem : IAgniData, IAgniDataMetadata<JsonProblem>
 {
     public JsonProblem(string place, string message)
     {

@@ -1,20 +1,15 @@
 # Agni proofs
 
-This file goes with `SKILL.md`: read that first. It holds promises in depth, loop promises,
-lemmas and `calc`, the named properties, range types, what `agni verify` and
-`agni test --generated` report, what `agni verify` cannot prove yet, the contract sheet, the
-approval lock and `agni edit`. The verdict words and the "Design for provability" box are in
-[SKILL.md](SKILL.md#verdict-words); mistakes and their codes are in [ERRORS.md](ERRORS.md). Every
-reason and message that `agni verify`, `agni test --generated` and the other commands print about
-proofs is quoted, with what to do, in [PROOF-MESSAGES.md](PROOF-MESSAGES.md#find-a-message): read
-it when you meet one.
+Read `SKILL.md` first. This guide covers promises, loops, lemmas and `calc`, named properties, range types and
+proof commands. It also explains the contract sheet, review approvals and editing with `agni edit`.
+See [verdict words](SKILL.md#verdict-words), [diagnostic codes](ERRORS.md) and
+[proof messages](PROOF-MESSAGES.md#find-a-message) as you work.
 
 ## Promises: `requires` and `ensures`
 
-A promise says what a function needs from its caller (`requires`) and what it guarantees when
-it gives back (`ensures`). Promises sit between the function's first line and its `{`, one per
-line, each starting with one space after the word. All `requires` lines come before all
-`ensures` lines (`AGNI2805`, with a fix that moves the line):
+A promise says what a function needs from its caller (`requires`) or guarantees when it returns
+(`ensures`). Write each promise on its own line between the signature and the opening `{`. Put
+all `requires` before the first `ensures` (`AGNI2805`).
 
 ```agni
 fn percent_of(part: Int, whole: Int) -> Int
@@ -126,6 +121,16 @@ at the call. Use one when a promise needs a fact the prover cannot find alone, s
 function that calls itself works out to:
 
 ```agni
+fn slow_double(n: Int) -> Int
+    requires n >= 0 and n <= 1000
+    decreases n
+{
+    if n == 0 {
+        return 0
+    }
+    return 2 + slow_double(n - 1)
+}
+
 lemma same_double(n: Int)
     requires n >= 0 and n <= 1000
     ensures slow_double(n) == n * 2
@@ -146,9 +151,8 @@ fn fast_double(n: Int) -> Int
 }
 ```
 
-- `lemma name(params)` takes `requires`, `ensures` and `decreases` like a function. It gives back
-  nothing (no `-> Type`, `AGNI3182`), is not `pub`, and its block holds only `let`, `if`, `match`,
-  `assert`, `calc`, `??`, `return` and lemma calls (`AGNI3181`).
+- A lemma takes `requires`, `ensures` and `decreases`. It is private and returns nothing (`AGNI3182`).
+  Its body accepts `let`, `if`, `match`, `assert`, `calc`, `??`, bare `return` and lemma calls (`AGNI3181`).
 - A lemma that calls itself on a smaller value is a proof by induction; it needs `decreases`, as a
   function that calls itself does. Inside a lemma, a call of a plain function is opened up once,
   so the prover sees its body (`slow_double(n)` is `slow_double(n - 1) + 2` when `n > 0`).
@@ -481,7 +485,7 @@ Agni stopped the program: a value does not fit Quantity where value >= 1 and val
 Calling a function value can leave termination unproved, whether the function calls the value directly or through a callee. A loop bound does not establish termination for that call. When that call is the remaining termination gap, the verdict stays `not sure`.
 `Bounded` covers only the stated limits, which can include list length as well as loop and recursion bounds. Full promotion to `Proved` requires equivalent results and final `mut` values, safety and termination for both twins and the functions they call, and no reachable cutoff. Both checkers must accept all cutoff, comparison, and safety certificates behind the promotion. A refusal or an unavailable certificate leaves the twin `Bounded`.
 Twin comparisons happen only in verification and generated tests. `not sure` leaves the verdict open. `Broken` shows replayed inputs that gave different results or final `mut` values, or stopped in one twin.
-`agni test fast_sum.agni --generated` uses the inherited requirements, reports `Tested` when the generated inputs agree, and shrinks any difference it finds. Add `--save` when asked to save a failing twin as a repeatable test.
+`agni test fast_sum.agni --generated` uses the inherited requirements, reports `Tested` when the twins agree on the inputs it compared, and shrinks any difference it finds. It compares map entries and set members by value, including nested collections and final `mut` values. As with `==`, insertion order alone does not count as a difference, even though iteration and printing show it. A difference in a collection is reported with the failing input. `agni verify` can still report `not sure` for these twins. Add `--save` when asked to save a failing twin as a repeatable test.
 `agni contracts fast_sum.agni` starts with `refines simple_sum` and marks inherited lines `(from simple_sum)`. It shows the twin’s verdict and says “not checked while the program runs” for an open or broken twin. Ordinary inherited promises keep their usual checks. Changing, adding or removing the `refines` line requires approval under `AGNI3040`, `AGNI3041` or `AGNI3042`, respectively.
 
 ### Parallel blocks
@@ -505,7 +509,7 @@ Stays `not sure`: `with a, b` on two keepers of one type that may be the same ke
 Each item below was seen with the tool. None of them breaks the program: an unproved promise or
 arithmetic check is still checked every time the program runs.
 
-- **Very large functions and expressions are slow to verify.** In Agni 1.0 a single function of
+- **Very large functions and expressions are slow to verify.** A single function of
   hundreds of statements, or a single expression with tens of thousands of operators, can make
   `agni verify` slow and use a lot of memory. Split such code into smaller functions.
   A chain of hundreds of whole-number `let` lines that only add, subtract and multiply by written
@@ -647,9 +651,7 @@ A failed lemma stays `not sure`.
 
 ## Type facts on the contract sheet
 
-A function's promises do not say what its types already require. The sheet therefore ends with a
-`Type facts:` section that gives, in plain words, the rules of the range types the sheet's
-functions use, and of the record fields (and choice case fields) that have a range type:
+A function's promises do not say what its types already require. The `Type facts:` section spells out the range rules on function types, record fields and choice fields:
 
 ```
 Type facts:

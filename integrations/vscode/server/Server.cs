@@ -29,7 +29,7 @@ internal sealed class Server(Connection connection) : IDisposable
 
     private static readonly TimeSpan ProofPause = TimeSpan.FromMilliseconds(700);
 
-    private static readonly string[] CompletionTriggers = ["."];
+    private static readonly string[] CompletionTriggers = [".", "\""];
 
     private static readonly string[] FixKinds = ["quickfix"];
 
@@ -463,15 +463,18 @@ internal sealed class Server(Connection connection) : IDisposable
     private void ChangedOnDisk(string path)
     {
         string name = Path.GetFileName(path);
-        if (string.Equals(name, ProjectFileReader.FileName, StringComparison.OrdinalIgnoreCase) || string.Equals(name, DatabaseDescription.FileName, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(name, ProjectFileReader.FileName, StringComparison.OrdinalIgnoreCase) || ProjectLibrary.All.Any(library => string.Equals(name, library.SavedName, StringComparison.OrdinalIgnoreCase)))
         {
             _workspace.Forget();
             string folder = Path.GetDirectoryName(path) + Path.DirectorySeparatorChar;
-            foreach (OpenDocument document in _workspace.Documents.Where(document => document.Path.StartsWith(folder, StringComparison.OrdinalIgnoreCase)))
+            OpenDocument[] affected = [.. _workspace.Documents.Where(document => document.Path.StartsWith(folder, StringComparison.OrdinalIgnoreCase))];
+            foreach (OpenDocument document in affected)
             {
-                Renew(document.Path);
+                Discard(document.Path);
                 Prove(document, ProofPause);
             }
+
+            Republish(affected);
         }
         else if (Path.GetFileNameWithoutExtension(path).Length > 0 && _workspace.Find(path) is null)
         {
@@ -553,7 +556,7 @@ internal sealed class Server(Connection connection) : IDisposable
         await _proofGate.WaitAsync(stop).ConfigureAwait(false);
         try
         {
-            findings = await Verdicts.CheckAsync(document, stop).ConfigureAwait(false);
+            findings = analysis.Problem is null ? await Verdicts.CheckAsync(document, stop).ConfigureAwait(false) : [];
             verdicts = await Verdicts.QuickAsync(analysis, stop).ConfigureAwait(false);
         }
         finally
@@ -592,8 +595,12 @@ internal sealed class Server(Connection connection) : IDisposable
             findings.AddRange((analysis.UsesPackages ? program.Files.Values.SelectMany(static file => file.Tree.Diagnostics) : program.AllDiagnostics).Select(Finding.From));
         }
 
-        var known = findings.Select(static finding => (finding.Path, finding.Code, finding.Span.Start)).ToHashSet();
-        findings.AddRange((_saved.GetValueOrDefault(document.Path) ?? []).Where(finding => known.Add((finding.Path, finding.Code, finding.Span.Start)) || finding.Code is null));
+        if (analysis.Problem is null)
+        {
+            var known = findings.Select(static finding => (finding.Path, finding.Code, finding.Span.Start)).ToHashSet();
+            findings.AddRange((_saved.GetValueOrDefault(document.Path) ?? []).Where(finding => known.Add((finding.Path, finding.Code, finding.Span.Start)) || finding.Code is null));
+        }
+
         if (analysis.Entry is { } index)
         {
             findings.AddRange(Verdicts.BrokenIn(_verdicts.GetValueOrDefault(document.Path) ?? [], index));

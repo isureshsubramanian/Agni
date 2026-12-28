@@ -11,28 +11,28 @@ internal sealed class ForeignReach
 
     private readonly CoreProgram _program;
 
-    private readonly DatabaseUse _databases;
+    private readonly HandleUse _databases;
     private readonly Dictionary<string, Uses> _direct = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _known = new(StringComparer.Ordinal);
 
     public ForeignReach(CoreProgram program)
     {
         _program = program;
-        _databases = DatabaseUse.Of(program);
+        _databases = HandleUse.Of(program);
         _functions = program.Functions.ToDictionary(static f => f.Name, StringComparer.Ordinal);
     }
 
-    public bool UsesDatabase(string name) => _databases.Uses(name);
+    public bool UsesHandle(string name) => _databases.Uses(name);
 
-    public string Why(string name) => UsesDatabase(name) ? DatabaseUse.NotRun : DotnetReason;
+    public string Why(string name) => UsesHandle(name) ? HandleUse.NotRun : DotnetReason;
 
-    public bool UsesDatabase(CoreFunction test) => _databases.UsedBy(test);
+    public bool UsesHandle(CoreFunction test) => _databases.UsedBy(test);
 
-    public string WhyFromTest(CoreFunction test) => UsesDatabase(test) ? DatabaseUse.NotRun : DotnetReason;
+    public string WhyFromTest(CoreFunction test) => UsesHandle(test) ? HandleUse.NotRun : DotnetReason;
 
     public bool Reaches(string name)
     {
-        if (UsesDatabase(name))
+        if (UsesHandle(name))
         {
             return true;
         }
@@ -94,7 +94,7 @@ internal sealed class ForeignReach
 
     public bool ReachesFromTest(CoreFunction test)
     {
-        if (UsesDatabase(test))
+        if (UsesHandle(test))
         {
             return true;
         }
@@ -246,7 +246,7 @@ internal sealed class ForeignReach
     {
         switch (expression)
         {
-            case CoreForeignCall or CoreDatabaseCall or CoreDatabaseValue:
+            case CoreForeignCall or CoreHandleCall or CoreHandleValue:
                 return true;
             case CoreInterfaceCall dispatch:
                 uses.Calls.AddRange(_program.InterfaceImplementations.Where(pair =>

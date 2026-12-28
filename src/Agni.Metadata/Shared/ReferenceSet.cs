@@ -114,7 +114,7 @@ public sealed class ReferenceSet : IDisposable
                 return new TypeLocation(library, handle, key);
             }
 
-            if (!library.Forwarders.TryGetValue(key, out string? next))
+            if (ForwardingAssembly(library, key) is not { } next)
             {
                 return null;
             }
@@ -123,6 +123,26 @@ public sealed class ReferenceSet : IDisposable
         }
 
         return null;
+    }
+
+    internal static string? ForwardingAssembly(LibraryFile library, TypeKey key)
+    {
+        string name = key.Name;
+        while (true)
+        {
+            if (library.Forwarders.TryGetValue(new TypeKey(key.Namespace, name), out string? next))
+            {
+                return next;
+            }
+
+            int separator = name.LastIndexOf('+');
+            if (separator < 0)
+            {
+                return null;
+            }
+
+            name = name[..separator];
+        }
     }
 
     public IReadOnlyList<TypeKey> SimilarTypes(TypeKey key)

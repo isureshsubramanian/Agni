@@ -49,9 +49,11 @@ public sealed class AgniList<T> : ISharedValue, TextBoundary.ICollection
 
     public bool IsShared => _shared;
 
-    public AgniList<T> Add(T item)
+    public AgniList<T> Add(T item) => AddAt(item, default);
+
+    public AgniList<T> AddAt(T item, SourceLocation location)
     {
-        Append(item);
+        Append(item, location);
         return this;
     }
 
@@ -72,16 +74,20 @@ public sealed class AgniList<T> : ISharedValue, TextBoundary.ICollection
         return Holding(items);
     }
 
-    public AgniList<T> Push(T item)
+    public AgniList<T> Push(T item) => Push(item, default);
+
+    public AgniList<T> Push(T item, SourceLocation location) => PushAt(item, SizeLimit.LegacyLocation(location));
+
+    public AgniList<T> PushAt(T item, SourceLocation location)
     {
         if (!_shared)
         {
-            Append(item);
+            Append(item, location);
             return this;
         }
 
         var target = new AgniList<T>(_items.Fork());
-        target.Append(item);
+        target.Append(item, location);
         return target;
     }
 
@@ -149,11 +155,11 @@ public sealed class AgniList<T> : ISharedValue, TextBoundary.ICollection
     public override string ToString() =>
         "[" + string.Join(", ", _items.Flat().Select(static item => Convert.ToString(item, CultureInfo.InvariantCulture))) + "]";
 
-    private void Append(T item)
+    private void Append(T item, SourceLocation location = default)
     {
         if (_items.Count >= SizeLimit.LargestCollection)
         {
-            SizeLimit.TooLarge("list", "items", SizeLimit.LargestCollection);
+            SizeLimit.TooLarge("list", "items", SizeLimit.LargestCollection, location);
         }
 
         _items.Push(item);

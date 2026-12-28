@@ -43,7 +43,7 @@ internal sealed partial class FileChecker
 
             string name = TextOf(token);
             if (declarations.Length != 1 || AgniType.FromName(name) is not null || LaterFeatureTypes.Contains(name)
-                || name == ForeignErrorName || IsDatabaseTypeName(name) || IsJsonTypeName(name) || declaredNames.Contains(name) || _foreignObjectNames.ContainsKey(name))
+                || name == ForeignErrorName || IsJsonTypeName(name) || declaredNames.Contains(name) || _foreignObjectNames.ContainsKey(name))
             {
                 Report(DiagnosticCodes.ForeignObjectDeclarationWrong, declarations[^1].Span,
                     "A foreign block may declare one opaque type, and its name must be unused in this file.");
@@ -58,7 +58,14 @@ internal sealed partial class FileChecker
             }
 
             TypeLocation? location = References is null ? null : ForeignLookup.FindType(References, clrName).Location;
-            ForeignTypeDefinition? definition = location is null ? null : ForeignLookup.DescribeType(References!, location);
+            ForeignTypeDefinition? definition = location is null ? null : ForeignLookup.DescribeType(References!, location, includeMembers: false);
+            if (definition?.Problem is { } problem)
+            {
+                Report(DiagnosticCodes.ForeignObjectDeclarationWrong, declarations[0].Span, problem);
+                _foreignObjects.Add(block, null);
+                continue;
+            }
+
             bool valueType = definition?.Type.IsValueType == true;
             bool supportedStruct = definition is { IsBoxableStruct: true, GenericParameters.Length: 0 };
             var opaque = new ForeignObjectType(name, parameters.Count, valueType && supportedStruct ? definition!.Type : null);
@@ -106,6 +113,7 @@ internal sealed partial class FileChecker
         bool isAsync,
         AgniType? objectType,
         IEnumerable<ForeignMember> members,
+        string? signatureProblem,
         bool constructor,
         bool setter,
         out bool handled)
@@ -135,7 +143,7 @@ internal sealed partial class FileChecker
                 || arguments.Count != (setter ? 1 : 0) || setter && declared.Type != AgniType.Nothing)
             {
                 Report(DiagnosticCodes.ForeignPropertyShape, nameToken.Span,
-                    "An instance property getter takes its opaque receiver. An instance setter takes its receiver and one value and returns no value on success. The requested public accessor must exist.");
+                    signatureProblem ?? "An instance property getter takes its opaque receiver. An instance setter takes its receiver and one value and returns no value on success. The requested public accessor must exist.");
                 return null;
             }
 
@@ -181,7 +189,7 @@ internal sealed partial class FileChecker
         if (match is null)
         {
             Report(DiagnosticCodes.ForeignNoMatchingOverload, nameToken.Span,
-                $"No public .NET member matches the parameters of '{TextOf(nameToken)}'.");
+                signatureProblem ?? $"No public .NET member matches the parameters of '{TextOf(nameToken)}'.");
             return null;
         }
 
@@ -276,9 +284,9 @@ internal sealed partial class FileChecker
             {
                 Report(DiagnosticCodes.ForeignObjectInClosure, expression.Span, $"An inline function cannot use the sequence '{sequence.Name}' from outside it. Collect it into a list first with '.to_list()', or give it to a named function.");
             }
-            else if (captures.FirstOrDefault(c => HoldsDatabase(c.Type)) is { } database)
+            else if (captures.FirstOrDefault(c => HoldsHandle(c.Type)) is { } held && HandleIn(held.Type) is { } handle)
             {
-                Report(DiagnosticCodes.DatabaseMisplaced, expression.Span, $"An inline function cannot use the database '{database.Name}' from outside it. Write a named function that takes the Database as a parameter.");
+                Report(DiagnosticCodes.DatabaseMisplaced, expression.Span, $"An inline function cannot use the {SubjectOf(handle)} '{held.Name}' from outside it. Write a named function that takes the {handle.Name} as a parameter.");
             }
 
             foreach (Symbol captured in captures)

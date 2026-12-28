@@ -1,12 +1,30 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text;
+using Agni.Diagnostics;
 using Microsoft.Win32.SafeHandles;
 
 namespace Agni.Cli;
 
 internal static class FilePaths
 {
+    public static string TemporaryVariable => OperatingSystem.IsWindows() ? "TMP" : "TMPDIR";
+
+    public static string PrivateFolder(string start)
+    {
+        try
+        {
+            return Directory.CreateTempSubdirectory(start).FullName;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            string temporary = Path.GetTempPath();
+            throw new FileWriteException(temporary, Directory.Exists(temporary)
+                ? "Agni cannot make a temporary folder there"
+                : $"the folder for temporary files does not exist. Create it, or set {TemporaryVariable} to a folder that exists", exception);
+        }
+    }
+
     public static string Resolve(string path)
     {
         string openedPath = Path.GetFullPath(path);

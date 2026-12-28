@@ -74,6 +74,15 @@ internal sealed partial class CodeGenBody
                 }
 
                 body.Call(imported);
+                if (function.IsAsync)
+                {
+                    AsyncCode.WriteWait(
+                        body,
+                        context.Catalog ?? throw new InvalidOperationException("The code generator needs the reference libraries to wait."),
+                        CoreWait.Task,
+                        CodeGenerator.ClrTypeOf(function.ReturnType));
+                }
+
                 body.Return();
                 continue;
             }
@@ -115,7 +124,7 @@ internal sealed partial class CodeGenBody
     private static bool MayBeNull(CoreType type) =>
         type.IsData || type.IsComposite
         || type.Kind is CoreTypeKind.Text or CoreTypeKind.Function or CoreTypeKind.Interface or CoreTypeKind.TypeParameter
-            or CoreTypeKind.Seq or CoreTypeKind.ForeignObject or CoreTypeKind.Database;
+            or CoreTypeKind.Seq or CoreTypeKind.ForeignObject or CoreTypeKind.Handle;
 
     private void WriteNullChecks()
     {

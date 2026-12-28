@@ -5,7 +5,11 @@ using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json;
+using Agni.CheckedText;
 using Agni.Cli;
+using Agni.Sql;
+using Agni.Sql.Checks;
+using Agni.Sqlite;
 using Agni.Runtime;
 using Agni.Semantics;
 using Agni.TestRunner;
@@ -25,6 +29,12 @@ internal static class DatabaseCheckTests
             ("[database]\nkind = \"sqlite\"", DatabaseEngine.Sqlite, false, null, null),
             ("[database]\nkind = \"postgresql\"\nchanges = true\n[packages]\nExample = \"1.0.0\"", DatabaseEngine.Postgres, true, null, null),
             ("[packages]\nExample = \"1.0.0\"\n[database]\nchanges = false\nkind = \"sqlserver\"", DatabaseEngine.SqlServer, false, null, null),
+            ("[packages]\nAgni.Database = \"1.0.0\"", null, false, "AGNI3603", "Remove the Agni.Database line"),
+            ("[packages]\nAgni.Sql = \"1.0.0\"", null, false, "AGNI3603", "Remove the Agni.Sql line"),
+            ("[packages]\nAgni.Redis = \"1.0.0\"", null, false, "AGNI3603", "Remove the Agni.Redis line"),
+            ("[packages]\nAgni.Sqlite = \"1.0.0\"", null, false, "AGNI3603", "Remove the Agni.Sqlite line"),
+            ("[packages]\nAgni.Postgres = \"1.0.0\"", null, false, "AGNI3603", "Remove the Agni.Postgres line"),
+            ("[packages]\nAgni.SqlServer = \"1.0.0\"", null, false, "AGNI3603", "Remove the Agni.SqlServer line"),
             ("[databse]", null, false, "AGNI3604", "[database]"),
             ("[database]", null, false, "AGNI3766", "Set kind"),
             ("[database]\nkind = \"PRIVATE\"", null, false, "AGNI3766", "sqlite"),
@@ -34,6 +44,8 @@ internal static class DatabaseCheckTests
             ("[database]\nkind = \"sqlite\"\npassword = \"PRIVATE\"", null, false, "AGNI3769", "DATABASE_URL"),
             ("kind = \"library\"\n[database]\nkind = \"sqlite\"", null, false, "AGNI3764", "library cannot use a database"),
             ("url = \"PRIVATE\"", null, false, "AGNI3769", "DATABASE_URL"),
+            ("[database]\nkind = sqlite", null, false, "AGNI3766", "Set kind"),
+            ("[database]\nkind = \"sqlite\"\nkind = \"postgresql\"", null, false, "AGNI3602", "Keep one kind"),
         ];
         foreach (var row in rows)
         {
@@ -42,8 +54,8 @@ internal static class DatabaseCheckTests
             if (row.Error is null)
             {
                 Check.True(reading.Succeeded, row.Settings);
-                Check.Equal(row.Engine, reading.Project?.Database?.Engine);
-                Check.Equal(row.Changes, reading.Project?.Database?.Changes ?? false);
+                Check.Equal(row.Engine, DatabaseDescription.EngineNamed(reading.Project?.Library?.Values["kind"]));
+                Check.Equal(row.Changes, reading.Project?.Library?.Values["changes"] == "true");
             }
             else
             {
@@ -52,6 +64,15 @@ internal static class DatabaseCheckTests
                 Check.Contains(row.Hint!, diagnostic.Message);
                 Check.True(!diagnostic.Message.Contains("PRIVATE", StringComparison.Ordinal), "Setting values stay out of messages.");
             }
+        }
+
+        ProjectFileReading several = ProjectFileReader.Read("agni.toml", "nam = \"x\"\n[database]\nchangs = true\nkind = \"no\"\n[packages]\nA = \"1\"\n");
+        Check.Equal("AGNI3601:1,AGNI3765:3,AGNI3766:4,AGNI3609:6", string.Join(",", several.Diagnostics.Select(static d => $"{d.Code}:{d.Location.Start.Line}")), "problems come in the order of the lines");
+        foreach (string way in (string[])["throw", "nothing", "a code that does not exist", "a setting that does not exist"])
+        {
+            SettingsAnswer answer = ProjectLibrary.From("Agni.Database", new BrokenLibrary(way), null)!.CheckSettings(new SettingsQuestion([], false));
+            Check.Contains("The library Agni.Database failed", answer.Problems.Single().Message);
+            Check.Equal(0, answer.Values.Count, way);
         }
 
         return Task.CompletedTask;
@@ -71,7 +92,7 @@ internal static class DatabaseCheckTests
         {
             var factory = new MetadataFactory();
             await using DbConnection connection = factory.CreateConnection();
-            (DatabaseShape? shape, DatabaseFailure? failure) = await DatabaseStructure.Describe(connection, "sqlite", row.Sql, true, 0, alreadyChecked: false, stop).ConfigureAwait(false);
+            (DatabaseShape? shape, LibraryFailure? failure) = await DatabaseStructure.Describe(connection, SqliteEngine.Instance, row.Sql, true, 0, alreadyChecked: false, stop).ConfigureAwait(false);
             Check.Equal<string?>(null, failure?.Message);
             Check.Equal(row.Projection is null ? 0 : 1, shape!.Columns.Count);
             Check.Equal("explain " + row.Sql, factory.Statements[0]);
@@ -95,7 +116,7 @@ internal static class DatabaseCheckTests
         {
             var factory = new MetadataFactory { RefusesEmptyValues = read.Code };
             await using DbConnection connection = factory.CreateConnection();
-            (DatabaseShape? shape, DatabaseFailure? failure) = await DatabaseStructure.Describe(connection, "sqlite", read.Sql, false, 1, alreadyChecked: false, stop).ConfigureAwait(false);
+            (DatabaseShape? shape, LibraryFailure? failure) = await DatabaseStructure.Describe(connection, SqliteEngine.Instance, read.Sql, false, 1, alreadyChecked: false, stop).ConfigureAwait(false);
             Check.Equal(read.Accepted, failure is null);
             Check.Equal(read.Accepted ? 1 : 0, shape?.Columns.Count ?? 0);
             Check.Equal(read.Looks, factory.Statements.Count(text => text == read.Sql));
@@ -104,8 +125,8 @@ internal static class DatabaseCheckTests
         var blocking = new MetadataFactory { BlocksReader = true };
         DatabaseDriver.Use("sqlite", blocking);
         await using DbConnection slow = blocking.CreateConnection();
-        (DatabaseShape? overran, DatabaseFailure? limit) = await DatabaseStructure.DescribeGuarded(
-            slow, "sqlite", "select id from item", false, 0, alreadyChecked: false, stop, seconds: 1).ConfigureAwait(false);
+        (DatabaseShape? overran, LibraryFailure? limit) = await DatabaseStructure.DescribeGuarded(
+            slow, SqliteEngine.Instance, "select id from item", false, 0, alreadyChecked: false, stop, seconds: 1).ConfigureAwait(false);
         Check.True(overran is null, "A describe that overruns its time must not return a shape.");
         Check.Equal("TimeLimit", limit?.Kind);
     }
@@ -134,11 +155,86 @@ internal static class DatabaseCheckTests
             Check.Contains("create table agni_changes", json.RootElement.GetProperty("setup")[0].GetString()!);
             Check.Contains("write-ahead log", json.RootElement.GetProperty("recommendation").GetString()!);
             Check.Equal("previous contents", await File.ReadAllTextAsync(description, stop).ConfigureAwait(false));
+            using var refused = new StringWriter(CultureInfo.InvariantCulture);
+            Check.True(await AgniCommandLine.RunAsync(["check", source], refused, refused, stop).ConfigureAwait(false) != ExitCodes.Success, "a damaged file is refused");
+            Check.Contains("damaged or was changed by hand", refused.ToString());
             Check.Equal(2, factory.Statements.Count);
+
+            factory.HasEverything = true;
+            await File.WriteAllTextAsync(source, "use package \"Agni.Sql\"\n\nrecord Item { key: Int }\n\nasync fn find(db: sql.Database) -> Result<List<Item>, sql.DbError> {\n    return await db.read(sql\"select id from item where id in ($1)\", [1], most: 5)\n}\n\nfn main() {}\n", stop).ConfigureAwait(false);
+            foreach (string expected in (string[])["errors", "checked", "checked"])
+            {
+                using var answer = new StringWriter(CultureInfo.InvariantCulture);
+                code = await AgniCommandLine.RunAsync(["database", "check", source, "--json"], answer, error, stop).ConfigureAwait(false);
+                using JsonDocument given = JsonDocument.Parse(answer.ToString());
+                Check.Equal(expected, given.RootElement.GetProperty("status").GetString(), answer.ToString());
+                Check.Equal(expected == "checked" ? ExitCodes.Success : ExitCodes.Failures, code);
+                if (expected == "errors")
+                {
+                    JsonElement problem = given.RootElement.GetProperty("commandProblems")[0];
+                    Check.Equal("select id from item where id in ($1)", problem.GetProperty("command").GetString());
+                    Check.Contains("The command returns the column id", problem.GetProperty("reason").GetString()!);
+                }
+
+                await File.WriteAllTextAsync(source, (await File.ReadAllTextAsync(source, stop).ConfigureAwait(false)).Replace("key: Int", "id: Int", StringComparison.Ordinal), stop).ConfigureAwait(false);
+            }
+
+            Check.Equal("{\n  \"kind\": \"sqlite\",\n  \"changeRecord\": true,\n  \"commands\": [\n    {\n      \"use\": \"read\",\n      \"command\": \"select id from item where id in ($1)\",\n      \"sent\": \"select id from item where id in ( @p1 )\",\n      \"values\": [\n        \"unknown\"\n      ],\n      \"columns\": [\n        {\n          \"name\": \"id\",\n          \"type\": \"\",\n          \"mayBeEmpty\": false\n        }\n      ]\n    }\n  ]\n}\n",
+                await File.ReadAllTextAsync(description, stop).ConfigureAwait(false));
         }
         finally
         {
             Environment.SetEnvironmentVariable("DATABASE_URL", previous);
+        }
+
+        foreach (string way in (string[])["throw", "hang", "nothing", "no problem and nothing saved", "an unreadable answer", "a code that does not exist", "a text that does not exist"])
+        {
+            var broken = new BrokenLibrary(way);
+            ProjectAnswer answer = await ProjectLibrary.From("Agni.Database", broken, broken, TimeSpan.FromMilliseconds(200))!
+                .CheckAsync(new ProjectQuestion(new Dictionary<string, string>(), [], null), stop).ConfigureAwait(false);
+            Check.True(answer.Saved is null && answer.Problems.Count == 1, "nothing is saved: " + way);
+            Check.Contains("so nothing was checked and nothing was saved", answer.Problems[0].Message!);
+        }
+    }
+
+    private sealed class BrokenLibrary(string way) : IProjectLibrary, IProjectCheck
+    {
+        public string Section => "database";
+
+        public string SavedName => "saved.json";
+
+        public ApprovalWords Approval { get; } = new("texts", "text", "text", "reads", "changes");
+
+        public SettingsAnswer CheckSettings(SettingsQuestion question) => way switch
+        {
+            "throw" => throw new InvalidOperationException("broken"),
+            "a code that does not exist" => new SettingsAnswer([new SettingProblem("AGNI0000", "x", SettingPlace.Section, -1)], new Dictionary<string, string>()),
+            "a setting that does not exist" => new SettingsAnswer([new SettingProblem("AGNI3766", "x", SettingPlace.Value, 7)], new Dictionary<string, string>()),
+            _ => null!,
+        };
+
+        public SettingProblem? CheckOutside(string name) => null;
+
+        public string? ReadSaved(string saved) => null;
+
+        public string Caution(string text) => string.Empty;
+
+        public async Task<ProjectAnswer> CheckAsync(ProjectQuestion question, Action working, CancellationToken cancellationToken)
+        {
+            if (way == "hang")
+            {
+                await Task.Delay(Timeout.Infinite, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            return way switch
+            {
+                "throw" => throw new InvalidOperationException("broken"),
+                "no problem and nothing saved" => new ProjectAnswer([], null, "Done."),
+                "an unreadable answer" => new ProjectAnswer([], "{}", "Done."),
+                "a code that does not exist" => new ProjectAnswer([new ProjectProblem("AGNI0000", "x", null)], null, "Done."),
+                "a text that does not exist" => new ProjectAnswer([new ProjectProblem("AGNI3742", "x", 0)], null, "Done."),
+                _ => null!,
+            };
         }
     }
 
@@ -149,6 +245,8 @@ internal static class DatabaseCheckTests
         public int RefusesEmptyValues { get; init; }
 
         public bool BlocksReader { get; init; }
+
+        public bool HasEverything { get; set; }
 
         public override DbConnection CreateConnection() => new MetadataConnection(this);
     }
@@ -193,7 +291,7 @@ internal static class DatabaseCheckTests
 
             Check.True(CommandText.StartsWith("explain ", StringComparison.Ordinal)
                 || CommandText.StartsWith("select 1 from sqlite_schema ", StringComparison.Ordinal), "Only metadata commands may run.");
-            return null;
+            return factory.HasEverything ? 1L : null;
         }
 
         protected override async Task<DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)

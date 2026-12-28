@@ -231,6 +231,121 @@ internal static class OwnershipCheckTests
                     Check.Contains("archive(owned order)", fixedText);
                     Accepted(CheckText(fixedText));
                 }),
+            ("owned field advice",
+                Order + "record Box {\n    order: Order\n}\n\nfn keep(owned order: Order) {\n}\n\n"
+                + "fn pass(box: Box) {\n    keep(box.order)\n}\n",
+                static source =>
+                {
+                    Diagnostic missing = Only(CheckText(source), DiagnosticCodes.OwnedMissingAtCall);
+                    Check.Contains("var handover = box.order", missing.Message);
+                    Check.Contains("owned handover", missing.Message);
+                    Check.True(missing.Fixes.All(fix => !fix.IsMachineSafe), "copying a field requires review");
+                    Diagnostic wrong = Only(CheckText(source.Replace("keep(box.order)", "keep(mut box.order)", StringComparison.Ordinal)),
+                        DiagnosticCodes.MarkerDoesNotMatch);
+                    Check.Contains("var handover = box.order", wrong.Message);
+                    Diagnostic explicitField = Only(CheckText(source.Replace("keep(box.order)", "keep(owned box.order)", StringComparison.Ordinal)),
+                        DiagnosticCodes.NotYetSupported);
+                    Check.Contains("var handover = box.order", explicitField.Message);
+                    Accepted(CheckText(source.Replace("    keep(box.order)", "    var handover = box.order\n    keep(owned handover)", StringComparison.Ordinal)));
+                }),
+            ("owned field in a record function",
+                "fn keep(owned n: Int) {\n}\n\nrecord Box {\n    seen: Int\n\n    fn pass() {\n        keep(seen)\n    }\n}\n",
+                static source =>
+                {
+                    Diagnostic missing = Only(CheckText(source), DiagnosticCodes.OwnedMissingAtCall);
+                    Check.Contains("var handover = seen", missing.Message);
+                    Accepted(CheckText(source.Replace("        keep(seen)", "        var handover = seen\n        keep(owned handover)", StringComparison.Ordinal)));
+                }),
+            ("owned nested field",
+                "record Inner {\n    seen: Int\n}\n\nrecord Box {\n    inner: Inner\n}\n\n"
+                + "fn keep(owned n: Int) {\n}\n\nfn pass(b: Box) {\n    keep((b.inner.seen))\n}\n",
+                static source =>
+                {
+                    Diagnostic missing = Only(CheckText(source), DiagnosticCodes.OwnedMissingAtCall);
+                    Check.Contains("var handover = (b.inner.seen)", missing.Message);
+                    Accepted(CheckText(source.Replace("    keep((b.inner.seen))", "    var handover = (b.inner.seen)\n    keep(owned handover)", StringComparison.Ordinal)));
+                }),
+            ("owned parameter",
+                "fn keep(owned n: Int) {\n}\n\nfn pass(n: Int) {\n    keep(n)\n}\n\nfn forward(owned n: Int) {\n    keep(n)\n}\n",
+                static source =>
+                {
+                    foreach (string header in new[] { "fn pass(n: Int)", "fn forward(owned n: Int)" })
+                    {
+                        string program = source[..source.IndexOf("fn pass", StringComparison.Ordinal)] + header + " {\n    keep(n)\n}\n";
+                        CheckedFile file = CheckText(program);
+                        Only(file, DiagnosticCodes.OwnedMissingAtCall);
+                        Accepted(CheckText(ApplySafeFixes(file)));
+                    }
+                }),
+            ("owned mut parameter",
+                "fn keep(owned n: Int) {\n}\n\nfn pass(mut n: Int) {\n    let handover = n\n    keep(n)\n    n += handover\n}\n",
+                static source =>
+                {
+                    Diagnostic missing = Only(CheckText(source), DiagnosticCodes.OwnedMissingAtCall);
+                    Check.Contains("var handover_2 = n", missing.Message);
+                    Accepted(CheckText(source.Replace("    keep(n)", "    var handover_2 = n\n    keep(owned handover_2)", StringComparison.Ordinal)));
+                }),
+            ("owned var still used",
+                "fn keep(owned n: Int) {\n}\n\nfn main() {\n    var n = 1\n    keep(n)\n    print(\"{n}\")\n}\n",
+                static source =>
+                {
+                    Diagnostic missing = Only(CheckText(source), DiagnosticCodes.OwnedMissingAtCall);
+                    Check.True(!missing.Fixes.Single().IsMachineSafe, "adding owned would invalidate the later use");
+                    Check.Contains("var handover = n", missing.Message);
+                    Accepted(CheckText(source.Replace("    keep(n)", "    var handover = n\n    keep(owned handover)", StringComparison.Ordinal)));
+                }),
+            ("owned list element and call result",
+                "fn keep(owned n: Int) {\n}\n\nfn first() -> Int {\n    return 1\n}\n\n"
+                + "fn main() {\n    let xs = [1]\n    keep(xs[0])\n}\n",
+                static source =>
+                {
+                    foreach (string value in new[] { "xs[0]", "first()" })
+                    {
+                        CheckedFile file = CheckText(source.Replace("keep(xs[0])", $"keep({value})", StringComparison.Ordinal));
+                        Diagnostic missing = Only(file, DiagnosticCodes.OwnedMissingAtCall);
+                        Check.Contains($"owned {value}", missing.Message);
+                        Accepted(CheckText(ApplySafeFixes(file)));
+                    }
+                }),
+            ("owned map lookup",
+                "fn keep(owned n: Int?) {\n}\n\nfn main() {\n    let counts: Map<Text, Int> = [\"a\": 1]\n    keep(counts.get(\"a\"))\n}\n",
+                static source =>
+                {
+                    CheckedFile file = CheckText(source);
+                    Diagnostic missing = Only(file, DiagnosticCodes.OwnedMissingAtCall);
+                    Check.Contains("owned counts.get", missing.Message);
+                    Accepted(CheckText(ApplySafeFixes(file)));
+                }),
+            ("owned field inside a visit",
+                "keeper Box {\n    var seen: Int\n    invariant seen >= 0\n}\n\nfn keep(owned n: Int) {\n}\n\n"
+                + "fn pass(b: Box) {\n    with b {\n        keep(b.seen)\n    }\n}\n",
+                static source =>
+                {
+                    Diagnostic missing = Only(CheckText(source), DiagnosticCodes.OwnedMissingAtCall);
+                    Check.Contains("inside the visit", missing.Message);
+                    Check.Contains("var handover = b.seen", missing.Message);
+                    Accepted(CheckText(source.Replace("        keep(b.seen)", "        var handover = b.seen\n        keep(owned handover)", StringComparison.Ordinal)));
+                }),
+            ("owned field inside a parallel item",
+                "record Box {\n    seen: Int\n}\n\nfn keep(owned n: Int) {\n}\n\nfn other() {\n}\n\n"
+                + "async fn pass(b: Box) {\n    await parallel { keep(b.seen), other() }\n}\n",
+                static source =>
+                {
+                    Diagnostic missing = Only(CheckText(source), DiagnosticCodes.OwnedMissingAtCall);
+                    Check.Contains("before 'parallel'", missing.Message);
+                    Check.Contains("var handover = b.seen", missing.Message);
+                    Accepted(CheckText(source.Replace("    await parallel { keep(b.seen)", "    var handover = b.seen\n    await parallel { keep(owned handover)", StringComparison.Ordinal)));
+                }),
+            ("owned parallel value still used by another item",
+                "fn keep(owned n: Int) {\n}\n\nfn show(n: Int) {\n}\n\n"
+                + "async fn pass(n: Int) {\n    await parallel { keep(n), show(n) }\n}\n",
+                static source =>
+                {
+                    Diagnostic missing = Only(CheckText(source), DiagnosticCodes.OwnedMissingAtCall);
+                    Check.True(!missing.Fixes.Single().IsMachineSafe, "adding owned would invalidate the other item");
+                    Check.Contains("var handover = n", missing.Message);
+                    Accepted(CheckText(source.Replace("    await parallel { keep(n)", "    var handover = n\n    await parallel { keep(owned handover)", StringComparison.Ordinal)));
+                }),
         ];
         foreach (var row in rows)
         {

@@ -15,6 +15,84 @@ internal static class BrokenFunctionTests
                 ("record", A_wrong_branch_on_a_record_is_caught),
                 ("choice", A_wrong_branch_on_a_choice_is_caught),
                 ("collection counts", Wrong_collection_counts_are_caught),
+                ("last match returned instead of first", static async token =>
+                {
+                    const string source = """
+                        fn first(items: List<Int>, wanted: Int) -> Int {
+                            var i = 0
+                            for item in items {
+                                if item == wanted { return i }
+                                i += 1
+                            }
+                            return -1
+                        }
+
+                        fn last(items: List<Int>, wanted: Int) -> Int {
+                            var i = 0
+                            var found = -1
+                            for item in items {
+                                if item == wanted { found = i }
+                                i += 1
+                            }
+                            return found
+                        }
+
+                        fn find(items: List<Int>, wanted: Int) -> Int
+                            requires items.length == 5
+                            ensures result == first(items, wanted)
+                        { return last(items, wanted) }
+
+                        fn find_last(items: List<Int>, wanted: Int) -> Int
+                            requires items.length == 5
+                            ensures result == last(items, wanted)
+                        { return first(items, wanted) }
+                        """;
+                    var options = Options with { Inputs = 12 };
+                    GeneratedReport report = await RunAsync(source, token, options).ConfigureAwait(false);
+                    GeneratedFunctionReport broken = Caught(report, "find", "ensures result == first(items, wanted)");
+                    Caught(report, "find_last", "ensures result == last(items, wanted)");
+                    GeneratedFunctionReport repeated = Caught(await RunAsync(source, token, options).ConfigureAwait(false),
+                        "find", "ensures result == first(items, wanted)");
+                    Check.Equal(broken.Call, repeated.Call, "the generated call is repeatable");
+                    Check.Equal(broken.InputsTried, repeated.InputsTried, "the same input finds the fault");
+                    Check.Equal(CoreRunOutcome.Stopped, (await RunSavedAsync(source, broken, token).ConfigureAwait(false)).Outcome,
+                        "the saved test repeats the failure");
+                }),
+                ("two matches of a text with a fixed length", static async token =>
+                {
+                    const string source = """
+                        fn count_matches(items: List<Text>, wanted: Text) -> Int
+                            requires items.length == 5 and wanted.length == 3
+                            ensures result != 2
+                        {
+                            var hits = 0
+                            for item in items {
+                                if item == wanted { hits += 1 }
+                            }
+                            return hits
+                        }
+                        """;
+                    foreach (ulong seed in new ulong[] { 1, 7, 91 })
+                    {
+                        Caught(await RunAsync(source, token, Options with { Seed = seed }).ConfigureAwait(false), "count_matches", "ensures result != 2");
+                    }
+                }),
+                ("positions of repeated items without a lookup argument", static async token =>
+                {
+                    string source = string.Join("\n\n", Enumerable.Range(0, 3).Select(start => $$"""
+                        fn pair_{{start}}(items: List<Text>) -> Bool
+                            requires items.length == 4
+                            ensures not result
+                        {
+                            return items[{{start}}] == items[{{start + 1}}]
+                        }
+                        """));
+                    GeneratedReport report = await RunAsync(source, token, Options with { Inputs = 12 }).ConfigureAwait(false);
+                    for (int start = 0; start < 3; start++)
+                    {
+                        Caught(report, "pair_" + start, "ensures not result");
+                    }
+                }),
                 ("optional", An_absent_value_handled_wrongly_is_caught),
                 ("mut calls", A_broken_mut_parameter_and_record_mut_fn_are_caught_and_their_call_keeps_mut),
             ], cancellationToken);

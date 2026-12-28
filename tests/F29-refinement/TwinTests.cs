@@ -86,6 +86,9 @@ internal static class TwinTests
                     "pub fn zeros() -> List<Float> { return [1.0, 0.0] }", "pub fn zeros() -> List<Float> { return [1.0, -0.0] }", "-0.0 and 0.0 (the sign of zero counts)", token)),
                 ("a decimal list given back unchanged matches itself", token => VerifyAsync(
                     "pub fn same(xs: List<Float>) -> List<Float> { return xs }", "pub fn same(xs: List<Float>) -> List<Float> { return xs }", "Proved", token)),
+                ("a different map result can remain open in verification", token => VerifyAsync(
+                    "pub fn answer() -> Map<Text, Int> { return [\"key\": 1] }",
+                    "pub fn answer() -> Map<Text, Int> { return [\"key\": 2] }", "not sure", token)),
                 ("an ordinary equality lemma does not settle the sign of zero", DecimalLemmaAsync),
                 ("a mut record of the simple module is confirmed when compiled", token => SignOfZeroAsync(
                     ReadingType + Intent + "pub fn reset(mut last: Reading) { last.value_read = 0.0 }",
@@ -255,6 +258,57 @@ internal static class TwinTests
                     "pub fn update(mut n: Int) -> Int { n = 2\n return 1 }", "broken", token)),
                 ("refines dependency is tested", DependencyAsync),
                 ("NaN inputs given back by both agree", token => GeneratedAsync(KeepDecimal, KeepDecimal, "tested", token)),
+                ("maps with the same pairs in different orders agree", token => GeneratedAsync(
+                    "pub fn answer(n: Int) -> Map<Text, Int> { return [\"red\": n, \"blue\": 2] }",
+                    "pub fn answer(n: Int) -> Map<Text, Int> { return [\"blue\": 2, \"red\": n] }", "tested", token)),
+                ("sets with the same items in different orders agree", token => GeneratedAsync(
+                    "pub fn answer() -> Set<Int> { return Set([1, 2, 1]) }",
+                    "pub fn answer() -> Set<Int> { return Set([2, 1]) }", "tested", token)),
+                ("a different map value reports both values and the input", token => GeneratedAsync(
+                    "pub fn answer(n: Int) -> Map<Text, Int> { return [\"key\": n % 2] }",
+                    "pub fn answer(n: Int) -> Map<Text, Int> { return [\"key\": n % 2 + 1] }", "broken", token,
+                    "map value at \"key\": 1 and 0", "0")),
+                ("a different set item reports the unmatched members", token => GeneratedAsync(
+                    "pub fn answer() -> Set<Int> { return Set([1, 2]) }",
+                    "pub fn answer() -> Set<Int> { return Set([1, 3]) }", "broken", token,
+                    "set item 3 is only in the refining answer")),
+                ("maps and sets inside a record, result, option and list are compared", token => GeneratedAsync(
+                    "pub record Box { items: List<Map<Text, Set<Int>>> }\n" + Intent
+                        + "pub fn answer() -> Result<Box?, Text> { return Ok(Some(Box(items: [[\"key\": Set([1])]]))) }",
+                    "pub fn answer() -> Result<simple.Box?, Text> { return Ok(Some(simple.Box(items: [[\"key\": Set([2])]]))) }",
+                    "broken", token, "map value at \"key\"; set item 2 is only in the refining answer")),
+                ("mut map outputs are compared", token => GeneratedAsync(
+                    "pub fn reset(mut counts: Map<Text, Int>) { counts = [:] }",
+                    "pub fn reset(mut counts: Map<Text, Int>) { counts = [\"key\": 1] }",
+                    "broken", token, "map key \"key\" is only in the refining answer")),
+                ("map values keep the twin rules for the sign of zero", token => GeneratedAsync(
+                    "pub fn answer() -> Map<Int, Float> { return [1: 0.0] }",
+                    "pub fn answer() -> Map<Int, Float> { return [1: -0.0] }",
+                    "broken", token, "map value at 1: -0.0 and 0.0 (the sign of zero counts)")),
+                ("NaN map values agree", token => GeneratedAsync(
+                    "pub fn answer(n: Float) -> Map<Int, Float> { return [1: n] }",
+                    "pub fn answer(n: Float) -> Map<Int, Float> { return [1: if n.is_nan() { -n } else { n }] }", "tested", token)),
+                ("a saved map difference repeats in a written test", async token =>
+                {
+                    using CliKit kit = await OpenAsync(
+                        "pub fn answer() -> Map<Text, Int> { return [\"red\": 1, \"blue\": 2] }",
+                        "pub fn answer() -> Map<Text, Int> { return [\"blue\": 2, \"red\": 3] }", token).ConfigureAwait(false);
+                    ProcessResult saved = await kit.AgniAsync(token, "test", "fast.agni", "--generated", "--save").ConfigureAwait(false);
+                    Check.Contains("saved as the test", saved.Output);
+                    ProcessResult repeated = await kit.AgniAsync(token, "test", "fast.agni").ConfigureAwait(false);
+                    Check.Equal(1, repeated.ExitCode, repeated.Output + repeated.Error);
+                    Check.Contains("assert failed", repeated.Output);
+                }),
+                ("saving a Float map difference gives the reason", async token =>
+                {
+                    using CliKit kit = await OpenAsync(
+                        "pub fn answer() -> Map<Int, Float> { return [1: 0.0] }",
+                        "pub fn answer() -> Map<Int, Float> { return [1: -0.0] }", token).ConfigureAwait(false);
+                    ProcessResult result = await kit.AgniAsync(token, "test", "fast.agni", "--generated", "--save").ConfigureAwait(false);
+                    Check.Equal(1, result.ExitCode, result.Output + result.Error);
+                    Check.Contains("map value at 1: -0.0 and 0.0", result.Output);
+                    Check.Contains("not saved: the generated comparison ignores map and set order and uses twin Float equality", result.Output);
+                }),
                 ("a saved twin test avoids imported module names", async token =>
                 {
                     using CliKit kit = await OpenAsync(SameMut, DifferentMut, token).ConfigureAwait(false);
@@ -356,13 +410,23 @@ internal static class TwinTests
     private static JsonElement Twin(JsonDocument json) => json.RootElement.GetProperty("promises").EnumerateArray()
         .Single(p => p.GetProperty("kind").GetString() == "twin");
 
-    private static async Task GeneratedAsync(string simple, string fast, string expected, CancellationToken cancellationToken)
+    private static async Task GeneratedAsync(string simple, string fast, string expected, CancellationToken cancellationToken,
+        string? difference = null, string? input = null)
     {
         using CliKit kit = await OpenAsync(simple, fast, cancellationToken).ConfigureAwait(false);
         ProcessResult result = await kit.AgniAsync(cancellationToken, "test", "fast.agni", "--generated", "--json").ConfigureAwait(false);
         using JsonDocument json = JsonDocument.Parse(result.Output);
         JsonElement twin = json.RootElement.GetProperty("functions").EnumerateArray().Single();
         Check.Equal(expected, twin.GetProperty("outcome").GetString(), result.Output + result.Error);
+        Check.True(twin.GetProperty("inputsTried").GetInt32() > 0, result.Output);
+        if (difference is not null)
+        {
+            Check.Contains(difference, twin.GetProperty("message").GetString()!);
+            if (input is not null)
+            {
+                Check.Equal(input, twin.GetProperty("failingInput")[0].GetProperty("value").GetString());
+            }
+        }
     }
 
     private static async Task SaveAsync(CancellationToken cancellationToken)

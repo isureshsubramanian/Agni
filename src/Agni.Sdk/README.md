@@ -9,7 +9,7 @@ project reference an Agni project. It carries its own copy of the Agni compiler.
 such as `shop.agniproj` beside `agni.toml` and your `.agni` files:
 
 ```xml
-<Project Sdk="Agni.Sdk/1.6.0" />
+<Project Sdk="Agni.Sdk/2.0.0" />
 ```
 
 The SDK runs Agni from the folder containing the `.agniproj`. MSBuild diagnostic source paths
@@ -226,7 +226,7 @@ agni explain main.agni:7
 | Format the code | `agni fmt main.agni` |
 | Understand a result | `agni explain main.agni:12` |
 | List promises in plain words | `agni contracts main.agni` |
-| Build a .NET assembly | `agni build main.agni` |
+| Make a program that runs without .NET, in `bin/` | `agni build main.agni` |
 | Add a NuGet package | `agni add Humanizer` |
 
 Run `agni <command> --help` for every option. Commands exit with `0` on success, `1` when

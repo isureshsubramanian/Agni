@@ -21,6 +21,11 @@ internal static class AddCommand
             return await RefuseAsync(["Use 'agni add <name> [--version <v>]' with one valid NuGet package name."]).ConfigureAwait(false);
         }
 
+        if (HandleLibrary.IsBundled(name) || string.Equals(name, HandleLibrary.DatabasePackage, StringComparison.OrdinalIgnoreCase))
+        {
+            return await RefuseAsync([$"{name} comes with Agni. Write use package \"{name}\" in your Agni source."]).ConfigureAwait(false);
+        }
+
         if (version is not null && !ProjectFileReader.IsExactPackageVersion(version))
         {
             return await RefuseAsync([$"{DiagnosticCodes.PackageVersionNotExact.Code}: --version needs an exact package version, as in 1.0.0."]).ConfigureAwait(false);
@@ -37,6 +42,7 @@ internal static class AddCommand
         string lockPath = Path.Combine(folder, PackageLock.FileName);
         string shownLock = ShownPaths.Relative(lockPath);
         var lines = new PackageRestore.PackageLines(shown, string.Empty);
+        IReadOnlyList<string> warnings = [];
         try
         {
             byte[] original = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
@@ -66,6 +72,7 @@ internal static class AddCommand
                         return await RefuseAsync(discovery.Problems).ConfigureAwait(false);
                     }
 
+                    warnings = discovery.SecurityWarnings;
                     version = discovery.Packages.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))?.Version;
                     if (!ProjectFileReader.IsExactPackageVersion(version) || version!.Contains('-', StringComparison.Ordinal))
                     {
@@ -98,6 +105,7 @@ internal static class AddCommand
                     return await RefuseAsync(restored.Problems).ConfigureAwait(false);
                 }
 
+                warnings = restored.SecurityWarnings;
                 IReadOnlyList<string> changed = PackageLock.CheckHashes(shownLock, locked.Packages, restored.Packages);
                 if (changed.Count > 0)
                 {
@@ -154,8 +162,14 @@ internal static class AddCommand
                 writer.WriteString("package", name);
                 writer.WriteString("version", selected);
                 writer.WriteString("message", message);
+                PackageRestore.WriteSecurityWarnings(warnings, writer);
             }) : message;
             await output.WriteLineAsync(answer.AsMemory(), cancellationToken).ConfigureAwait(false);
+            if (!input.Json)
+            {
+                await PackageRestore.WriteSecurityWarningsAsync(warnings, error, cancellationToken).ConfigureAwait(false);
+            }
+
             return ExitCodes.Success;
         }
     }

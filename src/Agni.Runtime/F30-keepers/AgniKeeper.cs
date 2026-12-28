@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
 namespace Agni.Runtime;
 
+[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.NonPublicFields)]
 public abstract class AgniKeeper
 {
     private static long s_nextCreationNumber;
@@ -62,8 +64,13 @@ public abstract class AgniKeeper
         }
     }
 
-    private static FieldInfo[] FieldsOf(AgniKeeper keeper) => s_fields.GetOrAdd(keeper.GetType(), static type =>
-        type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly));
+    private static FieldInfo[] FieldsOf(AgniKeeper keeper)
+    {
+        Type type = keeper.GetType();
+        return s_fields.TryGetValue(type, out FieldInfo[]? fields)
+            ? fields
+            : s_fields.GetOrAdd(type, type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly));
+    }
 
     internal static void Lock(AgniKeeper[] keepers)
     {

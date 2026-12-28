@@ -137,9 +137,9 @@ internal static class LockCliTests
                     ProcessResult run = await kit.AgniAsync(token, "run", "out/main.agni").ConfigureAwait(false);
                     Check.Equal(0, run.ExitCode, run.Error);
                     Check.Equal("2", run.Output.Trim(), "uses the entry directory");
-                    ProcessResult build = await kit.AgniAsync(token, "build", "out/main.agni").ConfigureAwait(false);
+                    ProcessResult build = await kit.AgniAsync(token, "build", "out/main.agni", "--msbuild").ConfigureAwait(false);
                     Check.Equal(0, build.ExitCode, build.Error);
-                    Check.Contains("Built out/main.agni into out/bin/main.dll.", build.Output);
+                    Check.Contains("Built main.agni into out/bin/main.dll.", build.Output);
                 }),
                 ("all linked approvals are checked and updated", static async token =>
                 {

@@ -26,8 +26,6 @@ public static partial class BuiltInTypes
 
     public static AgniType ForeignError { get; } = MakeForeignError();
 
-    public static AgniType DatabaseError { get; } = MakeDatabaseError();
-
     public static bool IsCaseName(string name) =>
         name is Some or None or Ok or Err;
 
@@ -107,13 +105,19 @@ public static partial class BuiltInTypes
         return type;
     }
 
-    private static AgniType MakeDatabaseError()
+    public const string LibraryErrorKindField = "kind";
+
+    public const string LibraryErrorMessageField = "message";
+
+    internal static AgniType MakeHandleError(string name, HandleLibrary library)
     {
-        AgniType type = AgniType.ForData(TypeKind.Record, DatabaseTypes.ErrorName);
-        var data = new DataTypeSymbol(DatabaseTypes.ErrorName, type, isPublic: true, declaration: null, default);
-        var made = new CaseSymbol(DatabaseTypes.ErrorName, data, 0, null, default);
-        made.Add(new FieldSymbol(DatabaseTypes.KindField, AgniType.Text, made, 0, null, default));
-        made.Add(new FieldSymbol(DatabaseTypes.MessageField, AgniType.Text, made, 1, null, default));
+        AgniType type = AgniType.ForData(TypeKind.Record, name);
+        type.IsHandleError = true;
+        type.Library = library;
+        var data = new DataTypeSymbol(name, type, isPublic: true, declaration: null, default);
+        var made = new CaseSymbol(name, data, 0, null, default);
+        made.Add(new FieldSymbol(LibraryErrorKindField, AgniType.Text, made, 0, null, default));
+        made.Add(new FieldSymbol(LibraryErrorMessageField, AgniType.Text, made, 1, null, default));
         data.Add(made);
         return type;
     }

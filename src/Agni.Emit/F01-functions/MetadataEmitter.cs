@@ -39,6 +39,11 @@ internal sealed partial class MetadataEmitter
             default, default, _metadata.GetOrAddString("<Module>"), default,
             MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
 
+        foreach (LibraryIdentity database in _program.DatabaseDependencies)
+        {
+            AssemblyReference(database);
+        }
+
         foreach (SourceDocument document in _program.Documents)
         {
             DocumentHandle handle = _pdb.AddDocument(
@@ -577,13 +582,23 @@ internal sealed partial class MetadataEmitter
 
     private EntityHandle AgniDataMarker()
     {
+        EnsureRuntimeAccess();
+        return RuntimeOwnType("Agni.Runtime", "IAgniData");
+    }
+
+    private void EnsureRuntimeAccess()
+    {
         if (!_runtimeAccess)
         {
             _runtimeAccess = true;
             AddRuntimeAccess();
         }
+    }
 
-        return RuntimeOwnType("Agni.Runtime", "IAgniData");
+    private EntityHandle LibraryErrorMarker()
+    {
+        AgniDataMarker();
+        return RuntimeOwnType("Agni.Runtime", "ILibraryError");
     }
 
     private LibraryIdentity RuntimeLibrary() =>

@@ -114,6 +114,7 @@ internal static class LibraryPackTests
             ("a private range in a public signature is rejected on the library alone", Private_range_is_rejected),
             ("an unsupported parameter refuses the package", Unsupported_parameter_refuses_the_package),
             ("a mutating record function refuses the package", Mutating_record_function_refuses_the_package),
+            ("an async record function refuses the package", Async_record_function_refuses_the_package),
             ("public record function names cannot clash in a package", Record_function_name_clash_refuses_the_package),
             ("an ambiguous DLL entry reports both source locations", async token =>
             {
@@ -137,10 +138,69 @@ internal static class LibraryPackTests
             ("a long library name with List in its signatures packs", Long_name_with_lists_packs),
             ("a two-file library gives identical packages in two folders", Two_file_library_is_identical_in_two_folders),
             ("a refused pack writes nothing into bin/", Refused_pack_writes_nothing),
+            ("names of a used library stay apart from the program's own names", Library_names_stay_apart),
         ];
         foreach ((string label, Func<CancellationToken, Task> checkCase) in rows)
         {
             await TestRows.RunAsync(label, checkCase, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static readonly string[] LibraryModules = ["sql", "sqlite"];
+
+    private static async Task Library_names_stay_apart(CancellationToken cancellationToken)
+    {
+        const string Use = "use package \"Agni.Sql\"\nuse package \"Agni.Sqlite\"\n\n";
+        const string Open = "async fn main() {\n    let opened: Result<sql.Database, sql.DbError> = await sqlite.open()\n    match opened {\n"
+            + "        Ok(_) => print(\"unexpected connection\")\n        Err(e) => print(\"open {e}\")\n    }\n}\n";
+        const string Missing = "open Set DATABASE_URL to the database address.\n";
+        const string Mine = "record Note {\n    kind: Text\n    message: Text\n}\n\n";
+        (string Name, string Source, string Command, int Exit, string Expected)[] rows =
+        [
+            ("a library error prints its message", Use + Open, "run", 0, Missing),
+            ("a program record with the fields of a library error prints as a record", Use + Mine + Open.Replace("async fn main() {\n", "async fn main() {\n    let note = Note(kind: \"k\", message: \"m\")\n    print(\"{note}\")\n", StringComparison.Ordinal), "run", 0,
+                "Note(kind: \"k\", message: \"m\")\n" + Missing),
+            ("a program record named like the error of a library it does not use prints as a record", "record RedisError {\n    kind: Text\n    message: Text\n}\n\nfn main() {\n    let note = RedisError(kind: \"k\", message: \"m\")\n    print(\"{note}\")\n}\n", "run", 0,
+                "RedisError(kind: \"k\", message: \"m\")\n"),
+            ("a program record named like the error of a used library is refused", Use + "record DbError {\n    kind: Text\n    message: Text\n}\n\n" + Open, "check", 1,
+                "'DbError' is the error type of the library 'sql'"),
+            ("a program record named like the handle of a used library keeps its own meaning", Use + "record Database {\n    n: Int\n}\n\nfn show(d: Database) -> Int { return d.n }\n\n"
+                + Open.Replace("    let opened", "    print(\"{show(Database(n: 3))}\")\n    let opened", StringComparison.Ordinal), "run", 0, "3\n" + Missing),
+            ("a variable named like a used library is refused", Use + Open.Replace("let opened", "let sql = 1\n    let opened", StringComparison.Ordinal), "check", 1,
+                "'sql' is already the name of a library used by this file"),
+            ("a parameter named like a used library is refused", Use + "fn show(sql: Int) -> Int { return sql }\n\n" + Open, "check", 1,
+                "'sql' is already the name of a library used by this file"),
+            ("a function named like a used library is refused", Use + "fn sql() -> Int { return 1 }\n\n" + Open, "check", 1,
+                "'sql' is already the name of a library used by this file"),
+            ("a module named like a used library is refused", Use + "use sql\n\n" + Open, "check", 1,
+                "'sql' is already the name of a library used by this file"),
+            ("a module named like the library that opens is refused", Use + "use sqlite\n\n" + Open, "check", 1,
+                "'sqlite' is already the name of a library used by this file"),
+        ];
+        foreach (var row in rows)
+        {
+            await TestRows.RunAsync(row.Name, async token =>
+            {
+                using CliKit kit = CliKit.Open("library-names");
+                string source = row.Source;
+                foreach (string module in LibraryModules.Where(name => source.Contains($"use {name}\n", StringComparison.Ordinal)))
+                {
+                    await kit.WriteAsync(module + ".agni", Note + " Gives one.\npub fn one() -> Int { return 1 }\n", token).ConfigureAwait(false);
+                }
+
+                if (source.StartsWith(Use, StringComparison.Ordinal))
+                {
+                    await kit.WriteAsync("agni.toml", "name = \"shop\"\n[database]\nkind = \"sqlite\"\n", token).ConfigureAwait(false);
+                }
+
+                await kit.WriteAsync("main.agni", source, token).ConfigureAwait(false);
+                ProcessResult result = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [Agni.Tests.Tooling.Agni.Program, row.Command, "main.agni"],
+                    kit.Folder, new Dictionary<string, string?>(StringComparer.Ordinal) { ["DATABASE_URL"] = null }, token).ConfigureAwait(false);
+                result = new ProcessResult(result.ExitCode, result.Output.ReplaceLineEndings("\n"), result.Error.ReplaceLineEndings("\n"));
+                Check.Equal(row.Exit, result.ExitCode, result.Output + result.Error);
+                Check.Contains(row.Expected, result.Output + result.Error);
+                Check.DoesNotContain("internal error", result.Output + result.Error);
+            }, cancellationToken).ConfigureAwait(false);
         }
     }
 
@@ -182,6 +242,18 @@ internal static class LibraryPackTests
         Check.Contains("shop.agni:4:5: error AGNI3627:", result.Error);
         Check.Contains("Line.reset", result.Error);
         Check.Contains("make it a non-mutating 'pub fn'", result.Error);
+        Check.True(!File.Exists(Path.Combine(kit.Folder, "bin", "shop.1.2.0.nupkg")), "no package is written");
+    }
+
+    private static async Task Async_record_function_refuses_the_package(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await LibraryAsync("async-record", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("shop.agni", "foreign \"System.Threading.Tasks.Task\" {\n    async fn Delay(milliseconds: Int)\n}\n\npub record Line {\n    qty: Int\n    "
+            + Note + " Waits, then returns the quantity.\n    pub async fn total() -> Int {\n        await Delay(1)\n        return qty\n    }\n}\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult result = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
+        Check.Equal(2, result.ExitCode, result.Output + result.Error);
+        Check.Contains("AGNI3627", result.Error);
+        Check.Contains("Packages cannot expose async record functions. Remove 'pub' from 'Line.total', or make it synchronous.", result.Error);
         Check.True(!File.Exists(Path.Combine(kit.Folder, "bin", "shop.1.2.0.nupkg")), "no package is written");
     }
 
@@ -562,6 +634,81 @@ internal static class LibraryPackTests
         Check.Equal(0, second.ExitCode, "second exit code: " + second.Error);
         byte[] again = await File.ReadAllBytesAsync(packagePath, cancellationToken).ConfigureAwait(false);
         Check.True(bytes.AsSpan().SequenceEqual(again), "the same input gives an identical package");
+
+        string[] databaseNames = ["Agni.Sql", "Agni.Sqlite", "Agni.Postgres", "Agni.SqlServer"];
+        string bin = Path.Combine(kit.Folder, "bin");
+        Check.SameItems([], databaseNames.Where(name => File.Exists(Path.Combine(bin, name + ".dll"))), "plain pack has no database runtime");
+        Check.SameItems([], package.Dependencies.Where(dependency => databaseNames.Contains(dependency.Id)), "plain package has no database dependency");
+        string requiredRuntime = package.Dependencies.Single(static dependency => dependency.Id == "Agni.Runtime").Version;
+        await kit.WriteAsync("agni.toml", Project[..Project.IndexOf("[packages]", StringComparison.Ordinal)], cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("shop.agni", """
+            use package "Agni.Sql"
+
+            async fn same(db: sql.Database) -> Result<sql.Database, sql.DbError> { return Ok(db) }
+
+            """ + "\n" + Source, cancellationToken).ConfigureAwait(false);
+        ProcessResult withDatabase = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
+        Check.Equal(0, withDatabase.ExitCode, withDatabase.Output + withDatabase.Error);
+        Check.SameItems(["Agni.Sql"], databaseNames.Where(name => File.Exists(Path.Combine(bin, name + ".dll"))), "pack copies the runtimes in use");
+        LibraryPackageRead databasePackage = LibraryPackages.Read(packagePath);
+        Check.True(databasePackage.IsValid, string.Join(" | ", databasePackage.Problems));
+        Check.SameItems([new LibraryPackageDependency("Agni.Sql", "[" + requiredRuntime + "]")],
+            databasePackage.Package!.Dependencies.Where(dependency => databaseNames.Contains(dependency.Id)), "exact database dependencies");
+
+        using CliKit buyer = CliKit.Open("split-database-buyer");
+        string feed = Directory.CreateDirectory(Path.Combine(buyer.Folder, "feed")).FullName;
+        await buyer.WriteAsync("NuGet.Config", """
+            <configuration>
+              <config><add key="globalPackagesFolder" value="cache" /></config>
+              <packageSources><clear /><add key="local" value="feed" /></packageSources>
+            </configuration>
+            """, cancellationToken).ConfigureAwait(false);
+        File.Copy(packagePath, Path.Combine(feed, Path.GetFileName(packagePath)));
+        byte[] runtime = await File.ReadAllBytesAsync(typeof(Agni.Runtime.SourceLocation).Assembly.Location, cancellationToken).ConfigureAwait(false);
+        foreach ((string id, byte[] dll) in new (string, byte[])[]
+        {
+            ("Agni.Runtime", runtime), ("Agni.Sql", [0]),
+        })
+        {
+            byte[] archive = LibraryPackages.Write(new LibraryPackageContent(id, requiredRuntime, "net11.0", [], [.. dll], [], []));
+            await File.WriteAllBytesAsync(Path.Combine(feed, LibraryPackages.FileName(id, requiredRuntime)), archive, cancellationToken).ConfigureAwait(false);
+        }
+
+        const string Buyer = "name = \"buyer\"\n[database]\nkind = \"postgresql\"\n[packages]\nShop = \"1.2.0\"\n";
+        await buyer.WriteAsync("agni.toml", Buyer, cancellationToken).ConfigureAwait(false);
+        await buyer.WriteAsync("main.agni", """
+            use package "Shop"
+            use package "Agni.Postgres"
+
+            async fn main() {
+                let opened = await postgres.open()
+                print("{shop.next(3)}")
+            }
+            """, cancellationToken).ConfigureAwait(false);
+        ProcessResult bought = await buyer.AgniAsync(cancellationToken, "build", "main.agni", "--msbuild").ConfigureAwait(false);
+        Check.Equal(0, bought.ExitCode, bought.Output + bought.Error);
+        string buyerBin = Path.Combine(buyer.Folder, "bin");
+        Check.SameItems(["Agni.Sql", "Agni.Postgres"],
+            databaseNames.Where(name => File.Exists(Path.Combine(buyerBin, name + ".dll"))), "caller and library providers are copied");
+        foreach (string name in new[] { "Agni.Sql", "Agni.Postgres" })
+        {
+            string file = name + ".dll";
+            byte[] copied = await File.ReadAllBytesAsync(Path.Combine(buyerBin, file), cancellationToken).ConfigureAwait(false);
+            byte[] bundled = await File.ReadAllBytesAsync(Path.Combine(Path.GetDirectoryName(Agni.Tests.Tooling.Agni.Program)!, "libraries", file), cancellationToken).ConfigureAwait(false);
+            Check.True(copied.AsSpan().SequenceEqual(bundled), name + " comes from the compiler");
+        }
+
+        const string OldVersion = "0.0.1";
+        byte[] oldSqlite = LibraryPackages.Write(new LibraryPackageContent("Agni.Sqlite", OldVersion, "net11.0", [], [0], [], []));
+        await File.WriteAllBytesAsync(Path.Combine(feed, LibraryPackages.FileName("Agni.Sqlite", OldVersion)), oldSqlite, cancellationToken).ConfigureAwait(false);
+        byte[] oldShop = LibraryPackages.Write(new LibraryPackageContent("OldShop", "1.0.0", "net11.0",
+            [new LibraryPackageDependency("Agni.Sqlite", "[" + OldVersion + "]")], [0], [], []));
+        await File.WriteAllBytesAsync(Path.Combine(feed, LibraryPackages.FileName("OldShop", "1.0.0")), oldShop, cancellationToken).ConfigureAwait(false);
+        await buyer.WriteAsync("agni.toml", "name = \"buyer\"\n[packages]\nOldShop = \"1.0.0\"\n", cancellationToken).ConfigureAwait(false);
+        await buyer.WriteAsync("main.agni", "use package \"OldShop\"\nfn main() {}\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult mismatch = await buyer.AgniAsync(cancellationToken, "build", "main.agni", "--msbuild").ConfigureAwait(false);
+        Check.True(mismatch.ExitCode != 0, "an incompatible provider refuses the build");
+        Check.Contains("needs a different version of Agni.Sqlite", mismatch.Error);
 
         byte[] broken = [.. bytes];
         broken[0] = (byte)'X';

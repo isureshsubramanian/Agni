@@ -112,10 +112,10 @@ internal sealed partial class Walker
                 return AwaitStarted(awaited, scope, path, promise);
             case CoreAwait awaited:
                 return Eval(awaited.Call, scope, path, promise);
-            case CoreDatabaseCall call:
-                return DatabaseCall(call, scope, path, promise);
-            case CoreDatabaseValue value:
-                return DatabaseValue(value, scope, path, promise);
+            case CoreHandleCall call:
+                return HandleCall(call, scope, path, promise);
+            case CoreHandleValue value:
+                return HandleValue(value, scope, path, promise);
             default:
                 return Limited(Limits.Unknown, expression.Type, "unknown", path);
         }

@@ -200,7 +200,7 @@ agni explain main.agni:7
 | Format the code | `agni fmt main.agni` |
 | Understand a result | `agni explain main.agni:12` |
 | List promises in plain words | `agni contracts main.agni` |
-| Build a .NET assembly | `agni build main.agni` |
+| Make a program that runs without .NET, in `bin/` | `agni build main.agni` |
 | Add a NuGet package | `agni add Humanizer` |
 
 Run `agni <command> --help` for every option. Commands exit with `0` on success, `1` when
@@ -276,8 +276,10 @@ promises, and `agni verify --libraries` re-checks the library from its packaged 
 
 ## Samples
 
-The [`samples/`](https://github.com/isureshsubramanian/Agni/blob/main/samples/) folder has three complete projects, an invoice library with a C#
+The [`samples/`](https://github.com/isureshsubramanian/Agni/blob/main/samples/) folder includes an invoice library with a C#
 caller, an inventory service and a config-file parser, with every promise Proved.
+The [database shop](https://github.com/isureshsubramanian/Agni/tree/main/samples/database-shop)
+uses `Agni.Sqlite` to open SQLite and `Agni.Sql` for checked commands and an all-or-nothing transaction.
 
 ## Working with AI coding agents
 

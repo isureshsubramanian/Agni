@@ -1,9 +1,11 @@
+use package "Agni.Sql"
+
 foreign "System.Threading.Tasks.Task" {
     async fn Delay(milliseconds: Int) -> Result<Nothing, ForeignError>
 }
 
-async fn remove_item(db: Database, id: Int) -> Result<Nothing, DbError> {
-    await transaction db {
+async fn remove_item(db: sql.Database, id: Int) -> Result<Nothing, sql.DbError> {
+    await sql.transaction db {
         let _ = await Delay(10)
         let _ = await db.change(sql"delete from item where id = $1", id, most: 1)?
     }?

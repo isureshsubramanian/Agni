@@ -89,7 +89,7 @@ internal sealed class CoreNames(CheckedProgram? program, IReadOnlySet<AgniType>?
     private CoreType LowerType(AgniType type) => type.Kind switch
     {
         TypeKind.ForeignObject => CoreType.ForeignObject(type.Name),
-        TypeKind.Database => CoreType.Database,
+        TypeKind.Handle when type.Library is { } owner => CoreType.Handle(LibraryTypeName(type, owner)),
         TypeKind.Nothing => CoreType.Nothing,
         TypeKind.IntType => CoreType.IntType,
         TypeKind.FloatType => CoreType.FloatType,
@@ -97,6 +97,7 @@ internal sealed class CoreNames(CheckedProgram? program, IReadOnlySet<AgniType>?
         TypeKind.Text => CoreType.Text,
         TypeKind.Byte => CoreType.Byte,
         TypeKind.Interface => CoreType.Interface(type.Interface is { } iface ? Interface(iface) : type.Name),
+        TypeKind.Record when type.IsHandleError && type.Library is { } library => CoreType.Data(CoreTypeKind.Record, LibraryTypeName(type, library)),
         TypeKind.Record => DeclaredDataType(type, CoreTypeKind.Record),
         TypeKind.Choice => DeclaredDataType(type, CoreTypeKind.Choice),
         TypeKind.Option => CoreBuiltInData.OptionOf(type.Element!, this),
@@ -110,6 +111,9 @@ internal sealed class CoreNames(CheckedProgram? program, IReadOnlySet<AgniType>?
         TypeKind.Function => CoreType.FunctionOf([.. type.Parameters.Select(TypeOf)], TypeOf(type.Element!)),
         _ => throw new ArgumentException($"The type {type} has no core form.", nameof(type)),
     };
+
+    private static string LibraryTypeName(AgniType type, HandleLibrary library) =>
+        $"$library${library.Package.Replace('.', '$')}${type.Name}";
 
     private CoreType? LimitExample(AgniType type) => type.Limit switch
     {
@@ -297,8 +301,9 @@ public static partial class CoreLowering
             LibraryTypes = program.Contracts.SelectMany(module => module.Value.Types.Select(type => (Name: module.Key + "." + type.Key, type.Value)))
                 .ToDictionary(static type => type.Name, static type => type.Value, StringComparer.Ordinal),
             RangeTypes = ranges,
-            Database = program.Files.Values.Select(static file => file.DatabaseSettings).FirstOrDefault(static settings => settings is not null),
+            Database = program.Files.Values.Select(static file => file.LibrarySettings).FirstOrDefault(static settings => settings is not null),
             InterfaceImplementations = implementations,
+            HandleLibraries = [.. program.Files.Values.SelectMany(UsedHandleLibraries).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
             InterfaceContracts = contracts,
             LibraryInterfaceMembers = libraryInterfaces,
             InterfaceProviders = InterfaceProviders(program.Files.Values, names),
