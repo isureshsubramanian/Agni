@@ -258,7 +258,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         {
             context.Response.StatusCode = refusal.Status;
             text = JsonSerializer.Serialize(new Failure(refusal.Status, refusal.Sentence, number), FailureJson.Default.Failure);
-            if (refusal.CloseConnection)
+            if (refusal.CloseConnection || context.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
             {
                 context.Response.Headers.Connection = "close";
             }

@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using AgniWatch;
@@ -58,6 +59,7 @@ internal static class Program
         CopyPool copies = new(order, log);
         await using (copies.ConfigureAwait(false))
         {
+            AppContext.SetSwitch(RequestCheck.StrictLineEndings, true);
             WebApplicationBuilder builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
             builder.Logging.ClearProviders();
             builder.WebHost.UseKestrelCore();
@@ -70,6 +72,8 @@ internal static class Program
             WebApplication app = builder.Build();
             await using (app.ConfigureAwait(false))
             {
+                using IDisposable badRequests = app.Services.GetRequiredService<DiagnosticListener>()
+                    .Subscribe(new BadRequestLog(log), static name => name == BadRequestLog.EventName);
                 Pipeline? pipeline = null;
                 app.Run(context => (pipeline ?? throw new InvalidOperationException("The website is not open yet.")).HandleAsync(context));
                 try
