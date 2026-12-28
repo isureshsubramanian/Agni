@@ -13,6 +13,14 @@ internal static class FrontProgram
         string home = Directory.CreateDirectory(Path.Combine(folder, "home")).FullName;
         string temporary = Directory.CreateDirectory(Path.Combine(folder, "tmp")).FullName;
         Dictionary<string, string> environment = NativeTools.CleanEnvironment(home, temporary);
+        foreach (string name in new[] { "NUGET_PACKAGES", "NUGET_HTTP_CACHE_PATH", "NUGET_PLUGINS_CACHE_PATH" })
+        {
+            if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } cache)
+            {
+                environment[name] = cache;
+            }
+        }
+
         if (await NativeTools.MissingAsync(folder, environment, cancellationToken).ConfigureAwait(false) is { } missing)
         {
             throw new NotBuiltException(missing.Replace("agni build", "agniweb build", StringComparison.Ordinal));
