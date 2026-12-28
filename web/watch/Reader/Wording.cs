@@ -2,17 +2,20 @@ using System.Globalization;
 
 namespace AgniWatch.Reader;
 
-internal sealed record Wording(TimeZoneInfo Zone)
+internal sealed record Wording(TimeZoneInfo Zone, bool World)
 {
     public const string TimeForm = "yyyy-MM-dd HH:mm:ss";
 
     public string Time(DateTimeOffset time)
     {
+        if (World)
+        {
+            return time.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+        }
+
         DateTimeOffset local = TimeZoneInfo.ConvertTime(time, Zone);
         return local.ToString(Zone.IsAmbiguousTime(local.DateTime) ? TimeForm + " '(UTC'zzz')'" : TimeForm, CultureInfo.InvariantCulture);
     }
-
-    public AnswerCell TimeCell(DateTimeOffset time) => new(Time(time), Data: time.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture));
 
     public string Span(LogState state) => state.First is { } first && state.Last is { } last
         ? $"from {Time(first)} to {Time(last)}"

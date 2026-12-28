@@ -101,7 +101,7 @@ internal sealed class IncidentQuestion(DateTimeOffset from, DateTimeOffset to, W
                 Table("Warnings and alarms came from", "network address", places),
                 new AnswerPart("Warnings and alarms in order", ["time", "request", "times", "what", "who", "address", "detail"],
                     [.. first.OrderBy(static one => one.Time).Select(one => (IReadOnlyList<AnswerCell>)
-                        [wording.TimeCell(one.Time), Wording.Foreign(one.Request), Wording.Cell(one.Times), new(one.Kind.Meaning), Wording.Foreign(one.Who), Wording.Foreign(one.Address), Wording.Foreign(one.Detail)])]),
+                        [new(wording.Time(one.Time)), Wording.Foreign(one.Request), Wording.Cell(one.Times), new(one.Kind.Meaning), Wording.Foreign(one.Who), Wording.Foreign(one.Address), Wording.Foreign(one.Detail)])]),
                 open,
             ], notes);
     }

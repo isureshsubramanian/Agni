@@ -5,6 +5,7 @@ internal sealed class RefusedQuestion(DateTimeOffset since, int days, Wording wo
     private const int MostRows = 20;
     private const int MostPlaces = 5;
     private const int ManyInAnHour = 50;
+    private const int ManyInAll = 200;
     private readonly Tally<EventKind> kinds = new();
     private readonly Tally<(EventKind Kind, string Address, string Detail)> reasons = new();
     private readonly Tally<string> places = new();
@@ -60,7 +61,7 @@ internal sealed class RefusedQuestion(DateTimeOffset since, int days, Wording wo
                 Wording.Facts("",
                     ("Refused requests", Wording.Cell(refused)),
                     ("Requests in all", Wording.Cell(requests)),
-                    ("Closed connections", new(closed == 0 ? "" : $"{closed}, before a request arrived"))),
+                    ("Closed connections", new(closed == 0 ? "" : $"{closed} notes in the log, each for one or more connections"))),
                 new AnswerPart("By kind", ["times", "what", "maybe", "what to do"],
                     [.. kinds.Largest().Select(one => (IReadOnlyList<AnswerCell>)[Wording.Cell(one.Value), new(one.Key.Meaning), new(Guess(one.Key)), new(Explain.Of(one.Key).Do)])]),
                 new AnswerPart(reasons.Heading("Reasons", MostRows), ["times", "what", "address", "detail"],
@@ -82,6 +83,7 @@ internal sealed class RefusedQuestion(DateTimeOffset since, int days, Wording wo
             600 => "many visitors, slow visitors, or a flood",
             _ when 2 * signedIn[kind] > kinds[kind] => "own mistake: mostly signed-in people",
             _ when most >= ManyInAnHour => $"an attack: {most} tries by strangers within one hour",
+            _ when kinds[kind] - signedIn[kind] >= ManyInAll => $"not clear: {kinds[kind] - signedIn[kind]} tries by strangers, perhaps a slow attack",
             _ => "own mistake or mistyping",
         };
     }

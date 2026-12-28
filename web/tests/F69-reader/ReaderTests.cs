@@ -97,6 +97,29 @@ internal static class ReaderTests
                 File.Delete(place.File);
                 await place.WriteAsync(static log => log.Write(new Happening(Events.Started)));
             }, "the newest log file was missing"),
+            ("newest file removed while running", static async place =>
+            {
+                place.Clock.Now = Noon.AddHours(13);
+                await using (FileEventLog log = new(place.Folder, "1.0", place.Clock))
+                {
+                    log.Write(new Happening(Events.ProgramFailed));
+                    File.Delete(place.File);
+                    log.Write(new Happening(Events.ProgramFailed));
+                    await Task.Delay(1500);
+                }
+
+                await place.WriteAsync(static log => log.Write(new Happening(Events.Started)));
+            }, "the newest log file was missing"),
+            ("full until the restart", static async place =>
+            {
+                await using (FileEventLog log = new(place.Folder, "1.0", place.Clock, new LogLimits(90, 10)))
+                {
+                    log.Write(new Happening(Events.ProgramFailed));
+                    log.Write(new Happening(Events.ProgramFailed));
+                }
+
+                await place.WriteAsync(static log => log.Write(new Happening(Events.Started)));
+            }, "2 events were lost"),
         })
         {
             using LogPlace place = new();
@@ -129,6 +152,8 @@ internal static class ReaderTests
         Says("2026-10-25 02:40:00 (UTC+02:00)", text);
         (_, text) = await place.AskAsync(["incident", "2026-10-25 02:30", "2026-10-25 03:30", "--json"], cancellationToken);
         Says("\"2026-10-25T00:40:00Z\"", text);
+        Says("2026-10-25T00:40:00Z, the program failed", text);
+        Check.DoesNotContain("02:40", text);
         place.Clock.LocalZone = TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo");
         (int code, _) = await AskAsync(place, "incident 2026-04-24 2026-04-24", cancellationToken);
         Check.Equal(1, code);
@@ -163,12 +188,18 @@ internal static class ReaderTests
         Says("Closed connections     1005", text);
         Says("the 5 most frequent of 81", text);
         Check.Contains("a missing role  Ask whether", text);
+        Says("1005 notes in the log", text);
+        (_, text) = await AskAsync(place, "person 99", cancellationToken);
+        Says("the 10 most frequent of 80", text);
         (_, text) = await AskAsync(place, "person 7", cancellationToken);
         Check.Contains(new string('x', 64) + "  a signed-in person", text);
         place.Change(static lines => lines.Add("{\"\\ud800\":1,\"time\":\"2026-12-28T10:00:00Z\"}"));
         (int code, text) = await AskAsync(place, "check", cancellationToken);
         Check.Equal(3, code, text);
         await place.WriteAsync(static log => Check.True(!log.CanWrite, "The website must refuse this log, not crash."));
+        place.Change(static lines => { lines.Clear(); lines.Add("rubbish"); });
+        (_, text) = await AskAsync(place, "check", cancellationToken);
+        Says("The log is DAMAGED", text);
     }
 
     [Test]
@@ -298,6 +329,11 @@ internal static class ReaderTests
         (int damaged, string found) = await AskAsync(place, "check", cancellationToken);
         Check.Equal(3, damaged);
         Says("questions/security.log: line 3", found);
+        Check.DoesNotContain("The log is whole", found);
+        File.Delete(Path.Combine(questions, "security.log"));
+        (damaged, found) = await AskAsync(place, "check", cancellationToken);
+        Check.Equal(3, damaged, found);
+        Says("The list of questions, questions/security.log, is gone", found);
     }
 
     [Test]
@@ -343,6 +379,24 @@ internal static class ReaderTests
                 }
             }, version);
         }
+
+        using LogPlace slow = new();
+        await using (FileEventLog log = new(slow.Folder, "1.0", slow.Clock))
+        {
+            for (int hour = 0; hour < 60; hour++)
+            {
+                slow.Clock.Now = Noon.AddHours(hour);
+                for (int at = 0; at < 4; at++)
+                {
+                    log.Write(new Happening(Events.NotSignedIn) { From = $"10.0.{hour}.{at}", Address = "POST /echo", Status = 401, Detail = "wrong key" });
+                }
+
+                await Task.Delay(5, cancellationToken);
+            }
+        }
+
+        (_, string guess) = await AskAsync(slow, "refused", cancellationToken);
+        Says("not clear: 240 tries by strangers", guess);
 
         foreach (string question in new[] { "compare", "compare 1.4.1 1.4.2" })
         {

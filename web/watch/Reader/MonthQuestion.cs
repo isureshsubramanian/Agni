@@ -53,7 +53,7 @@ internal sealed class MonthQuestion(DateOnly month, DateTimeOffset now, Wording 
                     ("Requests", Wording.Cell(requests)),
                     ("Answered normally", new(requests == 0 ? "0" : FormattableString.Invariant($"{kinds[Events.Answered]} ({100.0 * kinds[Events.Answered] / requests:0.0} of 100)"))),
                     ("Refused", Wording.Cell(refused)),
-                    ("Closed connections", new(closed == 0 ? "" : $"{closed}")),
+                    ("Closed connections", new(closed == 0 ? "" : $"{closed} notes in the log, each for one or more connections")),
                     ("Starts of the website", Wording.Cell(kinds[Events.Started])),
                     ("Days with activity", Wording.Cell(days.Count))),
                 new AnswerPart("What was refused", ["times", "what", "usually"],

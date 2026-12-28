@@ -5,7 +5,7 @@ using System.Text.Json;
 
 namespace AgniWatch.Reader;
 
-public sealed record AnswerCell(string Text, bool Foreign = false, string? Data = null);
+public sealed record AnswerCell(string Text, bool Foreign = false);
 
 public sealed record AnswerPart(string Heading, IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<AnswerCell>> Rows);
 
@@ -144,7 +144,7 @@ public sealed record LogAnswer(string Title, bool Found, IReadOnlyList<AnswerPar
                 }
                 else
                 {
-                    json.WriteStringValue(row[at].Data ?? row[at].Text);
+                    json.WriteStringValue(row[at].Text);
                 }
             }
 

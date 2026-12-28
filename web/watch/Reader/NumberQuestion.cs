@@ -35,7 +35,7 @@ internal sealed class NumberQuestion(string number, Wording wording) : ILogQuest
         {
             notes.Add("When the same thing happens more than 5 times in 10 seconds, the log keeps only a count for the rest, without their numbers. This request may be one of them.");
             parts.Add(new AnswerPart("The newest counted groups", ["around", "times", "what", "address"],
-                [.. groups.Reverse().Select(one => (IReadOnlyList<AnswerCell>)[wording.TimeCell(one.Time), Wording.Cell(one.Times), new(one.Kind.Meaning), Wording.Foreign(Wording.Address(one))])]));
+                [.. groups.Reverse().Select(one => (IReadOnlyList<AnswerCell>)[new(wording.Time(one.Time)), Wording.Cell(one.Times), new(one.Kind.Meaning), Wording.Foreign(Wording.Address(one))])]));
         }
 
         return new LogAnswer($"Request {number} is not in the log.", false, parts, notes);
@@ -46,7 +46,7 @@ internal sealed class NumberQuestion(string number, Wording wording) : ILogQuest
         (string often, string todo) = Explain.Of(one.Kind);
         return Wording.Facts("",
             ("What happened", new(Wording.Event(one.Kind))),
-            ("When", wording.TimeCell(one.Time)),
+            ("When", new(wording.Time(one.Time))),
             ("Address", Wording.Foreign(Wording.Address(one))),
             ("Who", Wording.Foreign(Wording.Who(one.Who))),
             ("From", Wording.Foreign(one.From)),

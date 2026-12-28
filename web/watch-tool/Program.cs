@@ -29,7 +29,7 @@ internal static class Program
         Answers that can show people or network addresses are written down first, in logs/questions.
         To see who asked:  agniwatch person <user name of the computer> --log logs/questions
 
-        For scripts: 0 answered, 1 nothing found, 2 not answered, 3 the log is damaged.
+        For scripts: 0 answered, 1 nothing found, 2 not answered, 3 the log is damaged or changed while it was read.
         """;
 
     private static async Task<int> Main(string[] args)
@@ -66,7 +66,7 @@ internal static class Program
 
         try
         {
-            LogAnswer answer = await question.Ask(new LogReader(question.Folder, Version, time), cancellationToken).ConfigureAwait(false);
+            LogAnswer answer = await question.Ask(new LogReader(question.Folder, Version, time, question.Json), cancellationToken).ConfigureAwait(false);
             await output.WriteAsync((question.Json ? answer.ToJson() : answer.ToText()).AsMemory(), CancellationToken.None).ConfigureAwait(false);
             return answer.Damage.Count > 0 ? 3 : answer.Found ? 0 : 1;
         }

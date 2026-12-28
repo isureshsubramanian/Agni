@@ -447,7 +447,7 @@ internal static class LogTests
                 Check.Equal(false, second.CanWrite);
                 File.Delete(large);
                 later.Advance(TimeSpan.FromSeconds(1));
-                Check.Equal(true, second.CheckNow());
+                Check.Equal(true, second.CheckNow(), second.Problem);
             }
 
             Check.True((await RowsAsync(full, cancellationToken)).Any(static row => Code(row) == "WEB-0905"), "deleting while the log is full is logged later");

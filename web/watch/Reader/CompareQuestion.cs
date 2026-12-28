@@ -5,6 +5,7 @@ internal sealed class CompareQuestion(string? older, string? newer, Wording word
     private const int MostVersions = 1_000;
     private const int Few = 100;
     private const double Clear = 3;
+    private const int Rare = 3;
     private readonly Dictionary<string, Numbers> versions = new(StringComparer.Ordinal);
     private readonly List<string> order = [];
     private bool forgotten;
@@ -51,7 +52,7 @@ internal sealed class CompareQuestion(string? older, string? newer, Wording word
             notes.Add("Write a line such as  version = 1.4.2  into web.settings, and raise it with each new version of your website.");
             return new LogAnswer(order.Count > 1 ? "One of these versions is not in the log." : "There is only one version in the log, so there is nothing to compare.", false,
                 [new AnswerPart("Versions in the log, the newest last", ["version", "first seen", "requests"],
-                    [.. order.TakeLast(20).Select(one => (IReadOnlyList<AnswerCell>)[Wording.Foreign(one), wording.TimeCell(versions[one].First), Wording.Cell(versions[one].Requests)])])],
+                    [.. order.TakeLast(20).Select(one => (IReadOnlyList<AnswerCell>)[Wording.Foreign(one), new(wording.Time(versions[one].First)), Wording.Cell(versions[one].Requests)])])],
                 notes);
         }
 
@@ -71,8 +72,8 @@ internal sealed class CompareQuestion(string? older, string? newer, Wording word
                 new AnswerPart("", ["", "before", "after"],
                     [
                         [new("version"), Wording.Foreign(before), Wording.Foreign(after)],
-                        [new("first seen"), wording.TimeCell(old.First), wording.TimeCell(now.First)],
-                        [new("last seen"), wording.TimeCell(old.Last), wording.TimeCell(now.Last)],
+                        [new("first seen"), new(wording.Time(old.First)), new(wording.Time(now.First))],
+                        [new("last seen"), new(wording.Time(old.Last)), new(wording.Time(now.Last))],
                         [new("requests"), Wording.Cell(old.Requests), Wording.Cell(now.Requests)],
                         [new("average time"), new(old.Average), new(now.Average)],
                     ]),
@@ -92,10 +93,11 @@ internal sealed class CompareQuestion(string? older, string? newer, Wording word
         }
 
         double was = (double)before / old.Requests, rate = (double)after / now.Requests;
-        double both = Math.Min(1, (double)(before + after) / (old.Requests + now.Requests));
-        double chance = Math.Sqrt(both * (1 - both) * (1.0 / old.Requests + 1.0 / now.Requests));
+        double both = (double)(before + after) / (old.Requests + now.Requests);
+        double chance = Math.Sqrt(both * (both < 1 ? 1 - both : 1) * (1.0 / old.Requests + 1.0 / now.Requests));
         string change = (before, after) switch
         {
+            (0, < Rare) or (< Rare, 0) => "too rare to say",
             (0, _) => "NEW",
             (_, 0) => "gone",
             _ when rate - was > Clear * chance => "MORE",

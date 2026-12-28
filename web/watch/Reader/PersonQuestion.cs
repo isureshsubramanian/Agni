@@ -46,7 +46,7 @@ internal sealed class PersonQuestion(string person, DateTimeOffset since, int da
         {
             string[] seen = [.. others.Largest().Take(10).Select(static one => one.Key)];
             return new LogAnswer($"Nothing in the log about {person} in the last {days} days.", false,
-                seen.Length == 0 ? [] : [new AnswerPart("People who are in the log", ["who"], [.. seen.Select(static one => (IReadOnlyList<AnswerCell>)[Wording.Foreign(one)])])], notes);
+                seen.Length == 0 ? [] : [new AnswerPart(others.Heading("People who are in the log", 10), ["who"], [.. seen.Select(static one => (IReadOnlyList<AnswerCell>)[Wording.Foreign(one)])])], notes);
         }
 
         if (lines > newest.Count)
@@ -65,7 +65,7 @@ internal sealed class PersonQuestion(string person, DateTimeOffset since, int da
             [
                 new AnswerPart("", ["time", "request", "times", "answer", "address", "what", "detail"],
                     [.. newest.OrderBy(static one => one.Time).Select(one => (IReadOnlyList<AnswerCell>)
-                        [wording.TimeCell(one.Time), Wording.Foreign(one.Request), Wording.Cell(one.Times), Wording.Cell(one.Status), Wording.Foreign(Wording.Address(one)), new(one.Kind.Meaning), Wording.Foreign(one.Detail)])]),
+                        [new(wording.Time(one.Time)), Wording.Foreign(one.Request), Wording.Cell(one.Times), Wording.Cell(one.Status), Wording.Foreign(Wording.Address(one)), new(one.Kind.Meaning), Wording.Foreign(one.Detail)])]),
             ], notes);
     }
 }

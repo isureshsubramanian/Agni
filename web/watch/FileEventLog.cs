@@ -27,6 +27,8 @@ public sealed class FileEventLog : IEventLog
     private DateOnly day;
     private long stored;
     private readonly List<LogLine> notes = [];
+    private readonly HashSet<string> stuck = new(StringComparer.Ordinal);
+    private bool changing;
     private volatile bool canWrite;
 
     public FileEventLog(string folder, string version, LogLimits? limits = null) : this(folder, version, TimeProvider.System, limits)
@@ -148,6 +150,11 @@ public sealed class FileEventLog : IEventLog
         lock (gate)
         {
             repeats.Finish();
+            if (lost > 0 && file is null)
+            {
+                TryOpen(last: true);
+            }
+
             if (lost > 0)
             {
                 tell(FormattableString.Invariant($"Security log stopped with {lost} event(s) unwritten."));
@@ -217,12 +224,14 @@ public sealed class FileEventLog : IEventLog
             string name = LogArchive.NameOf(day, part);
             string link = LogArchive.Link(name, chain);
             current.Retire(name);
+            changing = true;
             number = 0;
             chain = new byte[32];
             DeleteOld();
             current.Reopen();
             day = Today > day ? Today : day;
             WriteLine(OwnEvent(Events.LogContinues, link), null);
+            changing = false;
             WriteNotes();
             WarnNearlyFull();
         }
@@ -245,12 +254,11 @@ public sealed class FileEventLog : IEventLog
 
     private void DeleteOld()
     {
-        DateOnly oldest = Today.AddDays(-limits.Days);
         List<string> deleted = [], kept = [];
         stored = 0;
         foreach (LogArchive old in LogArchive.List(folder))
         {
-            if (old.Day < oldest)
+            if (IsOver(old))
             {
                 try
                 {
@@ -260,7 +268,10 @@ public sealed class FileEventLog : IEventLog
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
-                    kept.Add(old.Name);
+                    if (stuck.Add(old.Name))
+                    {
+                        kept.Add(old.Name);
+                    }
                 }
             }
 
@@ -272,11 +283,13 @@ public sealed class FileEventLog : IEventLog
             notes.Add(OwnEvent(Events.LogDeleted, Range(deleted)));
         }
 
-        if (kept.Count > 0 && !notes.Exists(static note => note.Kind == Events.LogNotDeleted))
+        if (kept.Count > 0)
         {
             notes.Add(OwnEvent(Events.LogNotDeleted, Range(kept)));
         }
     }
+
+    private bool IsOver(LogArchive old) => old.Day < Today.AddDays(-limits.Days);
 
     private static string Range(List<string> names) =>
         string.Create(CultureInfo.InvariantCulture, $"{names.Count} file(s), from {names[0]} to {names[^1]}");
@@ -307,14 +320,14 @@ public sealed class FileEventLog : IEventLog
         }
     }
 
-    private void TryOpen()
+    private void TryOpen(bool last = false)
     {
         try
         {
-            bool there = File.Exists(Path.Combine(folder, LogFile.Name));
             file = LogFile.Open(folder);
-            DeleteOld();
-            if (notes.Count == 0)
+            List<LogArchive> archives = LogArchive.List(folder);
+            stored = archives.Sum(static one => one.Length);
+            if (!last && !archives.Exists(one => IsOver(one) && !stuck.Contains(one.Name)))
             {
                 CheckRoom(file);
             }
@@ -329,7 +342,7 @@ public sealed class FileEventLog : IEventLog
             file.CheckPlace();
             number = found.Number;
             chain = found.Chain;
-            LogArchive? newest = LogArchive.List(folder).LastOrDefault();
+            LogArchive? newest = archives.LastOrDefault(one => !IsOver(one));
             day = found.Day ?? Today;
             day = newest?.Day > day ? newest.Day : day;
             if (found.DamageDetail is { } damage)
@@ -347,15 +360,22 @@ public sealed class FileEventLog : IEventLog
             {
                 using FileStream old = LogFile.OpenRead(Path.Combine(folder, newest.Name));
                 WriteLine(OwnEvent(Events.LogContinues, LogArchive.Link(newest.Name, LogChain.Scan(old).Chain)), null);
-                if (!there)
+                if (!changing)
                 {
                     WriteLine(OwnEvent(Events.LogFileMissing, "somebody removed it, or the website stopped just while it changed files"), null);
                 }
+
+                changing = false;
             }
 
+            DeleteOld();
             WriteNotes();
-            CheckRoom(file);
-            WarnNearlyFull();
+            if (!last)
+            {
+                CheckRoom(file);
+                WarnNearlyFull();
+            }
+
             if (failedAt != 0)
             {
                 WriteLine(OwnEvent(Events.LogResumed, "events lost while the log could not be written"), lost);

@@ -11,14 +11,14 @@ public sealed class LogReader
     private readonly TimeProvider time;
     private readonly Wording wording;
 
-    public LogReader(string folder, string version, TimeProvider time)
+    public LogReader(string folder, string version, TimeProvider time, bool worldTime)
     {
         ArgumentNullException.ThrowIfNull(folder);
         ArgumentNullException.ThrowIfNull(time);
         this.folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         this.version = version;
         this.time = time;
-        wording = new Wording(time.LocalTimeZone);
+        wording = new Wording(time.LocalTimeZone, worldTime);
     }
 
     public Task<LogAnswer> RequestAsync(string who, string number, CancellationToken cancellationToken) =>
@@ -48,12 +48,20 @@ public sealed class LogReader
             return log;
         }
 
-        LogAnswer questions = await AskAsync(asked, () => new CheckQuestion(wording), cancellationToken).ConfigureAwait(false);
-        return log with
+        IReadOnlyList<string> damage, gaps;
+        try
         {
-            Damage = [.. log.Damage, .. questions.Damage.Select(static one => $"{QuestionFolder}/{one}")],
-            Gaps = [.. log.Gaps, .. questions.Gaps.Select(static one => $"In the list of questions: {one}")],
-        };
+            LogAnswer questions = await AskAsync(asked, () => new CheckQuestion(wording), cancellationToken).ConfigureAwait(false);
+            damage = [.. log.Damage, .. questions.Damage.Select(static one => $"{QuestionFolder}/{one}")];
+            gaps = [.. log.Gaps, .. questions.Gaps.Select(static one => $"In the list of questions: {one}")];
+        }
+        catch (FileNotFoundException)
+        {
+            damage = [.. log.Damage, $"The list of questions, {QuestionFolder}/{LogFile.Name}, is gone."];
+            gaps = log.Gaps;
+        }
+
+        return log with { Title = CheckQuestion.TitleOf(log.Found, damage, gaps), Damage = damage, Gaps = gaps };
     }
 
     private DateTimeOffset Since(int days) => time.GetUtcNow().AddDays(-days);

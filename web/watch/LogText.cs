@@ -73,7 +73,7 @@ internal static class LogText
                 break;
             }
 
-            spaces = rune.Value == ' ' ? spaces + 1 : 0;
+            spaces = Rune.GetUnicodeCategory(rune) == UnicodeCategory.SpaceSeparator ? spaces + 1 : 0;
             if (spaces > MostSpaces)
             {
                 continue;

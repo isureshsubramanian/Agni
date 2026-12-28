@@ -1,6 +1,6 @@
 namespace AgniWatch.Reader;
 
-internal sealed record LogState(DateTimeOffset? First, DateTimeOffset? Last, long Lines, IReadOnlyList<string> Damage, IReadOnlyList<string> Gaps, bool OlderDeleted);
+internal sealed record LogState(DateTimeOffset? First, DateTimeOffset? Last, long Lines, IReadOnlyList<string> Damage, IReadOnlyList<string> Gaps, bool OlderDeleted, long End);
 
 internal static class LogReading
 {
@@ -33,7 +33,7 @@ internal static class LogReading
                 {
                     LogState state = new Pass(folder, wording, question, cancellationToken).Read(newest ? [.. before, LogFile.Name] : before, newest);
                     bool moved = !before.SequenceEqual(Names(folder)) || newest != HasNewest(folder);
-                    if (!moved && (state.Damage.Count == 0 || attempt == Tries || !await GrowsAsync(folder, cancellationToken).ConfigureAwait(false)))
+                    if (!moved && (state.Damage.Count == 0 || attempt == Tries || !await GrewAsync(folder, state.End, cancellationToken).ConfigureAwait(false)))
                     {
                         return (question, state);
                     }
@@ -58,13 +58,11 @@ internal static class LogReading
         }
     }
 
-    private static async Task<bool> GrowsAsync(string folder, CancellationToken cancellationToken)
+    private static async Task<bool> GrewAsync(string folder, long end, CancellationToken cancellationToken)
     {
-        FileInfo file = new(Path.Combine(folder, LogFile.Name));
-        long length = file.Exists ? file.Length : 0;
         await Task.Delay(Pause, cancellationToken).ConfigureAwait(false);
-        file.Refresh();
-        return file.Exists && file.Length != length;
+        FileInfo file = new(Path.Combine(folder, LogFile.Name));
+        return file.Exists && file.Length != end;
     }
 
     private static bool HasNewest(string folder) => File.Exists(Path.Combine(folder, LogFile.Name));
@@ -85,10 +83,12 @@ internal static class LogReading
         public LogState Read(string[] names, bool newest)
         {
             string missing = "", link = "", before = "";
+            long end = 0;
             foreach (string name in names)
             {
                 using FileStream file = LogFile.OpenRead(Path.Combine(folder, name));
                 LogChain.ScanResult found = LogChain.Scan(file, Take);
+                end = file.Position;
                 if (found.Refuse)
                 {
                     damage.Add($"{name}: line {found.FirstBad} was changed, removed or added by hand. From there on nothing in this file is proven.");
@@ -132,7 +132,7 @@ internal static class LogReading
                 gaps.Add($"There are {moreGaps} more gaps of this kind.");
             }
 
-            return new LogState(first, last, lines, damage, gaps, deleted);
+            return new LogState(first, last, lines, damage, gaps, deleted, end);
         }
 
         private void Take(System.Text.Json.JsonElement line, bool proven)
@@ -157,7 +157,7 @@ internal static class LogReading
             {
                 902 => $"Before {wording.Time(record.Time)} a line was cut off by a sudden stop. The website noticed it itself.",
                 903 when record.Lost > 0 => $"Before {wording.Time(record.Time)} {record.Lost} events were lost, because the log could not be written.",
-                908 => $"At {wording.Time(record.Time)} the newest log file was missing. What stood in it is lost.",
+                908 => $"At {wording.Time(record.Time)} the newest log file was missing or empty. Either somebody removed it and its events are lost, or the website stopped just while it changed files.",
                 _ => "",
             };
             if (gap.Length > 0 && gaps.Count < MostTold)
