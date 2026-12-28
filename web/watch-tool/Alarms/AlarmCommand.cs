@@ -20,6 +20,13 @@ internal static class AlarmCommand
         }
 
         LogFile.CheckReadable(question.Folder);
+        if (question.Close is { } close)
+        {
+            CloseReply reply = await AlarmWatch.CloseAsync(question.Folder, version, close, time, cancellationToken).ConfigureAwait(false);
+            await (reply.Done ? output : errors).WriteLineAsync(reply.Text.AsMemory(), cancellationToken).ConfigureAwait(false);
+            return reply.Done ? 0 : 1;
+        }
+
         (IReadOnlyList<string> alarms, bool damaged) = await Task.Run(
             () => AlarmWatch.Read(question.Folder, time, question.Json, cancellationToken), cancellationToken).ConfigureAwait(false);
         const string broken = "Some saved alarms could not be read. Run agniwatch alarms again. If it still fails, check the alarms folder and keep the log.";

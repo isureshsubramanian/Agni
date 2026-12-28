@@ -55,6 +55,8 @@ internal sealed class AlarmBook
         string text = LogText.Clean(alarm.Text(TimeZoneInfo.Utc));
         return new Happening(kind)
         {
+            Who = alarm.ClosedBy,
+            Request = alarm.Reason,
             Detail = FormattableString.Invariant($"{alarm.Key} {alarm.Since.UtcTicks} {alarm.Last.UtcTicks} {alarm.Count} {alarm.Told} {alarm.Ended?.UtcTicks ?? 0} {alarm.Mark} | ~{alarm.Baseline:R} {alarm.Trigger} {alarm.LowSince?.UtcTicks ?? 0} {kept} | {text}"),
         };
     }
@@ -77,7 +79,7 @@ internal sealed class AlarmBook
             return false;
         }
 
-        Alarm alarm = new(key, since, last, count, told, end == default ? null : end, fields[6]);
+        Alarm alarm = new(key, since, last, count, told, end == default ? null : end, fields[6]) { ClosedBy = AlarmFacts.Text(line, "who"), Reason = AlarmFacts.Text(line, "request") };
         if (fields[7].StartsWith("| ~", StringComparison.Ordinal))
         {
             string[] extra = fields[7][3..].Split(' ', 5);

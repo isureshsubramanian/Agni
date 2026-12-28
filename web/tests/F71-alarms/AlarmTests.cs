@@ -3,6 +3,7 @@ using Agni.TestRunner;
 using AgniWatch;
 using AgniWatch.Alarms;
 using AgniWatch.Live;
+using AgniWeb.Tests.Unknown;
 
 namespace AgniWeb.Tests.Alarms;
 
@@ -58,7 +59,7 @@ internal static class AlarmTests
         {
             (Events.SwitchFileUnsafe, Events.SwitchFileRestored, 0), (Events.LogNotWritten, Events.LogResumed, 0),
             (Events.NotHealthy, Events.HealthyAgain, 0), (Events.StartRefused, Events.Started, 0),
-            (Events.LogNearlyFull, Events.LogDeleted, 0), (Events.LogNearlyFull, Events.Started, 60),
+            (Events.LogNearlyFull, Events.LogDeleted, 0),
             (Events.Crashed, null, 604800), (Events.TrapUsed, null, 604800),
             (Events.CopyRefused, null, 604800), (Events.LogFileMissing, null, 604800),
             (Events.ProgramFailed, null, 1800),
@@ -80,11 +81,6 @@ internal static class AlarmTests
             {
                 row.Add(end, times: end == Events.LogResumed ? null : 1);
                 await watch.PollAsync(cancellationToken);
-                if (keep > 0)
-                {
-                    Check.Contains("Open since", row.Read(cancellationToken).Single(one => one.Contains(kind.Meaning, StringComparison.OrdinalIgnoreCase)));
-                    row.Clock.Go(keep);
-                }
             }
             else
             {
@@ -141,7 +137,7 @@ internal static class AlarmTests
         await back.PollAsync(cancellationToken);
         Check.Equal(1, monday.Messages.Count(static one => one.Contains("trap key", StringComparison.Ordinal) && one.StartsWith("Open since", StringComparison.Ordinal)), string.Join('\n', monday.Messages));
         Check.Equal(1, monday.Messages.Count(static one => one.Contains("while nobody was watching", StringComparison.Ordinal)), string.Join('\n', monday.Messages));
-        Check.True(!AlarmWatch.Read(weekend.Folder, weekend.Clock, false, cancellationToken).Alarms.Any(static one => one.StartsWith("Open", StringComparison.Ordinal) && one.Contains("switch file", StringComparison.Ordinal)), "a later start ends it");
+        Check.True(AlarmWatch.Read(weekend.Folder, weekend.Clock, false, cancellationToken).Alarms.Any(static one => one.StartsWith("Open", StringComparison.Ordinal) && one.Contains("switch file", StringComparison.Ordinal)), "a later start alone does not end it");
         weekend.Clock.Go(120);
         weekend.Add(Events.TrapUsed);
         await back.PollAsync(cancellationToken);
@@ -339,7 +335,8 @@ internal static class AlarmTests
                 }
 
                 await watch.PollAsync(cancellationToken);
-                Check.Contains("Over since", screen.Messages.Last(static one => one.Contains("did not appear", StringComparison.Ordinal)));
+                Check.Contains("Open since", place.Read(cancellationToken).Single(static one => one.Contains("did not appear", StringComparison.Ordinal)));
+                Check.Contains("agniwatch alarms close answers", screen.Messages.Last(static one => one.Contains("did not appear", StringComparison.Ordinal)));
             }
         }
 
@@ -487,6 +484,10 @@ internal static class AlarmTests
             }
             else
             {
+                Check.Contains("Open since", row.Read(cancellationToken).Single());
+                row.Clock.Go(301);
+                row.Live();
+                await after.PollAsync(cancellationToken);
                 Check.Contains("Over since", row.Read(cancellationToken).Single());
             }
         }
@@ -532,7 +533,7 @@ internal static class AlarmTests
             row.Add(Events.Answered, 200, 189);
             await watch.PollAsync(cancellationToken);
             Check.Contains("Open since", row.Read(cancellationToken).First(static one => one.Contains("new version", StringComparison.Ordinal)));
-            row.Add(Events.Answered, 200, 11);
+            row.Add(Events.Answered, 200, 200);
             await watch.PollAsync(cancellationToken);
             Check.Equal(false, row.Read(cancellationToken).Any(static one => one.StartsWith("Open since", StringComparison.Ordinal) && one.Contains("new version", StringComparison.Ordinal)));
         }
@@ -859,6 +860,15 @@ internal static class AlarmTests
             }
         }
 
+        string typo = place.Folder + "-typo";
+        using (StringWriter text = new())
+        {
+            Check.Equal(2, await AgniWatch.Tool.Program.RunAsync(["watch", "--log", typo], text, text, place.Clock, cancellationToken));
+            Check.Contains("there is no security log in", text.ToString());
+            Check.Equal(false, Directory.Exists(typo));
+        }
+
+        await CloseByHandAsync(cancellationToken);
         place.Add(Events.CopyRefused);
         using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using StopAfterAlarm screen = new(stop);
@@ -870,6 +880,62 @@ internal static class AlarmTests
         using StringWriter output = new();
         Check.Equal(0, await AgniWatch.Tool.Program.RunAsync(["alarms", "--json", "--log", place.Folder], output, output, place.Clock, cancellationToken));
         Check.Contains("private connection", output.ToString());
+    }
+
+    private static async Task CloseByHandAsync(CancellationToken cancellationToken)
+    {
+        string[] log = ["alarms", "close", "log", "--why", "a disk was replaced"], answers = ["alarms", "close", "answers", "--why", "we tested it"];
+        await using Scene scene = new(cancellationToken);
+        scene.Place.Add(Events.Started);
+        await scene.LookAsync(8);
+        async Task ExpectAsync(string[] words, int expected, string told)
+        {
+            (int code, string text) = await scene.CommandAsync(words);
+            Check.Equal(expected, code, string.Join(' ', words) + ": " + text);
+            Check.Contains(told, text);
+        }
+
+        foreach ((string[] words, int code, string told) in new (string[], int, string)[]
+        {
+            (["alarms", "close"], 2, "agniwatch alarms close log"), (["alarms", "close", "keys", "--why", "test"], 2, "No other alarm can be closed by hand"),
+            (["alarms", "close", "log"], 2, "Give a reason"), (["alarms", "close", "log", "--why", new string('x', 201)], 2, "up to 200"),
+            (["alarms", "close", "log", "--why", "why?"], 2, "question mark"), (["check", "--why", "test"], 2, "belongs only to"),
+            (log, 1, "No such alarm is open"),
+        })
+        {
+            await ExpectAsync(words, code, told);
+        }
+
+        byte[] whole = File.ReadAllBytes(scene.Place.Security);
+        foreach (bool watched in new[] { true, false })
+        {
+            File.AppendAllText(scene.Place.Security, "{");
+            await scene.LookAsync(4);
+            await ExpectAsync(log, 1, "the last line was cut off");
+            if (!watched)
+            {
+                await scene.StopAsync();
+                await ExpectAsync(log, 1, "the last line was cut off");
+            }
+
+            File.WriteAllBytes(scene.Place.Security, whole);
+            (int Code, string Text)[] both = await scene.CommandsAsync(log, log);
+            Check.Equal(1, both.Count(static one => one.Code == 0), string.Join(" / ", both));
+            Check.Equal(1, both.Count(static one => one.Code == 1), string.Join(" / ", both));
+            Check.Contains("Reason: a disk was replaced", scene.Place.Read(cancellationToken)[0]);
+            Check.Contains("by " + LogText.Clean(Environment.UserName), scene.Place.Read(cancellationToken)[0]);
+            await scene.RestartAsync();
+            await scene.LookAsync(4);
+            Check.Equal(false, scene.Place.Read(cancellationToken).Any(static one => one.StartsWith("Open since", StringComparison.Ordinal)));
+        }
+
+        await scene.SilentAsync(14);
+        await ExpectAsync(answers, 1, "still does not show them");
+        await scene.LookAsync(40);
+        await ExpectAsync(answers, 0, "Reason: we tested it");
+        await scene.SilentAsync(14);
+        Check.Contains("Open since", scene.Place.Read(cancellationToken)[0]);
+        Check.Equal(0, Directory.GetFiles(Path.Combine(scene.Place.Folder, AlarmBook.Folder), "*.re*").Length, "no request or reply is left behind");
     }
 
     private sealed class StopAfterAlarm(CancellationTokenSource stop) : StringWriter(System.Globalization.CultureInfo.InvariantCulture)
@@ -983,7 +1049,7 @@ internal static class AlarmTests
         {
             LiveCount count = LiveCount.None with { Requests = requests, Judged = requests, Failed = failed };
             Check.True(new LiveFolder(Folder).Write(new LiveState(Clock.GetUtcNow(), started, Version, stopped, healthy,
-                new LiveTarget(100, 99), count, count, count, [], [], [])), "the live file was written");
+                new LiveTarget(100, 99), count, count, count, [], [new LiveStep(LiveStep.OwnVisit, 1, 0, 1, 1)], [])), "the live file was written");
         }
     }
 

@@ -39,6 +39,10 @@ public sealed class LiveMeter
 
     public Func<string> Switch { get; set; } = static () => "";
 
+    public Func<bool?> SwitchesRead { get; set; } = static () => null;
+
+    public Func<bool?> LogRoom { get; set; } = static () => null;
+
     internal long TraceChanges { get; private set; }
 
     public void AddGauge(string name, string unit, Func<long> now, Func<long> most) => gauges.Add((name, unit, now, most));
@@ -98,7 +102,7 @@ public sealed class LiveMeter
                 .OrderByDescending(static one => one.Minute.Requests).ThenByDescending(static one => one.All.Requests).Take(MostShown)],
             [.. steps.ToArray().OrderBy(static one => one.Value.Place).Select(static one => one.Value.Tell(one.Key))],
             [.. gauges.Select(static one => new LiveGauge(one.Name, one.Now(), one.Most(), one.Unit))],
-            Dotnet.DotnetCheck.VersionInside, Switch());
+            Dotnet.DotnetCheck.VersionInside, Switch(), SwitchesRead(), LogRoom());
     }
 
     private long Slot => LiveSeries.SlotOf(time.GetElapsedTime(begin));

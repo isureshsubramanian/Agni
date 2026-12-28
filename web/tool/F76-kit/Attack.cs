@@ -156,7 +156,7 @@ internal static class Attack
 
                 if (route.Access == ListedAddress.Everybody || key is not null)
                 {
-                    AddData(tries, route, key);
+                    results.AddRange(AddData(tries, route, key));
                     if (route.MostBytes > 1_048_576)
                     {
                         results.Add(new Result($"size limit: {route.Method} {route.Path}", true,
@@ -253,7 +253,7 @@ internal static class Attack
             : new Result("security log", false, log.Damage.Count > 0 ? "It is damaged. Run agniwatch check." : $"{missing.Length} refused requests are missing in it, for example {missing[0]}."));
         results.Add(seen.Leaked
             ? new Result("keys in the log", false, "A key stands in the security log. Do not share this log, and tell the developer.")
-            : new Result("keys in the log", true, log.Whole ? "No key stands in the security log." : "Not tested: the security log is damaged or has gaps, so not everything in it could be searched. Run agniwatch check."));
+            : new Result("keys in the log", true, secrets.Length == 0 ? "Not tested: no key was used in this test." : log.Whole ? "No key stands in the security log." : "Not tested: the security log is damaged or has gaps, so not everything in it could be searched. Run agniwatch check."));
 
         int failed = results.Count(static result => !result.Passed);
         StringBuilder report = new();
@@ -265,6 +265,7 @@ internal static class Attack
             report.AppendLine((result.Reason.StartsWith("Not tested", StringComparison.Ordinal) ? "Not tested" : result.Passed ? "Passed" : "Failed") + ": " + result.Name + ". " + result.Reason.Replace("Not tested: ", "", StringComparison.Ordinal));
         }
 
+        report.AppendLine(open == 0 ? "Every planned check was made." : $"{open} check(s) could NOT be made. They are listed above as not tested.");
         string pathReport = Path.Combine(reportFolder, "report-" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture) + ".txt");
         await using (FileStream file = LogFile.CreatePrivate(pathReport, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None }))
         await using (StreamWriter writer = new(file))
@@ -333,13 +334,18 @@ internal static class Attack
         }
     }
 
-    private static void AddData(List<Try> tries, ListedAddress route, string? key)
+    private static List<Result> AddData(List<Try> tries, ListedAddress route, string? key)
     {
         string name = route.Method + " " + route.Path;
+        if (route.Takes.FirstOrDefault(static field => field.Kind == ListedField.TextKind && field.Least > LongestText) is { } far)
+        {
+            return [new Result("wrong data: " + name, true, $"Not tested: {far.Name} needs a longer text than this self-test sends ({LongestText} letters).")];
+        }
+
         ListedField first = route.Takes[0];
         string right = Body(route, first, Valid(first));
         string value = JsonSerializer.Serialize(first.Name) + ":" + Valid(first);
-        List<(string Label, string Body)> rows =
+        List<(string Label, string? Body)> rows =
         [
             ("missing", "{}"), ("unknown", right[..^1] + ",\"agni_unknown_field\":true}"), ("doubled", right[..^1] + "," + value + "}"),
             ("broken JSON", right[..^1]), ("too deep", right[..^1] + ",\"agni_unknown_field\":" + new string('[', 40) + "0" + new string(']', 40) + "}"),
@@ -347,14 +353,14 @@ internal static class Attack
         foreach (ListedField field in route.Takes)
         {
             rows.Add(($"wrong kind in {field.Name}", Body(route, field, field.Kind == ListedField.TextKind ? "7" : "\"seven\"")));
-            if (field.Kind == ListedField.TextKind && field.Least is > 0 and <= LongestText)
+            if (field.Kind == ListedField.TextKind && field.Least > 0)
             {
                 rows.Add(($"too short {field.Name}", Body(route, field, Text(field.Least - 1))));
             }
 
-            if (field.Kind == ListedField.TextKind && field.Most < LongestText)
+            if (field.Kind == ListedField.TextKind)
             {
-                rows.Add(($"too long {field.Name}", Body(route, field, Text(field.Most + 1))));
+                rows.Add(($"too long {field.Name}", field.Most < LongestText ? Body(route, field, Text(field.Most + 1)) : null));
             }
 
             if (field.Kind == ListedField.NumberKind && field.Least > long.MinValue)
@@ -368,15 +374,25 @@ internal static class Attack
             }
         }
 
-        foreach ((string label, string body) in rows.Where(row => Encoding.UTF8.GetByteCount(row.Body) <= route.MostBytes))
+        List<Result> leftOut = [];
+        foreach ((string label, string? body) in rows)
         {
-            tries.Add(new Try(label + ": " + name, route.Method, route.Path, body, key, WrongData));
+            if (body is not null && Encoding.UTF8.GetByteCount(body) <= route.MostBytes)
+            {
+                tries.Add(new Try(label + ": " + name, route.Method, route.Path, body, key, WrongData));
+            }
+            else
+            {
+                leftOut.Add(new Result(label + ": " + name, true, body is null ? $"Not tested: it needs a longer text than this self-test sends ({LongestText} letters)." : "Not tested: this data would be larger than the address accepts."));
+            }
         }
 
         if (route.MostBytes <= 1_048_576)
         {
             tries.Add(new Try("too many bytes: " + name, route.Method, route.Path, right + new string(' ', route.MostBytes), key, TooLarge));
         }
+
+        return leftOut;
     }
 
     private static string Body(ListedAddress route, ListedField changed, string value) =>

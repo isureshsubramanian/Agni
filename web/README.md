@@ -110,6 +110,8 @@ records.
 | `agniwatch --version` | Prints the tool's version. | `0.3.0` |
 | `agniwatch watch` | Watches for problems every two seconds. Stop watching with Ctrl+C. | `Watching the website for problems. Press Ctrl+C to stop watching.` |
 | `agniwatch alarms` | Shows up to 50 saved alarms, open ones first. | `The newest alarms, open ones first.` |
+| `agniwatch alarms close log --why "disk replaced"` | Closes the alarm about a damaged log after you looked into it. | `Closed at 2026-12-28 14:20:20 by ann` |
+| `agniwatch alarms close answers --why "we tested it"` | The same for answers that are missing in the log. | `Closed at 2026-12-28 14:20:20 by ann` |
 | `agniwatch live` | Shows how the site is doing every two seconds in an interactive command window. Stop the view with Ctrl+C. | `Ctrl+C ends this view. The website goes on.` |
 | `agniwatch now` | Shows how the site is doing once. | `The website works.` |
 | `agniwatch parts` | Shows how often each check ran, what it refused and how long it took. | `What each part of the website did since its start` |
@@ -160,11 +162,24 @@ reports replies while the log stays quiet. The watcher reads local files and
 makes no requests to the website. It keeps one alarm for each ongoing problem
 and tells you again when the problem gets much worse or ends. Run
 `agniwatch alarms` to see the latest counts and what to do. Keep running
-`watch` to look for new problems. An alarm ends only when the records show that
-the problem is over. A record that cannot be read neither starts nor ends an
-alarm about something else. The website counts as alive while its sign of life
+`watch` to look for new problems. An alarm ends only by something
+the watcher reads after the alarm began and that shows that the problem is over.
+A restart, a change of the clock, a missing or damaged file, or a quiet moment
+ends nothing. An alarm about a single event, such as a used trap key, is put away
+when the event was not seen again for 30 minutes or 7 days, and says so. The website counts as alive while its sign of life
 keeps changing. If the clock of the computer is set back by more than ten
-seconds, the watcher tells you and starts counting anew. Use `alarms --json` to read the history as data.
+seconds, the watcher tells you and starts counting anew. It cannot know which
+time is right, so check the clock yourself.
+
+Two alarms are closed only by a person, because no record can prove their end:
+the security log is damaged or was replaced, and answers are missing in the
+security log. Look into the cause first, then run
+`agniwatch alarms close log --why "your reason"` or
+`agniwatch alarms close answers --why "your reason"`. It works with or without a
+running watcher. While the problem can still be seen, closing is refused with
+the reason. Your account name, the time and your reason are kept and shown by
+`agniwatch alarms`. Keep private information out of the reason. If the problem
+comes back, a new alarm begins. Use `alarms --json` to read the history as data.
 
 ## Emergency switches
 
@@ -254,7 +269,8 @@ checks, use `agniweb attack --key-file keys.json`, where the private JSON file
 maps person names to their test keys. Exit code 0 means the checks that ran
 passed, 1 means a check failed, and 2 means the test could not start. A check that
 could not be made is listed as not tested with its reason, for example when the
-limit of requests a minute was reached or the security log has gaps.
+limit of requests a minute was reached, the security log has gaps, or an address
+takes longer texts than the test sends. The last line says how many there were.
 
 ## Build for a server
 

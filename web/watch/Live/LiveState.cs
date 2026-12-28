@@ -35,7 +35,10 @@ public sealed record LiveCount(long Requests, long Refused, long Failed, long Ju
 
 public sealed record LiveAddress(string Name, LiveCount Minute, LiveCount All);
 
-public sealed record LiveStep(string Name, long Times, long Refused, double Milliseconds, double Slowest);
+public sealed record LiveStep(string Name, long Times, long Refused, double Milliseconds, double Slowest)
+{
+    public const string OwnVisit = "own visit";
+}
 
 public sealed record LiveGauge(string Name, long Now, long Most, string Unit);
 
@@ -44,7 +47,8 @@ public sealed record LivePart(string Name, double Milliseconds);
 public sealed record LiveTrace(string Request, DateTimeOffset Time, string Address, int Status, double Milliseconds, IReadOnlyList<LivePart> Parts);
 
 public sealed record LiveState(DateTimeOffset Time, DateTimeOffset Started, string Version, bool Stopped, bool Healthy, LiveTarget Target,
-    LiveCount Minute, LiveCount FiveMinutes, LiveCount All, IReadOnlyList<LiveAddress> Addresses, IReadOnlyList<LiveStep> Steps, IReadOnlyList<LiveGauge> Gauges, string? Dotnet = null, string? Switch = null);
+    LiveCount Minute, LiveCount FiveMinutes, LiveCount All, IReadOnlyList<LiveAddress> Addresses, IReadOnlyList<LiveStep> Steps, IReadOnlyList<LiveGauge> Gauges, string? Dotnet = null, string? Switch = null,
+    bool? SwitchesRead = null, bool? LogRoom = null);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(LiveState))]

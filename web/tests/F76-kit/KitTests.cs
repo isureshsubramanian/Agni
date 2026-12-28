@@ -18,11 +18,12 @@ internal static class KitTests
     [Test]
     private static async Task A_missing_log_line_is_found(CancellationToken cancellationToken)
     {
-        await Task.WhenAll(new (string Fault, int Code, string Told)[]
+        await Task.WhenAll(new (string Fault, int Code, string[] Told)[]
         {
-            ("silent", 1, "security log"), ("inside", 1, "inside details"),
-            ("limited", 0, "Not tested: signed-in data: POST /hello. the limit of requests a minute was reached while a fitting key was searched."),
-            ("open door", 1, "It was not stopped at the door (answer 422)."),
+            ("silent", 1, ["security log"]), ("inside", 1, ["inside details"]),
+            ("limited", 0, ["Not tested: signed-in data: POST /hello. the limit of requests a minute was reached while a fitting key was searched.", "check(s) could NOT be made. They are listed above"]),
+            ("long text", 0, ["Not tested: too long title: POST /hello.", "Not tested: keys in the log. no key was used", "Passed: too short title", "2 check(s) could NOT be made."]),
+            ("open door", 1, ["It was not stopped at the door (answer 422)."]),
         }.Select(async row =>
         {
             string root = PrivateTestFolder.Create("agni-kit-");
@@ -36,14 +37,14 @@ internal static class KitTests
             {
                 string live = Path.Combine(logs, "live");
                 LogFile.MakeFolder(live);
-                Write(Path.Combine(live, "addresses.json"), "{\"port\":" + ((IPEndPoint)listener.LocalEndpoint).Port + ",\"folder\":" + System.Text.Json.JsonSerializer.Serialize(root) + ",\"addresses\":[{\"method\":\"POST\",\"path\":\"/hello\",\"access\":\"signed-in\",\"takes\":[{\"name\":\"title\",\"kind\":\"text\",\"least\":1,\"most\":9,\"personal\":false}],\"gives\":[],\"mostBytes\":100}]}");
+                Write(Path.Combine(live, "addresses.json"), "{\"port\":" + ((IPEndPoint)listener.LocalEndpoint).Port + ",\"folder\":" + System.Text.Json.JsonSerializer.Serialize(root) + ",\"addresses\":[{\"method\":\"POST\",\"path\":\"/hello\",\"access\":\"" + (row.Fault == "long text" ? "everybody" : "signed-in") + "\",\"takes\":[{\"name\":\"title\",\"kind\":\"text\",\"least\":1,\"most\":" + (row.Fault == "long text" ? 20_000 : 9) + ",\"personal\":false}],\"gives\":[],\"mostBytes\":100}]}");
                 WriteSign(logs, DateTimeOffset.UtcNow, false);
                 Write(Path.Combine(logs, "keys.json"), "{\"ann\":\"" + TestKey + "\"}");
                 using StringReader input = new("yes\n");
                 using StringWriter output = new();
                 int code = await Attack.RunAsync(root, row.Fault == "limited" ? Path.Combine(logs, "keys.json") : null, input, output, cancellationToken);
                 Check.Equal(row.Code, code, row.Fault + ": " + output);
-                Check.Contains(row.Told, output.ToString());
+                Check.True(row.Told.All(output.ToString().Contains), row.Fault + ": " + output);
             }
             finally
             {
@@ -247,7 +248,7 @@ internal static class KitTests
                 kept.Write(new Happening(Events.NoSuchAddress) { Request = number, Status = 404 });
             }
 
-            (int status, string name) = health ? (200, "OK") : known ? (429, "Too Many Requests") : fault == "open door" ? (422, "Unprocessable Content") : (401, "Unauthorized");
+            (int status, string name) = health ? (200, "OK") : known ? (429, "Too Many Requests") : fault is "open door" or "long text" ? (422, "Unprocessable Content") : (401, "Unauthorized");
             string body = health ? "{\"healthy\":true}" : "{\"status\":" + status + ",\"title\":\"A key is needed.\",\"request\":\"" + number + "\"" + (fault == "inside" ? ",\"inside\":\"private\"}" : "}");
             string answer = "HTTP/1.1 " + status + " " + name + "\r\nRetry-After: 0\r\nContent-Type: application/json\r\nX-Request-Number: " + number + "\r\nContent-Length: " + Encoding.UTF8.GetByteCount(body) + "\r\nConnection: close\r\n\r\n" + body;
             await client.GetStream().WriteAsync(Encoding.UTF8.GetBytes(answer), cancellationToken);

@@ -108,6 +108,13 @@ internal static class UnknownTests
         });
         string records = Path.Combine(site.Folder, "records"), settings = Path.Combine(site.Folder, "web.settings");
         await RunningSite.WaitAsync(() => new LiveFolder(records).ReadState() is not null && File.Exists(Path.Combine(records, "live", "addresses.json")), 20, "the first sign of life", cancellationToken);
+        string switches = Path.Combine(records, "switches", "switches.json");
+        await RunningSite.WaitAsync(() => new LiveFolder(records).ReadState() is { SwitchesRead: true, LogRoom: true }, 10, "the website reads its switches and has room", cancellationToken);
+        LogFile.MakeFolder(Path.Combine(records, "switches"));
+        await Private(switches, "broken");
+        await RunningSite.WaitAsync(() => new LiveFolder(records).ReadState() is { SwitchesRead: false }, 10, "the website cannot read its switches", cancellationToken);
+        File.Delete(switches);
+        await RunningSite.WaitAsync(() => new LiveFolder(records).ReadState() is { SwitchesRead: true }, 10, "the website reads its switches again", cancellationToken);
         string right = await File.ReadAllTextAsync(settings, cancellationToken);
         string addresses = Path.Combine(records, "live", "addresses.json"), listed = await File.ReadAllTextAsync(addresses, cancellationToken);
         string[][] commands = [["switch"], ["switch", "read-only", "on", "--why", "test"], ["attack"]];

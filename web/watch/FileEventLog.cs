@@ -59,6 +59,17 @@ public sealed class FileEventLog : IEventLog
 
     public string Problem { get; private set; } = "";
 
+    public bool HasRoom
+    {
+        get
+        {
+            lock (gate)
+            {
+                return file is not null && !IsNearlyFull(file);
+            }
+        }
+    }
+
     public bool CheckNow()
     {
         lock (gate)
@@ -324,12 +335,14 @@ public sealed class FileEventLog : IEventLog
 
     private void WarnNearlyFull()
     {
-        if (file is not null && stored + file.Stream.Length >= limits.Bytes / 10 * 8)
+        if (file is not null && IsNearlyFull(file))
         {
             WriteLine(OwnEvent(Events.LogNearlyFull, "more than 80 percent are used"), null);
             tell("Alarm WEB-0907. The security log has used more than 80 percent of its space. When it is full, changes and sign-ins stop. Give it more with log_megabytes in web.settings.");
         }
     }
+
+    private bool IsNearlyFull(LogFile current) => stored + current.Stream.Length >= limits.Bytes / 10 * 8;
 
     private void RetryOpen()
     {

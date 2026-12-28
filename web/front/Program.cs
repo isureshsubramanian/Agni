@@ -160,6 +160,8 @@ internal static class Program
                 int port = new Uri(doors[0]).Port;
                 pipeline = new Pipeline(settings, book, people, limits, copies, vitals, traps, log, port) { Switches = switches };
                 vitals.Meter.Switch = () => switches.Obeyed;
+                vitals.Meter.SwitchesRead = () => switches.IsRead;
+                vitals.Meter.LogRoom = () => log.HasRoom;
                 using PosixSignalRegistration hangUp = PosixSignalRegistration.Create(PosixSignal.SIGHUP, signal =>
                 {
                     signal.Cancel = true;

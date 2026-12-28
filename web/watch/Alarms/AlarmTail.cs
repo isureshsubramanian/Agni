@@ -5,8 +5,10 @@ namespace AgniWatch.Alarms;
 
 internal sealed class AlarmTail(string folder, TimeProvider time, string active = LogFile.Name)
 {
+    private const int MostFormer = 10;
     private static readonly TimeSpan CheckAgain = TimeSpan.FromMinutes(1);
     private readonly Dictionary<string, Part> parts = new(StringComparer.Ordinal);
+    private readonly Queue<Part> former = [];
     private bool read;
     private bool sawActive;
     private string deletedThrough = "";
@@ -43,9 +45,20 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
                     parts[name] = kept;
                 }
 
+                if (kept is { Scan.Number: 0 })
+                {
+                    kept = Known(file) ?? kept;
+                }
+
                 if (kept is not null && !Starts(file, kept))
                 {
-                    kept = null;
+                    former.Enqueue(kept);
+                    if (former.Count > MostFormer)
+                    {
+                        former.Dequeue();
+                    }
+
+                    kept = Known(file);
                     if (read)
                     {
                         trouble = $"{name}: the file was replaced by another one.";
@@ -197,6 +210,8 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
     private string[] Names() =>
         [.. LogArchive.List(folder).Select(static part => part.Name), .. File.Exists(Path.Combine(folder, active)) ||
             new FileInfo(Path.Combine(folder, active)).LinkTarget is not null ? new[] { active } : []];
+
+    private Part? Known(FileStream file) => former.FirstOrDefault(part => part.Scan.Number > 0 && Fits(file, part));
 
     private static bool Starts(FileStream file, Part part) =>
         file.Length >= part.First.Length && Anchor(file, 0, part.Scan.End).AsSpan().SequenceEqual(part.First);

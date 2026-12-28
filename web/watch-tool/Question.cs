@@ -1,9 +1,11 @@
 using System.Globalization;
+using AgniWatch.Alarms;
 using AgniWatch.Reader;
+using AgniWatch.Switches;
 
 namespace AgniWatch.Tool;
 
-internal sealed record Question(string Folder, bool Json, bool Live, Func<LogReader, CancellationToken, Task<LogAnswer>>? Ask, string AlarmCommand = "")
+internal sealed record Question(string Folder, bool Json, bool Live, Func<LogReader, CancellationToken, Task<LogAnswer>>? Ask, string AlarmCommand = "", CloseRequest? Close = null)
 {
     private const string Letters = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
     private const int UsualDays = 7;
@@ -16,6 +18,7 @@ internal sealed record Question(string Folder, bool Json, bool Live, Func<LogRea
         bool json = false;
         string? folder = null;
         int? days = null;
+        string? why = null;
         for (int at = 0; at < args.Length; at++)
         {
             string? next = at + 1 < args.Length ? args[at + 1] : null;
@@ -30,6 +33,10 @@ internal sealed record Question(string Folder, bool Json, bool Live, Func<LogRea
                     break;
                 case "--days" when days is null && int.TryParse(next, NumberStyles.None, CultureInfo.InvariantCulture, out int number) && number is >= 1 and <= MostDays:
                     days = number;
+                    at++;
+                    break;
+                case "--why" when why is null && !string.IsNullOrEmpty(next):
+                    why = next.Contains('?', StringComparison.Ordinal) ? "?" : SwitchEntry.Reason(next);
                     at++;
                     break;
                 case "--days":
@@ -47,6 +54,17 @@ internal sealed record Question(string Folder, bool Json, bool Live, Func<LogRea
             return (null, "--days belongs only to person and refused.");
         }
 
+        if (words is ["alarms", "close", ..])
+        {
+            (CloseRequest? close, string misread) = json ? (null, "Leave --json out when closing an alarm.") : ReadClose(words, why, user);
+            return close is null ? (null, misread) : InFolder(folder, start, new Question("", json, false, null, "close", close));
+        }
+
+        if (why is not null)
+        {
+            return (null, "--why belongs only to agniwatch alarms close.");
+        }
+
         if (words is ["watch" or "alarms"])
         {
             return json && words[0] == "watch"
@@ -56,6 +74,17 @@ internal sealed record Question(string Folder, bool Json, bool Live, Func<LogRea
 
         (Func<LogReader, CancellationToken, Task<LogAnswer>>? ask, string problem) = Choose([.. words], days ?? UsualDays, user, time);
         return ask is null ? (null, problem) : InFolder(folder, start, new Question("", json, words is ["live"], ask));
+    }
+
+    private static (CloseRequest? Close, string Problem) ReadClose(List<string> words, string? why, string user)
+    {
+        string who = LogText.Clean(user);
+        return words.Count != 3 || AlarmRules.KeyOf(words[2]) is not { } key
+                ? (null, "Write: agniwatch alarms close log --why \"your reason\", or: agniwatch alarms close answers --why \"your reason\". No other alarm can be closed by hand. It ends when the records show that the problem is over.")
+            : why is null or "" ? (null, "Nothing was closed. Give a reason of up to 200 characters with --why.")
+            : why == "?" ? (null, "Nothing was closed. Leave the question mark out of the reason.")
+            : who.Length == 0 ? (null, "Nothing was closed. The computer account is unknown.")
+            : (new CloseRequest(key, who, why, Guid.NewGuid()), "");
     }
 
     private static (Question? Question, string Problem) InFolder(string? named, string start, Question question)

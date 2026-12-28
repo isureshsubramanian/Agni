@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using AgniWatch.Live;
 
 namespace AgniWeb.Front;
 
@@ -52,7 +53,7 @@ internal sealed class OwnVisit : IAsyncDisposable
             long begin = Stopwatch.GetTimestamp();
             string problem = await VisitAsync().ConfigureAwait(false);
             stop.Token.ThrowIfCancellationRequested();
-            vitals.Meter.Step("own visit", Stopwatch.GetElapsedTime(begin), refused: problem.Length > 0);
+            vitals.Meter.Step(LiveStep.OwnVisit, Stopwatch.GetElapsedTime(begin), refused: problem.Length > 0);
             long now = answers();
             if (problem != Closed || now > seen)
             {

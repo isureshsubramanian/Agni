@@ -13,6 +13,9 @@ internal static class Program
 
           agniwatch watch                         tells you about problems until Ctrl+C
           agniwatch alarms                        shows saved alarms, open ones first
+          agniwatch alarms close log --why "..."  closes the alarm about a damaged log, after you looked into it
+          agniwatch alarms close answers --why "..."
+                                                  the same for answers that are missing in the log
 
           agniwatch live                          how it is doing, again every 2 seconds, until Ctrl+C
           agniwatch now                           the same, once

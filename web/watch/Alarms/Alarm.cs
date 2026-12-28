@@ -7,7 +7,6 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
 {
     public const int Down = -1, Hung = -2, Damaged = -3, Quiet = -4, Keys = -5, Addresses = -6,
         Unclear = -7, Version = -8, Screen = -9, File = -10, Unknown = -11, Live = -12, Dotnet = -13, Limits = -14, Denied = -15, Foreign = -16, Copies = -17, Clock = -18;
-    public static readonly TimeSpan ShortMemory = TimeSpan.FromMinutes(30);
     public const long MaxCount = 1_000_000_000_000;
     public static readonly int[] SurgeKeys = [Keys, Addresses, Unclear, Limits, Denied, Foreign, Copies];
 
@@ -15,12 +14,10 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
     public long Trigger { get; init; }
     public DateTimeOffset? LowSince { get; init; }
     public string Note { get; init; } = "";
+    public string ClosedBy { get; init; } = "";
+    public string Reason { get; init; } = "";
 
     public static long Add(long first, long second) => Math.Min(MaxCount, first + second);
-
-    public static bool Expires(int key) => (key > 0 || key == Unknown) && key is not (101 or 620 or 901 or 907 or 1101);
-
-    public static TimeSpan Remembered(int key) => key is 105 or 410 or 800 or 908 ? TimeSpan.FromDays(7) : ShortMemory;
 
     public bool Open => Ended is null;
 
@@ -43,8 +40,8 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
         {
             Down => (Note.Length == 0 ? "The website is not running." : $"The website was stopped at {ShowTime(Last, zone)} and has not been started again.", "Visitors cannot use it.", "Start the website."),
             Hung => ($"The website gives no sign of life since {ShowTime(Last, zone)}. It may have ended suddenly or be stuck.", "", "Check whether it is running and restart it if needed."),
-            Damaged => ($"The security log is damaged or cannot be read. {Note}", "Some events may be missing.", "Run agniwatch check, and keep all log files. They may be needed as evidence."),
-            Quiet => ("The website reports replies that did not appear in the security log.", "Some requests may have gone unrecorded.", "Check the log and its disk space."),
+            Damaged => ($"The security log is damaged or cannot be read. {Note}", "Some events may be missing.", "Run agniwatch check, and keep all log files. They may be needed as evidence. " + CloseWith("log")),
+            Quiet => ("The website reports replies that did not appear in the security log.", "Some requests may have gone unrecorded.", "Check the log and its disk space. " + CloseWith("answers")),
             Keys => ("Many requests were refused for missing or wrong keys.", "Someone may be guessing keys.", "Run agniwatch refused and check where the requests came from."),
             Addresses => ("Many requests asked for unknown addresses.", "Someone may be looking for a way in.", "Run agniwatch refused and check where the requests came from."),
             Unclear => ("Many unclear requests were refused.", "A program may be sending bad requests.", "Run agniwatch refused and check where the requests came from."),
@@ -68,14 +65,22 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
 
         string began = ShowTime(Since, zone);
         string when = Open ? $"Open since {began}" : $"Over since {ShowTime(Ended.GetValueOrDefault(), zone)} (began {began})";
+        if (ClosedBy.Length > 0 && Ended is { } closed)
+        {
+            return $"Closed at {ShowTime(closed, zone)} by {LogText.Show(ClosedBy)} (began {began}). {what} Reason: {LogText.Show(Reason)}";
+        }
+
         bool state = Key is Down or Hung or Damaged or Quiet or Screen or File or Live or Dotnet or Clock;
         string total = state ? "" : Count == 1 ? ", 1 time" : FormattableString.Invariant($", {Count} times");
-        string ending = Expires(Key)
+        string ending = Key == Clock ? "Since then the times of new records fit the clock. Whether the clock is right is not known."
+            : AlarmRules.Of(Key).Memory is not null
             ? $"Not seen again since {ShowTime(Last, zone)}. This does not prove that the cause is gone."
             : "The problem cleared. Run agniwatch alarms to check for other open alarms.";
         return Open ? $"{when}{total}. {what} {(bad.Length > 0 ? bad + " " : "")}{next}"
             : $"{when}{total}. {what} {ending}";
     }
+
+    private static string CloseWith(string word) => $"When you have looked into it, close this alarm with agniwatch alarms close {word} --why \"your reason\".";
 
     private static string ShowTime(DateTimeOffset at, TimeZoneInfo zone) =>
         TimeZoneInfo.ConvertTime(at, zone).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);

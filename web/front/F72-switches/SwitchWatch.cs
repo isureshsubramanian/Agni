@@ -15,6 +15,8 @@ internal sealed class SwitchWatch(SwitchFile file, IEventLog log, Action<string>
 
     public string Obeyed => Volatile.Read(ref last) is [.., { } newest] && !damaged ? newest.Id.ToString() : "";
 
+    public bool IsRead => loaded && !damaged;
+
     public SwitchState Now => Volatile.Read(ref state);
 
     public async Task StartAsync(CancellationToken cancellationToken)
