@@ -520,6 +520,10 @@ public static class TryRun
     $two = 'agniweb-front.exe main.exe'
     Check ($files -ceq $two) 'bin holds only the two programs' "bin: $files"
     $left = Temp-Left
+    if ($left -match '^agni-build-[^,]+$') {
+        Write-Host "note: agni build itself left $left, because a helper of Microsoft's linker (vctip.exe) still used it"
+        $left = ''
+    }
     Check (!$left) 'nothing is left in the temporary folder' "Left in tmp: $left"
     Check (!(Test-Path -LiteralPath $stage)) 'nothing is left beside bin' "Still present: $stage"
 

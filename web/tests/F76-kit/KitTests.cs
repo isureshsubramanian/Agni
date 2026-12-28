@@ -41,6 +41,7 @@ internal static class KitTests
                 stop.Cancel();
                 listener.Stop();
                 await server;
+                await kept.DisposeAsync();
                 Directory.Delete(root, recursive: true);
             }
         }

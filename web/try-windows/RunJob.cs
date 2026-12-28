@@ -252,11 +252,14 @@ public sealed class RunJob : IDisposable
         if (string.IsNullOrEmpty(file) || string.IsNullOrEmpty(line))
             return false;
 
+        const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+        if (Regex.IsMatch(file, @"\\Microsoft Visual Studio\\.+\\VC\\Tools\\MSVC\\[0-9.]+\\bin\\[a-z0-9]+\\[a-z0-9]+\\vctip\.exe\z", options))
+            return true;
+
         string sdk = Path.Combine(Path.GetDirectoryName(dotnet), "sdk") + "\\";
         string version = @"[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9.-]+)?\\";
         string msbuild = Regex.Escape(sdk) + version + @"MSBuild\.dll";
         string compiler = Regex.Escape(sdk) + version + @"Roslyn\\bincore\\VBCSCompiler";
-        const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
         const string node = @"\A[/-]nodemode:[0-9]+\z";
         const string pipe = @"\A[/-]pipename:\S+\z";
         string[] args = Arguments(line);
