@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Agni.Cli;
 using Agni.Diagnostics;
 using Agni.TestRunner;
 using Agni.Tests.Foundation;
@@ -525,8 +526,17 @@ internal static class CliCheckBuildTests
                 ProcessResult without = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [Agni.Program, "run", "main.agni"], kit.Folder, absent, cancellationToken).ConfigureAwait(false);
                 Check.Equal(2, without.ExitCode, without.Error);
                 Check.Contains("the folder for temporary files does not exist", without.Error);
-                Check.Contains(OperatingSystem.IsWindows() ? "TEMP" : "TMPDIR", without.Error);
+                Check.Contains(OperatingSystem.IsWindows() ? "set TMP to" : "set TMPDIR to", without.Error);
                 Check.DoesNotContain("another program", without.Error);
+
+                using var stopped = new CancellationTokenSource();
+                await stopped.CancelAsync().ConfigureAwait(false);
+                using var gone = new GoneTerminal();
+                foreach (string[] arguments in new string[][] { ["run", "main.agni"], ["run", "main.agni", "--json"] })
+                {
+                    Check.Equal(130, await AgniCommandLine.RunAsync(arguments, gone, gone, stopped.Token).ConfigureAwait(false), "stopped by closing the terminal window");
+                }
+
                 if (OperatingSystem.IsWindows())
                 {
                     return;
@@ -560,6 +570,7 @@ internal static class CliCheckBuildTests
                         using Process kill = Process.Start("/bin/kill", [signal, process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
                         await process.WaitForExitAsync(cancellationToken).WaitAsync(TimeSpan.FromSeconds(20), cancellationToken).ConfigureAwait(false);
                         Check.SameItems(prepared, Directory.EnumerateFileSystemEntries(temp, "agni-*"), command + " " + signal + ": the private folder is removed");
+                        Check.Equal(130, process.ExitCode, command + " " + signal);
                     }
                     finally
                     {
@@ -666,5 +677,11 @@ internal static class CliCheckBuildTests
         Check.Contains("runs the program and deletes the folder", result.Output);
         Check.Contains("70 when Agni stopped the program", result.Output);
         Check.Contains("Ctrl+C gives 130", result.Output);
+    }
+
+    private sealed class GoneTerminal : StringWriter
+    {
+        public override Task WriteLineAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default) =>
+            Task.FromException(new IOException("Input/output error"));
     }
 }

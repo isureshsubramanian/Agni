@@ -13,7 +13,7 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
   **machine-safe** can be applied as it is; read any other fix before applying it.
 - Exit codes of `agni`: `0` success; `1` the file has mistakes, a test failed, or a layout check
   failed; `2` the command was used wrongly; `3` this command is not built yet; `130` stopped with
-  Ctrl+C. `agni run` gives the program's own exit code, and `70` when Agni stopped it. When
+  Ctrl+C, by another program or by closing the terminal window. `agni run` gives the program's own exit code, and `70` when Agni stopped it. When
   nothing reads the output any more (`agni run app.agni | head -1`), the program ends quietly at
   its next `print`, with exit code `141`.
 - If `agni` itself has a bug, it prints one line, `agni has a bug (internal error): <reason>.
@@ -60,7 +60,7 @@ available yet and the habits to drop. Promises and proofs are in [PROOFS.md](PRO
     `"command"` is `null` when the command is not known). Contracts treats `--examples` with
     `--answer`, and `--approve` with `--clear`, as usage errors.
   - a command that is not built yet: `not-available`
-  - any command stopped with Ctrl+C: `cancelled` (exit code `130`)
+  - any command stopped with Ctrl+C or by another program: `cancelled` (exit code `130`)
   - any command, when `agni` itself has a bug: `internal-error` (exit code `70`)
   - a command that could not write its output (a read-only folder, or a file another program is
     using): `not-written` with `"code": "AGNI3680"` (exit code `2`). This includes failures writing

@@ -37,7 +37,7 @@ internal static class Program
             context.Cancel = true;
             cancellation.Cancel();
             await Task.Delay(TimeSpan.FromSeconds(10)).ConfigureAwait(false);
-            Environment.Exit(128 + (context.Signal == PosixSignal.SIGHUP ? 1 : 15));
+            Environment.Exit(ExitCodes.Cancelled);
         }
 
         bool listens = !mcp && !OperatingSystem.IsWindows();

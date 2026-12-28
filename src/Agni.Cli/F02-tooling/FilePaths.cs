@@ -8,7 +8,7 @@ namespace Agni.Cli;
 
 internal static class FilePaths
 {
-    public static string TemporaryVariable => OperatingSystem.IsWindows() ? "TEMP" : "TMPDIR";
+    public static string TemporaryVariable => OperatingSystem.IsWindows() ? "TMP" : "TMPDIR";
 
     public static string PrivateFolder(string start)
     {

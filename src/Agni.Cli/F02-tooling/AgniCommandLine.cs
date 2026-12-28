@@ -55,16 +55,21 @@ public static class AgniCommandLine
                 _ => await RunCommandAsync(input, output, error, cancellationToken).ConfigureAwait(false),
             };
         }
-        catch (OperationCanceledException)
+        catch (Exception exception) when (exception is OperationCanceledException || (exception is IOException && cancellationToken.IsCancellationRequested))
         {
-            if (CommandLineInput.AsksForJson(args))
+            bool asksForJson = CommandLineInput.AsksForJson(args);
+            string text = asksForJson
+                ? FailureJson(command ?? RunningCommand.Value, "cancelled", "Cancelled.", ExitCodes.Cancelled)
+                : "Cancelled.";
+            try
             {
-                string json = FailureJson(command ?? RunningCommand.Value, "cancelled", "Cancelled.", ExitCodes.Cancelled);
-                await output.WriteLineAsync(json.AsMemory(), CancellationToken.None).ConfigureAwait(false);
+                await (asksForJson ? output : error).WriteLineAsync(text.AsMemory(), CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (IOException)
+            {
                 return ExitCodes.Cancelled;
             }
 
-            await error.WriteLineAsync("Cancelled.".AsMemory(), CancellationToken.None).ConfigureAwait(false);
             return ExitCodes.Cancelled;
         }
         catch (Exception exception) when (FileProblem.Find(exception) is { } problem)
@@ -284,7 +289,7 @@ public static class AgniCommandLine
 
     private const string ExitCodeHelp = """
         Exit codes: 0 success, 1 the command ran and found failures, 2 usage error,
-        3 the command is not built yet, 130 stopped with Ctrl+C.
+        3 the command is not built yet, 130 stopped with Ctrl+C or by another program.
         'agni run' ends with the program's own exit code; 70 means Agni stopped the program,
         and 141 that nothing reads the program's output any more.
         70 from any other command means agni itself has a bug (internal error).
