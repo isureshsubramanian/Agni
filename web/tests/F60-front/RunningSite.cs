@@ -39,9 +39,14 @@ internal sealed class RunningSite : IAsyncDisposable
         }
     }
 
-    public static async Task<RunningSite> StartAsync(string mode, bool byStarter, CancellationToken cancellationToken, string? temporary = null)
+    public static async Task<RunningSite> StartAsync(string mode, bool byStarter, CancellationToken cancellationToken, string? temporary = null, string settings = "")
     {
         string folder = Directory.CreateTempSubdirectory("agniweb-test-").FullName;
+        if (settings.Length > 0)
+        {
+            await File.WriteAllTextAsync(Path.Combine(folder, "web.settings"), settings, cancellationToken).ConfigureAwait(false);
+        }
+
         string self = Path.Combine(AppContext.BaseDirectory, "AgniWeb.Tests.dll");
         ProcessStartInfo start = new(ProcessRun.DotnetPath()) { WorkingDirectory = folder, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (string name in TemporaryNames.Where(_ => temporary is not null))
@@ -66,9 +71,9 @@ internal sealed class RunningSite : IAsyncDisposable
         return site;
     }
 
-    public static async Task<RunningSite> OpenAsync(string mode, bool byStarter, CancellationToken cancellationToken, string? temporary = null)
+    public static async Task<RunningSite> OpenAsync(string mode, bool byStarter, CancellationToken cancellationToken, string? temporary = null, string settings = "")
     {
-        RunningSite site = await StartAsync(mode, byStarter, cancellationToken, temporary).ConfigureAwait(false);
+        RunningSite site = await StartAsync(mode, byStarter, cancellationToken, temporary, settings).ConfigureAwait(false);
         string last = $"Key of p{WireProgram.People - 1}:";
         await WaitAsync(() => site.output.IsCompleted || site.Screen.Contains(last, StringComparison.Ordinal), 20, "the website is open", cancellationToken).ConfigureAwait(false);
         if (!site.Screen.Contains(last, StringComparison.Ordinal))

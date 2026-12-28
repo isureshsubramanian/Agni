@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 using Agni.TestRunner;
 using AgniWeb.Front;
 
@@ -46,6 +47,48 @@ internal static class CopyTests
     [Test]
     private static async Task A_copy_that_misbehaves_hurts_only_its_visitor(CancellationToken cancellationToken)
     {
+        (string Path, string? Reason)[] sizes =
+        [
+            ("/wire-large", "the program answered with status 500"),
+            ("/answer-at", null),
+            ("/answer-over", "the answer is too large"),
+        ];
+        string settings = FormattableString.Invariant($"copies = 1\nanswer_bytes = {WireProgram.AnswerBytes}");
+        foreach ((string path, string? reason) in sizes)
+        {
+            await using RunningSite site = await RunningSite.OpenAsync("serve", byStarter: false, cancellationToken, settings: settings);
+            Check.Equal(200, await site.GetAsync("/hello", cancellationToken), "before " + path);
+            int copy = site.Copies().Single();
+            using HttpResponseMessage response = await site.Client.GetAsync(new Uri(path, UriKind.Relative), cancellationToken);
+            Check.Equal(reason is null ? 200 : 500, (int)response.StatusCode, path);
+            string body = await response.Content.ReadAsStringAsync(cancellationToken);
+            if (reason is null)
+            {
+                Check.Equal(WireProgram.AnswerBytes, Encoding.UTF8.GetByteCount(body), path);
+                Check.Equal(WireProgram.GreetingOfSize(WireProgram.AnswerBytes), body, path);
+                continue;
+            }
+
+            Check.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType, path);
+            string number = response.Headers.GetValues("X-Request-Number").Single();
+            Check.Equal(9, number.Length, path);
+            JsonElement failure = JsonElement.Parse(body);
+            Check.Equal(500, failure.GetProperty("status").GetInt32(), path);
+            Check.Equal("Something went wrong.", failure.GetProperty("title").GetString(), path);
+            Check.Equal(number, failure.GetProperty("request").GetString(), path);
+
+            Check.Equal(200, await site.GetAsync("/hello", cancellationToken), "after " + path);
+            await LoggedAsync(site, $"\"request\":\"{number}\"", cancellationToken);
+            string[] lines = (await site.LogAsync(cancellationToken)).Split('\n');
+            Check.Equal(0, lines.Count(static line => line.Contains("\"event\":\"WEB-0801\"", StringComparison.Ordinal)), path + ": WEB-0801 lines");
+            Check.SameItems([copy], site.Copies(), "the copy after " + path);
+            string[] failed = [.. lines.Where(static line => line.Contains("\"event\":\"WEB-0900\"", StringComparison.Ordinal))];
+            Check.Equal(1, failed.Length, path);
+            JsonElement entry = JsonElement.Parse(failed[0]);
+            Check.Equal(number, entry.GetProperty("request").GetString(), path);
+            Check.Equal(reason, entry.GetProperty("detail").GetString(), path);
+        }
+
         await using RunningSite raw = await RunningSite.OpenAsync("raw", byStarter: false, cancellationToken);
         await using RunningSite real = await RunningSite.OpenAsync("serve", byStarter: false, cancellationToken);
         (RunningSite Site, string Path, bool IsEnded)[] rows =

@@ -12,8 +12,11 @@ namespace AgniWeb.Tests.Front;
 internal static class WireProgram
 {
     public const int People = 100;
+    public const int AnswerBytes = 1024;
 
+    private const string EmptyGreeting = """{"greeting":""}""";
     private static readonly Field[] Greeting = [new("greeting", Field.TextKind, 0, 200, false)];
+    private static readonly Field[] LongGreeting = [new("greeting", Field.TextKind, 0, AnswerBytes + 1, false)];
     private static readonly Field[] Value = [new("value", Field.TextKind, 1, 100, false)];
 
     public static Site Site { get; } = new(
@@ -21,6 +24,8 @@ internal static class WireProgram
         [
             .. new[] { "/hello", "/slow", "/end", "/hang", "/size", "/less", "/json", "/tag", "/status", "/twice", "/after" }
                 .Select(static path => new SiteAddress("GET", path, SiteAddress.Everybody, [], Greeting, 0)),
+            .. new[] { "/wire-large", "/answer-at", "/answer-over" }
+                .Select(static path => new SiteAddress("GET", path, SiteAddress.Everybody, [], LongGreeting, 0)),
             new("POST", "/echo", SiteAddress.SignedIn, Value, Value, 10_000),
         ],
         [.. Enumerable.Range(0, People).Select(static i => new TestPerson(string.Create(CultureInfo.InvariantCulture, $"p{i}"), []))]);
@@ -58,6 +63,8 @@ internal static class WireProgram
         return Environment.ExitCode;
     }
 
+    public static string GreetingOfSize(int bytes) => EmptyGreeting.Insert(EmptyGreeting.Length - 2, new string('a', bytes - EmptyGreeting.Length));
+
     private static async Task AnswerAsync(CancellationToken cancellationToken)
     {
         switch (RealWire.AskedAddress())
@@ -74,6 +81,16 @@ internal static class WireProgram
                 break;
             case "GET /hang":
                 SpinWait.SpinUntil(static () => false);
+                break;
+            case "GET /wire-large":
+                int overhead = JsonSerializer.SerializeToUtf8Bytes(new Reply(200, EmptyGreeting), WireJson.Default.Reply).Length - EmptyGreeting.Length;
+                await RealWire.Answer(200, GreetingOfSize(Frame.Most - TaggedFrame.TagBytes - overhead + 1)).ConfigureAwait(false);
+                break;
+            case "GET /answer-at":
+                await RealWire.Answer(200, GreetingOfSize(AnswerBytes)).ConfigureAwait(false);
+                break;
+            case "GET /answer-over":
+                await RealWire.Answer(200, GreetingOfSize(AnswerBytes + 1)).ConfigureAwait(false);
                 break;
             case "GET /twice":
                 await RealWire.Answer(200, """{"greeting":"first"}""").ConfigureAwait(false);
