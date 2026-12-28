@@ -169,6 +169,7 @@ internal static class Program
                 }
 
                 LiveFolder live = new(Path.Combine(order.Folder, settings.LogFolder));
+                await AddressNotice.WriteAsync(order, settings, port, Console.Error, CancellationToken.None).ConfigureAwait(false);
                 CrashNote.TellLastRun(log.LastRun, live, log);
                 log.Write(new Happening(Events.Started) { Detail = "Agni.Web " + LibraryVersion.Text });
                 await using LiveWriter writer = new(vitals.Meter, live, log, () => vitals.Healthy, TimeProvider.System);

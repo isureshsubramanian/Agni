@@ -100,10 +100,10 @@ internal sealed class LogFile : IDisposable
         CheckFolder(folder);
     }
 
-    public static FileStream OpenRead(string path) =>
+    public static FileStream OpenRead(string path, FileOptions options = FileOptions.None) =>
         OpenChecked(path, new FileStreamOptions
         {
-            Mode = FileMode.Open, Access = FileAccess.Read, Share = FileShare.ReadWrite | FileShare.Delete, BufferSize = 1,
+            Mode = FileMode.Open, Access = FileAccess.Read, Share = FileShare.ReadWrite | FileShare.Delete, BufferSize = 1, Options = options,
         });
 
     private static FileStream OpenChecked(string path, FileStreamOptions options)

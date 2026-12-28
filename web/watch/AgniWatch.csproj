@@ -5,6 +5,7 @@
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../core/AgniWeb.Core.csproj" />
     <InternalsVisibleTo Include="AgniWeb.Tests" />
   </ItemGroup>
 </Project>

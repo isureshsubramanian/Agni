@@ -129,6 +129,20 @@ shows one answer when the output is sent to a file or when `--json` is used.
 `incident` also takes times like `"2026-12-27 14:00"`. Dates and times you enter
 use this computer's clock. JSON output uses UTC, a common world time.
 
+### Review website addresses
+
+Run `agniwatch addresses` to see who may use each address, what data it takes
+and gives, and its size limit. Addresses open to everybody come first. Fields
+marked personal are listed by name. Add `--json` to get the list as data.
+
+At startup the website writes `logs/live/addresses.json`, including `GET /health`.
+Before a release, save a copy in a private file and folder. After starting the
+new version from the same start folder, run `agniwatch addresses --since <file>`.
+It shows only what changed, putting addresses opened to more people first.
+If startup says it could not write the list, check the log folder before using
+the list for review. A list holds at most 1,000 addresses, including health, and
+may be up to 16 MB.
+
 ## /health
 
 `GET /health` is built in. Open `http://localhost:5180/health` with the example

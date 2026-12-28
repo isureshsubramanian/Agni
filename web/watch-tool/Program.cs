@@ -14,6 +14,8 @@ internal static class Program
           agniwatch live                          how it is doing, again every 2 seconds, until Ctrl+C
           agniwatch now                           the same, once
           agniwatch slow                          the newest slow and failed requests
+          agniwatch addresses                     who may use each address and what data it uses
+          agniwatch addresses --since <file>      what changed since an older address list
 
           agniwatch number 7KGJ-Z6PG              what happened to one request
           agniwatch person 1                      what one person did, in order (last 7 days)
@@ -35,7 +37,7 @@ internal static class Program
         Answers that can show people or network addresses are written down first, in logs/questions.
         To see who asked:  agniwatch person <user name of the computer> --log logs/questions
 
-        For scripts: 0 answered, 1 nothing found, 2 not answered, 3 the log is damaged or changed while it was read.
+        For scripts: 0 answered, 1 nothing found, 2 not answered, 3 a record is missing, damaged, changed or unsafe to read.
         """;
 
     private static async Task<int> Main(string[] args)
@@ -61,6 +63,19 @@ internal static class Program
         {
             await output.WriteLineAsync(Usage.AsMemory(), CancellationToken.None).ConfigureAwait(false);
             return 0;
+        }
+
+        if (args is ["addresses", ..])
+        {
+            try
+            {
+                return await AddressesCommand.RunAsync(args[1..], output, errors, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                await errors.WriteLineAsync("Stopped. Run agniwatch addresses again to read the list.".AsMemory(), CancellationToken.None).ConfigureAwait(false);
+                return 130;
+            }
         }
 
         (Question? question, string problem) = Question.Read(args, Environment.UserName, time);
