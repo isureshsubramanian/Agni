@@ -527,6 +527,7 @@ internal static class SingleFileCommands
             string entryName = ShownPaths.Slashes(Path.GetFileName(source.Path));
             string built = ShownPaths.Relative(result.Files!.ProgramPath);
             await output.WriteLineAsync($"Built {entryName} into {built}.".AsMemory(), cancellationToken).ConfigureAwait(false);
+            await PackageRestore.WriteSecurityWarningsAsync(ProjectTarget.Project?.SecurityWarnings ?? [], error, cancellationToken).ConfigureAwait(false);
         }
 
         return await ReportBuildResultAsync(source.Path, result, error, cancellationToken).ConfigureAwait(false);
@@ -563,6 +564,7 @@ internal static class SingleFileCommands
                 }
 
                 w.WriteEndArray();
+                PackageRestore.WriteSecurityWarnings(ProjectTarget.Project?.SecurityWarnings ?? [], w);
             }, cancellationToken).ConfigureAwait(false);
             return ExitCodes.Success;
         }
@@ -573,6 +575,7 @@ internal static class SingleFileCommands
             await error.WriteLineAsync(("Note from the tools: " + note).AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
+        await PackageRestore.WriteSecurityWarningsAsync(ProjectTarget.Project?.SecurityWarnings ?? [], error, cancellationToken).ConfigureAwait(false);
         if (files.Replaced is { } replaced)
         {
             await error.WriteLineAsync($"{ShownPaths.Relative(replaced)} is gone: agni build now makes a program that starts by itself. If a debugger or a script needs the .dll, run {CommandHint.Bare("build", source.Path, " --msbuild")} there.".AsMemory(), cancellationToken).ConfigureAwait(false);

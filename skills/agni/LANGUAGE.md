@@ -26,7 +26,7 @@ Each line is blank, a `#` comment, the header `[packages]` or `[database]`, or `
 
 ## Packages
 
-Run `agni add <name> [--version <v>]` from the project or a subfolder to add or update a NuGet package. A dependency change also refreshes `agni.lock`. Omit the version to resolve the latest stable release from the configured sources.
+Run `agni add <name> [--version <v>]` from the project or a subfolder to add or update a NuGet package. A dependency change also refreshes `agni.lock`. Omit the version to resolve the latest stable release from the configured sources. When NuGet lists a package of the program with a known security problem, `agni add` and `agni build` print a warning with its severity and a link, and still work; `--json` has `securityWarnings`. Without a connection to the package source there is no warning.
 
 Put `use package "Humanizer"` at the top of a file to use the Humanizer dependency from the project above. A .NET package's methods are bound with `foreign` and checked against its restored DLL. Agni packages expose a module as described in [Libraries](#libraries). Any Agni package can offer `pub async fn` at file scope. Only synchronous record functions can be packaged.
 

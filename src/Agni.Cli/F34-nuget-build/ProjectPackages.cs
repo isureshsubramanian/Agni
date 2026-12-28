@@ -41,6 +41,8 @@ internal sealed class ProjectPackages
 
     public PackageLibrarySet Libraries { get; }
 
+    public IReadOnlyList<string> SecurityWarnings { get; private set; } = [];
+
     public IReadOnlyList<RestoredPackage> Reached { get; private set; } = [];
 
     public IReadOnlyList<UsedLibrary> Contracts { get; private set; } = [];
@@ -123,6 +125,7 @@ internal sealed class ProjectPackages
             return new PackagePreparation(restored.Problems, []);
         }
 
+        SecurityWarnings = restored.SecurityWarnings;
         IReadOnlyList<string> changed = PackageLock.CheckHashes(shownLock, locked.Packages, restored.Packages);
         if (changed.Count > 0)
         {

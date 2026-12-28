@@ -31,6 +31,7 @@ internal static class PackageTests
         CaseRows.RunAsync(
             [
                 ("found", A_listed_package_runs_interpreted_and_built),
+                ("a known security problem is named by add and build", A_known_security_problem_is_named),
                 ("dependency-only package with portable runtime assets", PortableRuntimeAsync),
                 ("unreadable runtime asset is a build failure", UnreadableRuntimeAsync),
                 ("unreadable runtime asset leaves the failing promise visible", static async token =>
@@ -279,6 +280,82 @@ internal static class PackageTests
         string refused = OnlyProblem(failed.Output);
         Check.True(refused.StartsWith("AGNI3673: agni.toml:3:1: The .NET SDK could not download the packages.", StringComparison.Ordinal), refused);
         Check.Contains("NU1301", refused);
+    }
+
+    private static async Task A_known_security_problem_is_named(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await PackageKitAsync("f34-security", cancellationToken).ConfigureAwait(false);
+        await PackAsync(kit, "Package", Fixture, "1.0.0", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("agni.toml", "name = \"shop\"\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("main.agni", Program, cancellationToken).ConfigureAwait(false);
+
+        int port;
+        using (var free = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
+        {
+            free.Start();
+            port = ((System.Net.IPEndPoint)free.LocalEndpoint).Port;
+        }
+
+        string address = string.Create(CultureInfo.InvariantCulture, $"http:\u002F\u002Flocalhost:{port}\u002F");
+        const string Advisory = "https:\u002F\u002Fexample.com/advisory-1";
+        using var server = new System.Net.HttpListener();
+        server.Prefixes.Add(address);
+        server.Start();
+        Task serving = ServeAdvisoriesAsync(server, address, Advisory);
+        string config = NugetConfig(Path.Combine(kit.Folder, "source"));
+        await kit.WriteAsync("nuget.config", config.Replace("</configuration>",
+            "  <auditSources>\n    <clear />\n    <add key=\"audit\" value=\"" + address + "index.json\" allowInsecureConnections=\"true\" />\n  </auditSources>\n</configuration>", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+
+        const string Warning = "Warning: the package " + Fixture + " 1.0.0 has a known security problem (high): " + Advisory + ". If a repaired version exists, 'agni add " + Fixture + "' brings it.";
+        ProcessResult added = await kit.AgniAsync(cancellationToken, "add", Fixture).ConfigureAwait(false);
+        Check.Equal(0, added.ExitCode, "the command still works " + added.Error);
+        Check.Contains("Added " + Fixture + " 1.0.0", added.Output);
+        Check.Contains(Warning, added.Error);
+        ProcessResult built = await kit.AgniAsync(cancellationToken, "build", "main.agni", "--msbuild").ConfigureAwait(false);
+        Check.Equal(0, built.ExitCode, "agni build " + built.Error);
+        Check.Contains(Warning, built.Error);
+        ProcessResult json = await kit.AgniAsync(cancellationToken, "add", Fixture, "--json").ConfigureAwait(false);
+        using (JsonDocument answer = JsonDocument.Parse(json.Output))
+        {
+            Check.SameItems([Warning["Warning: ".Length..]], answer.RootElement.GetProperty("securityWarnings").EnumerateArray().Select(static w => w.GetString()));
+        }
+
+        server.Stop();
+        await serving.ConfigureAwait(false);
+    }
+
+    private static async Task ServeAdvisoriesAsync(System.Net.HttpListener server, string address, string advisory)
+    {
+        while (server.IsListening)
+        {
+            System.Net.HttpListenerContext call;
+            try
+            {
+                call = await server.GetContextAsync().ConfigureAwait(false);
+            }
+            catch (Exception stopped) when (stopped is System.Net.HttpListenerException or ObjectDisposedException)
+            {
+                return;
+            }
+
+            object answer = call.Request.Url!.AbsolutePath switch
+            {
+                "/index.json" => new Dictionary<string, object>
+                {
+                    ["version"] = "3.0.0",
+                    ["resources"] = new[] { new Dictionary<string, string> { ["@id"] = address + "known.json", ["@type"] = "VulnerabilityInfo/6.7.0" } },
+                },
+                "/known.json" => new[] { new Dictionary<string, string> { ["@name"] = "base", ["@id"] = address + "base.json", ["@updated"] = "2026-12-01T00:00:00Z" } },
+                _ => new Dictionary<string, object>
+                {
+                    [Fixture.ToLowerInvariant()] = new[] { new { severity = 2, url = advisory, versions = "(, 2.0.0)" } },
+                },
+            };
+            byte[] body = JsonSerializer.SerializeToUtf8Bytes(answer);
+            call.Response.ContentType = "application/json";
+            await call.Response.OutputStream.WriteAsync(body).ConfigureAwait(false);
+            call.Response.Close();
+        }
     }
 
     private static async Task Conflicting_package_versions_are_reported(CancellationToken cancellationToken)

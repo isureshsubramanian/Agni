@@ -468,6 +468,7 @@ internal static class LibraryBuild
             string entryName = ShownPaths.Slashes(Path.GetFileName(source.Path));
             string builtShown = ShownPaths.Relative(built.ProgramPath);
             await output.WriteLineAsync($"Built the library {name} from {entryName} into {builtShown}.".AsMemory(), cancellationToken).ConfigureAwait(false);
+            await PackageRestore.WriteSecurityWarningsAsync(project.SecurityWarnings, error, cancellationToken).ConfigureAwait(false);
             return await SingleFileCommands.ReportBuildResultAsync(source.Path, result, error, cancellationToken).ConfigureAwait(false);
         }
 
@@ -487,11 +488,13 @@ internal static class LibraryBuild
                 }
 
                 w.WriteEndObject();
+                PackageRestore.WriteSecurityWarnings(project.SecurityWarnings, w);
             }, cancellationToken).ConfigureAwait(false);
             return ExitCodes.Success;
         }
 
         await SingleFileCommands.WriteDiagnosticsAsync(error, result.Diagnostics, result.Problems, cancellationToken).ConfigureAwait(false);
+        await PackageRestore.WriteSecurityWarningsAsync(project.SecurityWarnings, error, cancellationToken).ConfigureAwait(false);
         string shown = ShownPaths.Relative(built.ProgramPath);
         await output.WriteLineAsync($"Built the library {name} into {shown}.".AsMemory(), cancellationToken).ConfigureAwait(false);
         if (packagePath is not null)
