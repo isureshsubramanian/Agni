@@ -40,6 +40,9 @@ internal static class TestCopy
             case "GET /slow":
                 await Task.Delay(1000, cancellationToken).ConfigureAwait(false);
                 return new Reply(200, """{"greeting":"slow"}""");
+            case "POST /slow":
+                await Task.Delay(3000, cancellationToken).ConfigureAwait(false);
+                return new Reply(200, """{"greeting":"slow"}""");
             case "GET /end":
                 Environment.Exit(70);
                 return new Reply(500, "");

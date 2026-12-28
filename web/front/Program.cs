@@ -115,7 +115,7 @@ internal static class Program
             await using (app.ConfigureAwait(false))
             {
                 using IDisposable badRequests = app.Services.GetRequiredService<DiagnosticListener>()
-                    .Subscribe(new BadRequestLog(log), static name => name == BadRequestLog.EventName);
+                    .Subscribe(new BadRequestLog(log, limits), static name => name == BadRequestLog.EventName);
                 Pipeline? pipeline = null;
                 app.Run(context => (pipeline ?? throw new InvalidOperationException("The website is not open yet.")).HandleAsync(context));
                 try

@@ -15,14 +15,22 @@ internal static class SiteCheck
         ArgumentNullException.ThrowIfNull(settings);
         return site.Addresses.Count > MostAddresses
             ? ["The website has more than 1,000 addresses."]
+            : site.Addresses.Count == 0 ? ["The website has no address."]
             : [.. PortProblems(site.Port), .. PeopleProblems(site.People), .. AddressProblems(site, settings)];
     }
+
+    private static readonly int[] RefusedByBrowsers =
+        [1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10_080];
 
     private static IEnumerable<string> PortProblems(int port)
     {
         if (port is not (0 or (>= 1024 and <= 65_535)))
         {
             yield return Text($"The port {port} cannot be used. Choose a port from 1024 to 65535.");
+        }
+        else if (RefusedByBrowsers.Contains(port))
+        {
+            yield return Text($"The port {port} cannot be used. Browsers refuse to open it. Choose another port, such as 5180.");
         }
     }
 
@@ -68,11 +76,13 @@ internal static class SiteCheck
     {
         _ when string.IsNullOrWhiteSpace(name) => "is empty",
         _ when name.Length > LongestName => "is too long",
-        _ when name.Any(IsUnseen) || name.Trim().Length != name.Length => "has spaces at its ends or letters that cannot be seen",
+        _ when name.EnumerateRunes().Any(IsUnseen) || name.Trim().Length != name.Length => "has spaces at its ends or letters that cannot be seen",
         _ => null,
     };
 
-    private static bool IsUnseen(char letter) => char.IsControl(letter) || char.GetUnicodeCategory(letter) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator;
+    private static bool IsUnseen(System.Text.Rune letter) =>
+        System.Text.Rune.GetUnicodeCategory(letter) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
+        || letter.Value is 0x034F or 0x115F or 0x1160 or 0x2800 or 0x3164 or 0xFFA0 or (>= 0xFE00 and <= 0xFE0F) or (>= 0xE0000 and <= 0xE0FFF);
 
     private static IEnumerable<string> AddressProblems(Site site, Settings settings)
     {
@@ -153,6 +163,11 @@ internal static class SiteCheck
         else if (address.MostBytes >= 0 && Smallest(address.Takes) is var smallest && address.Takes.Count > 0 && address.MostBytes < smallest)
         {
             yield return Text($"takes data, but its size limit is too small. The smallest right data has {smallest} bytes.");
+        }
+
+        if (address.Gives.Count > 0 && Smallest(address.Gives) > settings.AnswerBytes)
+        {
+            yield return "gives data whose smallest size is above the most that an answer may have.";
         }
 
         foreach (string problem in FieldProblems("takes", address.Takes).Concat(FieldProblems("gives", address.Gives)))

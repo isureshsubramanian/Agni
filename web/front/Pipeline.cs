@@ -15,6 +15,8 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
     private const long WrappingOfPieces = 8;
     private const string Letters = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
 
+    internal Func<Proof> NewProof { get; init; } = static () => new Proof();
+
     public async Task HandleAsync(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -22,7 +24,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         string number = RandomNumberGenerator.GetString(Letters, 4) + "-" + RandomNumberGenerator.GetString(Letters, 4);
         long begin = Stopwatch.GetTimestamp();
         Happening happening = new(Events.Answered) { Request = number, From = context.Connection.RemoteIpAddress?.ToString() ?? "" };
-        Proof proof = new();
+        Proof proof = NewProof();
         Refusal? refusal;
         Reply? reply = null;
         IDisposable? place = null;
@@ -47,11 +49,17 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         }
         catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
         {
-            refusal = new Refusal(503, "This took too long. Please try again.", Events.LimitReached, "request time", CloseConnection: true);
+            refusal = MayBeDone(address, proof)
+                ? new Refusal(503, "This took too long. The change may have been made. Look first before you try again.", Events.LimitReached, "request time, the change may have been made", CloseConnection: true)
+                : new Refusal(503, "This took too long. Please try again.", Events.LimitReached, "request time", CloseConnection: true);
         }
         catch (Exception problem) when (VisitorLeft(context, problem))
         {
-            refusal = Left;
+            refusal = Left(address, proof);
+        }
+        catch (LogUnusableException)
+        {
+            refusal = NoLog;
         }
         catch (BusyException problem)
         {
@@ -77,7 +85,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
             refusal = new Refusal(500, "Something went wrong.", Events.ProgramFailed, proof.Complete ? "no answer" : "a check was left out");
         }
 
-        (refusal, string detail) = await SendSafelyAsync(context, address, refusal, reply, number).ConfigureAwait(false);
+        (refusal, string detail) = await SendSafelyAsync(context, address, proof, refusal, reply, number).ConfigureAwait(false);
         await WriteLogAsync(happening with
         {
             Kind = refusal?.Kind ?? Events.Answered,
@@ -87,7 +95,10 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         }).ConfigureAwait(false);
     }
 
-    private static Refusal Left { get; } = new(499, "The visitor left.", Events.RequestNotClear, "the visitor left");
+    private static bool MayBeDone(SiteAddress? address, Proof proof) => proof.WasAsked && address is not null && !HttpMethods.IsGet(address.Method);
+
+    private static Refusal Left(SiteAddress? address, Proof proof) =>
+        new(499, "The visitor left.", Events.VisitorLeft, MayBeDone(address, proof) ? "the visitor left, the change may have been made" : "the visitor left");
 
     private static bool VisitorLeft(HttpContext context, Exception problem) =>
         context.RequestAborted.IsCancellationRequested && problem is (OperationCanceledException or IOException);
@@ -110,7 +121,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         return refusal with { CloseConnection = true };
     }
 
-    private async Task<(Refusal? Refusal, string Detail)> SendSafelyAsync(HttpContext context, SiteAddress? address, Refusal? refusal, Reply? reply, string number)
+    private async Task<(Refusal? Refusal, string Detail)> SendSafelyAsync(HttpContext context, SiteAddress? address, Proof proof, Refusal? refusal, Reply? reply, string number)
     {
         try
         {
@@ -118,7 +129,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
         }
         catch (Exception problem) when (VisitorLeft(context, problem))
         {
-            return (Left, "");
+            return (Left(address, proof), "");
         }
         catch (Exception problem)
         {
@@ -202,7 +213,9 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
     }
 
     private Refusal? JudgeLog(SiteAddress address) =>
-        HttpMethods.IsGet(address.Method) || log.CheckNow() ? null : new Refusal(503, "Changes are not possible at the moment.", Events.LogNotWritten);
+        HttpMethods.IsGet(address.Method) || log.CheckNow() ? null : NoLog;
+
+    private static Refusal NoLog { get; } = new(503, "Changes are not possible at the moment.", Events.LogNotWritten);
 
     private static async Task<(Refusal? Refusal, ArrayBufferWriter<byte> Body)> ReadBodyAsync(HttpContext context, int most, CancellationToken cancellationToken)
     {
@@ -268,7 +281,7 @@ internal sealed class Pipeline(Settings settings, AddressBook book, People peopl
             return (noLog, null);
         }
 
-        return (null, await copies.AskAsync(new Question(address.Name, person?.Name ?? "", data.Clean), cancellationToken).ConfigureAwait(false));
+        return (null, await copies.AskAsync(new Question(address.Name, person?.Name ?? "", data.Clean), () => proof.WasAsked = JudgeLog(address) is null, cancellationToken).ConfigureAwait(false));
     }
 
     private async Task<(Refusal? Refusal, string Detail)> SendAsync(HttpContext context, SiteAddress? address, Refusal? refusal, Reply? reply, string number)

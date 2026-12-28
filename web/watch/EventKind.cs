@@ -16,6 +16,7 @@ public static class Events
     public static EventKind StartRefused { get; } = new(101, "the start was refused", Weight.Alarm);
     public static EventKind Stopped { get; } = new(102, "the program stopped", Weight.Info);
     public static EventKind Answered { get; } = new(200, "a request was answered", Weight.Info);
+    public static EventKind VisitorLeft { get; } = new(201, "the visitor left before the answer", Weight.Notice);
     public static EventKind RequestNotClear { get; } = new(300, "a request was not clear and was refused", Weight.Warning);
     public static EventKind UnknownSiteName { get; } = new(310, "a request named an unknown site", Weight.Warning);
     public static EventKind NotSignedIn { get; } = new(400, "a visitor was not signed in", Weight.Notice);
@@ -39,7 +40,7 @@ public static class Events
 
     public static IReadOnlyList<EventKind> All { get; } =
     [
-        Started, StartRefused, Stopped, Answered, RequestNotClear, UnknownSiteName, NotSignedIn, NotAllowed,
+        Started, StartRefused, Stopped, Answered, VisitorLeft, RequestNotClear, UnknownSiteName, NotSignedIn, NotAllowed,
         NoSuchAddress, WrongData, LimitReached, OtherWebsite, CopyRefused, CopyEnded, ProgramFailed, LogNotWritten, LogInterrupted, LogResumed,
         LogContinues, LogDeleted, LogNotDeleted, LogNearlyFull,
     ];

@@ -52,7 +52,7 @@ internal sealed class CopyPool(StartOrder order, IEventLog log) : IAsyncDisposab
         }
     }
 
-    public async Task<Reply?> AskAsync(Question question, CancellationToken cancellationToken)
+    public async Task<Reply?> AskAsync(Question question, Func<bool> mayAsk, CancellationToken cancellationToken)
     {
         byte[] content = JsonSerializer.SerializeToUtf8Bytes(question, WireJson.Default.Question);
         if (content.Length > MostContent)
@@ -64,6 +64,12 @@ internal sealed class CopyPool(StartOrder order, IEventLog log) : IAsyncDisposab
         string? wrong = "its connection failed";
         try
         {
+            if (!mayAsk())
+            {
+                wrong = null;
+                throw new LogUnusableException();
+            }
+
             Reply reply = await copy.AskAsync(content, cancellationToken).ConfigureAwait(false);
             wrong = null;
             guard.CountAnswer();

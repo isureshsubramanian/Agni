@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Agni.TestRunner;
@@ -35,6 +36,7 @@ internal static class ProofTests
             ("the log throws too", true, new MemoryStream(), 500),
             ("the answer cannot be written", false, new BrokenStream(), 500),
         ];
+        await A_half_sent_answer_is_cut_offAsync();
         foreach ((string what, bool badLog, Stream body, int status) in rows)
         {
             Site site = new(0, [new("GET", "/staff", "staff", [], [], 0)], [new("ann", ["staff"])]);
@@ -80,6 +82,95 @@ internal static class ProofTests
             Check.Equal(503, context.Response.StatusCode);
             Check.SameItems([Events.LogNotWritten.Number], log.Seen.Select(static one => one.Kind.Number), $"the log worked for {works} questions");
         }
+    }
+
+    [Test]
+    private static async Task A_left_out_check_or_a_change_in_progress_is_told_honestly(CancellationToken cancellationToken)
+    {
+        Site small = new(0, [new("GET", "/staff", "staff", [], [], 0)], [new("ann", ["staff"])]);
+        foreach (Checks left in Enum.GetValues<Checks>())
+        {
+            People people = new(small.People);
+            ListLog log = new(false);
+            await using CopyPool copies = new(new StartOrder(small, "", Path.GetTempPath(), "none", []), log);
+            Settings settings = new() { RequestSeconds = 2 };
+            using VisitorLimits limits = new(settings, TimeProvider.System, log);
+            Pipeline pipeline = new(settings, AddressBook.Read(small, settings).Book, people, limits, copies, log, 80) { NewProof = () => new Proof(left) };
+            DefaultHttpContext context = Context(people.Keys[0].Key, new MemoryStream());
+            await pipeline.HandleAsync(context);
+            Check.Equal((500, "a check was left out"), (context.Response.StatusCode, log.Seen.Single().Detail), left.ToString());
+        }
+
+        Site slow = WebSite.Usual with { Addresses = [.. WebSite.Usual.Addresses, new("POST", "/slow", SiteAddress.SignedIn, [], [new("greeting", Field.TextKind, 0, 200, false)], 0)] };
+        await using (WebSite site = await WebSite.OpenAsync(cancellationToken, slow, "copies = 2\nrequest_seconds = 1"))
+        {
+            RawAnswer late = await Raw.AskAsync(site, "POST", "/slow", cancellationToken, Raw.KeyLine(site, "ann"));
+            Check.Equal(503, late.Status);
+            Check.Contains("The change may have been made", late.Body);
+        }
+
+        await using WebSite one = await WebSite.OpenAsync(cancellationToken, slow, "copies = 1");
+        using (Socket socket = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp))
+        {
+            await socket.ConnectAsync(System.Net.IPAddress.Loopback, one.Port, cancellationToken);
+            await socket.SendAsync(Encoding.ASCII.GetBytes(Raw.Head(one, "POST", "/slow", Raw.KeyLine(one, "ann"))), cancellationToken);
+            await Task.Delay(500, cancellationToken);
+        }
+
+        for (int i = 0; i < 100 && (await one.LogAsync("WEB-0201", cancellationToken)).Count == 0; i++)
+        {
+            await Task.Delay(20, cancellationToken);
+        }
+
+        Check.Equal("the visitor left, the change may have been made", (await one.LogAsync("WEB-0201", cancellationToken)).Single().GetProperty("detail").GetString());
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string logs = Path.Combine(one.Folder, "logs");
+        Check.Equal(200, (await one.SendAsync("GET", "/hello", null, null, cancellationToken)).Status);
+        Task<RawAnswer> first = Raw.AskAsync(one, "POST", "/slow", cancellationToken, Raw.KeyLine(one, "ann"));
+        await Task.Delay(500, cancellationToken);
+        Task<RawAnswer> waiting = Raw.AskAsync(one, "POST", "/slow", cancellationToken, Raw.KeyLine(one, "ben"));
+        await Task.Delay(500, cancellationToken);
+        File.SetUnixFileMode(logs, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            Check.Equal(200, (await first).Status);
+            RawAnswer refused = await waiting;
+            Check.Equal(503, refused.Status);
+            Check.Contains("Changes are not possible", refused.Body);
+        }
+        finally
+        {
+            File.SetUnixFileMode(logs, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    private static async Task A_half_sent_answer_is_cut_offAsync()
+    {
+        Site site = new(0, [new("GET", "/staff", "staff", [], [], 0)], []);
+        ListLog log = new(false);
+        People people = new(site.People);
+        await using CopyPool copies = new(new StartOrder(site, "", Path.GetTempPath(), "none", []), log);
+        Settings settings = new();
+        using VisitorLimits limits = new(settings, TimeProvider.System, log);
+        DefaultHttpContext context = Context("wrong", new BrokenStream());
+        HalfSent half = new() { Body = context.Response.Body };
+        context.Features.Set<IHttpResponseFeature>(half);
+        context.Features.Set<IHttpRequestLifetimeFeature>(half);
+        await new Pipeline(settings, AddressBook.Read(site, settings).Book, people, limits, copies, log, 80).HandleAsync(context);
+        Check.True(half.CutOff, "a half-sent answer is cut off");
+    }
+
+    private sealed class HalfSent : HttpResponseFeature, IHttpRequestLifetimeFeature
+    {
+        public override bool HasStarted => Headers.Count > 0;
+        public bool CutOff { get; private set; }
+        public CancellationToken RequestAborted { get; set; }
+
+        public void Abort() => CutOff = true;
     }
 
     private static Proof With(Checks[] checks)

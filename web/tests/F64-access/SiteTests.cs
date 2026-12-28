@@ -53,6 +53,13 @@ internal static class SiteTests
             ([null!], "Address 1 is empty"),
             ([.. Enumerable.Range(0, 1001).Select(static place => Good with { Path = "/p" + place })], "more than 1,000 addresses"),
         ];
+        Check.Contains("no address", string.Join(" / ", Problems([])));
+        Check.Contains("above the most that an answer may have", string.Join(" / ", AddressBook.Read(new Site(0, [Good with { Gives = [new("title", "text", 2_000, 3_000, false)] }], []), new Settings { AnswerBytes = 1024 }).Problems));
+        foreach (int port in (int[])[2049, 6000, 6667, 10_080])
+        {
+            Check.Contains("Browsers refuse to open", string.Join("", AddressBook.Read(new Site(port, [Good], []), new Settings()).Problems));
+        }
+
         foreach (int port in (int[])[-1, 80, 1023, 65_536])
         {
             Check.Contains("from 1024 to 65535", string.Join(" / ", AddressBook.Read(new Site(port, [Good], []), new Settings()).Problems));
@@ -82,6 +89,11 @@ internal static class SiteTests
             ([new("zoe", ["staff "])], "spaces at its ends"),
             ([new("zoe", ["st\u200baff"])], "cannot be seen"),
             ([new("z\u202eoe", [])], "cannot be seen"),
+            ([new("z\u3164oe", [])], "cannot be seen"),
+            ([new("z\u2800oe", [])], "cannot be seen"),
+            ([new("z\ufe0foe", [])], "cannot be seen"),
+            ([new("z\udb40\udc41oe", [])], "cannot be seen"),
+            ([new(new string('z', 201), [])], "too long"),
             ([new("zoe", ["everybody"])], "fixed meaning"),
             ([new("zoe", ["signed-in"])], "fixed meaning"),
         ];

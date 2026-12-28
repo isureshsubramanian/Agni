@@ -143,6 +143,8 @@ internal static class BrowserTests
             Check.Equal(29, answer.Header("Permissions-Policy").Split(", ").Count(static feature => feature.EndsWith("=()", StringComparison.Ordinal)), what + " switched-off features");
             Check.Contains("camera=()", answer.Header("Permissions-Policy"));
             Check.Contains("geolocation=()", answer.Header("Permissions-Policy"));
+            string[] features = [.. answer.Header("Permissions-Policy").Split(", ").Select(static feature => feature[..^3])];
+            Check.SameItems("accelerometer autoplay bluetooth camera clipboard-read clipboard-write display-capture encrypted-media fullscreen gamepad geolocation gyroscope hid idle-detection local-fonts magnetometer microphone midi payment picture-in-picture publickey-credentials-create publickey-credentials-get screen-wake-lock serial storage-access usb web-share window-management xr-spatial-tracking".Split(' '), features, what);
             Check.Equal(cache, answer.Header("Cache-Control"), what + " Cache-Control");
             Check.True(!answer.Headers.Any(static one => one.Name.StartsWith("Access-Control", StringComparison.OrdinalIgnoreCase)), what + " Access-Control");
         }

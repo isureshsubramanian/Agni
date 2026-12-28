@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Http.Features;
 
 namespace AgniWeb.Front;
 
-internal sealed class BadRequestLog(IEventLog log) : IObserver<KeyValuePair<string, object?>>
+internal sealed class BadRequestLog(IEventLog log, VisitorLimits limits) : IObserver<KeyValuePair<string, object?>>
 {
     public const string EventName = "Microsoft.AspNetCore.Server.Kestrel.BadRequest";
 
@@ -14,7 +14,9 @@ internal sealed class BadRequestLog(IEventLog log) : IObserver<KeyValuePair<stri
             features.Get<IHttpResponseFeature>() is not { HasStarted: true } &&
             features.Get<IBadRequestExceptionFeature>()?.Error is BadHttpRequestException problem)
         {
-            log.Write(new Happening(Events.RequestNotClear) { From = features.Get<IHttpConnectionFeature>()?.RemoteIpAddress?.ToString() ?? "", Status = problem.StatusCode, Detail = "Kestrel refused the request" });
+            System.Net.IPAddress? from = features.Get<IHttpConnectionFeature>()?.RemoteIpAddress;
+            _ = limits.Enter(from, "");
+            log.Write(new Happening(Events.RequestNotClear) { From = from?.ToString() ?? "", Status = problem.StatusCode, Detail = "Kestrel refused the request" });
         }
     }
 
