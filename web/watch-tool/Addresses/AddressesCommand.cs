@@ -9,7 +9,7 @@ internal static class AddressesCommand
 {
     private const string Use = "Use agniwatch addresses [--log <folder>] [--since <file>] [--json].";
 
-    public static async Task<int> RunAsync(string[] args, TextWriter output, TextWriter errors, CancellationToken cancellationToken)
+    public static async Task<int> RunAsync(string[] args, string start, TextWriter output, TextWriter errors, CancellationToken cancellationToken)
     {
         string? folder = null, older = null;
         bool json = false;
@@ -35,7 +35,15 @@ internal static class AddressesCommand
             }
         }
 
-        (AddressList? list, string problem) = await AddressFiles.ReadAsync(folder ?? LogPlace.Find(Environment.CurrentDirectory), null, cancellationToken).ConfigureAwait(false);
+        (string? found, string unknown) = folder is null ? LogPlace.Find(start) : (folder, "");
+        if (found is null)
+        {
+            await errors.WriteLineAsync(("Not answered: " + unknown).AsMemory(), cancellationToken).ConfigureAwait(false);
+            return 2;
+        }
+
+        string logs = Path.Combine(start, found);
+        (AddressList? list, string problem) = await AddressFiles.ReadAsync(logs, null, cancellationToken).ConfigureAwait(false);
         if (list is null)
         {
             await errors.WriteLineAsync(problem.AsMemory(), cancellationToken).ConfigureAwait(false);
@@ -49,7 +57,7 @@ internal static class AddressesCommand
         }
         else
         {
-            (AddressList? before, string wrong) = await AddressFiles.ReadAsync(folder ?? LogPlace.Find(Environment.CurrentDirectory), older, cancellationToken).ConfigureAwait(false);
+            (AddressList? before, string wrong) = await AddressFiles.ReadAsync(logs, Path.Combine(start, older), cancellationToken).ConfigureAwait(false);
             if (before is null)
             {
                 await errors.WriteLineAsync(wrong.AsMemory(), cancellationToken).ConfigureAwait(false);

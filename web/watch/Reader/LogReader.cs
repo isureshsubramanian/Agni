@@ -22,6 +22,8 @@ public sealed class LogReader
         wording = new Wording(time.LocalTimeZone, worldTime);
     }
 
+    internal Func<Uri, CancellationToken, Task<string>>? Fetch { get; init; }
+
     public async Task<LogAnswer> RequestAsync(string who, string number, CancellationToken cancellationToken)
     {
         LogAnswer answer = await AskAboutPeopleAsync(who, $"number: {number}", () => new NumberQuestion(number, wording), cancellationToken).ConfigureAwait(false);
@@ -50,7 +52,7 @@ public sealed class LogReader
         return new LiveAnswers(wording, time.GetUtcNow()).Slow(new LiveFolder(folder));
     }
 
-    public Task<LogAnswer> DotnetAsync(CancellationToken cancellationToken) => DotnetAsync(null, cancellationToken);
+    public Task<LogAnswer> DotnetAsync(CancellationToken cancellationToken) => DotnetAsync(Fetch, cancellationToken);
 
     internal Task<LogAnswer> DotnetAsync(Func<Uri, CancellationToken, Task<string>>? fetch, CancellationToken cancellationToken) =>
         new DotnetAnswers(folder, wording, time, fetch).AskAsync(cancellationToken);
@@ -106,7 +108,7 @@ public sealed class LogReader
 
     private async Task<LogAnswer> AskAsync<T>(string place, Func<T> start, CancellationToken cancellationToken) where T : ILogQuestion
     {
-        (T question, LogState state) = await LogReading.ReadAsync(place, start, wording, cancellationToken).ConfigureAwait(false);
+        (T question, LogState state) = await LogReading.ReadAsync(place, start, wording, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
         return question.Tell(state) with { Damage = state.Damage, Gaps = state.Gaps };
     }
 

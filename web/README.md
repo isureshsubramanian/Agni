@@ -128,10 +128,17 @@ records.
 | `agniwatch now --json` | Gives data for another program to read. | `"title": "The website works."` |
 
 `person` and `refused` look back 7 days by default. Use `--days` for 1–3,650
-days. Without `--log`, the folder comes from `log_folder` in `web.settings`, usually `logs`. Use `--json` to get answers as JSON. `live`
+days. Without `--log`, the folder comes from `log_folder` in `web.settings`, usually `logs`.
+If `web.settings` cannot be read, or its log folder does not exist, every command
+says so and stops with exit code 2. It never guesses another folder. Use `--json` to get answers as JSON. `live`
 shows one answer when the output is sent to a file or when `--json` is used.
 `incident` also takes times like `"2026-12-27 14:00"`. Dates and times you enter
 use this computer's clock. JSON output uses UTC, a common world time.
+
+An answer is only called good when the records prove it. If a record is missing,
+damaged or unreadable, the first sentence says that the answer is not known, and
+the end gives the reason. There is one clock, the clock of this computer. A time
+more than ten seconds in the future counts as now, and the answer says so.
 
 ### Review website addresses
 
@@ -153,12 +160,17 @@ reports replies while the log stays quiet. The watcher reads local files and
 makes no requests to the website. It keeps one alarm for each ongoing problem
 and tells you again when the problem gets much worse or ends. Run
 `agniwatch alarms` to see the latest counts and what to do. Keep running
-`watch` to look for new problems. Use `alarms --json` to read the history as data.
+`watch` to look for new problems. An alarm ends only when the records show that
+the problem is over. A record that cannot be read neither starts nor ends an
+alarm about something else. The website counts as alive while its sign of life
+keeps changing. If the clock of the computer is set back by more than ten
+seconds, the watcher tells you and starts counting anew. Use `alarms --json` to read the history as data.
 
 ## Emergency switches
 
 On the computer running the site, go to the folder you started it from. Run
-`agniweb switch` to see the settings. Use `--log <folder>` if the site uses a log
+`agniweb switch` to see the settings. It says that the running website uses them
+only when it can see this. Use `--log <folder>` if the site uses a log
 folder other than `logs`. Give every change a reason of up to 200 characters.
 Keep keys, names, and other private information out of reasons.
 
@@ -196,7 +208,8 @@ Run these commands in the folder of your website:
 
 - `agniweb trap "old backup"` makes one key, prints it once with where to hide
   it, and saves its name, date, and fingerprint in `web.traps`.
-- `agniweb trap` lists the trap names and dates, never the keys.
+- `agniweb trap` lists the trap names and dates, never the keys. If no website was
+  ever started from the folder, each trap command adds that this may be the wrong one.
 - `agniweb trap remove "old backup"` removes that trap from `web.traps`.
 
 Restart the website after a change: it reads the traps only at its start.
@@ -239,7 +252,9 @@ slow the website for a minute. It tries wrong keys and wrong data, then checks
 the security log. The private report goes in `logs/attack`. For signed-in data
 checks, use `agniweb attack --key-file keys.json`, where the private JSON file
 maps person names to their test keys. Exit code 0 means the checks that ran
-passed, 1 means a check failed, and 2 means the test could not start.
+passed, 1 means a check failed, and 2 means the test could not start. A check that
+could not be made is listed as not tested with its reason, for example when the
+limit of requests a minute was reached or the security log has gaps.
 
 ## Build for a server
 

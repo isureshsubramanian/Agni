@@ -21,6 +21,10 @@ public sealed record LogAnswer(string Title, bool Found, IReadOnlyList<AnswerPar
 
     public IReadOnlyList<string> Gaps { get; init; } = [];
 
+    public string NotKnown { get; init; } = "";
+
+    public string Headline => Complete || NotKnown.Length == 0 ? Title : NotKnown;
+
     public string Good { get; init; } = "No damage was found in the log.";
 
     public bool Complete => Damage.Count == 0 && Gaps.Count == 0;
@@ -28,7 +32,7 @@ public sealed record LogAnswer(string Title, bool Found, IReadOnlyList<AnswerPar
     public string ToText()
     {
         StringBuilder text = new();
-        text.Append(Title).Append('\n');
+        text.Append(Headline).Append('\n');
         foreach (AnswerPart part in Parts.Where(static part => part.Rows.Count > 0))
         {
             text.Append('\n');
@@ -55,7 +59,7 @@ public sealed record LogAnswer(string Title, bool Found, IReadOnlyList<AnswerPar
         }
 
         text.Append('\n');
-        text.Append(Damage.Count > 0 ? "CAREFUL: this answer may be wrong or incomplete.\n" : "This answer may be incomplete, because the log has gaps.\n");
+        text.Append(Damage.Count > 0 ? "CAREFUL: this answer may be wrong or incomplete.\n" : "This answer may be incomplete.\n");
         foreach (string reason in Damage.Concat(Gaps))
         {
             text.Append("  - ").Append(reason).Append('\n');
@@ -71,7 +75,7 @@ public sealed record LogAnswer(string Title, bool Found, IReadOnlyList<AnswerPar
         {
             json.WriteStartObject();
             json.WriteString("warning", Warning);
-            json.WriteString("title", Title);
+            json.WriteString("title", Headline);
             json.WriteBoolean("found", Found);
             json.WriteBoolean("complete", Complete);
             WriteList(json, "damage", Damage);

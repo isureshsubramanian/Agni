@@ -304,7 +304,7 @@ internal static class SwitchTests
 
     internal static async Task SetAsync(string root, string[] words, CancellationToken cancellationToken)
     {
-        await StartedOnceAsync(root, Array.IndexOf(words, "--log") is >= 0 and var at ? words[at + 1] : LogPlace.Find(root));
+        await StartedOnceAsync(root, Array.IndexOf(words, "--log") is >= 0 and var at ? words[at + 1] : LogPlace.Find(root).Folder ?? "logs");
         (int code, string output, string errors) = await CommandAsync(root, words, cancellationToken);
         Check.Equal(0, code, errors);
         Check.Contains("The switch was saved.", output);

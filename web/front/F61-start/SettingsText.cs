@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using AgniWatch;
 
 namespace AgniWeb.Front;
 
@@ -73,16 +74,13 @@ internal static class SettingsText
     {
         try
         {
-            string[] parts = folder.Split(['/', '\\']);
-            if (Path.IsPathRooted(folder) || parts.Any(static part =>
-                part.Length == 0 || part is "." or ".." || part.EndsWith('.') || part.EndsWith(' ') ||
-                part.Contains(':') || part.Any(char.IsControl)))
+            if (!LogPlace.IsAllowed(folder))
             {
                 return false;
             }
 
             string path = root;
-            foreach (string part in parts)
+            foreach (string part in folder.Split(['/', '\\']))
             {
                 path = Path.Combine(path, part);
                 if (Attributes(path) is { } attributes &&

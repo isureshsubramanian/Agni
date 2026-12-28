@@ -21,6 +21,9 @@ internal static class Attack
     private static readonly TimeSpan LongestPause = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan LongestSilence = TimeSpan.FromSeconds(15);
 
+    private const string SearchLimited = "Not tested: the limit of requests a minute was reached while a fitting key was searched. " + TooMany;
+    private const string TooMany = "Give this website more with requests_per_minute_network and requests_per_minute_person, or wait a minute.";
+
     private static readonly int[] Strangers = [401, 403];
     private static readonly int[] WrongData = [400, 415, 422];
     private static readonly int[] TooLarge = [413];
@@ -55,7 +58,14 @@ internal static class Attack
 
     private static async Task<int> CheckAsync(string folder, string? keyFile, TextWriter output, CancellationToken cancellationToken)
     {
-        string place = LogPlace.Find(folder), logs = Path.Combine(folder, place);
+        (string? place, string unknown) = LogPlace.Find(folder);
+        if (place is null)
+        {
+            await output.WriteLineAsync(("The test did not start. " + unknown).AsMemory(), CancellationToken.None).ConfigureAwait(false);
+            return 2;
+        }
+
+        string logs = Path.Combine(folder, place);
         LogFile.CheckReadable(logs);
         (AddressList? list, string wrong) = await AddressFiles.ReadAsync(logs, null, cancellationToken).ConfigureAwait(false);
         LiveFolder signs = new(logs);
@@ -71,7 +81,7 @@ internal static class Attack
         if (!string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(list.Folder)), Path.TrimEndingDirectorySeparator(folder), paths)
             || state.Stopped || age < -LongestSilence || age > LongestSilence)
         {
-            await output.WriteLineAsync("The test did not start. No website is running from this folder. Start it and try again.".AsMemory(), CancellationToken.None).ConfigureAwait(false);
+            await output.WriteLineAsync("The test did not start. No running website can be seen in this folder. Start it and try again.".AsMemory(), CancellationToken.None).ConfigureAwait(false);
             return 2;
         }
 
@@ -175,7 +185,7 @@ internal static class Attack
                 int status = (int)answer.StatusCode;
                 bool refused = attempt.Right.Contains(status);
                 bool clean = Clean(body, status, answer.Headers.TryGetValues("X-Request-Number", out IEnumerable<string>? requestNumbers) ? requestNumbers.FirstOrDefault() : null);
-                results.Add(new Result(attempt.Name, status == 429 || refused && clean, !refused ? status == 429 ? "Not tested: the limit of requests a minute was reached. Give this website more with requests_per_minute_network and requests_per_minute_person, or wait a minute." : status < 400 ? $"It was ACCEPTED (answer {status}). The protection is missing: tell the developer." : $"It was refused in an unexpected way (answer {status})." :
+                results.Add(new Result(attempt.Name, status == 429 || refused && clean, !refused ? status == 429 ? "Not tested: the limit of requests a minute was reached. " + TooMany : status < 400 ? $"It was ACCEPTED (answer {status}). The protection is missing: tell the developer." : attempt.Right == Strangers ? $"It was not stopped at the door (answer {status})." : $"It was refused in an unexpected way (answer {status})." :
                     !clean ? "The answer showed inside details. Repeat this address and inspect its answer." : "Refused cleanly."));
                 if (refused && answer.Headers.TryGetValues("X-Request-Number", out IEnumerable<string>? values))
                 {
@@ -236,14 +246,14 @@ internal static class Attack
 
         await Task.Delay(TimeSpan.FromSeconds(11), cancellationToken).ConfigureAwait(false);
         string[] secrets = [.. wrongKeys, .. keys.Values];
-        (KitQuestion seen, LogState log) = await LogReading.ReadAsync(logs, () => new KitQuestion(since, numbers.Select(static one => one.Number), secrets), new Wording(TimeZoneInfo.Utc, true), cancellationToken).ConfigureAwait(false);
+        (KitQuestion seen, LogState log) = await LogReading.ReadAsync(logs, () => new KitQuestion(since, numbers.Select(static one => one.Number), secrets), new Wording(TimeZoneInfo.Utc, true), DateTimeOffset.UtcNow, cancellationToken).ConfigureAwait(false);
         string[] missing = [.. numbers.Where(one => !seen.Found.Contains(one.Number) && !seen.Groups.Contains(one.Address)).Select(static one => one.Number)];
         results.Add(missing.Length == 0 && log.Damage.Count == 0
-            ? new Result("security log", true, $"All {numbers.Count} refused requests are in it.")
+            ? new Result("security log", true, numbers.Count == 0 ? "Not tested: no request was refused." : $"All {numbers.Count} refused requests are in it.")
             : new Result("security log", false, log.Damage.Count > 0 ? "It is damaged. Run agniwatch check." : $"{missing.Length} refused requests are missing in it, for example {missing[0]}."));
         results.Add(seen.Leaked
             ? new Result("keys in the log", false, "A key stands in the security log. Do not share this log, and tell the developer.")
-            : new Result("keys in the log", true, "No key stands in the security log."));
+            : new Result("keys in the log", true, log.Whole ? "No key stands in the security log." : "Not tested: the security log is damaged or has gaps, so not everything in it could be searched. Run agniwatch check."));
 
         int failed = results.Count(static result => !result.Passed);
         StringBuilder report = new();
@@ -441,7 +451,7 @@ internal static class Attack
                 string number = answer.Headers.TryGetValues("X-Request-Number", out IEnumerable<string>? values) ? values.First() : "";
                 for (int look = 0; number.Length > 0 && look < 8; look++)
                 {
-                    (KitQuestion seen, _) = await LogReading.ReadAsync(logs, () => new KitQuestion(since, [number], []), new Wording(TimeZoneInfo.Utc, true), cancellationToken).ConfigureAwait(false);
+                    (KitQuestion seen, _) = await LogReading.ReadAsync(logs, () => new KitQuestion(since, [number], []), new Wording(TimeZoneInfo.Utc, true), DateTimeOffset.UtcNow, cancellationToken).ConfigureAwait(false);
                     if (seen.Found.Count == 1)
                     {
                         return true;
@@ -462,12 +472,13 @@ internal static class Attack
     private static async Task<(string? Key, Result Told)> KeyForAsync(HttpClient client, ListedAddress route, Dictionary<string, string> keys, int port, CancellationToken cancellationToken)
     {
         string name = $"signed-in data: {route.Method} {route.Path}";
-        bool known = false;
+        bool known = false, limited = false;
         string? fits = null;
         foreach (string key in keys.Values)
         {
             using HttpResponseMessage answer = await SendAsync(client, new Try("", route.Method, route.Path, "{", key, []), port, cancellationToken).ConfigureAwait(false);
             known |= answer.StatusCode == HttpStatusCode.Forbidden;
+            limited |= answer.StatusCode == HttpStatusCode.TooManyRequests;
             fits ??= answer.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests ? null : key;
         }
 
@@ -475,10 +486,12 @@ internal static class Attack
         {
             return (fits, route.Access == ListedAddress.SignedIn ? new Result(name, true, "A key of the key file fits.")
                 : known ? new Result($"a person without the role {route.Access}: {route.Method} {route.Path}", true, "Refused cleanly.")
+                : limited ? new Result($"a person without the role {route.Access}: {route.Method} {route.Path}", true, SearchLimited)
                 : new Result($"a person without the role {route.Access}: {route.Method} {route.Path}", true, "Not tested: every person of the key file may use it. Add one who may not."));
         }
 
         return (null, new Result(name, true, keys.Count == 0 ? "Not tested: no key file was given. Run again with --key-file."
+            : limited ? SearchLimited
             : known ? "Not tested: nobody in the key file has the needed role."
             : "Not tested: the keys of the key file are not valid. The website makes new keys at every start; copy them again."));
     }

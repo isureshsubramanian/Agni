@@ -13,10 +13,17 @@ namespace AgniWeb.Tests.Kit;
 
 internal static class KitTests
 {
+    private const string TestKey = "KeyOfAnn";
+
     [Test]
     private static async Task A_missing_log_line_is_found(CancellationToken cancellationToken)
     {
-        foreach (bool inside in new[] { false, true })
+        await Task.WhenAll(new (string Fault, int Code, string Told)[]
+        {
+            ("silent", 1, "security log"), ("inside", 1, "inside details"),
+            ("limited", 0, "Not tested: signed-in data: POST /hello. the limit of requests a minute was reached while a fitting key was searched."),
+            ("open door", 1, "It was not stopped at the door (answer 422)."),
+        }.Select(async row =>
         {
             string root = PrivateTestFolder.Create("agni-kit-");
             using TcpListener listener = new(IPAddress.Loopback, 0);
@@ -24,17 +31,19 @@ internal static class KitTests
             using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             string logs = Path.Combine(root, "logs");
             await using FileEventLog kept = new(logs, "test");
-            Task server = ServeAsync(listener, inside, kept, stop.Token);
+            Task server = ServeAsync(listener, row.Fault, kept, stop.Token);
             try
             {
                 string live = Path.Combine(logs, "live");
                 LogFile.MakeFolder(live);
-                Write(Path.Combine(live, "addresses.json"), "{\"port\":" + ((IPEndPoint)listener.LocalEndpoint).Port + ",\"folder\":" + System.Text.Json.JsonSerializer.Serialize(root) + ",\"addresses\":[{\"method\":\"GET\",\"path\":\"/hello\",\"access\":\"signed-in\",\"takes\":[],\"gives\":[],\"mostBytes\":0}]}");
+                Write(Path.Combine(live, "addresses.json"), "{\"port\":" + ((IPEndPoint)listener.LocalEndpoint).Port + ",\"folder\":" + System.Text.Json.JsonSerializer.Serialize(root) + ",\"addresses\":[{\"method\":\"POST\",\"path\":\"/hello\",\"access\":\"signed-in\",\"takes\":[{\"name\":\"title\",\"kind\":\"text\",\"least\":1,\"most\":9,\"personal\":false}],\"gives\":[],\"mostBytes\":100}]}");
                 WriteSign(logs, DateTimeOffset.UtcNow, false);
+                Write(Path.Combine(logs, "keys.json"), "{\"ann\":\"" + TestKey + "\"}");
                 using StringReader input = new("yes\n");
                 using StringWriter output = new();
-                Check.Equal(1, await Attack.RunAsync(root, null, input, output, cancellationToken));
-                Check.Contains(inside ? "inside details" : "security log", output.ToString());
+                int code = await Attack.RunAsync(root, row.Fault == "limited" ? Path.Combine(logs, "keys.json") : null, input, output, cancellationToken);
+                Check.Equal(row.Code, code, row.Fault + ": " + output);
+                Check.Contains(row.Told, output.ToString());
             }
             finally
             {
@@ -44,7 +53,7 @@ internal static class KitTests
                 await kept.DisposeAsync();
                 Directory.Delete(root, recursive: true);
             }
-        }
+        }));
     }
 
     [Test]
@@ -190,7 +199,7 @@ internal static class KitTests
         file.Write(bytes);
     }
 
-    private static async Task ServeAsync(TcpListener listener, bool inside, FileEventLog kept, CancellationToken cancellationToken)
+    private static async Task ServeAsync(TcpListener listener, string fault, FileEventLog kept, CancellationToken cancellationToken)
     {
         List<Task> calls = [];
         try
@@ -198,7 +207,7 @@ internal static class KitTests
             while (!cancellationToken.IsCancellationRequested)
             {
                 TcpClient client = await listener.AcceptTcpClientAsync(cancellationToken);
-                calls.Add(AnswerAsync(client, inside, kept, cancellationToken));
+                calls.Add(AnswerAsync(client, fault, kept, cancellationToken));
             }
         }
         catch (Exception problem) when (problem is OperationCanceledException or SocketException)
@@ -213,25 +222,34 @@ internal static class KitTests
         }
     }
 
-    private static async Task AnswerAsync(TcpClient client, bool inside, FileEventLog kept, CancellationToken cancellationToken)
+    private static async Task AnswerAsync(TcpClient client, string fault, FileEventLog kept, CancellationToken cancellationToken)
     {
         using (client)
         using (StreamReader reader = new(client.GetStream(), leaveOpen: true))
         {
             string first = await reader.ReadLineAsync(cancellationToken) ?? "";
-            while (await reader.ReadLineAsync(cancellationToken) is { Length: > 0 })
+            int length = 0;
+            bool known = false;
+            while (await reader.ReadLineAsync(cancellationToken) is { Length: > 0 } header)
             {
+                length = header.StartsWith("Content-Length: ", StringComparison.OrdinalIgnoreCase) ? int.Parse(header.AsSpan(16), System.Globalization.CultureInfo.InvariantCulture) : length;
+                known |= header.EndsWith(TestKey, StringComparison.Ordinal);
             }
 
+            if (length > 0)
+            {
+                await reader.ReadBlockAsync(new char[length], cancellationToken);
+            }
             bool health = first.Contains("/health", StringComparison.Ordinal);
             string number = System.Security.Cryptography.RandomNumberGenerator.GetString("23456789ABCD", 4) + "-" + System.Security.Cryptography.RandomNumberGenerator.GetString("23456789ABCD", 4);
-            if (inside || first.Contains("agni-self-test", StringComparison.Ordinal))
+            if (fault != "silent" && !health && !known || first.Contains("agni-self-test", StringComparison.Ordinal))
             {
                 kept.Write(new Happening(Events.NoSuchAddress) { Request = number, Status = 404 });
             }
 
-            string body = health ? "{\"healthy\":true}" : "{\"status\":401,\"title\":\"A key is needed.\",\"request\":\"" + number + "\"" + (inside ? ",\"inside\":\"private\"}" : "}");
-            string answer = "HTTP/1.1 " + (health ? "200 OK" : "401 Unauthorized") + "\r\nContent-Type: application/json\r\nX-Request-Number: " + number + "\r\nContent-Length: " + Encoding.UTF8.GetByteCount(body) + "\r\nConnection: close\r\n\r\n" + body;
+            (int status, string name) = health ? (200, "OK") : known ? (429, "Too Many Requests") : fault == "open door" ? (422, "Unprocessable Content") : (401, "Unauthorized");
+            string body = health ? "{\"healthy\":true}" : "{\"status\":" + status + ",\"title\":\"A key is needed.\",\"request\":\"" + number + "\"" + (fault == "inside" ? ",\"inside\":\"private\"}" : "}");
+            string answer = "HTTP/1.1 " + status + " " + name + "\r\nRetry-After: 0\r\nContent-Type: application/json\r\nX-Request-Number: " + number + "\r\nContent-Length: " + Encoding.UTF8.GetByteCount(body) + "\r\nConnection: close\r\n\r\n" + body;
             await client.GetStream().WriteAsync(Encoding.UTF8.GetBytes(answer), cancellationToken);
         }
     }

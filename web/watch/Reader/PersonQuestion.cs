@@ -46,7 +46,8 @@ internal sealed class PersonQuestion(string person, DateTimeOffset since, int da
         {
             string[] seen = [.. others.Largest().Take(10).Select(static one => one.Key)];
             return new LogAnswer($"Nothing in the log about {person} in the last {days} days.", false,
-                seen.Length == 0 ? [] : [new AnswerPart(others.Heading("People who are in the log", 10), ["who"], [.. seen.Select(static one => (IReadOnlyList<AnswerCell>)[Wording.Foreign(one)])])], notes);
+                seen.Length == 0 ? [] : [new AnswerPart(others.Heading("People who are in the log", 10), ["who"], [.. seen.Select(static one => (IReadOnlyList<AnswerCell>)[Wording.Foreign(one)])])], notes)
+            { NotKnown = $"What {person} did in the last {days} days is not known." };
         }
 
         if (lines > newest.Count)

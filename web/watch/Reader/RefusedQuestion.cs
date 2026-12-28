@@ -51,7 +51,8 @@ internal sealed class RefusedQuestion(DateTimeOffset since, int days, Wording wo
 
         if (kinds.Total == 0)
         {
-            return new LogAnswer($"Nothing was refused in the last {days} days, out of {requests} requests.", requests > 0, [], notes);
+            return new LogAnswer($"Nothing was refused in the last {days} days, out of {requests} requests.", requests > 0, [], notes)
+            { NotKnown = $"Whether something was refused in the last {days} days is not known." };
         }
 
         notes.Add("\"Maybe\" is a guess from the pattern, not a proof.");

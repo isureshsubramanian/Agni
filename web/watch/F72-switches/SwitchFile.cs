@@ -112,8 +112,7 @@ internal sealed class SwitchFile(string root, string logFolder)
     private string? Folder(bool make)
     {
         string[] parts = logFolder.Split(['/', '\\']);
-        if (Path.IsPathRooted(logFolder) || parts.Any(static part => part is "" or "." or ".." || part.EndsWith('.') ||
-            part.EndsWith(' ') || part.Contains(':') || part.Any(char.IsControl)))
+        if (!LogPlace.IsAllowed(logFolder))
         {
             throw new LogProblemException("The log folder name is not safe. Give a folder under the website's start folder with --log.");
         }

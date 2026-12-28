@@ -7,9 +7,9 @@ internal sealed class CheckQuestion(Wording wording) : ILogQuestion
 
     public static string TitleOf(bool any, IReadOnlyList<string> damage, IReadOnlyList<string> gaps) =>
         damage.Count > 0 ? "The log is DAMAGED."
-        : gaps.Count > 0 ? "The log has gaps."
-        : any ? "The log is whole, as far as this can be seen."
-        : "The log is empty.";
+        : !any ? "The log is empty."
+        : gaps.Count > 0 ? "The log has gaps or wrong times."
+        : "The log is whole, as far as this can be seen.";
 
     public void Take(LogRecord record)
     {

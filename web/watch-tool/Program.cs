@@ -33,7 +33,7 @@ internal static class Program
           agniwatch month 2026-12                 one plain page about a month
 
         Also possible:
-          --log <folder>   the log folder; without it, the folder logs here
+          --log <folder>   the log folder; without it, the one in web.settings, usually logs
           --days 30        for person and refused
           --json           the answer as data, for programs and AI agents
 
@@ -56,7 +56,11 @@ internal static class Program
         return await RunAsync(args, Console.Out, Console.Error, TimeProvider.System, stop.Token).ConfigureAwait(false);
     }
 
-    internal static async Task<int> RunAsync(string[] args, TextWriter output, TextWriter errors, TimeProvider time, CancellationToken cancellationToken)
+    internal static Task<int> RunAsync(string[] args, TextWriter output, TextWriter errors, TimeProvider time, CancellationToken cancellationToken) =>
+        RunAsync(args, Environment.CurrentDirectory, output, errors, time, null, cancellationToken);
+
+    internal static async Task<int> RunAsync(string[] args, string start, TextWriter output, TextWriter errors, TimeProvider time,
+        Func<Uri, CancellationToken, Task<string>>? fetch, CancellationToken cancellationToken)
     {
         if (args is ["--version"])
         {
@@ -74,7 +78,7 @@ internal static class Program
         {
             try
             {
-                return await AddressesCommand.RunAsync(args[1..], output, errors, cancellationToken).ConfigureAwait(false);
+                return await AddressesCommand.RunAsync(args[1..], start, output, errors, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
@@ -83,7 +87,7 @@ internal static class Program
             }
         }
 
-        (Question? question, string problem) = Question.Read(args, Environment.UserName, time);
+        (Question? question, string problem) = Question.Read(args, start, Environment.UserName, time);
         if (question is null)
         {
             await errors.WriteLineAsync((problem.Length > 0 ? problem : Usage).AsMemory(), CancellationToken.None).ConfigureAwait(false);
@@ -97,7 +101,7 @@ internal static class Program
                 return await AlarmCommand.RunAsync(question, Version, output, errors, time, cancellationToken).ConfigureAwait(false);
             }
 
-            LogReader reader = new(question.Folder, Version, time, question.Json);
+            LogReader reader = new(question.Folder, Version, time, question.Json) { Fetch = fetch };
             if (question.Live && !question.Json && ReferenceEquals(output, Console.Out) && !Console.IsOutputRedirected)
             {
                 await LiveScreen.ShowAsync(reader, cancellationToken).ConfigureAwait(false);

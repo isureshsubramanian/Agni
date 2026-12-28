@@ -28,7 +28,8 @@ internal sealed class MonthQuestion(DateOnly month, DateTimeOffset now, Wording 
         string name = month.ToString("MMMM yyyy", CultureInfo.InvariantCulture);
         if (kinds.Total == 0)
         {
-            return new LogAnswer($"Security report for {name}: nothing in the log", false, [], []);
+            return new LogAnswer($"Security report for {name}: nothing in the log", false, [], [])
+            { NotKnown = $"Security report for {name}: what happened is not known" };
         }
 
         List<string> notes = ["This page holds no names, network addresses or other personal data."];
@@ -49,7 +50,7 @@ internal sealed class MonthQuestion(DateOnly month, DateTimeOffset now, Wording 
         return new LogAnswer($"Security report for {name}", true,
             [
                 Wording.Facts("In short",
-                    ("Alarms", new(alarms.Count == 0 ? "none" : $"{kinds.Largest().Where(static one => Explain.IsAlarm(one.Key)).Sum(static one => one.Value)}, see below")),
+                    ("Alarms", new(alarms.Count == 0 ? state.Whole ? "none" : Wording.NoneSeen : $"{kinds.Largest().Where(static one => Explain.IsAlarm(one.Key)).Sum(static one => one.Value)}, see below")),
                     ("Requests", Wording.Cell(requests)),
                     ("Answered normally", new(requests == 0 ? "0" : FormattableString.Invariant($"{kinds[Events.Answered]} ({100.0 * kinds[Events.Answered] / requests:0.0} of 100)"))),
                     ("Refused", Wording.Cell(refused)),
@@ -59,7 +60,8 @@ internal sealed class MonthQuestion(DateOnly month, DateTimeOffset now, Wording 
                 new AnswerPart("What was refused", ["times", "what", "usually"],
                     [.. kinds.Largest().Where(static one => Explain.IsRefusal(one.Key)).Select(static one => (IReadOnlyList<AnswerCell>)[Wording.Cell(one.Value), new(one.Key.Meaning), new(Explain.Of(one.Key).Often)])]),
                 new AnswerPart("Alarms", ["times", "what", "what to do"], alarms),
-            ], notes);
+            ], notes)
+        { NotKnown = $"Security report for {name}. It is NOT complete: see the end of this page." };
     }
 
     private DateOnly DayOf(DateTimeOffset time) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time, wording.Zone).DateTime);

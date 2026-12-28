@@ -1,3 +1,4 @@
+using AgniWatch;
 using AgniWatch.Alarms;
 using AgniWatch.Dotnet;
 using AgniWatch.Live;
@@ -18,19 +19,20 @@ internal static class AlarmCommand
             return 0;
         }
 
+        LogFile.CheckReadable(question.Folder);
         (IReadOnlyList<string> alarms, bool damaged) = await Task.Run(
             () => AlarmWatch.Read(question.Folder, time, question.Json, cancellationToken), cancellationToken).ConfigureAwait(false);
-        string title = damaged ? "Some saved alarms could not be read. Run agniwatch alarms again. If it still fails, check the alarms folder and keep the log."
-            : alarms.Count == 0 ? "No saved alarms. Run agniwatch watch to look for problems."
-            : "The newest alarms, open ones first. Follow the advice for open alarms.";
+        const string broken = "Some saved alarms could not be read. Run agniwatch alarms again. If it still fails, check the alarms folder and keep the log.";
+        LogAnswer answer = new(alarms.Count == 0 ? "No saved alarms. Run agniwatch watch to look for problems."
+            : "The newest alarms, open ones first. Follow the advice for open alarms.", alarms.Count > 0, [], alarms)
+        { NotKnown = broken, Damage = damaged ? [broken] : [] };
         if (question.Json)
         {
-            LogAnswer answer = new(title, alarms.Count > 0, [], alarms) { Damage = damaged ? [title] : [] };
             await output.WriteAsync(answer.ToJson().AsMemory(), cancellationToken).ConfigureAwait(false);
         }
         else
         {
-            await (damaged ? errors : output).WriteLineAsync(title.AsMemory(), cancellationToken).ConfigureAwait(false);
+            await (damaged ? errors : output).WriteLineAsync(answer.Headline.AsMemory(), cancellationToken).ConfigureAwait(false);
             foreach (string alarm in alarms)
             {
                 await output.WriteLineAsync(alarm.AsMemory(), cancellationToken).ConfigureAwait(false);

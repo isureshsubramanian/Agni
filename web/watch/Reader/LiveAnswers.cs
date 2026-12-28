@@ -22,15 +22,23 @@ internal sealed class LiveAnswers(Wording wording, DateTimeOffset now)
                     [.. state.Steps.Take(MostSlow).Select(static one => (IReadOnlyList<AnswerCell>)
                         [Wording.Foreign(LogText.Show(one.Name)), Wording.Cell(one.Times), Wording.Cell(one.Refused), new(Time(one.Milliseconds / Math.Max(1, one.Times))), new(Time(one.Slowest))])]),
             ], [$"The website wrote this at {wording.Time(state.Time)}."])
-            { Good = "" };
+            { Gaps = Doubts(state), Good = "" };
     }
+
+    public string[] Doubts(LiveState state) =>
+        ComputerClock.IsAhead(state.Time, now) ? [Future(state)]
+        : state.Stopped || now - state.Time < Silent ? []
+        : [$"The website's last sign of life was at {wording.Time(state.Time)}. What it did later is not known."];
+
+    private string Future(LiveState state) =>
+        $"The live file says {wording.Time(state.Time)}, which is in the future. A clock is wrong, or somebody changed the file.";
 
     public LogAnswer Now(LiveFolder folder)
     {
         LiveState? state = folder.ReadState();
-        if (folder.Problem.Length > 0 || state?.Time > now + Silent)
+        if (folder.Problem.Length > 0 || state is not null && ComputerClock.IsAhead(state.Time, now))
         {
-            return Unreadable(folder.Problem.Length > 0 ? folder.Problem : $"The live file says {wording.Time(state?.Time ?? now)}, which is in the future. A clock is wrong, or somebody changed the file.");
+            return Unreadable(state is null ? folder.Problem : Future(state));
         }
 
         if (state is null)
@@ -50,7 +58,7 @@ internal sealed class LiveAnswers(Wording wording, DateTimeOffset now)
             [
                 Wording.Facts("",
                     ("Seen at", new(wording.Time(state.Time))),
-                    ("Running since", new(wording.Time(state.Started))),
+                    ("Running since", new(ComputerClock.IsAhead(state.Started, now) ? "not known, the clock was set back since then" : wording.Time(state.Started))),
                     ("Version", Wording.Foreign(LogText.Show(state.Version))),
                     ("Planned speed", new(Speed(state, five)))),
                 new AnswerPart("Requests", ["", "requests", "refused", "failed", "average", "slowest"],
@@ -70,9 +78,21 @@ internal sealed class LiveAnswers(Wording wording, DateTimeOffset now)
             return Unreadable(folder.Problem);
         }
 
+        LiveState? state = folder.ReadState();
+        string[] gaps = state is null ? [folder.Problem.Length > 0 ? folder.Problem : "The website has not left a sign of life here."] : Doubts(state);
         if (traces.Length == 0)
         {
-            return new LogAnswer("No slow or failed requests are kept.", false, [], []) { Good = "" };
+            bool counted = state?.All is { } all && all.Failed + all.Late > 0;
+            return new LogAnswer("No slow or failed requests are kept.", false, [], [])
+            {
+                NotKnown = "Whether there were slow or failed requests is not known.",
+                Gaps = counted ? [.. gaps, "The website counted slow or failed requests, but their list, live/slow.json, is missing."] : gaps, Good = "",
+            };
+        }
+
+        if (traces.Any(one => ComputerClock.IsAhead(one.Time, now)))
+        {
+            gaps = [.. gaps, "Some of these times are in the future. The clock of this computer was wrong then, or it is wrong now."];
         }
 
         return new LogAnswer("The newest slow and failed requests", true,
@@ -81,7 +101,7 @@ internal sealed class LiveAnswers(Wording wording, DateTimeOffset now)
                     [.. traces.TakeLast(MostSlow).Reverse().Select(one => (IReadOnlyList<AnswerCell>)
                         [new(wording.Time(one.Time)), Wording.Foreign(LogText.Show(one.Request)), Wording.Cell(one.Status), new(Time(one.Milliseconds)), Wording.Foreign(Longest(one)), Wording.Foreign(LogText.Show(one.Address))])]),
             ], [$"Shown are the newest {MostSlow}. At most 50 slow and 50 failed requests are kept. Ask for one of them with agniwatch number."])
-        { Good = "" };
+        { Gaps = gaps, Good = "" };
     }
 
     private static LogAnswer Unreadable(string problem) =>

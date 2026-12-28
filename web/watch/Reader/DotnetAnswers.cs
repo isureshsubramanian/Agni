@@ -8,8 +8,8 @@ internal sealed class DotnetAnswers(string folder, Wording wording, TimeProvider
     public async Task<LogAnswer> AskAsync(CancellationToken cancellationToken)
     {
         LogFile.CheckReadable(folder);
-        List<string> damage = [];
-        string? version = await ReadVersionAsync(damage, cancellationToken).ConfigureAwait(false);
+        List<string> damage = [], gaps = [];
+        string? version = await ReadVersionAsync(damage, gaps, cancellationToken).ConfigureAwait(false);
         if (version is null)
         {
             return damage.Count > 0
@@ -39,10 +39,10 @@ internal sealed class DotnetAnswers(string folder, Wording wording, TimeProvider
             damage.Add(check.CacheProblem);
         }
 
-        return Format(result, parsed.Major, damage);
+        return Format(result, parsed.Major, damage, gaps) with { Gaps = gaps };
     }
 
-    private async Task<string?> ReadVersionAsync(List<string> damage, CancellationToken cancellationToken)
+    private async Task<string?> ReadVersionAsync(List<string> damage, List<string> gaps, CancellationToken cancellationToken)
     {
         LiveFolder live = new(folder);
         LiveState? state = live.ReadState();
@@ -52,6 +52,7 @@ internal sealed class DotnetAnswers(string folder, Wording wording, TimeProvider
         }
         else if (state?.Dotnet is { Length: > 0 } liveDotnet)
         {
+            gaps.AddRange(new LiveAnswers(wording, time.GetUtcNow()).Doubts(state));
             return liveDotnet;
         }
 
@@ -60,12 +61,13 @@ internal sealed class DotnetAnswers(string folder, Wording wording, TimeProvider
             return null;
         }
 
-        (StartedDotnetQuestion question, LogState logState) = await LogReading.ReadAsync(folder, static () => new StartedDotnetQuestion(), wording, cancellationToken).ConfigureAwait(false);
+        (StartedDotnetQuestion question, LogState logState) = await LogReading.ReadAsync(folder, static () => new StartedDotnetQuestion(), wording, time.GetUtcNow(), cancellationToken).ConfigureAwait(false);
         damage.AddRange(logState.Damage);
+        gaps.AddRange(logState.Gaps);
         return question.DotnetVersion;
     }
 
-    private LogAnswer Format(DotnetCheckResult result, int major, List<string> damage)
+    private LogAnswer Format(DotnetCheckResult result, int major, List<string> damage, List<string> gaps)
     {
         DateTimeOffset now = time.GetUtcNow();
         List<string> notes = [];
@@ -81,11 +83,11 @@ internal sealed class DotnetAnswers(string folder, Wording wording, TimeProvider
                 true,
                 [Wording.Facts("",
                     (".NET version", Wording.Foreign(LogText.Show(result.Version))),
-                    ("Answer", new("Safe as far as known")),
+                    ("Answer", new(damage.Count + gaps.Count > 0 ? "Not known" : "Safe as far as known")),
                     ("Checked", new(CheckedText(result, now))),
                     ("Newest seen", new(NewestText(result))))],
                 notes)
-            { Damage = damage, Good = "" },
+            { Damage = damage, Good = "", NotKnown = $"The website may contain .NET {result.Version}, but this is not certain. Whether its .NET is safe is not known." },
 
             DotnetStatus.UpdateNeeded => new LogAnswer(
                 result.Unsupported && result.Cves.Count == 0 ? $".NET {result.Version} gets no security updates any more. Update needed."

@@ -73,7 +73,8 @@ internal sealed class IncidentQuestion(DateTimeOffset from, DateTimeOffset to, W
         AnswerPart open = new("What is NOT known", [""], [.. unknown.Select(static one => (IReadOnlyList<AnswerCell>)[new AnswerCell(one)])]);
         if (kinds.Total == 0)
         {
-            return new LogAnswer(title + ": nothing in the log", false, [open], []);
+            return new LogAnswer(title + ": nothing in the log", false, [open], [])
+            { NotKnown = title + ": what happened is not known" };
         }
 
         List<string> notes = [];
@@ -91,7 +92,7 @@ internal sealed class IncidentQuestion(DateTimeOffset from, DateTimeOffset to, W
         return new LogAnswer(title, true,
             [
                 Wording.Facts("In short",
-                    ("First warning", new(start is null ? "none" : $"{wording.Time(start.Time)}, {start.Kind.Meaning}")),
+                    ("First warning", new(start is null ? state.Whole ? "none" : Wording.NoneSeen : $"{wording.Time(start.Time)}, {start.Kind.Meaning}")),
                     ("Requests", Wording.Cell(requests)),
                     ("Warnings, alarms", Wording.Cell(serious)),
                     ("People signed in then", new(people.TooLowBy > 0 ? $"more than {people.Different}" : $"{people.Different}")),

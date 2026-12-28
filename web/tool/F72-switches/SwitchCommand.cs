@@ -43,29 +43,36 @@ internal static class SwitchCommand
             }
         }
 
-        folder ??= LogPlace.Find(root);
-        SwitchFile file = new(root, folder);
         string? wrong = null;
+        if (folder is null)
+        {
+            (folder, string unknown) = LogPlace.Find(root);
+            wrong = folder is null ? unknown : null;
+        }
+
         SwitchEntry? change = null;
         if (words.Count > 0)
         {
-            (change, wrong) = Read([.. words], why);
+            (change, string? misread) = Read([.. words], why);
+            wrong = misread ?? wrong;
         }
         else if (why is "")
         {
             wrong = "The reason is empty or too long. Give a reason of up to 200 characters.";
         }
 
-        if (wrong is null && !File.Exists(Path.Combine(root, folder, "security.log")))
+        if (wrong is null && !File.Exists(Path.Combine(root, folder ?? "", "security.log")))
         {
-            wrong = $"No website was ever started here: there is no security log in {Path.Combine(root, folder)}. Go to the start folder of the website.";
+            wrong = $"No website was ever started here: there is no security log in {Path.Combine(root, folder ?? "")}. Go to the start folder of the website.";
         }
 
-        if (wrong is not null)
+        if (wrong is not null || folder is null)
         {
             await errors.WriteLineAsync(wrong.AsMemory(), cancellationToken).ConfigureAwait(false);
             return 2;
         }
+
+        SwitchFile file = new(root, folder);
 
         try
         {
@@ -101,20 +108,25 @@ internal static class SwitchCommand
     {
         string newest = await file.ReadAsync(cancellationToken).ConfigureAwait(false) is [.., { } last] ? last.Id.ToString() : "";
         LiveFolder live = new(logs);
+        DateTimeOffset? first = null;
+        bool lives = false;
         for (int look = 0; look < MostLooks; look++)
         {
             LiveState? state = live.ReadState();
-            if (live.Problem.Length > 0 || state is { Stopped: false } && DateTimeOffset.UtcNow - state.Time > Silent)
+            if (state is null)
             {
-                return $"It cannot be seen whether a website is running here. {(live.Problem.Length > 0 ? live.Problem : "Its last sign of life is old.")} A running website uses these settings within two seconds, another one at its next start.";
+                return NotSeen(live.Problem.Length > 0 ? live.Problem : "The website has left no sign of life.");
             }
 
-            if (state is null or { Stopped: true })
+            if (state.Stopped)
             {
                 return "No website is running from this folder. It will use these settings at its next start.";
             }
 
-            if ((state.Switch ?? "") == newest)
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            first ??= state.Time;
+            lives |= state.Time != first || now - state.Time <= Silent && !ComputerClock.IsAhead(state.Time, now);
+            if (lives && (state.Switch ?? "") == newest)
             {
                 return "The running website uses these settings.";
             }
@@ -122,8 +134,12 @@ internal static class SwitchCommand
             await Task.Delay(Look, cancellationToken).ConfigureAwait(false);
         }
 
-        return Warning + ": the running website does not use these settings yet. Look at its screen, and run agniweb switch again.";
+        return !lives ? NotSeen(ComputerClock.IsAhead(first.GetValueOrDefault(), DateTimeOffset.UtcNow) ? "Its last sign of life is in the future and does not change." : "Its last sign of life is old.")
+            : Warning + ": the running website does not use these settings yet. Look at its screen, and run agniweb switch again.";
     }
+
+    private static string NotSeen(string why) =>
+        $"It cannot be seen whether a website is running here. {why} A running website uses these settings within two seconds, another one at its next start.";
 
     private static (SwitchEntry? Change, string? Wrong) Read(string[] words, string? why)
     {

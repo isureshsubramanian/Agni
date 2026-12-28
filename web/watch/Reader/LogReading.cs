@@ -1,6 +1,9 @@
 namespace AgniWatch.Reader;
 
-internal sealed record LogState(DateTimeOffset? First, DateTimeOffset? Last, long Lines, IReadOnlyList<string> Damage, IReadOnlyList<string> Gaps, bool OlderDeleted, long End);
+internal sealed record LogState(DateTimeOffset? First, DateTimeOffset? Last, long Lines, IReadOnlyList<string> Damage, IReadOnlyList<string> Gaps, bool OlderDeleted, long End)
+{
+    public bool Whole => Damage.Count == 0 && Gaps.Count == 0;
+}
 
 internal static class LogReading
 {
@@ -19,7 +22,7 @@ internal static class LogReading
         }
     }
 
-    public static async Task<(T Question, LogState State)> ReadAsync<T>(string folder, Func<T> start, Wording wording, CancellationToken cancellationToken)
+    public static async Task<(T Question, LogState State)> ReadAsync<T>(string folder, Func<T> start, Wording wording, DateTimeOffset now, CancellationToken cancellationToken)
         where T : ILogQuestion
     {
         CheckThere(folder);
@@ -33,7 +36,7 @@ internal static class LogReading
             {
                 if (newest || attempt == Tries)
                 {
-                    LogState state = new Pass(folder, wording, question, cancellationToken).Read(newest ? [.. before, LogFile.Name] : before, newest);
+                    LogState state = new Pass(folder, wording, now, question, cancellationToken).Read(newest ? [.. before, LogFile.Name] : before, newest);
                     bool moved = !before.SequenceEqual(Names(folder)) || newest != HasNewest(folder);
                     if (!moved && (state.Damage.Count == 0 || attempt == Tries || !await GrewAsync(folder, state.End, cancellationToken).ConfigureAwait(false)))
                     {
@@ -71,7 +74,7 @@ internal static class LogReading
 
     private static string[] Names(string folder) => [.. LogArchive.List(folder).Select(static one => one.Name)];
 
-    private sealed class Pass(string folder, Wording wording, ILogQuestion question, CancellationToken cancellationToken)
+    private sealed class Pass(string folder, Wording wording, DateTimeOffset now, ILogQuestion question, CancellationToken cancellationToken)
     {
         private readonly List<string> damage = [];
         private readonly List<string> gaps = [];
@@ -80,6 +83,8 @@ internal static class LogReading
         private long lines;
         private long strange;
         private long moreGaps;
+        private long early;
+        private DateTimeOffset latest;
         private string deletedTo = "";
 
         public LogState Read(string[] names, bool newest)
@@ -129,6 +134,16 @@ internal static class LogReading
                 damage.Add($"{strange} lines have no readable time and were left out.");
             }
 
+            if (early > 0)
+            {
+                gaps.Add($"{early} lines have a time in the future, up to {wording.Time(latest)}. They count as now. The clock of this computer was wrong then, or it is wrong now.");
+            }
+
+            if (lines == 0)
+            {
+                gaps.Add("The log is empty.");
+            }
+
             if (moreGaps > 0)
             {
                 gaps.Add($"There are {moreGaps} more gaps of this kind.");
@@ -144,6 +159,13 @@ internal static class LogReading
             {
                 strange++;
                 return;
+            }
+
+            if (ComputerClock.IsAhead(record.Time, now))
+            {
+                early++;
+                latest = record.Time > latest ? record.Time : latest;
+                record = record with { Time = now };
             }
 
             lines++;

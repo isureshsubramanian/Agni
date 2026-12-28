@@ -49,6 +49,9 @@ internal static class TrapCommand
         }
     }
 
+    private static string Doubt(string folder) =>
+        LogPlace.Find(folder) is { Folder: null, Problem: { } why } ? "\nIt is not certain that your website starts from this folder. " + why : "";
+
     private static async Task<int> ListAsync(string folder, TextWriter output, TextWriter errors, TimeProvider time, CancellationToken cancellationToken)
     {
         (IReadOnlyList<TrapEntry> traps, string? problem) = TrapFile.Read(folder);
@@ -60,7 +63,8 @@ internal static class TrapCommand
 
         if (traps.Count == 0)
         {
-            await output.WriteLineAsync("No trap keys.".AsMemory(), cancellationToken).ConfigureAwait(false);
+            string doubt = Doubt(folder);
+            await output.WriteLineAsync((doubt.Length == 0 ? "No trap keys." : "No trap keys are saved in this folder." + doubt).AsMemory(), cancellationToken).ConfigureAwait(false);
             return 0;
         }
 
@@ -128,7 +132,7 @@ internal static class TrapCommand
         }
 
         await output.WriteLineAsync($"Trap key for \"{name}\": {key}".AsMemory(), cancellationToken).ConfigureAwait(false);
-        await output.WriteLineAsync("Hide this key where only an intruder would look, for example in an old backup file, and never give it to anyone. " + Restart.AsMemory(), cancellationToken).ConfigureAwait(false);
+        await output.WriteLineAsync("Hide this key where only an intruder would look, for example in an old backup file, and never give it to anyone. " + (Restart + Doubt(folder)).AsMemory(), cancellationToken).ConfigureAwait(false);
         return 0;
     }
 
@@ -172,7 +176,7 @@ internal static class TrapCommand
             return 1;
         }
 
-        await output.WriteLineAsync($"Removed trap \"{found.Name}\". {Restart}".AsMemory(), cancellationToken).ConfigureAwait(false);
+        await output.WriteLineAsync($"Removed trap \"{found.Name}\". {Restart}{Doubt(folder)}".AsMemory(), cancellationToken).ConfigureAwait(false);
         return 0;
     }
 }

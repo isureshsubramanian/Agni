@@ -4,6 +4,8 @@ namespace AgniWatch.Reader;
 
 internal sealed record Wording(TimeZoneInfo Zone, bool World)
 {
+    public const string NoneSeen = "not known for certain, none was seen";
+
     public const string TimeForm = "yyyy-MM-dd HH:mm:ss";
 
     public string Time(DateTimeOffset time)

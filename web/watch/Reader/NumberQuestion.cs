@@ -38,7 +38,8 @@ internal sealed class NumberQuestion(string number, Wording wording) : ILogQuest
                 [.. groups.Reverse().Select(one => (IReadOnlyList<AnswerCell>)[new(wording.Time(one.Time)), Wording.Cell(one.Times), new(one.Kind.Meaning), Wording.Foreign(Wording.Address(one))])]));
         }
 
-        return new LogAnswer($"Request {number} is not in the log.", false, parts, notes);
+        return new LogAnswer($"Request {number} is not in the log.", false, parts, notes)
+        { NotKnown = $"Request {number} was not found, but not the whole log could be read or trusted." };
     }
 
     private AnswerPart Tell(LogRecord one)

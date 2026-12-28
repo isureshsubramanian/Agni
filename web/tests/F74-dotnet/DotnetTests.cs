@@ -322,6 +322,7 @@ internal static class DotnetTests
             {
                 await new DotnetCheck(place.Folder, clock, (_, _) => Task.FromResult(safeJson)).CheckAsync(version, cancellationToken);
                 clock.Advance(TimeSpan.FromDays(daysLater));
+                WriteLive(place.Folder, version, clock.GetUtcNow());
             }
 
             LogReader reader = new(place.Folder, "0.2.0", clock, worldTime: false);

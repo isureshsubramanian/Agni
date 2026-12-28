@@ -26,7 +26,9 @@ internal static class TrapTests
     {
         using Place place = new();
         (int emptyCode, string emptyOut, string emptyErr) = await RunToolAsync(place.Folder, ["trap"], cancellationToken);
-        Check.Equal((0, "No trap keys.", ""), (emptyCode, emptyOut.Trim(), emptyErr));
+        Check.Equal((0, ""), (emptyCode, emptyErr));
+        Check.Contains("No trap keys are saved in this folder.", emptyOut);
+        Check.Contains("It is not certain that your website starts from this folder.", emptyOut);
 
         (int addCode, string addOut, string addErr) = await RunToolAsync(place.Folder, ["trap", "old backup"], cancellationToken);
         Check.Equal((0, ""), (addCode, addErr));
