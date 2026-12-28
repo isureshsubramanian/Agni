@@ -4,6 +4,8 @@ internal sealed record LogState(DateTimeOffset? First, DateTimeOffset? Last, lon
 
 internal static class LogReading
 {
+    internal const string MissingBeginning = "Older log files are not here, and the log does not say that the website deleted them. If you moved them yourself, this is fine. If not, somebody removed them.";
+
     private const int Tries = 5;
     private const int MostTold = 5;
     private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(100);
@@ -119,7 +121,7 @@ internal static class LogReading
             bool deleted = missing.Split(' ', ',') is ["after", { Length: > 0 } older, ..] && string.CompareOrdinal(older, deletedTo) <= 0;
             if (missing.Length > 0 && !deleted)
             {
-                gaps.Add("Older log files are not here, and the log does not say that the website deleted them. If you moved them yourself, this is fine. If not, somebody removed them.");
+                gaps.Add(MissingBeginning);
             }
 
             if (strange > 0)

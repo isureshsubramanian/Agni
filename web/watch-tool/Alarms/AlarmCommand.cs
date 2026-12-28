@@ -13,7 +13,6 @@ internal static class AlarmCommand
         if (question.AlarmCommand == "watch")
         {
             Screen screen = new(output);
-            await screen.TellAsync("Watching the website for problems. Press Ctrl+C to stop watching.", cancellationToken).ConfigureAwait(false);
             await using AlarmWatch watch = new(question.Folder, version, screen, time, stop => NeedsNewDotnetAsync(question.Folder, time, stop));
             await watch.RunAsync(cancellationToken).ConfigureAwait(false);
             return 0;
@@ -43,7 +42,8 @@ internal static class AlarmCommand
 
     private static async Task<bool?> NeedsNewDotnetAsync(string folder, TimeProvider time, CancellationToken cancellationToken)
     {
-        if (new LiveFolder(folder).ReadState()?.Dotnet is not { Length: > 0 } inside)
+        string? inside = await Task.Run(() => new LiveFolder(folder).ReadState()?.Dotnet, cancellationToken).ConfigureAwait(false);
+        if (inside is not { Length: > 0 })
         {
             return null;
         }

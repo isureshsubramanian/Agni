@@ -6,11 +6,22 @@ namespace AgniWatch.Alarms;
 internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last, long Count, long Told, DateTimeOffset? Ended, string Mark)
 {
     public const int Down = -1, Hung = -2, Damaged = -3, Quiet = -4, Keys = -5, Addresses = -6,
-        Unclear = -7, Version = -8, Screen = -9, File = -10, Unknown = -11, Live = -12, Dotnet = -13;
+        Unclear = -7, Version = -8, Screen = -9, File = -10, Unknown = -11, Live = -12, Dotnet = -13, Limits = -14, Denied = -15, Foreign = -16, Copies = -17, Clock = -18;
+    public const long MaxCount = 1_000_000_000_000;
+    public static readonly int[] SurgeKeys = [Keys, Addresses, Unclear, Limits, Denied, Foreign, Copies];
+
+    public double Baseline { get; init; }
+    public long Trigger { get; init; }
+    public DateTimeOffset? LowSince { get; init; }
+    public string Note { get; init; } = "";
+
+    public static long Add(long first, long second) => Math.Min(MaxCount, first + second);
+
+    public static bool Expires(int key) => (key > 0 || key == Unknown) && key is not (101 or 620 or 901 or 907 or 1101);
 
     public bool Open => Ended is null;
 
-    public static bool IsKey(int key) => key is >= Dotnet and <= Down || IsEventKey(key);
+    public static bool IsKey(int key) => key is >= Clock and <= Down || IsEventKey(key);
 
     public static bool IsEventKey(int key) => key is > 0 and <= 9999 and not (>= 1010 and <= 1019);
 
@@ -20,26 +31,40 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
     {
         (string what, string bad, string next) = Key switch
         {
-            Down => ("The website is not running.", "Visitors cannot use it.", "Start the website."),
-            Hung => ("The website stopped updating its live file.", "The website may have stopped or become stuck.", "Check whether it is running and restart it if needed."),
-            Damaged => ("The security log is damaged or cannot be read.", "Some events may be missing.", "Keep the log and check its access and disk space."),
+            Down => (Note.Length == 0 ? "The website is not running." : $"The website was stopped at {ShowTime(Last, zone)} and has not been started again.", "Visitors cannot use it.", "Start the website."),
+            Hung => ($"The website gives no sign of life since {ShowTime(Last, zone)}. It may have ended suddenly or be stuck.", "", "Check whether it is running and restart it if needed."),
+            Damaged => ($"The security log is damaged or cannot be read. {Note}", "Some events may be missing.", "Keep the log and check its access and disk space."),
             Quiet => ("The website reports replies that did not appear in the security log.", "Some requests may have gone unrecorded.", "Check the log and its disk space."),
             Keys => ("Many requests were refused for missing or wrong keys.", "Someone may be guessing keys.", "Run agniwatch refused and check where the requests came from."),
             Addresses => ("Many requests asked for unknown addresses.", "Someone may be looking for a way in.", "Run agniwatch refused and check where the requests came from."),
             Unclear => ("Many unclear requests were refused.", "A program may be sending bad requests.", "Run agniwatch refused and check where the requests came from."),
+            Limits => ("Many requests were refused because limits were reached.", "Visitors may have to try again.", "Run agniwatch refused and check the limits."),
+            Denied => ("Many signed-in requests were refused because they were not allowed.", "Someone may be trying to access restricted pages.", "Run agniwatch refused and check the access rules."),
+            Foreign => ("Many requests may come from another website.", "Another site may be sending unwanted requests.", "Run agniwatch refused and check where the requests came from."),
+            Copies => ("Many copies of the program ended.", "Requests may be failing.", "Check the website and its copies."),
+            Clock => ("It looks like the clock of this computer was set back.", "The log or live file has a time ahead of the clock.", "Check the time on this computer."),
             Version => ("Many more requests fail with the new version.", "The share of failed requests has risen sharply.", "Run agniwatch compare and check whether to go back to the previous version."),
             Screen => ("The watcher could not show an alarm on the screen.", "You may have missed a warning.", "Check the screen output and run agniwatch alarms."),
-            File => ("The watcher could not save its alarms.", "The alarm history may be incomplete.", "Check disk space and access to the log and alarms folders."),
+            File => (Note.Length == 0 ? "The watcher could not save its alarms." : "The alarm file was damaged.", "The alarm history may be incomplete.", "Check disk space and access to the log and alarms folders."),
             Unknown => ("The website wrote an alarm this watcher does not know.", "The website needs attention.", "Use the agniwatch that belongs to this version of the website."),
             Live => ("The watcher could not read the website's live file.", "The website's condition is unknown.", "Check the live folder and its access."),
             Dotnet => ("The .NET inside the website has known security problems.", "Attackers may know them too.", "Run agniwatch dotnet. It says which .NET to install and what to do then."),
             _ => WordsOf(Key),
         };
+        if (Note == "past" && Ended is { } end)
+        {
+            return $"{what} This happened while nobody was watching, from {ShowTime(Since, zone)} to {ShowTime(end, zone)}. {next}";
+        }
+
         string began = ShowTime(Since, zone);
         string when = Open ? $"Open since {began}" : $"Over since {ShowTime(Ended.GetValueOrDefault(), zone)} (began {began})";
-        string total = Count == 1 ? "1 time" : FormattableString.Invariant($"{Count} times");
-        return Open ? $"{when}, {total}. {what} {bad} {next}"
-            : $"{when}, {total}. {what} The problem cleared. Run agniwatch alarms to check for other open alarms.";
+        bool state = Key is Down or Hung or Damaged or Quiet or Screen or File or Live or Dotnet or Clock;
+        string total = state ? "" : Count == 1 ? ", 1 time" : FormattableString.Invariant($", {Count} times");
+        string ending = Expires(Key)
+            ? $"Not seen again since {ShowTime(Last, zone)}. This does not prove that the cause is gone."
+            : "The problem cleared. Run agniwatch alarms to check for other open alarms.";
+        return Open ? $"{when}{total}. {what} {(bad.Length > 0 ? bad + " " : "")}{next}"
+            : $"{when}{total}. {what} {ending}";
     }
 
     private static string ShowTime(DateTimeOffset at, TimeZoneInfo zone) =>

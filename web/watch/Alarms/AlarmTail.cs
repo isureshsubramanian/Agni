@@ -1,37 +1,38 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace AgniWatch.Alarms;
 
 internal sealed class AlarmTail(string folder, TimeProvider time, string active = LogFile.Name)
 {
-    private readonly Dictionary<string, Part> parts = new(StringComparer.Ordinal);
     private static readonly TimeSpan CheckAgain = TimeSpan.FromMinutes(1);
+    private readonly Dictionary<string, Part> parts = new(StringComparer.Ordinal);
     private bool read;
+    private bool sawActive;
     private string deletedThrough = "";
     private long checkedAt;
 
+    public string Problem { get; private set; } = "";
+    public string Gap { get; private set; } = "";
+
     public TailResult Read(Func<JsonElement, bool, bool> take, CancellationToken cancellationToken)
     {
+        Problem = "";
+        Gap = "";
         try
         {
-            if (new DirectoryInfo(folder).LinkTarget is not null)
-            {
-                return TailResult.Broken;
-            }
-
             LogFile.CheckReadable(folder);
             string[] names = Names();
             Part? moving = parts.GetValueOrDefault(active);
             string? before = null, link = null, oldestLink = null;
-            bool broken = false;
+            string partial = "";
             bool checkAgain = read && time.GetElapsedTime(checkedAt) >= CheckAgain;
             foreach (string name in names)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 string path = Path.Combine(folder, name);
                 using FileStream file = LogFile.OpenRead(path);
-                FileInfo info = new(path);
-                DateTime changed = info.LastWriteTimeUtc;
+                DateTime changed = File.GetLastWriteTimeUtc(path);
                 long length = file.Length;
                 Part? kept = parts.GetValueOrDefault(name);
                 if (kept is null && name != active && moving is not null && Fits(file, moving))
@@ -39,16 +40,17 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
                     kept = moving;
                     moving = null;
                     parts.Remove(active);
+                    parts[name] = kept;
                 }
 
                 if (kept is null || kept.Length != length || kept.Changed != changed || name == active)
                 {
                     bool fits = kept is not null && Fits(file, kept);
-                    bool verifyAll = name == active && checkAgain;
-                    bool same = fits && !verifyAll && (length != kept!.Length || changed == kept.Changed);
-                    long skip = fits && !same ? kept!.Scan.Number : 0;
-                    bool fresh = same || read && kept is null;
-                    bool bad = fits && kept!.Bad;
+                    bool append = fits && !kept!.Scan.Refuse && !(name == active && checkAgain) && (length != kept!.Length || changed == kept.Changed);
+                    long skip = kept?.Taken ?? 0;
+                    long taken = skip;
+                    bool bad = kept?.Bad ?? false;
+                    bool linked = before is null || kept is not null && kept.Scan.Link == link;
                     LogChain.ScanResult scan = LogChain.Scan(file, (line, proven) =>
                     {
                         if (!proven)
@@ -56,7 +58,13 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
                             return;
                         }
 
-                        if (AlarmFacts.Text(line, "event") == "WEB-0905")
+                        string code = AlarmFacts.Text(line, "event");
+                        if (code == "WEB-0904" && line.GetProperty("n").GetInt64() <= 2)
+                        {
+                            linked |= AlarmFacts.Text(line, "detail") == link;
+                        }
+
+                        if (linked && code == "WEB-0905")
                         {
                             string detail = AlarmFacts.Text(line, "detail");
                             string last = detail[(detail.LastIndexOf(' ') + 1)..];
@@ -66,29 +74,65 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
                             }
                         }
 
-                        if (skip == 0 || line.GetProperty("n").GetInt64() > skip)
+                        if (linked && (kept is null || fits) && line.GetProperty("n").GetInt64() > skip)
                         {
-                            bad |= !take(line, fresh);
+                            bad |= !take(line, read);
+                            taken = line.GetProperty("n").GetInt64();
                         }
-                    }, same ? kept?.Scan : null, readUnproven: false, cancellationToken);
-                    kept = new(scan, changed, length, Anchor(file, 0, scan.End), Anchor(file, Math.Max(0, scan.End - 128), scan.End), bad);
+                    }, append ? kept?.Scan : null, readUnproven: false, cancellationToken);
+                    if (kept is not null && !fits)
+                    {
+                        return Fail($"{name}: a line was changed, removed or added by hand.");
+                    }
+
+                    kept = new(scan, changed, length, Anchor(file, 0, scan.End), Anchor(file, Math.Max(0, scan.End - 128), scan.End), taken, bad);
                     parts[name] = kept;
                 }
 
                 LogChain.ScanResult found = kept.Scan;
-                if (before is null)
+                oldestLink ??= before is null ? found.Link : null;
+                if (found.Refuse)
                 {
-                    oldestLink = found.Link;
+                    return Fail(string.Create(CultureInfo.InvariantCulture, $"{name}: line {found.FirstBad} was changed, removed or added by hand."));
                 }
 
-                if (name == active && before is not null && found is { Number: 0, FirstBad: null })
+                if (kept.Bad)
                 {
-                    return TailResult.Moving;
+                    return Fail($"{name}: a line has invalid alarm data or an unreadable time.");
                 }
 
-                broken |= kept.Bad || found.Refuse || found.DamageDetail is not null || before is not null && found.Link != link;
+                if (found.DamageDetail is not null)
+                {
+                    partial = $"{name}: the last line was cut off.";
+                    if (name != active || !found.NeedsEnd)
+                    {
+                        return Fail(partial);
+                    }
+                }
+
+                if (before is not null && found.Link != link)
+                {
+                    if (name == active && found.Number == 0)
+                    {
+                        return Moving(partial.Length > 0 ? partial : $"{name} does not yet continue {before}.");
+                    }
+
+                    return Fail($"{name} does not continue {before}. A file between them was changed or removed.");
+                }
+
                 before = name;
                 link = LogArchive.Link(name, found.Chain);
+            }
+
+            if (!names.SequenceEqual(Names()))
+            {
+                return Moving($"The files around {active} are changing.");
+            }
+
+            bool hasActive = names.Contains(active, StringComparer.Ordinal);
+            if (!hasActive && (sawActive || names.Length > 0))
+            {
+                return Moving($"{active} is missing.");
             }
 
             foreach (string gone in parts.Keys.Except(names, StringComparer.Ordinal).ToArray())
@@ -96,30 +140,41 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
                 parts.Remove(gone);
             }
 
-            bool hasActive = names.Contains(active, StringComparer.Ordinal);
-            if (!names.SequenceEqual(Names()))
-            {
-                return TailResult.Moving;
-            }
-
-            if (hasActive && (!read || checkAgain))
+            if (!read || checkAgain)
             {
                 checkedAt = time.GetTimestamp();
             }
 
-            read |= hasActive;
-            bool gap = oldestLink is not null && (oldestLink.Split(' ', ',') is not ["after", { Length: > 0 } older, ..]
-                || string.CompareOrdinal(older, deletedThrough) > 0);
-            return broken || gap ? TailResult.Broken : hasActive ? TailResult.Whole : TailResult.Missing;
+            read = true;
+            sawActive |= hasActive;
+            if (oldestLink is not null && (oldestLink.Split(' ', ',') is not ["after", { Length: > 0 } older, ..]
+                || string.CompareOrdinal(older, deletedThrough) > 0))
+            {
+                Gap = oldestLink;
+            }
+
+            return partial.Length > 0 ? Moving(partial) : hasActive ? TailResult.Whole : TailResult.Missing;
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
-            return TailResult.Missing;
+            return sawActive ? Moving($"{active} is missing.") : TailResult.Missing;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return TailResult.Broken;
+            return Fail(error.Message.Replace(folder, ".", StringComparison.Ordinal));
         }
+    }
+
+    private TailResult Fail(string reason)
+    {
+        Problem = reason;
+        return TailResult.Broken;
+    }
+
+    private TailResult Moving(string reason)
+    {
+        Problem = reason;
+        return TailResult.Moving;
     }
 
     private string[] Names() =>
@@ -138,7 +193,7 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
         return bytes;
     }
 
-    private sealed record Part(LogChain.ScanResult Scan, DateTime Changed, long Length, byte[] First, byte[] Last, bool Bad);
+    private sealed record Part(LogChain.ScanResult Scan, DateTime Changed, long Length, byte[] First, byte[] Last, long Taken, bool Bad);
 }
 
 internal enum TailResult

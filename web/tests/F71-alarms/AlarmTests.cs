@@ -15,7 +15,7 @@ internal static class AlarmTests
         Screen screen = new();
         foreach ((int count, int notices, string shown) in new[]
         {
-            (1, 1, "1 time."), (3, 0, "4 times."), (30, 1, "34 times."),
+            (1, 1, "1 time."), (3, 0, "4 times."), (30, 0, "34 times."),
         })
         {
             await using AlarmWatch watch = place.Watch(screen);
@@ -36,10 +36,11 @@ internal static class AlarmTests
             place.Add(Events.CopyRefused);
             await watch.PollAsync(cancellationToken);
             Check.Contains("private connection", screen.Messages.Single());
-            place.Clock.Go(301);
+            place.Clock.Go(1801);
             place.Live();
             await watch.PollAsync(cancellationToken);
-            Check.Equal(2, screen.Messages.Count(static one => one.StartsWith("Over since", StringComparison.Ordinal)));
+            Check.Equal(1, screen.Messages.Count(static one => one.StartsWith("Over since", StringComparison.Ordinal)));
+            Check.Contains("This does not prove that the cause is gone.", screen.Messages.Last());
             place.Add(Events.ProgramFailed);
             await watch.PollAsync(cancellationToken);
         }
@@ -52,6 +53,74 @@ internal static class AlarmTests
         Check.DoesNotContain(Place.Personal, saved);
         Check.Contains("Tell the website developer when failures began.", saved);
         Check.True(LogChain.Check(place.AlarmFile) is null, "the saved alarms have a whole chain");
+
+        foreach ((EventKind kind, EventKind? end, int keep) in new (EventKind, EventKind?, int)[]
+        {
+            (Events.SwitchFileUnsafe, Events.SwitchFileRestored, 0), (Events.LogNotWritten, Events.LogResumed, 0),
+            (Events.NotHealthy, Events.HealthyAgain, 0), (Events.StartRefused, Events.Started, 0),
+            (Events.LogNearlyFull, Events.LogDeleted, 0), (Events.LogNearlyFull, Events.Started, 60),
+            (Events.Crashed, null, 604800), (Events.TrapUsed, null, 604800),
+            (Events.CopyRefused, null, 604800), (Events.LogFileMissing, null, 604800),
+            (Events.ProgramFailed, null, 1800),
+        })
+        {
+            using Place row = new();
+            Screen shown = new();
+            await using AlarmWatch watch = row.Watch(shown);
+            row.Add(kind);
+            await watch.PollAsync(cancellationToken);
+            row.Clock.Go(301);
+            row.Add(kind);
+            await watch.PollAsync(cancellationToken);
+            Check.Contains("2 times.", row.Read(cancellationToken).Single(one => one.Contains(kind.Meaning, StringComparison.OrdinalIgnoreCase)));
+            row.Clock.Go(end is null ? keep - 1 : 301);
+            await watch.PollAsync(cancellationToken);
+            Check.Contains("Open since", row.Read(cancellationToken).Single(one => one.Contains(kind.Meaning, StringComparison.OrdinalIgnoreCase)));
+            if (end is not null)
+            {
+                row.Add(end, times: end == Events.LogResumed ? null : 1);
+                await watch.PollAsync(cancellationToken);
+                if (keep > 0)
+                {
+                    Check.Contains("Open since", row.Read(cancellationToken).Single(one => one.Contains(kind.Meaning, StringComparison.OrdinalIgnoreCase)));
+                    row.Clock.Go(keep);
+                }
+            }
+            else
+            {
+                row.Clock.Go(1);
+            }
+
+            await watch.PollAsync(cancellationToken);
+            Check.Contains("Over since", row.Read(cancellationToken).Single(one => one.Contains(kind.Meaning, StringComparison.OrdinalIgnoreCase)));
+            Check.Contains(end is null ? "Not seen again since" : "The problem cleared.", row.Read(cancellationToken).Single(one => one.Contains(kind.Meaning, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        foreach (long? lost in new long?[] { null, 17 })
+        {
+            using Place row = new();
+            Screen shown = new();
+            await using AlarmWatch watch = row.Watch(shown);
+            row.Add(Events.LogResumed, times: lost);
+            await watch.PollAsync(cancellationToken);
+            Check.Equal(0, row.Read(cancellationToken).Count);
+            Check.Equal(lost is null ? 0 : 1, shown.Messages.Count);
+            if (lost is not null)
+            {
+                Check.Contains("17 events were lost", shown.Messages.Single());
+            }
+        }
+
+        foreach ((int age, int alarms) in new[] { (86400, 1), (86401, 0) })
+        {
+            using Place old = new();
+            old.Add(Events.CopyRefused);
+            old.Clock.Go(age);
+            old.Live();
+            await using AlarmWatch first = old.Watch(new());
+            await first.PollAsync(cancellationToken);
+            Check.Equal(alarms, old.Read(cancellationToken).Count);
+        }
     }
 
     [Test]
@@ -60,8 +129,10 @@ internal static class AlarmTests
         foreach ((string trouble, Action<Place> change, string message) in new (string, Action<Place>, string)[]
         {
             ("not started", static one => one.Clock.Go(11), "website is not running"),
-            ("stopped", static one => one.Live(stopped: true), "website is not running"),
-            ("hung", static one => { one.Add(Events.Started); one.Live(); one.Clock.Go(11); }, "stopped updating"),
+            ("stopped", static one => one.Live(stopped: true), "was stopped at"),
+            ("asked to stop", static one => one.Add(Events.AskedToStop), "was stopped at"),
+            ("proper stop", static one => one.Add(Events.Stopped), "was stopped at"),
+            ("hung", static one => { one.Add(Events.Started); one.Live(); one.Clock.Go(11); }, "gives no sign of life"),
             ("not healthy", static one => one.Live(healthy: false), "does not answer its own visit"),
             ("unreadable live file", static one => { one.Live(); File.WriteAllText(one.LiveFile, "{"); }, "could not read the website's live file"),
         })
@@ -73,13 +144,114 @@ internal static class AlarmTests
             Check.Equal(0, screen.Messages.Count, trouble);
             change(place);
             await watch.PollAsync(cancellationToken);
+            if (trouble is "stopped" or "asked to stop" or "proper stop")
+            {
+                for (int elapsed = 0; elapsed < 30; elapsed += 2)
+                {
+                    Check.Equal(0, screen.Messages.Count, trouble);
+                    place.Clock.Go(2);
+                    await watch.PollAsync(cancellationToken);
+                }
+            }
+
             Check.Equal(1, screen.Messages.Count, trouble);
+            if (trouble is "stopped" or "asked to stop" or "proper stop" or "not started" or "hung")
+            {
+                Check.DoesNotContain("1 time", screen.Messages.Single());
+            }
             Check.Contains(message, screen.Messages.Single());
             place.Clock.Go(2);
             place.Live();
             place.Add(Events.Started);
             await watch.PollAsync(cancellationToken);
             Check.True(screen.Messages.Last().StartsWith("Over since", StringComparison.Ordinal), trouble);
+        }
+
+        foreach (bool unreadable in new[] { false, true })
+        {
+            using Place row = new();
+            Screen shown = new();
+            await using (AlarmWatch watch = row.Watch(shown))
+            {
+                row.Clock.Go(11);
+                await watch.PollAsync(cancellationToken);
+                Check.Contains("not running", shown.Messages.Single());
+            }
+
+            shown.Messages.Clear();
+            await using AlarmWatch restarted = row.Watch(shown);
+            if (unreadable)
+            {
+                row.Live();
+                File.WriteAllText(row.LiveFile, "{");
+            }
+
+            await restarted.PollAsync(cancellationToken);
+            Check.Equal(true, shown.Startup.Any(static one => one.Contains("not running", StringComparison.Ordinal)));
+            Check.Contains("Open since", row.Read(cancellationToken).Single(static one => one.Contains("not running", StringComparison.Ordinal)));
+            row.Clock.Go(2);
+            row.Live();
+            await restarted.PollAsync(cancellationToken);
+            Check.Contains("Over since", row.Read(cancellationToken).Single(static one => one.Contains("not running", StringComparison.Ordinal)));
+        }
+
+        foreach (bool futureLive in new[] { false, true })
+        {
+            using Place row = new();
+            Screen shown = new();
+            row.Add(Events.Started);
+            row.Clock.Go(60);
+            if (futureLive)
+            {
+                row.Live();
+            }
+            else
+            {
+                row.Add(Events.Answered, 200);
+                row.Add(Events.CopyRefused);
+            }
+
+            row.Clock.Go(-60);
+            if (!futureLive)
+            {
+                row.Live();
+            }
+
+            await using AlarmWatch watch = row.Watch(shown);
+            await watch.PollAsync(cancellationToken);
+            await watch.PollAsync(cancellationToken);
+            Check.Equal(1, shown.Messages.Count(static one => one.Contains("the clock of this computer was set back", StringComparison.Ordinal)),
+                string.Join(' ', shown.Messages));
+            IReadOnlyList<string> running = row.Read(cancellationToken);
+            Check.Equal(futureLive ? 1 : 2, running.Count);
+            Check.Equal(false, running.Any(static one => one.Contains("not running", StringComparison.Ordinal)));
+            row.Clock.Go(60);
+            row.Live();
+            await watch.PollAsync(cancellationToken);
+            Check.Equal(false, shown.Messages.Any(static one => one.Contains("damaged", StringComparison.Ordinal)));
+        }
+
+        foreach ((int seconds, bool slept) in new[] { (11, false), (60, true) })
+        {
+            using Place row = new();
+            Screen shown = new();
+            row.Add(Events.Started);
+            row.Live();
+            await using AlarmWatch watch = row.Watch(shown);
+            await watch.PollAsync(cancellationToken);
+            row.Clock.Go(seconds);
+            await watch.PollAsync(cancellationToken);
+            if (slept)
+            {
+                for (int elapsed = 0; elapsed < 10; elapsed += 2)
+                {
+                    Check.Equal(0, shown.Messages.Count);
+                    row.Clock.Go(2);
+                    await watch.PollAsync(cancellationToken);
+                }
+            }
+
+            Check.Contains("gives no sign of life", shown.Messages.Single());
         }
 
         using Place old = new();
@@ -104,7 +276,7 @@ internal static class AlarmTests
     [Test]
     private static async Task A_quiet_log_needs_evidence_of_replies(CancellationToken cancellationToken)
     {
-        foreach ((bool serving, bool alreadyServing) in new[] { (false, false), (true, false), (true, true) })
+        foreach ((bool serving, bool alreadyServing, bool failed) in new[] { (false, false, false), (true, false, false), (true, true, false), (true, false, true) })
         {
             using Place place = new();
             Screen screen = new();
@@ -113,19 +285,52 @@ internal static class AlarmTests
             place.Live(requests: alreadyServing ? 10 : 0);
             await watch.PollAsync(cancellationToken);
             place.Clock.Go(2);
-            place.Live(requests: serving ? 10 : 0);
+            place.Live(requests: serving ? 10 : 0, failed: failed ? 10 : 0);
             await watch.PollAsync(cancellationToken);
-            place.Clock.Go(16);
-            place.Live(requests: serving ? 15 : 0);
-            await watch.PollAsync(cancellationToken);
+            for (int elapsed = 0; elapsed < 16; elapsed += 2)
+            {
+                place.Clock.Go(2);
+                place.Live(requests: serving ? 15 : 0, failed: failed ? 15 : 0);
+                await watch.PollAsync(cancellationToken);
+            }
             Check.Equal(serving ? 1 : 0, screen.Messages.Count);
             if (serving)
             {
                 Check.Contains("did not appear", screen.Messages.Single());
-                place.Add(Events.Answered, 200);
+                if (failed)
+                {
+                    place.Add(Events.ProgramFailed, 500);
+                    await watch.PollAsync(cancellationToken);
+                    Check.Contains("Open since", place.Read(cancellationToken).Single(static one => one.Contains("did not appear", StringComparison.Ordinal)));
+                    place.Add(Events.ProgramFailed, 500, 14);
+                }
+                else
+                {
+                    place.Add(Events.Answered, 200);
+                }
+
                 await watch.PollAsync(cancellationToken);
-                Check.Contains("Over since", screen.Messages.Last());
+                Check.Contains("Over since", screen.Messages.Last(static one => one.Contains("did not appear", StringComparison.Ordinal)));
             }
+        }
+
+        foreach (EventKind kind in new[] { Events.SwitchReadOnlyRefused, Events.ProgramFailed })
+        {
+            using Place row = new();
+            Screen shown = new();
+            row.Add(Events.Started);
+            row.Live();
+            await using AlarmWatch watch = row.Watch(shown);
+            await watch.PollAsync(cancellationToken);
+            row.Add(kind, 503, 20);
+            for (int elapsed = 0; elapsed < 20; elapsed += 2)
+            {
+                row.Clock.Go(2);
+                row.Live(requests: 20, failed: 20);
+                await watch.PollAsync(cancellationToken);
+            }
+
+            Check.Equal(false, shown.Messages.Any(static one => one.Contains("did not appear", StringComparison.Ordinal)));
         }
     }
 
@@ -157,6 +362,10 @@ internal static class AlarmTests
             place.Clock.Go(301);
             place.Live();
             await watch.PollAsync(cancellationToken);
+            Check.Equal(0, screen.Messages.Count(static one => one.StartsWith("Over since", StringComparison.Ordinal)));
+            place.Clock.Go(300);
+            place.Live();
+            await watch.PollAsync(cancellationToken);
             Check.Equal(alarm ? 3 : 0, screen.Messages.Count(static one => one.StartsWith("Over since", StringComparison.Ordinal)));
         }
 
@@ -170,7 +379,7 @@ internal static class AlarmTests
                 place.Add(Events.Started);
                 if (failures > 0)
                 {
-                    place.Add(Events.Answered, 500, failures);
+                    place.Add(Events.ProgramFailed, 500, failures);
                 }
 
                 place.Add(Events.Answered, 200, sample - failures);
@@ -182,12 +391,128 @@ internal static class AlarmTests
             await watch.PollAsync(cancellationToken);
             Check.Equal(alarm, screen.Messages.Any(static one => one.Contains("new version", StringComparison.Ordinal)));
         }
+
+        foreach ((EventKind kind, bool lateStart, bool offline) in new[]
+        {
+            (Events.NotSignedIn, false, false), (Events.NotSignedIn, true, false), (Events.NotSignedIn, false, true),
+            (Events.LimitReached, false, false), (Events.NotAllowed, false, false),
+            (Events.OtherWebsite, false, false), (Events.CopyEnded, false, false),
+        })
+        {
+            using Place row = new();
+            Screen shown = new();
+            if (offline)
+            {
+                await using AlarmWatch before = row.Watch(shown);
+                await before.PollAsync(cancellationToken);
+                row.Clock.Go(2);
+            }
+
+            for (int elapsed = 0; elapsed < (lateStart ? 1200 : 0); elapsed += 10)
+            {
+                row.Add(kind, 400, 200);
+                row.Clock.Go(10);
+            }
+
+            if (offline)
+            {
+                row.Add(kind, 400, 300);
+                row.Clock.Go(601);
+            }
+
+            await using (AlarmWatch watch = row.Watch(shown))
+            {
+                for (int elapsed = 0; elapsed < (offline ? 0 : 2400); elapsed += 10)
+                {
+                    row.Add(kind, 400, 200);
+                    row.Live();
+                    await watch.PollAsync(cancellationToken);
+                    Check.Equal(false, shown.Messages.Any(static one => one.StartsWith("Over since", StringComparison.Ordinal)), kind.Meaning);
+                    row.Clock.Go(10);
+                }
+
+                if (offline)
+                {
+                    row.Live();
+                    await watch.PollAsync(cancellationToken);
+                    Check.Contains("while nobody was watching, from", shown.Messages.Single());
+                }
+                else
+                {
+                    Check.Equal(1, row.Read(cancellationToken).Count, kind.Meaning);
+                    row.Clock.Go(300);
+                    row.Live();
+                    await watch.PollAsync(cancellationToken);
+                    Check.Contains("Open since", row.Read(cancellationToken).Single());
+                }
+            }
+
+            shown.Messages.Clear();
+            await using AlarmWatch after = row.Watch(shown);
+            row.Clock.Go(offline ? 0 : 301);
+            row.Live();
+            await after.PollAsync(cancellationToken);
+            if (offline)
+            {
+                Check.Equal(0, shown.Messages.Count);
+            }
+            else
+            {
+                Check.Contains("Over since", row.Read(cancellationToken).Single());
+            }
+        }
+
+        foreach (EventKind kind in new[]
+        {
+            Events.SwitchReadOnlyRefused, Events.SwitchPersonRefused, Events.SwitchNetworkRefused,
+            Events.SwitchKeysRefused, Events.LimitReached, Events.LogNotWritten, Events.CopyEnded, Events.ProgramFailed,
+        })
+        {
+            using Place row = new();
+            Screen shown = new();
+            await using AlarmWatch watch = row.Watch(shown);
+            row.Add(Events.Started);
+            row.Add(Events.Answered, 200, 50);
+            row.Version = "brief";
+            row.Add(Events.Started);
+            row.Add(Events.Answered, 200);
+            row.Version = "broken";
+            row.Add(Events.Started);
+            row.Add(kind, 503, 10);
+            bool failure = kind == Events.CopyEnded || kind == Events.ProgramFailed;
+            row.Add(Events.Answered, 200, failure ? 40 : 50);
+            await watch.PollAsync(cancellationToken);
+            Check.Equal(failure, shown.Messages.Any(static one => one.Contains("new version", StringComparison.Ordinal)), kind.Meaning);
+            if (!failure)
+            {
+                continue;
+            }
+
+            row.Version = "next";
+            row.Add(Events.Started);
+            row.Add(Events.Answered, 200, 49);
+            await watch.PollAsync(cancellationToken);
+            Check.Contains("Open since", row.Read(cancellationToken).Single(static one => one.Contains("new version", StringComparison.Ordinal)));
+            row.Add(Events.Answered, 200);
+            await watch.PollAsync(cancellationToken);
+            Check.Contains("Over since", row.Read(cancellationToken).Single(static one => one.Contains("new version", StringComparison.Ordinal)));
+
+            row.Version = "another";
+            row.Add(Events.Started);
+            row.Add(kind, 503, 10);
+            row.Add(Events.Answered, 200, 189);
+            await watch.PollAsync(cancellationToken);
+            Check.Contains("Open since", row.Read(cancellationToken).First(static one => one.Contains("new version", StringComparison.Ordinal)));
+            row.Add(Events.Answered, 200, 11);
+            await watch.PollAsync(cancellationToken);
+            Check.Equal(false, row.Read(cancellationToken).Any(static one => one.StartsWith("Open since", StringComparison.Ordinal) && one.Contains("new version", StringComparison.Ordinal)));
+        }
     }
 
     [Test]
     private static async Task A_bad_log_cannot_speak_for_the_website(CancellationToken cancellationToken)
     {
-        foreach (string trouble in new[] { "changed line", "changed interior", "broken link", "missing old part", "link to file", "open to others" })
+        foreach (string trouble in new[] { "changed line", "changed interior", "broken link", "missing old part", "link to file", "open to others", "cut off", "missing active" })
         {
             if (OperatingSystem.IsWindows() && trouble is "link to file" or "open to others")
             {
@@ -224,6 +549,16 @@ internal static class AlarmTests
                     place.Add(Events.LogContinues, detail: link);
                     File.Delete(Directory.GetFiles(place.Folder, "security-*.log").Single());
                     break;
+                case "cut off":
+                    File.AppendAllText(place.Security, "{");
+                    await watch.PollAsync(cancellationToken);
+                    Check.Equal(false, screen.Messages.Any(static one => one.Contains("damaged", StringComparison.Ordinal)));
+                    break;
+                case "missing active":
+                    await watch.PollAsync(cancellationToken);
+                    File.Delete(place.Security);
+                    await watch.PollAsync(cancellationToken);
+                    break;
                 case "link to file":
                     string other = Path.Combine(place.Folder, "other");
                     File.Move(place.Security, other);
@@ -235,11 +570,59 @@ internal static class AlarmTests
             }
 
             await watch.PollAsync(cancellationToken);
-            Check.True(screen.Messages.Any(static one => one.Contains("damaged or cannot be read", StringComparison.Ordinal)), trouble);
-            if (trouble != "broken link")
+            if (trouble == "missing old part")
             {
-                Check.Equal(1, screen.Messages.Count, trouble);
+                Check.Contains("If you moved them yourself, this is fine", screen.Messages.Single());
+                await watch.PollAsync(cancellationToken);
+                Check.Equal(1, screen.Messages.Count);
+                File.WriteAllText(place.Security, OpenLog.Text(place.Security).Replace("WEB-0904", "WEB-0900", StringComparison.Ordinal));
+                await watch.PollAsync(cancellationToken);
             }
+
+            string damage = screen.Messages.Single(static one => one.Contains("damaged or cannot be read", StringComparison.Ordinal));
+            Check.Contains(trouble switch
+            {
+                "open to others" => "may open this file",
+                "link to file" => "must not be links",
+                "cut off" => "last line was cut off",
+                "missing active" => "security.log is missing",
+                "broken link" => "does not continue",
+                _ => "was changed",
+            }, damage);
+        }
+
+        using (Place row = new())
+        {
+            Screen shown = new();
+            row.Add(Events.CopyRefused);
+            File.WriteAllText(row.Security, OpenLog.Text(row.Security).TrimEnd('\n'));
+            await using AlarmWatch watch = row.Watch(shown);
+            await watch.PollAsync(cancellationToken);
+            Check.Equal(0, shown.Messages.Count);
+            File.AppendAllText(row.Security, "\n");
+            await watch.PollAsync(cancellationToken);
+            Check.Contains("private connection", shown.Messages.Single());
+        }
+
+        foreach ((int ahead, long count) in new[] { (11, 1L), (0, 1_000_000_000_001L) })
+        {
+            using Place row = new();
+            string folder = Path.GetDirectoryName(row.AlarmFile) ?? throw new InvalidOperationException();
+            LogFile.MakeFolder(folder);
+            DateTimeOffset at = row.Clock.GetUtcNow().AddSeconds(ahead);
+            using (FileStream file = LogFile.CreatePrivate(row.AlarmFile, new() { Mode = FileMode.CreateNew, Access = FileAccess.Write }))
+            {
+                row.AddTo(file, Events.AlarmOpened, 0, null,
+                    FormattableString.Invariant($"800 {at.UtcTicks} {at.UtcTicks} {count} 1 0  | planted"));
+            }
+
+            row.ResetChain();
+            row.Add(Events.CopyRefused);
+            Screen shown = new();
+            await using AlarmWatch watch = row.Watch(shown);
+            await watch.PollAsync(cancellationToken);
+            Check.Equal(true, shown.Messages.Any(static one => one.Contains("alarm file was damaged", StringComparison.Ordinal)));
+            Check.Contains("1 time", shown.Messages.Single(static one => one.Contains("private connection", StringComparison.Ordinal)));
         }
     }
 
@@ -274,6 +657,10 @@ internal static class AlarmTests
             await watch.PollAsync(cancellationToken);
             Check.True(screen.Messages.Any(static one => one.StartsWith("Over since", StringComparison.Ordinal)), "the delivery problem cleared");
             Check.True(place.Read(cancellationToken).Any(static one => one.Contains("private connection", StringComparison.Ordinal)), "the original alarm was saved");
+            if (screenFails)
+            {
+                Check.True(screen.Startup.Any(static one => one.Contains("private connection", StringComparison.Ordinal)), "the open alarm was shown again");
+            }
             if (!OperatingSystem.IsWindows())
             {
                 Check.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(place.AlarmFile));
@@ -309,6 +696,30 @@ internal static class AlarmTests
             Check.Equal(2, screen.Messages.Count);
             Check.Contains("2 times.", place.Read(cancellationToken).Single(static one => one.Contains("private connection", StringComparison.Ordinal)));
         }
+
+        foreach (bool rotate in new[] { false, true })
+        {
+            using Place row = new();
+            row.Add(Events.CopyRefused);
+            await using AlarmWatch watch = row.Watch(new());
+            await watch.PollAsync(cancellationToken);
+            Check.Contains("1 time.", row.Read(cancellationToken).Single());
+            if (rotate)
+            {
+                string link = row.Rotate();
+                row.Add(Events.LogContinues, detail: link);
+            }
+
+            row.Clock.Go(-9);
+            row.Add(Events.CopyRefused, times: 3);
+            row.Clock.Go(70);
+            await watch.PollAsync(cancellationToken);
+            Check.Equal(true, row.Read(cancellationToken).Single().Contains("4 times.", StringComparison.Ordinal),
+                $"rotate={rotate}: {string.Join(' ', row.Read(cancellationToken))}");
+            await watch.PollAsync(cancellationToken);
+            Check.Equal(true, row.Read(cancellationToken).Single().Contains("4 times.", StringComparison.Ordinal),
+                $"rotate={rotate}: {string.Join(' ', row.Read(cancellationToken))}");
+        }
     }
 
     [Test]
@@ -325,6 +736,46 @@ internal static class AlarmTests
             int status = await AgniWatch.Tool.Program.RunAsync([.. args, "--log", place.Folder], text, text, place.Clock, cancellationToken);
             Check.Equal(expected, status);
             Check.Contains(words, text.ToString());
+        }
+
+        foreach (bool hasAlarm in new[] { true, false })
+        {
+            using Place row = new();
+            if (hasAlarm)
+            {
+                row.Add(Events.CopyRefused);
+            }
+
+            await using (AlarmWatch seed = row.Watch(new()))
+            {
+                await seed.PollAsync(cancellationToken);
+            }
+
+            Screen shown = new();
+            await using AlarmWatch owner = row.Watch(shown);
+            using CancellationTokenSource stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Task running = owner.RunAsync(stopped.Token);
+            try
+            {
+                await shown.Ready.Task.WaitAsync(TimeSpan.FromSeconds(3), cancellationToken);
+                using StringWriter competing = new();
+                int result = await AgniWatch.Tool.Program.RunAsync(["watch", "--log", row.Folder], competing, competing, row.Clock, cancellationToken)
+                    .WaitAsync(TimeSpan.FromSeconds(3), cancellationToken);
+                Check.Equal(true, result != 0);
+                Check.Contains("another agniwatch watch already runs", competing.ToString());
+                Check.Contains(hasAlarm ? "private connection" : "No alarms are open", string.Join('\n', shown.Startup));
+            }
+            finally
+            {
+                await stopped.CancelAsync();
+                try
+                {
+                    await running;
+                }
+                catch (OperationCanceledException) when (stopped.IsCancellationRequested)
+                {
+                }
+            }
         }
 
         place.Add(Events.CopyRefused);
@@ -356,13 +807,23 @@ internal static class AlarmTests
     {
         public bool Fails { get; set; }
         public List<string> Messages { get; } = [];
+        public List<string> Startup { get; } = [];
+        public TaskCompletionSource Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public ValueTask<bool> TellAsync(string message, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!Fails)
             {
-                Messages.Add(message);
+                if (message.StartsWith("Still open.", StringComparison.Ordinal) || message == "No alarms are open.")
+                {
+                    Startup.Add(message);
+                    Ready.TrySetResult();
+                }
+                else
+                {
+                    Messages.Add(message);
+                }
             }
 
             return ValueTask.FromResult(!Fails);
@@ -402,13 +863,13 @@ internal static class AlarmTests
             Mode = FileMode.Append, Access = FileAccess.Write, Share = FileShare.Read, BufferSize = 65536,
         });
 
-        public void Add(EventKind kind, int status = 0, long times = 1, string detail = Personal)
+        public void Add(EventKind kind, int status = 0, long? times = 1, string detail = Personal)
         {
             using FileStream file = Open();
             AddTo(file, kind, status, times, detail);
         }
 
-        public void AddTo(FileStream file, EventKind kind, int status, long times, string detail = Personal)
+        public void AddTo(FileStream file, EventKind kind, int status, long? times, string detail = Personal)
         {
             LogLine line = new(Clock.GetUtcNow(), kind, Personal, Personal, Personal, Personal, status, 0, detail);
             (byte[] bytes, byte[] next) = line.Encode(buffer, Version, ++number, chain, times);
@@ -426,9 +887,15 @@ internal static class AlarmTests
             return link;
         }
 
-        public void Live(bool stopped = false, bool healthy = true, long requests = 0)
+        public void ResetChain()
         {
-            LiveCount count = LiveCount.None with { Requests = requests, Judged = requests };
+            chain = new byte[32];
+            number = 0;
+        }
+
+        public void Live(bool stopped = false, bool healthy = true, long requests = 0, long failed = 0)
+        {
+            LiveCount count = LiveCount.None with { Requests = requests, Judged = requests, Failed = failed };
             Check.True(new LiveFolder(Folder).Write(new LiveState(Clock.GetUtcNow(), started, Version, stopped, healthy,
                 new LiveTarget(100, 99), count, count, count, [], [], [])), "the live file was written");
         }
