@@ -11,6 +11,7 @@ internal sealed class AlarmSurge
     private long before;
     private Episode? past;
     private long low;
+    private long held;
 
     public long Recent => recent;
     public long Before => before;
@@ -49,8 +50,22 @@ internal sealed class AlarmSurge
         }
     }
 
+    public void Hold(long count) => held = Alarm.Add(held, count);
+
+    public void Drop() => held = 0;
+
+    public void Release(DateTimeOffset at, DateTimeOffset? away, Action<Episode> ended)
+    {
+        if (held > 0)
+        {
+            Add(at, held, away, ended);
+            held = 0;
+        }
+    }
+
     public void Finish(DateTimeOffset now, DateTimeOffset? away, Action<Episode> ended)
     {
+        Release(now, away, ended);
         Advance(now.ToUnixTimeSeconds(), away, ended);
         Unfinished = null;
         if (away is { } since)

@@ -179,6 +179,13 @@ internal static class AlarmTests
                 }
             }
 
+            for (int elapsed = 0; trouble == "hung" && elapsed < 10; elapsed += 2)
+            {
+                Check.Equal(0, screen.Messages.Count, "one look at an old sign of life proves nothing");
+                place.Clock.Go(2);
+                await watch.PollAsync(cancellationToken);
+            }
+
             Check.Equal(1, screen.Messages.Count, trouble);
             if (trouble is "stopped" or "asked to stop" or "proper stop" or "not started" or "hung")
             {
@@ -643,8 +650,9 @@ internal static class AlarmTests
             Screen shown = new();
             await using AlarmWatch watch = row.Watch(shown);
             await watch.PollAsync(cancellationToken);
-            Check.Equal(true, shown.Messages.Any(static one => one.Contains("alarm file was damaged", StringComparison.Ordinal)));
-            Check.Contains("1 time", shown.Messages.Single(static one => one.Contains("private connection", StringComparison.Ordinal)));
+            bool future = ahead > 0;
+            Check.Equal(!future, shown.Messages.Any(static one => one.Contains("alarm file was damaged", StringComparison.Ordinal)));
+            Check.Contains("1 time", (future ? shown.Startup : shown.Messages).Single(static one => one.Contains("private connection", StringComparison.Ordinal)));
         }
 
         foreach ((string name, Action<Place> before, Action<Place> after, string[] told, string[] silent) in new (string, Action<Place>, Action<Place>, string[], string[])[]
@@ -876,7 +884,7 @@ internal static class AlarmTests
         }
     }
 
-    private sealed class Screen : IAlarmWay
+    internal sealed class Screen : IAlarmWay
     {
         public bool Fails { get; set; }
         public List<string> Messages { get; } = [];
@@ -903,7 +911,7 @@ internal static class AlarmTests
         }
     }
 
-    private sealed class Place : IDisposable
+    internal sealed class Place : IDisposable
     {
         public const string Personal = "planted private value";
         private readonly ArrayBufferWriter<byte> buffer = new();
@@ -979,13 +987,15 @@ internal static class AlarmTests
         }
     }
 
-    private sealed class Clock : TimeProvider
+    internal sealed class Clock : TimeProvider
     {
         private long seconds;
-        public override DateTimeOffset GetUtcNow() => new DateTimeOffset(2026, 12, 28, 14, 20, 0, TimeSpan.Zero).AddSeconds(seconds);
+        private long shift;
+        public override DateTimeOffset GetUtcNow() => new DateTimeOffset(2026, 12, 28, 14, 20, 0, TimeSpan.Zero).AddSeconds(seconds + shift);
         public override long GetTimestamp() => seconds;
         public override long TimestampFrequency => 1;
         public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
         public void Go(long amount) => seconds += amount;
+        public void Set(long amount) => shift += amount;
     }
 }

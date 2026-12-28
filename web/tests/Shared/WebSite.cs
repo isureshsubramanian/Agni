@@ -56,9 +56,9 @@ internal sealed class WebSite : IAsyncDisposable
 
     private static Field[] Note => [new("title", Field.TextKind, 1, 100, false), new("count", Field.NumberKind, 0, 1000, false)];
 
-    public static async Task<WebSite> OpenAsync(CancellationToken cancellationToken, Site? site = null, string settings = "copies = 2")
+    public static async Task<WebSite> OpenAsync(CancellationToken cancellationToken, Site? site = null, string settings = "copies = 2", Func<string, Task>? prepare = null)
     {
-        (Process front, List<string> lines, string folder) = await StartAsync(site ?? Usual, settings, cancellationToken).ConfigureAwait(false);
+        (Process front, List<string> lines, string folder) = await StartAsync(site ?? Usual, settings, cancellationToken, prepare).ConfigureAwait(false);
         int people = (site ?? Usual).People.Count;
         using CancellationTokenSource wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         wait.CancelAfter(TimeSpan.FromSeconds(20));
@@ -130,7 +130,7 @@ internal sealed class WebSite : IAsyncDisposable
         await using FileStream file = new(Path.Combine(Folder, "logs", "security.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         using StreamReader reader = new(file);
         string text = await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
-        return [.. text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(static line => JsonElement.Parse(line)).Where(line => kind is null || line.GetProperty("event").GetString() == kind)];
+        return [.. text[..(text.LastIndexOf('\n') + 1)].Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(static line => JsonElement.Parse(line)).Where(line => kind is null || line.GetProperty("event").GetString() == kind)];
     }
 
     public void AskToStop() => front.StandardInput.Close();
@@ -153,9 +153,10 @@ internal sealed class WebSite : IAsyncDisposable
         Directory.Delete(Folder, recursive: true);
     }
 
-    private static async Task<(Process Front, List<string> Lines, string Folder)> StartAsync(Site site, string settings, CancellationToken cancellationToken)
+    private static async Task<(Process Front, List<string> Lines, string Folder)> StartAsync(Site site, string settings, CancellationToken cancellationToken, Func<string, Task>? prepare = null)
     {
         string folder = Directory.CreateTempSubdirectory("agniweb-test-").FullName;
+        await (prepare?.Invoke(folder) ?? Task.CompletedTask).ConfigureAwait(false);
         string self = Path.Combine(AppContext.BaseDirectory, "AgniWeb.Tests.dll");
         StartOrder order = new(site, settings, folder, ProcessRun.DotnetPath(), [self, "--copy"]);
         ProcessStartInfo start = new(ProcessRun.DotnetPath()) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true };

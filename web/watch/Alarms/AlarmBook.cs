@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using AgniWatch.Live;
 
 namespace AgniWatch.Alarms;
 
@@ -11,41 +10,12 @@ internal sealed class AlarmBook
     public const string Name = "alarms.log";
     public Dictionary<int, Alarm> Latest { get; } = [];
     private readonly List<Alarm> ended = [];
-    private bool ahead;
 
-    public TailResult Read(string folder, TimeProvider time, DateTimeOffset now, CancellationToken cancellationToken)
+    public TailResult Read(string folder, TimeProvider time, CancellationToken cancellationToken)
     {
-        TailResult result = ReadEntries(folder, time, now, cancellationToken);
-        if (!ahead)
-        {
-            return result;
-        }
-
-        LiveState? live = new LiveFolder(folder).ReadState();
-        DateTimeOffset known = live is not null && live.Started <= live.Time && live.Time > now ? live.Time : now;
-        new AlarmTail(folder, time).Read((line, _) =>
-        {
-            if (!TimeOf(line, out DateTimeOffset at))
-            {
-                return false;
-            }
-
-            if (at > known)
-            {
-                known = at;
-            }
-
-            return true;
-        }, cancellationToken);
-
-        return known > now ? ReadEntries(folder, time, known, cancellationToken) : result;
-    }
-
-    private TailResult ReadEntries(string folder, TimeProvider time, DateTimeOffset now, CancellationToken cancellationToken)
-    {
+        DateTimeOffset now = time.GetUtcNow();
         Latest.Clear();
         ended.Clear();
-        ahead = false;
         return new AlarmTail(Path.Combine(folder, Folder), time, Name).Read((line, _) => Take(line, now), cancellationToken);
     }
 
@@ -62,6 +32,19 @@ internal sealed class AlarmBook
             {
                 ended.RemoveAt(0);
             }
+        }
+    }
+
+    public void PullBack(DateTimeOffset now)
+    {
+        foreach (Alarm alarm in Latest.Values.ToArray())
+        {
+            Latest[alarm.Key] = alarm.NotAfter(now);
+        }
+
+        for (int at = 0; at < ended.Count; at++)
+        {
+            ended[at] = ended[at].NotAfter(now);
         }
     }
 
@@ -84,20 +67,13 @@ internal sealed class AlarmBook
             return true;
         }
 
-        DateTimeOffset limit = now.AddTicks(Math.Min(TimeSpan.FromSeconds(10).Ticks, DateTimeOffset.MaxValue.Ticks - now.UtcTicks));
         string[] fields = AlarmFacts.Text(line, "detail").Split(' ', 8);
         if (fields.Length != 8 || !fields[7].StartsWith("| ", StringComparison.Ordinal) || !int.TryParse(fields[0], CultureInfo.InvariantCulture, out int key) || !Alarm.IsKey(key)
             || !Ticks(fields[1], out DateTimeOffset since) || !Ticks(fields[2], out DateTimeOffset last)
             || !Ticks(fields[5], out DateTimeOffset end) || !long.TryParse(fields[3], CultureInfo.InvariantCulture, out long count)
             || !long.TryParse(fields[4], CultureInfo.InvariantCulture, out long told) || count is < 1 or > Alarm.MaxCount || told < 1 || told > count
-            || !TimeOf(line, out DateTimeOffset at) || last < since || end != default && end < last || (code == "WEB-1012") != (end != default))
+            || !TimeOf(line, out _) || last < since || end != default && end < last || (code == "WEB-1012") != (end != default))
         {
-            return false;
-        }
-
-        if (at > limit || since > limit || last > limit || end > limit)
-        {
-            ahead = true;
             return false;
         }
 
@@ -110,12 +86,6 @@ internal sealed class AlarmBook
                 || !long.TryParse(extra[1], CultureInfo.InvariantCulture, out long trigger) || trigger is < 0 or > Alarm.MaxCount
                 || !Ticks(extra[2], out DateTimeOffset low))
             {
-                return false;
-            }
-
-            if (low > limit)
-            {
-                ahead = true;
                 return false;
             }
 
@@ -132,7 +102,7 @@ internal sealed class AlarmBook
 
         if (alarm.Key != Events.LogResumed.Number)
         {
-            Keep(alarm);
+            Keep(alarm.NotAfter(now));
         }
 
         return true;

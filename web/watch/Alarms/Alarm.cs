@@ -7,6 +7,7 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
 {
     public const int Down = -1, Hung = -2, Damaged = -3, Quiet = -4, Keys = -5, Addresses = -6,
         Unclear = -7, Version = -8, Screen = -9, File = -10, Unknown = -11, Live = -12, Dotnet = -13, Limits = -14, Denied = -15, Foreign = -16, Copies = -17, Clock = -18;
+    public static readonly TimeSpan ShortMemory = TimeSpan.FromMinutes(30);
     public const long MaxCount = 1_000_000_000_000;
     public static readonly int[] SurgeKeys = [Keys, Addresses, Unclear, Limits, Denied, Foreign, Copies];
 
@@ -19,9 +20,16 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
 
     public static bool Expires(int key) => (key > 0 || key == Unknown) && key is not (101 or 620 or 901 or 907 or 1101);
 
-    public static TimeSpan Remembered(int key) => key is 105 or 410 or 800 or 908 ? TimeSpan.FromDays(7) : TimeSpan.FromMinutes(30);
+    public static TimeSpan Remembered(int key) => key is 105 or 410 or 800 or 908 ? TimeSpan.FromDays(7) : ShortMemory;
 
     public bool Open => Ended is null;
+
+    public Alarm NotAfter(DateTimeOffset now) => this with
+    {
+        Since = ComputerClock.NotAfter(Since, now), Last = ComputerClock.NotAfter(Last, now),
+        Ended = Ended is { } end ? ComputerClock.NotAfter(end, now) : null,
+        LowSince = LowSince is { } low ? ComputerClock.NotAfter(low, now) : null,
+    };
 
     public static bool IsKey(int key) => key is >= Clock and <= Down || IsEventKey(key);
 
@@ -44,7 +52,7 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
             Denied => ("Many signed-in requests were refused because they were not allowed.", "Someone may be trying to access restricted pages.", "Run agniwatch refused and check the access rules."),
             Foreign => ("Many requests may come from another website.", "Another site may be sending unwanted requests.", "Run agniwatch refused and check where the requests came from."),
             Copies => ("Many copies of the program ended.", "Requests may be failing.", "Check the website and its copies."),
-            Clock => ("It looks like the clock of this computer was set back.", "The log or live file has a time ahead of the clock.", "Check the time on this computer."),
+            Clock => ("It looks like the clock of this computer was set back.", "Times from the future count as now.", "Check the time on this computer."),
             Version => ("Many more requests fail with the new version.", "The share of failed requests has risen sharply.", "Run agniwatch compare and check whether to go back to the previous version."),
             Screen => ("The watcher could not show an alarm on the screen.", "You may have missed a warning.", "Check the screen output and run agniwatch alarms."),
             File => (Note.Length == 0 ? "The watcher could not save its alarms." : "The alarm file was damaged.", "The alarm history may be incomplete.", Note.Length == 0 ? "Check disk space and access to the log and alarms folders." : "Move the folder alarms inside the log folder to another place, and start agniwatch watch again."),

@@ -17,11 +17,13 @@ internal sealed class AlarmFacts
     private Run? previous;
     private Run? current;
     private DateTimeOffset? spaceAt;
+    private bool holding;
 
     public DateTimeOffset? Answer { get; private set; }
-    public DateTimeOffset? Failure { get; private set; }
-    public DateTimeOffset? Latest { get; private set; }
-    public DateTimeOffset? Newest { get; private set; }
+    public DateTimeOffset? Reply { get; private set; }
+    public long AnswerLines { get; private set; }
+    public bool? Ahead { get; private set; }
+    public string AheadMark { get; private set; } = "";
     public DateTimeOffset? Healthy { get; private set; }
     public long FailedReplies { get; private set; }
     public DateTimeOffset? Stopped { get; private set; }
@@ -29,17 +31,43 @@ internal sealed class AlarmFacts
     public DateTimeOffset? Started { get; private set; }
     public DateTimeOffset? SpaceStart { get; private set; }
     public AlarmSurge[] Surges { get; } = [new(), new(), new(), new(), new(), new(), new()];
-    public IReadOnlyDictionary<int, Hit> Hits => hits;
+    public IEnumerable<KeyValuePair<int, Hit>> Hits => hits.Where(static one => IsEvent(one.Key));
     public List<(int Key, Hit? Hit, DateTimeOffset At, string Mark)> Ends { get; } = [];
     public List<(int Key, AlarmSurge.Episode Episode)> Past { get; } = [];
     public List<long> Lost { get; } = [];
     public Run? Current => current;
     public double Baseline => previous?.Rate ?? 0;
-    public bool SawLog => Latest.HasValue;
+    public bool SawLog { get; private set; }
+
+    public Hit? TakeHit(int key) => hits.Remove(key, out Hit? hit) ? hit : null;
+
+    public void StartAnew(DateTimeOffset now)
+    {
+        for (int kind = 0; kind < Surges.Length; kind++)
+        {
+            Surges[kind] = new();
+        }
+
+        Array.Clear(failedAt);
+        Array.Clear(failedCount);
+        Answer = NotAfter(Answer, now);
+        Reply = NotAfter(Reply, now);
+        Healthy = NotAfter(Healthy, now);
+        Stopped = NotAfter(Stopped, now);
+        Crashed = NotAfter(Crashed, now);
+        Started = NotAfter(Started, now);
+        SpaceStart = NotAfter(SpaceStart, now);
+        spaceAt = NotAfter(spaceAt, now);
+    }
 
     public void Begin()
     {
-        hits.Clear();
+        foreach (int key in hits.Keys.Where(IsEvent).ToArray())
+        {
+            hits.Remove(key);
+        }
+
+        Ahead = null;
         Ends.Clear();
         Past.Clear();
         Lost.Clear();
@@ -52,14 +80,30 @@ internal sealed class AlarmFacts
             return false;
         }
 
-        Latest = Later(Latest, at);
-        Newest = at;
+        string chain = Text(line, "chain");
+        string mark = chain.Length == 64 ? chain[..32] + "." + chain[32..] : "";
+        bool ahead = ComputerClock.IsAhead(at, now);
+        SawLog = true;
+        if (ahead)
+        {
+            at = now;
+            Ahead = true;
+            AheadMark = mark;
+        }
+        else
+        {
+            Ahead ??= fresh ? false : null;
+            if (holding)
+            {
+                ForEachSurge((surge, past) => surge.Release(at, away, past));
+                holding = false;
+            }
+        }
+
         EventKind? kind = Kinds.GetValueOrDefault(Text(line, "event"));
         int code = kind?.Number ?? 0;
         long times = Math.Clamp(Number(line, "times", 1), 1, Alarm.MaxCount);
         long status = Number(line, "status", 0);
-        string chain = Text(line, "chain");
-        string mark = chain.Length == 64 ? chain[..32] + "." + chain[32..] : "";
         int[] ends = code switch
         {
             100 => [101, 901, 1101],
@@ -108,6 +152,8 @@ internal sealed class AlarmFacts
                 break;
             case 200:
                 Answer = Later(Answer, at);
+                Reply = fresh || !ahead ? Later(Reply, at) : Reply;
+                AnswerLines++;
                 break;
             case 620:
                 Healthy = null;
@@ -129,7 +175,7 @@ internal sealed class AlarmFacts
 
         if (code != 200 && status is >= 500 and <= 599)
         {
-            Failure = Later(Failure, at);
+            Reply = fresh || !ahead ? Later(Reply, at) : Reply;
             FailedReplies += times;
             long second = at.ToUnixTimeSeconds();
             if (second > 0)
@@ -154,7 +200,20 @@ internal sealed class AlarmFacts
         if (refusal >= 0 && at.ToUnixTimeSeconds() > 0)
         {
             int key = Alarm.SurgeKeys[refusal];
-            Surges[refusal].Add(at, times, away, episode => Past.Add((key, episode)));
+            if (!ahead)
+            {
+                Surges[refusal].Add(at, times, away, episode => Past.Add((key, episode)));
+            }
+            else if (saved.GetValueOrDefault(key) is { Open: false } over && over.Mark == mark)
+            {
+                Surges[refusal].Drop();
+            }
+            else
+            {
+                Surges[refusal].Hold(times);
+                holding = true;
+            }
+
             if (fresh || at > now.AddSeconds(-AlarmSurge.Window))
             {
                 Record(key, at, times, mark, fresh, saved);
@@ -189,14 +248,20 @@ internal sealed class AlarmFacts
         return count;
     }
 
-    public void Finish(DateTimeOffset now, DateTimeOffset? away)
+    public void Finish(DateTimeOffset now, DateTimeOffset? away) => ForEachSurge((surge, past) => surge.Finish(now, away, past));
+
+    private void ForEachSurge(Action<AlarmSurge, Action<AlarmSurge.Episode>> act)
     {
         for (int kind = 0; kind < Surges.Length; kind++)
         {
             int key = Alarm.SurgeKeys[kind];
-            Surges[kind].Finish(now, away, episode => Past.Add((key, episode)));
+            act(Surges[kind], episode => Past.Add((key, episode)));
         }
     }
+
+    private static bool IsEvent(int key) => key > 0 || key == Alarm.Unknown;
+
+    private static DateTimeOffset? NotAfter(DateTimeOffset? at, DateTimeOffset now) => at > now ? now : at;
 
     public long MoreFailures() => current is { Requests: >= 50, Failures: >= 10 } after && previous is not null
         && Worse(after.Rate, previous.Rate) ? after.Failures : 0;
