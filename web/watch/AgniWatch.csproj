@@ -2,5 +2,9 @@
   <PropertyGroup>
     <RootNamespace>AgniWatch</RootNamespace>
     <IsAotCompatible>true</IsAotCompatible>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgniWeb.Tests" />
+  </ItemGroup>
 </Project>
