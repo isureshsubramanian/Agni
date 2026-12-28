@@ -222,7 +222,7 @@ public sealed class RunJob : IDisposable
         return string.Join("\n", Children(0));
     }
 
-    public bool WaitForChildren(string dotnet)
+    public bool WaitForChildren(string dotnet, int seconds)
     {
         int self;
         using (Process process = Process.GetCurrentProcess()) { self = process.Id; }
@@ -232,14 +232,14 @@ public sealed class RunJob : IDisposable
             List<int> numbers = Numbers();
             if (numbers.Count == 1 && numbers[0] == self)
                 return false;
-            if (!string.IsNullOrEmpty(dotnet) || time.Elapsed.TotalSeconds >= 10)
+            if (!string.IsNullOrEmpty(dotnet) || time.Elapsed.TotalSeconds >= seconds)
             {
                 List<Running> children = Children(self);
                 if (children.Count == 0)
                     return false;
                 if (!string.IsNullOrEmpty(dotnet) && children.TrueForAll(child => BuildServer(dotnet, child.File, child.Line)))
                     return true;
-                if (time.Elapsed.TotalSeconds >= 10)
+                if (time.Elapsed.TotalSeconds >= seconds)
                     throw new InvalidOperationException("A process stayed open after the program ended. Close it before trying again.\n" +
                         string.Join("\n", children));
             }

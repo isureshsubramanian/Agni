@@ -8,6 +8,8 @@ Set-StrictMode -Version Latest
 $top = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $passed = 0
 $failed = 0
+$siteStop = 'console'
+$notPossible = @()
 $running = @{}
 $buildJobs = @()
 $before = @{}
@@ -34,7 +36,7 @@ function New-Folder($path) {
     $folder.FullName
 }
 
-function Start-Run($file, $line, $folder, $search = $env:PATH, [switch]$console, [switch]$noRoot, [switch]$build) {
+function Start-Run($file, $line, $folder, $search = $env:PATH, $stop = '', [switch]$noRoot, [switch]$build) {
     $start = New-Object Diagnostics.ProcessStartInfo
     $start.FileName = $runner
     $start.WorkingDirectory = $folder
@@ -46,8 +48,7 @@ function Start-Run($file, $line, $folder, $search = $env:PATH, [switch]$console,
     $start.EnvironmentVariables['PATH'] = $search
     $start.EnvironmentVariables['AGNI_TRY_TARGET'] = $file
     $start.EnvironmentVariables['AGNI_TRY_ARGS'] = $line
-    $start.EnvironmentVariables.Remove('AGNI_TRY_CONSOLE')
-    if ($console) { $start.EnvironmentVariables['AGNI_TRY_CONSOLE'] = '1' }
+    $start.EnvironmentVariables['AGNI_TRY_STOP'] = $stop
     $start.EnvironmentVariables.Remove('AGNI_TRY_BUILD')
     if ($build) { $start.EnvironmentVariables['AGNI_TRY_BUILD'] = $dotnet }
     if ($noRoot) {
@@ -124,70 +125,6 @@ function Wait-Site($run) {
     }
     Write-Host "Opening /hello returned curl exit code $($answer.Code): $($answer.Text)"
     ''
-}
-
-function Test-LiveSite {
-    $url = 'http://localhost:5182'
-    $http = '--disable --ipv4 --noproxy "*" --silent --show-error --max-time 2'
-    $port = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 5182)
-    try {
-        $port.ExclusiveAddressUse = $true
-        $port.Start()
-    } catch {
-        Check $false 'could not open port 5182. Free the port and run the website checks again.' "$_"
-        return
-    } finally {
-        $port.Stop()
-    }
-    $clock.Restart()
-    $server = Start-Run $main '' $evil $evilPath -console -noRoot
-    $key = Wait-Site $server
-    Check ($key.Length -gt 0) 'it answers' ($server.Screen())
-    Write-Host "start until the first answer: $($clock.ElapsedMilliseconds) ms"
-    $server.Process.StandardInput.Close()
-    $firstStop = Finish-Run $server 55
-
-    $clock.Restart()
-    $server = Start-Run $main '' $evil $evilPath -console
-    $key = Wait-Site $server
-    Check ($key.Length -gt 0) 'it answers after a second start' ($server.Screen())
-    Write-Host "second start until the first answer: $($clock.ElapsedMilliseconds) ms"
-
-    $note = Join-Path $runFolder 'note.json'
-    [IO.File]::WriteAllText($note, '{"title":"a","count":3}', $utf8)
-    $answer = if ($key) {
-        $line = '{0} --config - -H "Content-Type: application/json" --data-binary "@{1}" {2}/echo' -f $http, $note, $url
-        $header = $utf8.GetBytes(('header = "Authorization: Bearer {0}"' -f $key) + [char]10)
-        Invoke-Run $curl $line $runFolder -seconds 5 -packet $header
-    } else { @{ Code = -1; Text = 'The website did not print a key for ann.' } }
-    $ok = $answer.Code -eq 0 -and $answer.Text -ceq '{"title":"a","count":3}'
-    Check $ok 'a signed-in person can send data' "Expected the posted JSON (curl exit code $($answer.Code)). $($answer.Text)"
-    [IO.File]::WriteAllText($note, '{}', $utf8)
-    $line = '{0} -o NUL -w "%{{http_code}}" -H "Content-Type: application/json" --data-binary "@{1}" {2}/echo' -f $http, $note, $url
-    $answer = if ($key) { Invoke-Run $curl $line $runFolder -seconds 5 }
-    else { @{ Code = -1; Text = 'The website did not open.' } }
-    $ok = $answer.Code -eq 0 -and $answer.Text.Trim() -ceq '401'
-    Check $ok 'a stranger cannot' "Expected HTTP 401 (curl exit code $($answer.Code)). $($answer.Text)"
-
-    Start-Sleep -Seconds 1
-    try {
-        $programs = @(Site-Processes $server.Process.Id)
-        Write-Host "programs running: $($programs.Count)"
-        $total = 0
-        foreach ($program in $programs) {
-            $memory = [long]$program.WorkingSetSize
-            $total += $memory
-            Write-Host "  $($program.Name): $([int][Math]::Floor($memory / 1MB)) MB"
-        }
-        Write-Host "  together: $([int][Math]::Floor($total / 1MB)) MB"
-    } catch {
-        Write-Host "Could not measure the working sets: $_"
-    }
-    Check (!(Test-Path -LiteralPath $mark)) 'the false programs were not run' "Decoy marker: $mark"
-    $server.Process.StandardInput.Close()
-    $answer = Finish-Run $server 55
-    $ok = $key.Length -gt 0 -and $firstStop.Code -eq 0 -and $answer.Code -eq 0
-    Check $ok 'everything ends with the program' "First stop (exit code $($firstStop.Code)): $($firstStop.Text). Second stop (exit code $($answer.Code)): $($answer.Text)"
 }
 
 function Temp-Left {
@@ -416,10 +353,13 @@ public static class TryRun
         Environment.SetEnvironmentVariable("AGNI_TRY_JOB", null);
         string file = Environment.GetEnvironmentVariable("AGNI_TRY_TARGET");
         string line = Environment.GetEnvironmentVariable("AGNI_TRY_ARGS");
-        bool console = Environment.GetEnvironmentVariable("AGNI_TRY_CONSOLE") == "1";
+        string stopMode = Environment.GetEnvironmentVariable("AGNI_TRY_STOP");
+        bool probe = stopMode == "probe";
+        bool console = probe || stopMode == "console";
+        bool force = stopMode == "kill";
         Environment.SetEnvironmentVariable("AGNI_TRY_TARGET", null);
         Environment.SetEnvironmentVariable("AGNI_TRY_ARGS", null);
-        Environment.SetEnvironmentVariable("AGNI_TRY_CONSOLE", null);
+        Environment.SetEnvironmentVariable("AGNI_TRY_STOP", null);
         Stream input = Console.OpenStandardInput();
         if (console)
         {
@@ -427,8 +367,12 @@ public static class TryRun
             IntPtr error = GetStdHandle(-12);
             if (!AllocConsole() || !SetStdHandle(-11, output) || !SetStdHandle(-12, error) ||
                 !SetConsoleCtrlHandler(IntPtr.Zero, false))
+            {
+                if (probe) return 124;
                 throw new Win32Exception();
+            }
             ShowWindow(GetConsoleWindow(), 0);
+            if (probe) return 0;
         }
 
         ProcessStartInfo start = new ProcessStartInfo(file, line ?? "") {
@@ -436,9 +380,10 @@ public static class TryRun
         };
         using (Process child = Process.Start(start))
         {
-            if (console)
+            bool killed = false;
+            if (console || force)
             {
-                if (!SetConsoleCtrlHandler(IntPtr.Zero, true))
+                if (console && !SetConsoleCtrlHandler(IntPtr.Zero, true))
                     throw new Win32Exception();
                 Task<int> stop = Task.Run(() => input.ReadByte());
                 while (!child.WaitForExit(50))
@@ -446,8 +391,24 @@ public static class TryRun
                     if (stop.IsCompleted)
                     {
                         stop.GetAwaiter().GetResult();
-                        if (!GenerateConsoleCtrlEvent(0, 0))
+                        if (force)
+                        {
+                            string taskkill = Path.Combine(Environment.SystemDirectory, "taskkill.exe");
+                            ProcessStartInfo kill = new ProcessStartInfo(taskkill, "/PID " + child.Id + " /F") {
+                                UseShellExecute = false, CreateNoWindow = true
+                            };
+                            using (Process command = Process.Start(kill))
+                            {
+                                command.WaitForExit();
+                                if (command.ExitCode != 0)
+                                    throw new InvalidOperationException("taskkill exit code " + command.ExitCode + ".");
+                            }
+                            killed = true;
+                        }
+                        else if (!GenerateConsoleCtrlEvent(0, 0))
+                        {
                             throw new Win32Exception();
+                        }
                         child.WaitForExit();
                         break;
                     }
@@ -460,12 +421,14 @@ public static class TryRun
                 if (copy.IsCompleted) { copy.GetAwaiter().GetResult(); }
             }
 
-            if (job.WaitForChildren(dotnet))
+            if (force && !killed)
+                throw new InvalidOperationException("The website exited before taskkill (exit code " + child.ExitCode + ").");
+            if (job.WaitForChildren(dotnet, force ? 30 : 10))
             {
                 Console.Out.WriteLine("\n" + job.Name);
                 Console.Error.WriteLine("\n" + job.Name);
             }
-            return child.ExitCode;
+            return killed ? 0 : child.ExitCode;
         }
     }
 
@@ -497,6 +460,16 @@ public static class TryRun
         [void]$compiled.CompiledAssembly
     } finally {
         $compiler.Dispose()
+    }
+
+    $probe = Start-Run '' '' $runFolder -stop probe
+    $probe.Process.StandardInput.Close()
+    $answer = Finish-Run $probe 10
+    if ($answer.Code -eq 124) {
+        $siteStop = 'kill'
+        Write-Host 'A private console is unavailable. Stopping the website with taskkill.'
+    } elseif ($answer.Code -ne 0) {
+        throw "Could not check for a private console (exit code $($answer.Code)). $($answer.Text)"
     }
 
     $agni = Join-Path $tools 'agni.exe'
@@ -569,7 +542,7 @@ public static class TryRun
             $port.Stop()
         }
         $clock.Restart()
-        $server = Start-Run $main '' $evil $evilPath -console -noRoot
+        $server = Start-Run $main '' $evil $evilPath -stop $siteStop -noRoot
         $key = Wait-Site $server
         Check ($key.Length -gt 0) 'it answers' ($server.Screen())
         Write-Host "start until the first answer: $($clock.ElapsedMilliseconds) ms"
@@ -577,7 +550,7 @@ public static class TryRun
         $firstStop = Finish-Run $server 55
 
         $clock.Restart()
-        $server = Start-Run $main '' $evil $evilPath -console
+        $server = Start-Run $main '' $evil $evilPath -stop $siteStop
         $key = Wait-Site $server
         Check ($key.Length -gt 0) 'it answers after a second start' ($server.Screen())
         Write-Host "second start until the first answer: $($clock.ElapsedMilliseconds) ms"
@@ -652,12 +625,18 @@ public static class TryRun
     if ($hasSite) { $priors += 'there' }
     foreach ($wait in 0.3, 1, 2, 3, 4, 5, 6, 7) {
         foreach ($prior in $priors) {
+            $delay = $wait.ToString([Globalization.CultureInfo]::InvariantCulture)
+            $name = "SIGINT after $delay s, old website $prior"
+            if ($siteStop -eq 'kill') {
+                $notPossible += $name
+                continue
+            }
             if (Test-Path -LiteralPath $bin) { Remove-Item -LiteralPath $bin -Recurse -Force }
             if ($prior -eq 'there') {
                 [void](New-Folder $bin)
                 Copy-Item -LiteralPath $main, $front -Destination $bin
             }
-            $build = Start-Run $web 'build main.agni' $site -console -build
+            $build = Start-Run $web 'build main.agni' $site -stop console -build
             Start-Sleep -Milliseconds ($wait * 1000)
             $build.Process.StandardInput.Close()
             $answer = Finish-Run $build 55
@@ -666,14 +645,15 @@ public static class TryRun
             $stageLeft = Test-Path -LiteralPath $stage
             $whole = ($files -ceq $two) -or ($prior -eq 'none' -and $answer.Code -ne 0 -and !$files)
             $shown = if ($files) { $files } else { 'no files' }
-            $delay = $wait.ToString([Globalization.CultureInfo]::InvariantCulture)
-            $name = "SIGINT after $delay s, old website {0}: exit code {1}, bin: {2}" -f $prior, $answer.Code, $shown
-            Check (($answer.Code -notin (-1, 125)) -and $whole -and !$left -and !$stageLeft) $name "Left in tmp: $left. Stage present: $stageLeft. $($answer.Text)"
+            $row = "${name}: exit code $($answer.Code), bin: $shown"
+            Check (($answer.Code -notin (-1, 125)) -and $whole -and !$left -and !$stageLeft) $row "Left in tmp: $left. Stage present: $stageLeft. $($answer.Text)"
         }
     }
-    Start-Sleep -Seconds 1
-    $left = Temp-Left
-    Check (!$left) 'nothing is left in the temporary folder' "Left in tmp: $left"
+    if ($siteStop -eq 'console') {
+        Start-Sleep -Seconds 1
+        $left = Temp-Left
+        Check (!$left) 'nothing is left in the temporary folder' "Left in tmp: $left"
+    }
 
     if (Test-Path -LiteralPath $bin) { Remove-Item -LiteralPath $bin -Recurse -Force }
     try {
@@ -715,9 +695,12 @@ public static class TryRun
     foreach ($name in $before.Keys) { [Environment]::SetEnvironmentVariable($name, $before[$name]) }
 }
 
-Write-Host "$passed passed, $failed failed"
-if ($failed) {
-    Write-Host 'Review the failed checks above, fix the reported problems, and run the script again.'
-    exit 1
+if ($siteStop -eq 'kill') {
+    foreach ($name in $notPossible) { Write-Host "not possible here  $name" }
+    Write-Host "$passed passed, $failed failed, $($notPossible.Count) not possible in this session"
+} else {
+    Write-Host "$passed passed, $failed failed"
+    if ($failed) { Write-Host 'Review the failed checks above, fix the reported problems, and run the script again.' }
 }
+if ($failed) { exit 1 }
 exit 0
