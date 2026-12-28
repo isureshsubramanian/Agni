@@ -1,0 +1,177 @@
+using System.Net;
+using AgniWatch;
+using AgniWeb.Front;
+using Agni.TestRunner;
+
+namespace AgniWeb.Tests.Limits;
+
+internal static class CounterTests
+{
+    private static readonly Settings Small = new() { RequestsPerMinutePerson = 3, RequestsPerMinuteNetwork = 5 };
+
+    [Test]
+    private static Task Requests_in_every_minute_stay_at_the_limit(CancellationToken cancellationToken)
+    {
+        (string Name, string First, string FirstPerson, string Second, string SecondPerson, int Most, bool Shared)[] rows =
+        [
+            ("one network", "203.0.113.7", "", "203.0.113.7", "", 5, true),
+            ("another network", "203.0.113.7", "", "203.0.113.8", "", 5, false),
+            ("IPv4 inside IPv6", "203.0.113.7", "", "::ffff:203.0.113.7", "", 5, true),
+            ("the same /64", "2001:db8:1:2::1", "", "2001:db8:1:2:ffff::9", "", 5, true),
+            ("another /64", "2001:db8:1:2::1", "", "2001:db8:1:3::1", "", 5, false),
+            ("a person at two places", "203.0.113.7", "ann", "2001:db8::1", "ann", 3, true),
+            ("two persons at one place", "203.0.113.7", "ann", "203.0.113.7", "ben", 3, false),
+            ("a person and the network", "203.0.113.7", "ann", "203.0.113.7", "", 3, false),
+        ];
+        foreach ((string name, string first, string firstPerson, string second, string secondPerson, int most, bool shared) in rows)
+        {
+            HandClock clock = new();
+            using VisitorLimits limits = new(Small, clock, new KeptLog());
+            for (int i = 0; i < most; i++)
+            {
+                Check.True(limits.Enter(IPAddress.Parse(first), firstPerson) is null, $"{name}: request {i + 1} must be let in");
+            }
+
+            Refusal? tooMany = limits.Enter(IPAddress.Parse(first), firstPerson);
+            Check.Equal((429, Events.LimitReached, "requests a minute"), (tooMany!.Status, tooMany.Kind, tooMany.Detail), name);
+            Check.Equal(shared, limits.Enter(IPAddress.Parse(second), secondPerson) is not null, name);
+            int wait = tooMany.RetryAfterSeconds!.Value;
+            Check.True(wait is >= 60 and <= 65, $"{name}: wait {wait}");
+            clock.Go(wait - 1);
+            Check.True(limits.Enter(IPAddress.Parse(first), firstPerson) is not null, $"{name}: one second too early");
+            clock.Go(1);
+            Check.True(limits.Enter(IPAddress.Parse(first), firstPerson) is null, $"{name}: after the wait");
+        }
+
+        HandClock hours = new();
+        using VisitorLimits sliding = new(Small, hours, new KeptLog());
+        Queue<int> letIn = new();
+        int allLetIn = 0;
+        for (int second = 0; second < 600; second++, hours.Go(1))
+        {
+            if (sliding.Enter(IPAddress.Loopback, "") is null)
+            {
+                letIn.Enqueue(second);
+                allLetIn++;
+            }
+
+            while (letIn.Count > 0 && letIn.Peek() <= second - 60)
+            {
+                letIn.Dequeue();
+            }
+
+            Check.True(letIn.Count <= 5, $"{letIn.Count} requests in the minute before second {second}");
+        }
+
+        Check.True(allLetIn >= 45, $"only {allLetIn} requests were let in in ten minutes");
+        return Task.CompletedTask;
+    }
+
+    [Test]
+    private static Task Invented_visitors_neither_fill_the_memory_nor_help_anybody(CancellationToken cancellationToken)
+    {
+        HandClock clock = new();
+        using VisitorLimits limits = new(Small, clock, new KeptLog());
+        IPAddress stopped = IPAddress.Parse("203.0.113.7");
+        IPAddress half = IPAddress.Parse("203.0.113.8");
+        Fill(limits, stopped, 5);
+        Fill(limits, half, 3);
+        long before = GC.GetTotalMemory(forceFullCollection: true);
+        byte[] address = new byte[16];
+        address[0] = 0x20;
+        for (int i = 0; i < 100_000; i++)
+        {
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(address.AsSpan(4), i);
+            limits.Enter(new IPAddress(address), "");
+        }
+
+        long grown = GC.GetTotalMemory(forceFullCollection: true) - before;
+        Check.True(grown < 40_000_000, $"the memory grew by {grown} bytes");
+        Check.True(limits.Counters is > 70_000 and <= VisitorLimits.MostCounters, $"{limits.Counters} counters");
+        Check.True(limits.Enter(stopped, "") is not null, "a stopped network must stay stopped");
+        Fill(limits, half, 2);
+        Check.True(limits.Enter(half, "") is not null, "a counter must not begin again");
+        Check.True(limits.Enter(stopped, "ann") is null, "a person must still get in");
+        int others = Enumerable.Range(0, 100).Count(i => limits.Enter(IPAddress.Parse($"198.51.100.{i}"), "") is null);
+        Check.True(others > 0, "new visitors must not all be stopped");
+        clock.Go(66);
+        Check.True(limits.Enter(stopped, "") is null, "after the attack the network gets in");
+        Check.True(limits.Enter(stopped, "ann") is null, "after the attack the person gets in");
+        Check.Equal(2, limits.Counters);
+        return Task.CompletedTask;
+    }
+
+    [Test]
+    private static Task Places_are_shared_and_always_come_back(CancellationToken cancellationToken)
+    {
+        foreach ((int copies, int forOne, int all) in new[] { (1, 1, 5), (2, 1, 10), (4, 3, 20), (8, 7, 40), (32, 31, 160) })
+        {
+            using VisitorLimits limits = new(new Settings { Copies = copies }, new HandClock(), new KeptLog());
+            List<IDisposable> places = [];
+            for (int i = 0; i < all; i++)
+            {
+                Check.True(limits.TakePlace(IPAddress.Loopback, $"person {i / forOne}", out IDisposable? place) is null, $"{copies} copies: place {i + 1}");
+                places.Add(place!);
+                if ((i + 1) % forOne == 0 && i + 1 < all)
+                {
+                    Refusal? own = limits.TakePlace(null, $"person {i / forOne}", out IDisposable? none);
+                    Check.Equal((429, "places for one visitor", true), (own!.Status, own.Detail, none is null));
+                }
+            }
+
+            Refusal? full = limits.TakePlace(IPAddress.Loopback, "", out _);
+            Check.Equal((503, "places"), (full!.Status, full.Detail));
+            places[0].Dispose();
+            places[0].Dispose();
+            Check.Equal(all - 1, limits.PlacesTaken);
+            Check.True(limits.TakePlace(IPAddress.Loopback, "", out IDisposable? free) is null, "a free place must be given");
+            Check.True(limits.TakePlace(IPAddress.IPv6Loopback, "", out _) is not null, "a place given back twice counts once");
+            places.Add(free!);
+            places.ForEach(static place => place.Dispose());
+            Check.Equal(0, limits.PlacesTaken);
+        }
+        return Task.CompletedTask;
+    }
+
+    [Test]
+    private static Task Closings_are_logged_once_in_ten_seconds_with_their_number(CancellationToken cancellationToken)
+    {
+        HandClock clock = new();
+        KeptLog log = new();
+        using Closings closings = new(log, clock);
+        closings.Count("header time");
+        clock.Go(0);
+        for (int i = 0; i < 1000; i++)
+        {
+            closings.Count(i % 4 == 0 ? "connections" : "header time");
+        }
+
+        clock.Go(9);
+        Check.SameItems(["connections closed: header time 1"], log.Details(Events.LimitReached));
+        clock.Go(1);
+        closings.Count("header time");
+        closings.Dispose();
+        closings.Count("header time");
+        Check.SameItems(["connections closed: header time 1", "connections closed: connections 250, header time 750", "connections closed: header time 1"], log.Details(Events.LimitReached));
+        foreach ((string? reason, bool silent, string? limit) in new[]
+        {
+            ("keep_alive_timeout", true, "no request sent"),
+            ("keep_alive_timeout", false, null),
+            ("min_response_data_rate", false, "speed of taken data"),
+            ("max_concurrent_connections_exceeded", false, "connections"),
+            (null, false, (string?)null),
+        })
+        {
+            Check.Equal(limit, KestrelClosings.LimitOf(reason, silent), reason);
+        }
+        return Task.CompletedTask;
+    }
+
+    private static void Fill(VisitorLimits limits, IPAddress from, int times)
+    {
+        for (int i = 0; i < times; i++)
+        {
+            Check.True(limits.Enter(from, "") is null, $"{from}: request {i + 1}");
+        }
+    }
+}
