@@ -63,6 +63,16 @@ server offers completion and hover for `get`, `set`, `add` and `remove` on a
 
 ## What's new
 
+### 0.1.10
+
+- Now includes Agni 2.0.0. Your own programs may need a few changes, most of them with a ready fix.
+- The database is now a set of separate libraries: `Agni.Sql` with `Agni.Sqlite`, `Agni.Postgres` or `Agni.SqlServer`. For old lines such as `use package "Agni.Database"` the editor offers a fix that changes the whole file.
+- New library `Agni.Redis` for values that are kept for a short time, with completion, hover and colouring.
+- `agni build` now makes a program that runs without .NET. Building it needs the .NET SDK and the compiler tools of your system. For the C# debugger use `agni build main.agni --msbuild`.
+- `agni test` only uses a database that has a table named `agni_test_database`. A person creates it once in each test database, and never in a real one.
+- When a function gets a value of a range type and a plain value for the same type parameter, the plain type is now used in every order.
+- Agni now stops with a clear message in more places, for example when the disk is almost full.
+
 ### 0.1.9
 
 - Now includes Agni 1.6.0. Ordinary Agni programs behave as before.

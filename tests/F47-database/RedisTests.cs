@@ -133,7 +133,20 @@ internal static class RedisTests
             var server = new PretendServer(new Script([Auth, Reply("+OK\r\n", "SET", "last", "ann", "EX", "3600"), Reply(get, "GET", "last"),
                 Multi, AddStep("*2\r\n+OK\r\n:1\r\n", key: "visits", seconds: "86400")]));
             using RedisStore store = await server.OpenAsync(cancellationToken).ConfigureAwait(false);
-            object? result = await compiledCalls.CallAsync("visits", store, "ann").ConfigureAwait(false);
+            TextWriter shown = Console.Out;
+            using var printed = new StringWriter();
+            object? result;
+            try
+            {
+                Console.SetOut(printed);
+                result = await compiledCalls.CallAsync("visits", store, "ann").ConfigureAwait(false);
+            }
+            finally
+            {
+                Console.SetOut(shown);
+            }
+
+            Check.Equal(get == Bulk("ann") ? "Some(\"ann\")" : "None", printed.ToString().Trim(), "what the sample prints");
             Check.Equal("Ok(1)", (string?)await compiledCalls.CallAsync("show_visit", result).ConfigureAwait(false));
             Check.Equal(1, server.Opened);
         }
@@ -383,6 +396,8 @@ internal static class RedisTests
             Check.Equal(2, server.Opened, mode);
             Check.True(old.Closed, mode);
         }
+
+        await CheckLocalPortAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task<WeakReference> ForgetAsync(CancellationToken cancellationToken)
@@ -394,14 +409,8 @@ internal static class RedisTests
         return new WeakReference(store);
     }
 
-    [Test]
-    private static async Task Redis_loopback_transport(CancellationToken cancellationToken)
+    private static async Task CheckLocalPortAsync(CancellationToken cancellationToken)
     {
-        if (Environment.GetEnvironmentVariable("AGNI_REDIS_LOOPBACK_TESTS") != "1")
-        {
-            Check.Skip("Local-port rows require AGNI_REDIS_LOOPBACK_TESTS=1.");
-        }
-
         foreach (string row in new[] { "RESP2", "untrusted TLS" })
         {
             bool tls = row == "untrusted TLS";
@@ -448,7 +457,9 @@ internal static class RedisTests
         using var key = System.Security.Cryptography.RSA.Create(2048);
         var request = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=localhost", key,
             System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.RSASignaturePadding.Pkcs1);
-        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(5));
+        using var created = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-1), DateTimeOffset.UtcNow.AddMinutes(5));
+        using var certificate = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadPkcs12(
+            created.Export(System.Security.Cryptography.X509Certificates.X509ContentType.Pfx), null);
         using TcpClient client = await listener.AcceptTcpClientAsync(cancellationToken).ConfigureAwait(false);
         await using var secure = new System.Net.Security.SslStream(client.GetStream());
         try

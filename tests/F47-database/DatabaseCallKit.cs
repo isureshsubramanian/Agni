@@ -154,7 +154,14 @@ internal sealed class DatabaseCallKit : IDisposable
     public void Dispose()
     {
         _context.Unload();
-        _writer.Dispose();
+        try
+        {
+            _writer.Dispose();
+        }
+        catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows())
+        {
+            _writer.Catalog.Dispose();
+        }
     }
 
     private static int AskedAt(CoreFunction function) =>

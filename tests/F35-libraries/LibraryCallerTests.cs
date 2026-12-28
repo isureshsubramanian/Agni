@@ -732,163 +732,160 @@ internal static class LibraryCallerTests
             ("a waiting package function without await is refused", WaitNoAwait, false, "check", 1, "await"),
             ("a waiting package function shows async in contracts", WaitProved, false, "verify", 0, "Proved    main.answer  ensures result == 4"),
         ];
-        foreach (var row in rows)
+        await Functions.FunctionRows.RunTogetherAsync(rows, static row => row.Name, async (row, ct) =>
         {
-            await TestRows.RunAsync(row.Name, async ct =>
+            using CliKit kit = CliKit.Open("library-caller");
+            string source = row.Name switch
             {
-                using CliKit kit = CliKit.Open("library-caller");
-                string source = row.Name switch
+                _ when row.Name.StartsWith("a waiting package function", StringComparison.Ordinal) => WaitLibrary,
+                "re-verify a library with a failing call in a test" => Library
+                    + "fn valid_call() -> Int { return keep(1) }\ntest \"requires\" { print(\"{keep(-1)}\") }\n",
+                "a package function without a promise may not finish" => Library
+                    + new string('/', 2) + " Counts up to n.\npub fn count(n: Int) -> Int {\n    var i = 0\n    while i != n {\n        i = i + 1\n    }\n    return i\n}\n",
+                "package helper fits stay in the package" => RangeLibrary
+                    + new string('/', 2) + " Returns the supplied count.\npub fn guarded(n: Int) -> Int\n    requires n >= 1 and n <= 10\n    ensures result == keep_qty(n)\n{ return n }\n",
+                "unproved ensures are ignored" or "an unproved package promise gives no limit" => Library.Replace("    return n\n", "    var total = 0\n    while total < n {\n        total = total + 1\n    }\n    return total\n", StringComparison.Ordinal),
+                "guarded record ensures are ignored" => RecordLibrary.Replace("return amount\n", "return raw()\n", StringComparison.Ordinal),
+                "an interface promise a package record leaves not sure is not assumed" or "an unproved interface promise is listed" => UnsureInterfaceLibrary,
+                "a direct record call cannot assume an unproved inherited promise" or "a direct record call lists an unproved inherited promise" => PublicUnsureInterfaceLibrary,
+                "a private provider returned by a public factory blocks interface proof"
+                    or "a wrapper cannot publish an unproved dispatch assumption" => PrivateInterfaceLibrary,
+                "a package value that hides a visiting record counts as a visit" => HidingLibrary,
+                _ when row.Source.Contains("record Provider: shop.Priced", StringComparison.Ordinal) => CallbackLibrary,
+                _ when row.Name.StartsWith("a far interface", StringComparison.Ordinal) => FarInterfaceLibrary,
+                "a direct record call uses a proved inherited promise" => InterfaceLibrary.Replace("    fn price() -> Int\n        ensures result >= 0\n    {", "    pub fn price() -> Int {", StringComparison.Ordinal),
+                "a dependency interface uses its own Qty" => DependencyInterfaceLibrary,
+                "a dependency qualifier does not capture a parameter in another file" => RangeLibrary,
+                _ when row.Source.Contains("shop.Line(amount:", StringComparison.Ordinal) => RecordLibrary,
+                _ when row.Source is ThroughInterface or BrokenMug || row.Name.StartsWith("a user record", StringComparison.Ordinal) => InterfaceLibrary,
+                "a record that provides an interface is imported" or "a package interface is used and provided by the caller" => InterfaceLibrary,
+                "a library uses another package's types" or "another package's range rule holds through a library" => RangeLibrary,
+                _ => row.Source.Contains("shop.Qty", StringComparison.Ordinal) ? RangeLibrary : Library,
+            };
+            bool twoFile = row.Source.Contains("shop.line(", StringComparison.Ordinal);
+            string? units = twoFile ? await kit.WriteAsync("units.agni", TwoFileUnits, ct).ConfigureAwait(false) : null;
+            await PrepareAsync(kit, "1.0.0", twoFile ? TwoFileLibrary : source, ct).ConfigureAwait(false);
+            if (units is not null)
+            {
+                File.Delete(units);
+            }
+
+            if (row.ReplaceSource)
+            {
+                ChangeSource(kit, "1.0.0", null);
+            }
+
+            if (row.Name == "older dotted DLL entries still run")
+            {
+                UseDottedEntry(kit, "1.0.0");
+            }
+
+            if (row.Source.Contains("use package \"middle\"", StringComparison.Ordinal))
+            {
+                if (row.Name == "a dependency qualifier does not capture a parameter in another file")
                 {
-                    _ when row.Name.StartsWith("a waiting package function", StringComparison.Ordinal) => WaitLibrary,
-                    "re-verify a library with a failing call in a test" => Library
-                        + "fn valid_call() -> Int { return keep(1) }\ntest \"requires\" { print(\"{keep(-1)}\") }\n",
-                    "a package function without a promise may not finish" => Library
-                        + new string('/', 2) + " Counts up to n.\npub fn count(n: Int) -> Int {\n    var i = 0\n    while i != n {\n        i = i + 1\n    }\n    return i\n}\n",
-                    "package helper fits stay in the package" => RangeLibrary
-                        + new string('/', 2) + " Returns the supplied count.\npub fn guarded(n: Int) -> Int\n    requires n >= 1 and n <= 10\n    ensures result == keep_qty(n)\n{ return n }\n",
-                    "unproved ensures are ignored" or "an unproved package promise gives no limit" => Library.Replace("    return n\n", "    var total = 0\n    while total < n {\n        total = total + 1\n    }\n    return total\n", StringComparison.Ordinal),
-                    "guarded record ensures are ignored" => RecordLibrary.Replace("return amount\n", "return raw()\n", StringComparison.Ordinal),
-                    "an interface promise a package record leaves not sure is not assumed" or "an unproved interface promise is listed" => UnsureInterfaceLibrary,
-                    "a direct record call cannot assume an unproved inherited promise" or "a direct record call lists an unproved inherited promise" => PublicUnsureInterfaceLibrary,
-                    "a private provider returned by a public factory blocks interface proof"
-                        or "a wrapper cannot publish an unproved dispatch assumption" => PrivateInterfaceLibrary,
-                    "a package value that hides a visiting record counts as a visit" => HidingLibrary,
-                    _ when row.Source.Contains("record Provider: shop.Priced", StringComparison.Ordinal) => CallbackLibrary,
-                    _ when row.Name.StartsWith("a far interface", StringComparison.Ordinal) => FarInterfaceLibrary,
-                    "a direct record call uses a proved inherited promise" => InterfaceLibrary.Replace("    fn price() -> Int\n        ensures result >= 0\n    {", "    pub fn price() -> Int {", StringComparison.Ordinal),
-                    "a dependency interface uses its own Qty" => DependencyInterfaceLibrary,
-                    "a dependency qualifier does not capture a parameter in another file" => RangeLibrary,
-                    _ when row.Source.Contains("shop.Line(amount:", StringComparison.Ordinal) => RecordLibrary,
-                    _ when row.Source is ThroughInterface or BrokenMug || row.Name.StartsWith("a user record", StringComparison.Ordinal) => InterfaceLibrary,
-                    "a record that provides an interface is imported" or "a package interface is used and provided by the caller" => InterfaceLibrary,
-                    "a library uses another package's types" or "another package's range rule holds through a library" => RangeLibrary,
-                    _ => row.Source.Contains("shop.Qty", StringComparison.Ordinal) ? RangeLibrary : Library,
+                    await kit.WriteAsync("cart.agni", DependencyCollisionCart.Replace("INTENT", new string('/', 2), StringComparison.Ordinal), ct).ConfigureAwait(false);
+                }
+
+                string middle = row.Name switch
+                {
+                    "a dependency interface uses its own Qty" => DependencyInterfaceMiddle,
+                    "a dependency qualifier does not capture a parameter in another file" => DependencyCollisionMiddle,
+                    _ => OtherPackageMiddle,
                 };
-                bool twoFile = row.Source.Contains("shop.line(", StringComparison.Ordinal);
-                string? units = twoFile ? await kit.WriteAsync("units.agni", TwoFileUnits, ct).ConfigureAwait(false) : null;
-                await PrepareAsync(kit, "1.0.0", twoFile ? TwoFileLibrary : source, ct).ConfigureAwait(false);
-                if (units is not null)
-                {
-                    File.Delete(units);
-                }
+                await PackMiddleAsync(kit, middle, ct).ConfigureAwait(false);
+                await kit.WriteAsync("agni.toml", "name = \"buyer\"\n\n[packages]\nmiddle = \"1.0.0\"\nShop = \"1.0.0\"\n", ct).ConfigureAwait(false);
+            }
 
-                if (row.ReplaceSource)
+            if (row.Name == "a library uses another package's types")
+            {
+                await kit.WriteAsync("agni.toml", "name = \"outer\"\nversion = \"1.0.0\"\nkind = \"library\"\nauthors = \"Agni tests\"\ndescription = \"An outer library.\"\n\n[packages]\nmiddle = \"1.0.0\"\n", ct).ConfigureAwait(false);
+                await kit.WriteAsync("outer.agni", "use package \"middle\"\n" + new string('/', 2)
+                    + " Reads the order.\npub fn count(order: middle.Order) -> Int { return order.lines.length }\n", ct).ConfigureAwait(false);
+                await TestRows.RunAsync("pack imports a direct dependency with transitive field types", async token =>
                 {
-                    ChangeSource(kit, "1.0.0", null);
-                }
+                    ProcessResult outer = await kit.AgniAsync(token, "build", "outer.agni", "--pack").ConfigureAwait(false);
+                    Check.Equal(0, outer.ExitCode, outer.Output + outer.Error);
+                    string archive = Path.Combine(kit.Folder, "bin", "outer.1.0.0.nupkg");
+                    LibraryPackageRead parsed = LibraryPackages.Read(archive);
+                    Check.True(parsed.IsValid, string.Join("\n", parsed.Problems));
+                    Check.SameItems(["Agni.Runtime", "middle"], parsed.Package!.Dependencies.Select(static d => d.Id));
+                    File.Move(archive, Path.Combine(kit.Folder, "feed", Path.GetFileName(archive)));
+                    await kit.WriteAsync("agni.toml", "name = \"buyer\"\n\n[packages]\nouter = \"1.0.0\"\nmiddle = \"1.0.0\"\nShop = \"1.0.0\"\n", token).ConfigureAwait(false);
+                    string consumer = "use package \"outer\"\n" + row.Source.Replace("{order.lines.length}", "{outer.count(order)}", StringComparison.Ordinal);
+                    await kit.WriteAsync("outer_buyer.agni", consumer, token).ConfigureAwait(false);
+                    ProcessResult imported = await kit.AgniAsync(token, "run", "outer_buyer.agni").ConfigureAwait(false);
+                    Check.Equal(0, imported.ExitCode, imported.Output + imported.Error);
+                    Check.Equal("8 2 3\n", imported.Output);
+                }, ct).ConfigureAwait(false);
+            }
 
-                if (row.Name == "older dotted DLL entries still run")
-                {
-                    UseDottedEntry(kit, "1.0.0");
-                }
+            await kit.WriteAsync("main.agni", row.Source, ct).ConfigureAwait(false);
+            string[] words = row.Command.Split(' ');
+            ProcessResult result = await kit.AgniAsync(ct, [words[0], "main.agni", .. words[1..]]).ConfigureAwait(false);
+            Check.Equal(row.Exit, result.ExitCode, result.Output + result.Error);
+            if (row.Command == "verify --save")
+            {
+                Check.Contains("verify failing input", await File.ReadAllTextAsync(Path.Combine(kit.Folder, "main.agni"), ct).ConfigureAwait(false));
+            }
 
-                if (row.Source.Contains("use package \"middle\"", StringComparison.Ordinal))
-                {
-                    if (row.Name == "a dependency qualifier does not capture a parameter in another file")
-                    {
-                        await kit.WriteAsync("cart.agni", DependencyCollisionCart.Replace("INTENT", new string('/', 2), StringComparison.Ordinal), ct).ConfigureAwait(false);
-                    }
+            if (row.Name == "re-verify a library with a failing call in a test")
+            {
+                Check.DoesNotContain("AGNI3628", result.Output + result.Error);
+            }
 
-                    string middle = row.Name switch
-                    {
-                        "a dependency interface uses its own Qty" => DependencyInterfaceMiddle,
-                        "a dependency qualifier does not capture a parameter in another file" => DependencyCollisionMiddle,
-                        _ => OtherPackageMiddle,
-                    };
-                    await PackMiddleAsync(kit, middle, ct).ConfigureAwait(false);
-                    await kit.WriteAsync("agni.toml", "name = \"buyer\"\n\n[packages]\nmiddle = \"1.0.0\"\nShop = \"1.0.0\"\n", ct).ConfigureAwait(false);
-                }
+            if (row.Name == "package helper fits stay in the package")
+            {
+                using JsonDocument json = JsonDocument.Parse(result.Output);
+                Check.Equal(0, json.RootElement.GetProperty("rangeFits").GetArrayLength(), row.Name);
+            }
+            else
+            {
+                Check.Contains(string.Join(' ', row.Expected.Split((char[])[' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries)), string.Join(' ', (result.Output + result.Error).Split((char[])[' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries)));
+            }
 
-                if (row.Name == "a library uses another package's types")
-                {
-                    await kit.WriteAsync("agni.toml", "name = \"outer\"\nversion = \"1.0.0\"\nkind = \"library\"\nauthors = \"Agni tests\"\ndescription = \"An outer library.\"\n\n[packages]\nmiddle = \"1.0.0\"\n", ct).ConfigureAwait(false);
-                    await kit.WriteAsync("outer.agni", "use package \"middle\"\n" + new string('/', 2)
-                        + " Reads the order.\npub fn count(order: middle.Order) -> Int { return order.lines.length }\n", ct).ConfigureAwait(false);
-                    await TestRows.RunAsync("pack imports a direct dependency with transitive field types", async token =>
-                    {
-                        ProcessResult outer = await kit.AgniAsync(token, "build", "outer.agni", "--pack").ConfigureAwait(false);
-                        Check.Equal(0, outer.ExitCode, outer.Output + outer.Error);
-                        string archive = Path.Combine(kit.Folder, "bin", "outer.1.0.0.nupkg");
-                        LibraryPackageRead parsed = LibraryPackages.Read(archive);
-                        Check.True(parsed.IsValid, string.Join("\n", parsed.Problems));
-                        Check.SameItems(["Agni.Runtime", "middle"], parsed.Package!.Dependencies.Select(static d => d.Id));
-                        File.Move(archive, Path.Combine(kit.Folder, "feed", Path.GetFileName(archive)));
-                        await kit.WriteAsync("agni.toml", "name = \"buyer\"\n\n[packages]\nouter = \"1.0.0\"\nmiddle = \"1.0.0\"\nShop = \"1.0.0\"\n", token).ConfigureAwait(false);
-                        string consumer = "use package \"outer\"\n" + row.Source.Replace("{order.lines.length}", "{outer.count(order)}", StringComparison.Ordinal);
-                        await kit.WriteAsync("outer_buyer.agni", consumer, token).ConfigureAwait(false);
-                        ProcessResult imported = await kit.AgniAsync(token, "run", "outer_buyer.agni").ConfigureAwait(false);
-                        Check.Equal(0, imported.ExitCode, imported.Output + imported.Error);
-                        Check.Equal("8 2 3\n", imported.Output);
-                    }, ct).ConfigureAwait(false);
-                }
+            Check.True(!(result.Output + result.Error).Contains("$package$", StringComparison.Ordinal), "no internal package names: " + result.Output + result.Error);
+            if (row.Name == "a private provider returned by a public factory blocks interface proof")
+            {
+                ProcessResult package = await kit.AgniAsync(ct, "contracts", Path.Combine("feed", "shop.1.0.0.nupkg"), "--json").ConfigureAwait(false);
+                Check.Equal(0, package.ExitCode, package.Error);
+                using JsonDocument view = JsonDocument.Parse(package.Output);
+                JsonElement promise = view.RootElement.GetProperty("contract").GetProperty("interfaces")[0]
+                    .GetProperty("members")[0].GetProperty("promises")[0];
+                Check.Equal("Guarded", promise.GetProperty("verdict").GetString());
+            }
 
-                await kit.WriteAsync("main.agni", row.Source, ct).ConfigureAwait(false);
-                string[] words = row.Command.Split(' ');
-                ProcessResult result = await kit.AgniAsync(ct, [words[0], "main.agni", .. words[1..]]).ConfigureAwait(false);
-                Check.Equal(row.Exit, result.ExitCode, result.Output + result.Error);
-                if (row.Command == "verify --save")
-                {
-                    Check.Contains("verify failing input", await File.ReadAllTextAsync(Path.Combine(kit.Folder, "main.agni"), ct).ConfigureAwait(false));
-                }
+            if (row.Name == "a waiting package function shows async in contracts")
+            {
+                ProcessResult package = await kit.AgniAsync(ct, "contracts", Path.Combine("feed", "shop.1.0.0.nupkg")).ConfigureAwait(false);
+                Check.Equal(0, package.ExitCode, package.Output + package.Error);
+                Check.Contains("pub async fn later(n: Int) -> Int", package.Output);
+                Check.Contains("pub async fn pause()", package.Output);
+            }
 
-                if (row.Name == "re-verify a library with a failing call in a test")
-                {
-                    Check.DoesNotContain("AGNI3628", result.Output + result.Error);
-                }
+            if (row.Name is "an unproved interface promise is listed" or "a direct record call lists an unproved inherited promise")
+            {
+                Check.Contains("Guarded library promises checked at run time:\n", result.Output);
+                Check.Contains("Taken on trust: 0 ", result.Output);
+                ProcessResult audit = await kit.AgniAsync(ct, "audit", "main.agni").ConfigureAwait(false);
+                Check.Equal(0, audit.ExitCode, audit.Output + audit.Error);
+                Check.Contains("Guarded library promises checked at run time:\n  " + row.Expected, audit.Output);
+                Check.DoesNotContain("Library promises taken on trust:", audit.Output);
+                Check.Contains("Taken on trust: 0.", audit.Output);
 
-                if (row.Name == "package helper fits stay in the package")
-                {
-                    using JsonDocument json = JsonDocument.Parse(result.Output);
-                    Check.Equal(0, json.RootElement.GetProperty("rangeFits").GetArrayLength(), row.Name);
-                }
-                else
-                {
-                    Check.Contains(string.Join(' ', row.Expected.Split((char[])[' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries)), string.Join(' ', (result.Output + result.Error).Split((char[])[' ', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries)));
-                }
-
-                Check.True(!(result.Output + result.Error).Contains("$package$", StringComparison.Ordinal), "no internal package names: " + result.Output + result.Error);
-                if (row.Name == "a private provider returned by a public factory blocks interface proof")
-                {
-                    ProcessResult package = await kit.AgniAsync(ct, "contracts", Path.Combine("feed", "shop.1.0.0.nupkg"), "--json").ConfigureAwait(false);
-                    Check.Equal(0, package.ExitCode, package.Error);
-                    using JsonDocument view = JsonDocument.Parse(package.Output);
-                    JsonElement promise = view.RootElement.GetProperty("contract").GetProperty("interfaces")[0]
-                        .GetProperty("members")[0].GetProperty("promises")[0];
-                    Check.Equal("Guarded", promise.GetProperty("verdict").GetString());
-                }
-
-                if (row.Name == "a waiting package function shows async in contracts")
-                {
-                    ProcessResult package = await kit.AgniAsync(ct, "contracts", Path.Combine("feed", "shop.1.0.0.nupkg")).ConfigureAwait(false);
-                    Check.Equal(0, package.ExitCode, package.Output + package.Error);
-                    Check.Contains("pub async fn later(n: Int) -> Int", package.Output);
-                    Check.Contains("pub async fn pause()", package.Output);
-                }
-
-                if (row.Name is "an unproved interface promise is listed" or "a direct record call lists an unproved inherited promise")
-                {
-                    Check.Contains("Guarded library promises checked at run time:\n", result.Output);
-                    Check.Contains("Taken on trust: 0 ", result.Output);
-                    ProcessResult audit = await kit.AgniAsync(ct, "audit", "main.agni").ConfigureAwait(false);
-                    Check.Equal(0, audit.ExitCode, audit.Output + audit.Error);
-                    Check.Contains("Guarded library promises checked at run time:\n  " + row.Expected, audit.Output);
-                    Check.DoesNotContain("Library promises taken on trust:", audit.Output);
-                    Check.Contains("Taken on trust: 0.", audit.Output);
-
-                    ProcessResult jsonAudit = await kit.AgniAsync(ct, "audit", "main.agni", "--json").ConfigureAwait(false);
-                    Check.Equal(0, jsonAudit.ExitCode, jsonAudit.Output + jsonAudit.Error);
-                    using JsonDocument view = JsonDocument.Parse(jsonAudit.Output);
-                    JsonElement root = view.RootElement;
-                    Check.True(!root.TryGetProperty("libraryAssumptions", out _), jsonAudit.Output);
-                    Check.Equal(0, root.GetProperty("assumptionCount").GetInt32());
-                    Check.Equal("Guarded", root.GetProperty("guardedLibraryPromises").EnumerateArray().Single().GetProperty("verdict").GetString());
-                }
-                else if (words[0] == "contracts" && row.Source != ThroughInterface)
-                {
-                    Check.Contains("Taken on trust: 1 (1 library promise).", result.Output);
-                }
-            }, cancellationToken).ConfigureAwait(false);
-        }
+                ProcessResult jsonAudit = await kit.AgniAsync(ct, "audit", "main.agni", "--json").ConfigureAwait(false);
+                Check.Equal(0, jsonAudit.ExitCode, jsonAudit.Output + jsonAudit.Error);
+                using JsonDocument view = JsonDocument.Parse(jsonAudit.Output);
+                JsonElement root = view.RootElement;
+                Check.True(!root.TryGetProperty("libraryAssumptions", out _), jsonAudit.Output);
+                Check.Equal(0, root.GetProperty("assumptionCount").GetInt32());
+                Check.Equal("Guarded", root.GetProperty("guardedLibraryPromises").EnumerateArray().Single().GetProperty("verdict").GetString());
+            }
+            else if (words[0] == "contracts" && row.Source != ThroughInterface)
+            {
+                Check.Contains("Taken on trust: 1 (1 library promise).", result.Output);
+            }
+        }, cancellationToken).ConfigureAwait(false);
     }
 
     [Test(TimeoutSeconds = 120)]

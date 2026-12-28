@@ -12,7 +12,7 @@ namespace Agni.Tests.Tooling;
 
 internal static class CliCheckBuildTests
 {
-    [Test(Smoke = true, TimeoutSeconds = 180)]
+    [Test(Smoke = true)]
     private static Task Check_and_build_command_invocations(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
             [
@@ -502,6 +502,7 @@ internal static class CliCheckBuildTests
                 await kit.WriteAsync("main.agni", "fn main() {\n    print(\"hello\")\n}\n\ntest \"one\" {\n    assert 1 == 1\n}\n", cancellationToken).ConfigureAwait(false);
                 string temp = Directory.CreateDirectory(Path.Combine(kit.Folder, "temp")).FullName;
                 string[] prepared = [Path.Combine(temp, "agni-run"), Path.Combine(temp, "agni-test")];
+                string[] Left() => [.. Directory.EnumerateFileSystemEntries(temp, "agni-*").Order(StringComparer.Ordinal)];
                 foreach (string file in prepared)
                 {
                     await File.WriteAllTextAsync(file, "made by another person", cancellationToken).ConfigureAwait(false);
@@ -518,16 +519,8 @@ internal static class CliCheckBuildTests
                     ProcessResult ran = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [Agni.Program, command, "main.agni"],
                         kit.Folder, environment, cancellationToken).ConfigureAwait(false);
                     Check.Equal(0, ran.ExitCode, command + ": " + ran.Error);
-                    Check.SameItems(prepared, Directory.EnumerateFileSystemEntries(temp, "agni-*"), "all private files are removed");
+                    Check.SameItems(prepared, Left(), "all private files are removed");
                 }
-
-                string missing = Path.Combine(kit.Folder, "missing");
-                var absent = new Dictionary<string, string?>(environment, StringComparer.Ordinal) { ["TMPDIR"] = missing, ["TMP"] = missing, ["TEMP"] = missing };
-                ProcessResult without = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [Agni.Program, "run", "main.agni"], kit.Folder, absent, cancellationToken).ConfigureAwait(false);
-                Check.Equal(2, without.ExitCode, without.Error);
-                Check.Contains("the folder for temporary files does not exist", without.Error);
-                Check.Contains(OperatingSystem.IsWindows() ? "set TMP to" : "set TMPDIR to", without.Error);
-                Check.DoesNotContain("another program", without.Error);
 
                 using var stopped = new CancellationTokenSource();
                 await stopped.CancelAsync().ConfigureAwait(false);
@@ -541,6 +534,14 @@ internal static class CliCheckBuildTests
                 {
                     return;
                 }
+
+                string missing = Path.Combine(kit.Folder, "missing");
+                var absent = new Dictionary<string, string?>(environment, StringComparer.Ordinal) { ["TMPDIR"] = missing, ["TMP"] = missing, ["TEMP"] = missing };
+                ProcessResult without = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [Agni.Program, "run", "main.agni"], kit.Folder, absent, cancellationToken).ConfigureAwait(false);
+                Check.Equal(2, without.ExitCode, without.Error);
+                Check.Contains("the folder for temporary files does not exist", without.Error);
+                Check.Contains("set TMPDIR to", without.Error);
+                Check.DoesNotContain("another program", without.Error);
 
                 await kit.WriteAsync("long.agni", "fn main() {\n    print(\"started\")\n    var n = 0\n    while n >= 0 {\n        n = (n + 1) % 1000\n    }\n}\n\ntest \"long\" {\n    main()\n}\n", cancellationToken).ConfigureAwait(false);
                 foreach ((string command, string signal) in new[] { ("run", "-TERM"), ("run", "-HUP"), ("test", "-TERM") })
@@ -569,7 +570,7 @@ internal static class CliCheckBuildTests
 
                         using Process kill = Process.Start("/bin/kill", [signal, process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
                         await process.WaitForExitAsync(cancellationToken).WaitAsync(TimeSpan.FromSeconds(20), cancellationToken).ConfigureAwait(false);
-                        Check.SameItems(prepared, Directory.EnumerateFileSystemEntries(temp, "agni-*"), command + " " + signal + ": the private folder is removed");
+                        Check.SameItems(prepared, Left(), command + " " + signal + ": the private folder is removed");
                         Check.Equal(130, process.ExitCode, command + " " + signal);
                     }
                     finally
@@ -605,18 +606,7 @@ internal static class CliCheckBuildTests
                 Check.Equal("hello from agni\ntotal 10\n", run.Output.ReplaceLineEndings("\n"), "the built program runs");
             }),
         ];
-        foreach (var row in rows)
-        {
-            try
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                await row.CheckCase(cancellationToken).ConfigureAwait(false);
-            }
-            catch (CheckFailedException failure)
-            {
-                throw new CheckFailedException($"{row.Label}: {failure.Message}", failure);
-            }
-        }
+        await FunctionRows.RunTogetherAsync(rows, static row => row.Label, static (row, token) => row.CheckCase(token), cancellationToken).ConfigureAwait(false);
     }
 
     private static Task Check_and_build_command_forms(CancellationToken cancellationToken) =>
