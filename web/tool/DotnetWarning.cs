@@ -33,6 +33,11 @@ internal static class DotnetWarning
         string cves = result.Cves.Count > 0 ? $" ({string.Join(", ", result.Cves)})" : "";
         string major = result.Version.Split('.')[0];
         string trouble = result.Unsupported && result.Cves.Count == 0 ? "gets no security updates any more" : $"has known security problems{cves}";
+        if (result.Unsupported && result.NewerVersion == result.Version)
+        {
+            return $"WARNING: .NET {result.Version} {trouble}. Move this website to a newer main version of .NET: https://dotnet.microsoft.com/download";
+        }
+
         return $"WARNING: .NET {result.Version} {trouble}. Install .NET {newer}{date} (SDK {major}) from https://dotnet.microsoft.com/download, run agniweb build again and copy the files again.";
     }
 }

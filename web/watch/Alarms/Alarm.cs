@@ -19,6 +19,8 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
 
     public static bool Expires(int key) => (key > 0 || key == Unknown) && key is not (101 or 620 or 901 or 907 or 1101);
 
+    public static TimeSpan Remembered(int key) => key is 105 or 410 or 800 or 908 ? TimeSpan.FromDays(7) : TimeSpan.FromMinutes(30);
+
     public bool Open => Ended is null;
 
     public static bool IsKey(int key) => key is >= Clock and <= Down || IsEventKey(key);
@@ -33,7 +35,7 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
         {
             Down => (Note.Length == 0 ? "The website is not running." : $"The website was stopped at {ShowTime(Last, zone)} and has not been started again.", "Visitors cannot use it.", "Start the website."),
             Hung => ($"The website gives no sign of life since {ShowTime(Last, zone)}. It may have ended suddenly or be stuck.", "", "Check whether it is running and restart it if needed."),
-            Damaged => ($"The security log is damaged or cannot be read. {Note}", "Some events may be missing.", "Keep the log and check its access and disk space."),
+            Damaged => ($"The security log is damaged or cannot be read. {Note}", "Some events may be missing.", "Run agniwatch check, and keep all log files. They may be needed as evidence."),
             Quiet => ("The website reports replies that did not appear in the security log.", "Some requests may have gone unrecorded.", "Check the log and its disk space."),
             Keys => ("Many requests were refused for missing or wrong keys.", "Someone may be guessing keys.", "Run agniwatch refused and check where the requests came from."),
             Addresses => ("Many requests asked for unknown addresses.", "Someone may be looking for a way in.", "Run agniwatch refused and check where the requests came from."),
@@ -45,10 +47,10 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
             Clock => ("It looks like the clock of this computer was set back.", "The log or live file has a time ahead of the clock.", "Check the time on this computer."),
             Version => ("Many more requests fail with the new version.", "The share of failed requests has risen sharply.", "Run agniwatch compare and check whether to go back to the previous version."),
             Screen => ("The watcher could not show an alarm on the screen.", "You may have missed a warning.", "Check the screen output and run agniwatch alarms."),
-            File => (Note.Length == 0 ? "The watcher could not save its alarms." : "The alarm file was damaged.", "The alarm history may be incomplete.", "Check disk space and access to the log and alarms folders."),
+            File => (Note.Length == 0 ? "The watcher could not save its alarms." : "The alarm file was damaged.", "The alarm history may be incomplete.", Note.Length == 0 ? "Check disk space and access to the log and alarms folders." : "Move the folder alarms inside the log folder to another place, and start agniwatch watch again."),
             Unknown => ("The website wrote an alarm this watcher does not know.", "The website needs attention.", "Use the agniwatch that belongs to this version of the website."),
             Live => ("The watcher could not read the website's live file.", "The website's condition is unknown.", "Check the live folder and its access."),
-            Dotnet => ("The .NET inside the website has known security problems.", "Attackers may know them too.", "Run agniwatch dotnet. It says which .NET to install and what to do then."),
+            Dotnet => ("The .NET inside the website has known security problems, or it gets no security updates any more.", "Attackers may know the problems too.", "Run agniwatch dotnet. It says which .NET to install and what to do then."),
             _ => WordsOf(Key),
         };
         if (Note == "past" && Ended is { } end)

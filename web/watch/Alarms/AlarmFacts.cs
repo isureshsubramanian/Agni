@@ -16,10 +16,12 @@ internal sealed class AlarmFacts
     private readonly long[] failedCount = new long[ReplyWindow];
     private Run? previous;
     private Run? current;
+    private DateTimeOffset? spaceAt;
 
     public DateTimeOffset? Answer { get; private set; }
     public DateTimeOffset? Failure { get; private set; }
     public DateTimeOffset? Latest { get; private set; }
+    public DateTimeOffset? Newest { get; private set; }
     public DateTimeOffset? Healthy { get; private set; }
     public long FailedReplies { get; private set; }
     public DateTimeOffset? Stopped { get; private set; }
@@ -51,27 +53,38 @@ internal sealed class AlarmFacts
         }
 
         Latest = Later(Latest, at);
+        Newest = at;
         EventKind? kind = Kinds.GetValueOrDefault(Text(line, "event"));
         int code = kind?.Number ?? 0;
         long times = Math.Clamp(Number(line, "times", 1), 1, Alarm.MaxCount);
         long status = Number(line, "status", 0);
         string chain = Text(line, "chain");
         string mark = chain.Length == 64 ? chain[..32] + "." + chain[32..] : "";
-        int end = code switch
+        int[] ends = code switch
         {
-            100 => 101, 621 => 620, 903 => 901, 905 => 907, 1106 => 1101,
-            907 when at - SpaceStart >= SpaceGrace => 907,
-            _ => 0,
+            100 => [101, 901, 1101],
+            621 => [620],
+            903 => [901],
+            905 => [907],
+            1106 => [1101],
+            907 when at - SpaceStart >= SpaceGrace => [907],
+            _ => [],
         };
-        if (end > 0)
+        foreach (int end in ends)
         {
-            if (saved.GetValueOrDefault(end)?.Mark == mark)
+            Alarm? old = saved.GetValueOrDefault(end);
+            DateTimeOffset? seen = hits.TryGetValue(end, out Hit? hit) ? hit.Last : old?.Last;
+            if (end == 1101 && code == 100 && at - seen < SpaceGrace)
+            {
+                continue;
+            }
+
+            if (old?.Mark == mark)
             {
                 found.Add(end);
                 hits.Remove(end);
             }
-            else if (hits.Remove(end, out Hit? hit) || saved.GetValueOrDefault(end) is { Open: true } old
-                && (fresh || found.Contains(end) || at > old.Last))
+            else if (hits.Remove(end) || old is { Open: true } && (fresh || found.Contains(end) || at > old.Last))
             {
                 Ends.Add((end, hit, at, mark));
             }
@@ -83,7 +96,7 @@ internal sealed class AlarmFacts
                 Started = at;
                 Stopped = null;
                 Crashed = null;
-                SpaceStart = at;
+                SpaceStart = at - spaceAt < SpaceGrace ? null : at;
                 Start(Text(line, "version"));
                 break;
             case 102 or 104:
@@ -110,6 +123,7 @@ internal sealed class AlarmFacts
                 break;
             case 907:
                 SpaceStart = null;
+                spaceAt = at;
                 break;
         }
 
@@ -151,7 +165,7 @@ internal sealed class AlarmFacts
             || Text(line, "weight") == "Alarm" && code is not (>= 1010 and <= 1019)))
         {
             int key = code == 0 ? UnknownKey(Text(line, "event")) : code;
-            if (at >= now.AddDays(-1) || saved.ContainsKey(key))
+            if (fresh || at >= (away ?? now.AddDays(-1)) || saved.ContainsKey(key))
             {
                 Record(key, at, times, mark, fresh, saved);
             }

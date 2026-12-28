@@ -110,7 +110,9 @@ internal static class DotnetList
             return Unknown(normalizedTarget, now, "Microsoft's list has a date in the future.");
         }
 
-        if (today.DayNumber - newestDate.Value.DayNumber > (int)MaxAge.TotalDays)
+        DateOnly? end = TextOf(root, "eol-date") is { } written && TryParseDate(written, out DateOnly parsedEnd) ? parsedEnd : null;
+        bool unsupported = TextOf(root, "support-phase") == "eol" || end < today;
+        if (!unsupported && today.DayNumber - newestDate.Value.DayNumber > (int)MaxAge.TotalDays)
         {
             return Unknown(normalizedTarget, now, "Microsoft's list is too old to trust.");
         }
@@ -146,8 +148,6 @@ internal static class DotnetList
             }
         }
 
-        DateOnly? end = TextOf(root, "eol-date") is { } written && TryParseDate(written, out DateOnly parsedEnd) ? parsedEnd : null;
-        bool unsupported = TextOf(root, "support-phase") == "eol" || end < today;
         if (!securityUpdate && !unsupported)
         {
             HashSet<Version> listed = [.. releases.Select(static one => one.Version)];

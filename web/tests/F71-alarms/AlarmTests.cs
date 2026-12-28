@@ -15,7 +15,7 @@ internal static class AlarmTests
         Screen screen = new();
         foreach ((int count, int notices, string shown) in new[]
         {
-            (1, 1, "1 time."), (3, 0, "4 times."), (30, 0, "34 times."),
+            (1, 1, "1 time."), (3, 0, "4 times."), (30, 1, "34 times."),
         })
         {
             await using AlarmWatch watch = place.Watch(screen);
@@ -121,6 +121,31 @@ internal static class AlarmTests
             await first.PollAsync(cancellationToken);
             Check.Equal(alarms, old.Read(cancellationToken).Count);
         }
+
+        using Place weekend = new();
+        weekend.Add(Events.Started);
+        await using (AlarmWatch friday = weekend.Watch(new Screen()))
+        {
+            await friday.PollAsync(cancellationToken);
+        }
+
+        weekend.Clock.Go(3600);
+        weekend.Add(Events.TrapUsed);
+        weekend.Add(Events.ProgramFailed, times: 1000);
+        weekend.Add(Events.SwitchFileUnsafe);
+        weekend.Clock.Go(120);
+        weekend.Add(Events.Started);
+        weekend.Clock.Go(3 * 86_400);
+        Screen monday = new();
+        await using AlarmWatch back = weekend.Watch(monday);
+        await back.PollAsync(cancellationToken);
+        Check.Equal(1, monday.Messages.Count(static one => one.Contains("trap key", StringComparison.Ordinal) && one.StartsWith("Open since", StringComparison.Ordinal)), string.Join('\n', monday.Messages));
+        Check.Equal(1, monday.Messages.Count(static one => one.Contains("while nobody was watching", StringComparison.Ordinal)), string.Join('\n', monday.Messages));
+        Check.True(!AlarmWatch.Read(weekend.Folder, weekend.Clock, false, cancellationToken).Alarms.Any(static one => one.StartsWith("Open", StringComparison.Ordinal) && one.Contains("switch file", StringComparison.Ordinal)), "a later start ends it");
+        weekend.Clock.Go(120);
+        weekend.Add(Events.TrapUsed);
+        await back.PollAsync(cancellationToken);
+        Check.Contains("became worse", monday.Messages.Last());
     }
 
     [Test]
@@ -299,9 +324,6 @@ internal static class AlarmTests
                 Check.Contains("did not appear", screen.Messages.Single());
                 if (failed)
                 {
-                    place.Add(Events.ProgramFailed, 500);
-                    await watch.PollAsync(cancellationToken);
-                    Check.Contains("Open since", place.Read(cancellationToken).Single(static one => one.Contains("did not appear", StringComparison.Ordinal)));
                     place.Add(Events.ProgramFailed, 500, 14);
                 }
                 else
@@ -623,6 +645,57 @@ internal static class AlarmTests
             await watch.PollAsync(cancellationToken);
             Check.Equal(true, shown.Messages.Any(static one => one.Contains("alarm file was damaged", StringComparison.Ordinal)));
             Check.Contains("1 time", shown.Messages.Single(static one => one.Contains("private connection", StringComparison.Ordinal)));
+        }
+
+        foreach ((string name, Action<Place> before, Action<Place> after, string[] told, string[] silent) in new (string, Action<Place>, Action<Place>, string[], string[])[]
+        {
+            ("the damaged file is replaced", static one => one.Add(Events.Started), static one =>
+            {
+                File.Move(one.Security, one.Security + ".away");
+                one.ResetChain();
+                one.Add(Events.Started);
+                one.Add(Events.TrapUsed);
+                one.Add(Events.NotSignedIn, times: 1000);
+            }, ["trap key", "missing or wrong keys"], []),
+            ("an older file is damaged", static one =>
+            {
+                one.Add(Events.Started);
+                one.Add(Events.Stopped);
+                string link = one.Rotate();
+                one.Add(Events.LogContinues, detail: link);
+                string older = Directory.GetFiles(one.Folder, "security-*.log").Single();
+                File.WriteAllText(older, File.ReadAllText(older).Replace("planted", "Planted", StringComparison.Ordinal));
+            }, static one =>
+            {
+                one.Add(Events.TrapUsed);
+                one.Add(Events.NotSignedIn, times: 1000);
+            }, ["is damaged", "trap key", "missing or wrong keys"], []),
+            ("a clock that ran ahead once", static one =>
+            {
+                one.Clock.Go(86_400);
+                one.Add(Events.Answered, 200);
+                one.Clock.Go(-86_400);
+                one.Add(Events.Answered, 200);
+            }, static one => one.Add(Events.NotSignedIn, times: 1000), ["missing or wrong keys"], []),
+            ("the space is still short after a start", static one => { }, static one => { one.Add(Events.LogNearlyFull); one.Add(Events.Started); }, ["nearly used up"], ["cleared"]),
+            ("lost events were told", static one => { one.Add(Events.Started); one.Live(failed: 0); }, static one => { one.Live(failed: 10); one.Clock.Go(4); one.Add(Events.LogResumed, times: 10); }, ["10 events were lost"], ["did not appear"]),
+        })
+        {
+            using Place place = new();
+            Screen screen = new();
+            before(place);
+            await using AlarmWatch watch = place.Watch(screen);
+            await watch.PollAsync(cancellationToken);
+            after(place);
+            for (int look = 0; look < 45; look++)
+            {
+                await watch.PollAsync(cancellationToken);
+                place.Clock.Go(2);
+            }
+
+            string all = string.Join('\n', screen.Messages);
+            Check.True(told.All(one => all.Contains(one, StringComparison.Ordinal)), $"{name}: {all}");
+            Check.True(!silent.Any(one => all.Contains(one, StringComparison.Ordinal)), $"{name}: {all}");
         }
     }
 

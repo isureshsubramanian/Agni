@@ -98,7 +98,7 @@ internal sealed class DotnetAnswers(string folder, Wording wording, TimeProvider
                     ("Release date", new(result.NewerDate is { } date ? $"{date:yyyy-MM-dd}" : "")),
                     ("Problems", Wording.Foreign(LogText.Show(result.Cves.Count > 0 ? string.Join(", ", result.Cves) : result.Unsupported ? "this version is no longer supported" : "listed as a security update"))),
                     ("Checked", new(CheckedText(result, now))),
-                    ("What to do", new($"Install the new .NET {major} SDK from https://dotnet.microsoft.com/download, run agniweb build again, and copy the files again.")))],
+                    ("What to do", new(result.Unsupported && result.NewerVersion == result.Version ? "Move the website to a newer main version of .NET: https://dotnet.microsoft.com/download" : $"Install the new .NET {major} SDK from https://dotnet.microsoft.com/download, run agniweb build again, and copy the files again.")))],
                 notes)
             { Damage = damage, Good = "" },
 

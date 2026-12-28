@@ -3,6 +3,7 @@ namespace AgniWatch.Alarms;
 internal sealed class AlarmSurge
 {
     public const int Window = 300;
+    public const int Always = 300;
     private const int Size = 3600 + Window;
     private readonly long[] counts = new long[Size];
     private long second;
@@ -18,7 +19,7 @@ internal sealed class AlarmSurge
     public DateTimeOffset? LowSince => low == 0 ? null : DateTimeOffset.FromUnixTimeSeconds(low);
 
     public static bool Opens(long count, long baseline) =>
-        count >= 300 || count >= 20 && count >= 4.0 * baseline / 12 + 10;
+        count >= Always || count >= 20 && count >= 4.0 * baseline / 12 + 10;
 
     public void Add(DateTimeOffset at, long count, DateTimeOffset? away, Action<Episode> ended)
     {
@@ -100,13 +101,13 @@ internal sealed class AlarmSurge
     {
         if (past is null)
         {
-            if (recent >= 300)
+            if (recent >= Always)
             {
                 past = new(DateTimeOffset.FromUnixTimeSeconds(now), DateTimeOffset.FromUnixTimeSeconds(now), Math.Min(recent, Alarm.MaxCount), before);
                 low = 0;
             }
         }
-        else if (recent * 2 >= past.Count)
+        else if (recent * 2 >= past.Count || recent >= Always)
         {
             low = 0;
         }

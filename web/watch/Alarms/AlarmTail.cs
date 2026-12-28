@@ -25,7 +25,7 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
             string[] names = Names();
             Part? moving = parts.GetValueOrDefault(active);
             string? before = null, link = null, oldestLink = null;
-            string partial = "";
+            string partial = "", trouble = "";
             bool checkAgain = read && time.GetElapsedTime(checkedAt) >= CheckAgain;
             foreach (string name in names)
             {
@@ -43,6 +43,15 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
                     parts[name] = kept;
                 }
 
+                if (kept is not null && !Starts(file, kept))
+                {
+                    kept = null;
+                    if (read)
+                    {
+                        trouble = $"{name}: the file was replaced by another one.";
+                    }
+                }
+
                 if (kept is null || kept.Length != length || kept.Changed != changed || name == active)
                 {
                     bool fits = kept is not null && Fits(file, kept);
@@ -50,7 +59,7 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
                     long skip = kept?.Taken ?? 0;
                     long taken = skip;
                     bool bad = kept?.Bad ?? false;
-                    bool linked = before is null || kept is not null && kept.Scan.Link == link;
+                    bool linked = before is null || link is null || kept is not null && kept.Scan.Link == link;
                     LogChain.ScanResult scan = LogChain.Scan(file, (line, proven) =>
                     {
                         if (!proven)
@@ -91,14 +100,21 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
 
                 LogChain.ScanResult found = kept.Scan;
                 oldestLink ??= before is null ? found.Link : null;
-                if (found.Refuse)
+                string wrong = found.Refuse ? string.Create(CultureInfo.InvariantCulture, $"{name}: line {found.FirstBad} was changed, removed or added by hand.")
+                    : kept.Bad ? $"{name}: a line has invalid alarm data or an unreadable time."
+                    : found.DamageDetail is not null && name != active ? $"{name}: the last line was cut off."
+                    : "";
+                if (wrong.Length > 0)
                 {
-                    return Fail(string.Create(CultureInfo.InvariantCulture, $"{name}: line {found.FirstBad} was changed, removed or added by hand."));
-                }
+                    if (name == active)
+                    {
+                        return Fail(wrong);
+                    }
 
-                if (kept.Bad)
-                {
-                    return Fail($"{name}: a line has invalid alarm data or an unreadable time.");
+                    trouble = trouble.Length > 0 ? trouble : wrong;
+                    before = name;
+                    link = null;
+                    continue;
                 }
 
                 if (found.DamageDetail is not null)
@@ -110,7 +126,7 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
                     }
                 }
 
-                if (before is not null && found.Link != link)
+                if (before is not null && link is not null && found.Link != link)
                 {
                     if (name == active && found.Number == 0)
                     {
@@ -153,6 +169,7 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
                 Gap = oldestLink;
             }
 
+            Problem = trouble;
             return partial.Length > 0 ? Moving(partial) : hasActive ? TailResult.Whole : TailResult.Missing;
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
@@ -180,6 +197,9 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
     private string[] Names() =>
         [.. LogArchive.List(folder).Select(static part => part.Name), .. File.Exists(Path.Combine(folder, active)) ||
             new FileInfo(Path.Combine(folder, active)).LinkTarget is not null ? new[] { active } : []];
+
+    private static bool Starts(FileStream file, Part part) =>
+        file.Length >= part.First.Length && Anchor(file, 0, part.Scan.End).AsSpan().SequenceEqual(part.First);
 
     private static bool Fits(FileStream file, Part part) =>
         file.Length >= part.Scan.End && Anchor(file, 0, part.Scan.End).AsSpan().SequenceEqual(part.First)

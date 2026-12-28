@@ -28,7 +28,6 @@ public sealed class AlarmWatch : IAsyncDisposable
     private DateTimeOffset? waitingForFailures;
     private DateTimeOffset? lastAnswer;
     private long lastFailedReplies;
-    private long unwrittenFailures;
     private DateTimeOffset? checkpoint;
     private DateTimeOffset? liveStamp;
     private DateTimeOffset knownLiveTime;
@@ -37,6 +36,7 @@ public sealed class AlarmWatch : IAsyncDisposable
     private long stopSeenAt;
     private long beatAt;
     private long? lookedAt;
+    private DateTimeOffset lookedWall;
     private long? wokeAt;
     private string moving = "";
     private string gap = "";
@@ -237,19 +237,20 @@ public sealed class AlarmWatch : IAsyncDisposable
         DateTimeOffset? away = firstRead ? checkpoint ?? wall.AddDays(-1) : null;
         TailResult log = tail.Read((line, fresh) => facts.Take(line, fresh, wall, away, book.Latest), cancellationToken);
         firstRead = false;
-        if (facts.Latest is { } latest)
+        if (facts.Newest is { } newest)
         {
-            now = Max(now, latest);
+            now = Max(now, newest);
         }
 
         Condition(Alarm.Clock, now - wall > Settle ? 1 : 0, wall);
         facts.Finish(now, away);
 
-        if (lookedAt is { } previous && time.GetElapsedTime(previous) > Often + Settle)
+        if (lookedAt is { } previous && (time.GetElapsedTime(previous) > Often + Settle || wall - lookedWall > Often + Settle))
         {
             wokeAt = time.GetTimestamp();
         }
 
+        lookedWall = wall;
         lookedAt = time.GetTimestamp();
         bool awake = wokeAt is not { } wake || time.GetElapsedTime(wake) >= Settle;
         bool liveKnows = JudgeLive(state, badLive, awake, wall, now);
@@ -267,7 +268,7 @@ public sealed class AlarmWatch : IAsyncDisposable
         }
         else if (log is TailResult.Whole)
         {
-            Condition(Alarm.Damaged, 0, now);
+            Condition(Alarm.Damaged, problem.Length > 0 ? 1 : 0, now, note: problem);
         }
 
         moving = log == TailResult.Moving ? problem : "";
@@ -362,8 +363,7 @@ public sealed class AlarmWatch : IAsyncDisposable
         if (newRun)
         {
             waitingForAnswers = Answers(state.Minute) > 0 && !(facts.Answer >= state.Time.AddMinutes(-1)) ? now : null;
-            unwrittenFailures = state.Minute.Failed - facts.RecentFailures(state.Time);
-            waitingForFailures = unwrittenFailures > 0 ? now : null;
+            waitingForFailures = lastLive is not null && state.Minute.Failed > facts.RecentFailures(state.Time) ? now : null;
         }
         else if (lastLive is not null)
         {
@@ -376,9 +376,16 @@ public sealed class AlarmWatch : IAsyncDisposable
                 waitingForAnswers ??= lastLive.Time;
             }
 
-            unwrittenFailures += state.All.Failed - lastLive.All.Failed - (facts.FailedReplies - lastFailedReplies);
-            waitingForFailures = unwrittenFailures > 0 ? waitingForFailures ?? lastLive.Time : null;
+            waitingForFailures = facts.FailedReplies != lastFailedReplies ? null
+                : state.All.Failed > lastLive.All.Failed ? waitingForFailures ?? lastLive.Time
+                : waitingForFailures;
         }
+
+        if (facts.Lost.Count > 0)
+        {
+            waitingForAnswers = waitingForFailures = null;
+        }
+
         bool quiet = now - waitingForAnswers >= AlarmFacts.QuietTime || now - waitingForFailures >= AlarmFacts.QuietTime;
         Alarm? knownQuiet = book.Latest.GetValueOrDefault(Alarm.Quiet);
         if (quiet || knownQuiet is { Open: true } && (sawReply && !newRun || facts.Answer >= knownQuiet.Since
@@ -434,7 +441,9 @@ public sealed class AlarmWatch : IAsyncDisposable
             }
 
             long trigger = old.Trigger > 0 ? old.Trigger : old.Told;
-            DateTimeOffset? low = log != TailResult.Whole || surge.Recent * 2 >= trigger ? null : old.LowSince ?? now;
+            bool calm = surge.Recent < AlarmSurge.Always && (surge.Recent * 2 < trigger
+                || now - old.Since >= TimeSpan.FromHours(1) && !AlarmSurge.Opens(surge.Recent, (long)old.Baseline));
+            DateTimeOffset? low = log != TailResult.Whole || !calm ? null : old.LowSince ?? now;
             if (hit is not null || old.LowSince != low)
             {
                 Update(old, old with
@@ -499,7 +508,7 @@ public sealed class AlarmWatch : IAsyncDisposable
         {
             if (hit is not null)
             {
-                CountEvent(key, hit);
+                CountEvent(key, hit, now);
             }
 
             if (book.Latest.GetValueOrDefault(key) is { Open: true } old)
@@ -510,7 +519,7 @@ public sealed class AlarmWatch : IAsyncDisposable
 
         foreach ((int key, AlarmFacts.Hit hit) in facts.Hits.Where(static one => one.Key > 0 || one.Key == Alarm.Unknown))
         {
-            CountEvent(key, hit);
+            CountEvent(key, hit, now);
         }
 
         int health = Events.NotHealthy.Number;
@@ -526,7 +535,7 @@ public sealed class AlarmWatch : IAsyncDisposable
                 620 => state is { Healthy: true } && state.Time >= alarm.Last,
                 907 => log == TailResult.Whole && facts.SpaceStart >= alarm.Last && now - facts.SpaceStart >= AlarmFacts.SpaceGrace,
                 _ => Alarm.Expires(alarm.Key) && log == TailResult.Whole && now - alarm.Last
-                    >= (alarm.Key is 105 or 410 or 800 or 908 ? TimeSpan.FromDays(7) : TimeSpan.FromMinutes(30)),
+                    >= Alarm.Remembered(alarm.Key),
             };
             if (over)
             {
@@ -535,9 +544,15 @@ public sealed class AlarmWatch : IAsyncDisposable
         }
     }
 
-    private void CountEvent(int key, AlarmFacts.Hit hit)
+    private void CountEvent(int key, AlarmFacts.Hit hit, DateTimeOffset now)
     {
         Alarm? old = book.Latest.GetValueOrDefault(key);
+        if (old is not { Open: true } && Alarm.Expires(key) && now - hit.Last >= Alarm.Remembered(key))
+        {
+            Change(new Alarm(key, hit.First, hit.Last, hit.Count, hit.Count, hit.Last, hit.Mark) { Note = "past" }, Events.AlarmEnded);
+            return;
+        }
+
         Alarm next = old is { Open: true }
             ? old with { Last = Max(old.Last, hit.Last), Count = Alarm.Add(old.Count, hit.Count), Mark = hit.Mark }
             : new(key, hit.First, hit.Last, hit.Count, 0, null, hit.Mark);
@@ -580,7 +595,8 @@ public sealed class AlarmWatch : IAsyncDisposable
         {
             Change(alarm with { Told = alarm.Count }, Events.AlarmOpened, tell);
         }
-        else if (alarm.Key < 0 && alarm.Key != Alarm.Unknown && alarm.Count >= old.Told * 2.0 && alarm.Count - old.Told >= 10)
+        else if (alarm.Count >= old.Told * 2.0 && alarm.Count - old.Told >= 10
+            || alarm.Key == Events.TrapUsed.Number && alarm.Last - old.Last >= TimeSpan.FromMinutes(1))
         {
             Change(alarm with { Told = alarm.Count }, Events.AlarmWorse, tell);
         }
