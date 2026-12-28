@@ -1,0 +1,179 @@
+# Agni.Web
+
+Agni.Web is a set of tools for writing websites in Agni. Your program says which
+requests it accepts and what data it takes and gives. A request is a message
+asking the website to do something. Today the website answers only on the
+computer where it runs. Agni.Web is unreleased and is not ready for public use.
+
+## Try the example
+
+Start with [`web/example/main.agni`](example/main.agni). Its
+[`agni.toml`](example/agni.toml) tells Agni which package to use. A package is a
+bundle of code. Use the Agni command and a local build of the Agni.Web packages.
+The repository's [`web/pack.sh`](pack.sh) prepares those packages and the example.
+
+From the repository's top folder, run:
+
+```sh
+export NUGET_PACKAGES="$PWD/web/packages"
+cd web/example
+agni run main.agni
+```
+
+Open `http://localhost:5180/hello` in a browser. `localhost` means this computer.
+`5180` is the port, the number that picks the service on this computer.
+`/hello` is the path. The answer is `{"greeting":"Hello from Agni"}` in JSON,
+a text format for data with named fields.
+
+`web.Site` lists the paths, who may use them, and what data they take and give.
+An HTTP method is the action in a web request. `GET /hello` reads a greeting and
+is open to everyone on this computer. `POST /echo` sends a `title` and a `count`
+and gets them back. It needs a test key, a secret printed for each of the invented
+people, `ann` and `ben`, at each start. Send the key as `Authorization: Bearer KEY`.
+This is a header, a named bit of information sent with the request. Send the JSON
+as the body, the data after the headers, with `Content-Type: application/json`.
+
+`web.open` starts the site. Each copy of the program waits for checked requests
+with `web.next` and replies with `web.answer`. The first argument to `web.answer`
+is the status code, a number that tells the visitor what happened. `200` means OK.
+
+## web.settings
+
+Put `web.settings` in the folder you start the website from. It is optional.
+Use one `name = value` per line. Blank lines and lines starting with `#` are
+ignored. Use UTF-8, a way to store text, and keep the file at or below 65,536
+bytes. A byte is a unit of size. Number ranges include both ends. Use whole
+numbers. You can put an underscore between digits, as in `10_000`.
+
+| Setting | Allowed values | Usual value | Meaning |
+|---|---|---|---|
+| `copies` | 1–64 | 8 | Number of copies of your program that can serve requests. |
+| `address_bytes` | 2,048–16,384 | 8,192 | Maximum bytes in the first line of the request, including method and path. |
+| `header_bytes` | 8,192–65,536 | 16,384 | Maximum bytes in the request headers together. |
+| `header_count` | 30–200 | 100 | Maximum number of request headers. |
+| `body_bytes` | 1,024–10,485,760 | 1,048,576 | Maximum bytes of data sent to the site. A path can set a lower limit. |
+| `answer_bytes` | 1,024–10,485,760 | 1,048,576 | Maximum bytes in the program's answer body. |
+| `header_seconds` | 1–60 | 10 | Time to receive the request headers. |
+| `request_seconds` | 1–300 | 30 | Time allowed for reading the body, waiting for a copy, and running your program. |
+| `idle_seconds` | 5–920 | 30 | Time a connection can wait unused. A connection is a link to a visitor. |
+| `slowest_bytes_per_second` | 240–10,000 | 240 | Slowest allowed rate for reading request data or sending a reply. |
+| `connections` | 100–50,000 | 10,000 | Maximum open connections at once. |
+| `connections_per_network` | 10–1,000 | 200 | Maximum open connections from one network at once. |
+| `requests_per_minute_person` | 1–3,000 | 300 | Requests allowed per minute for a visitor with a valid test key. |
+| `requests_per_minute_network` | 1–12,000 | 1,200 | Requests allowed per minute from one network when there is no valid test key. |
+| `target_milliseconds` | 10–60,000 | 1,000 | Goal for time spent inside the site, excluding time to receive the body or send the reply. A millisecond is a thousandth of a second. |
+| `target_percent` | 50–100 | 99 | Goal for how many of every 100 measured answers meet that time. |
+| `log_days` | 1–3,650 | 90 | How many days of old security log files to keep. A log is a written record of events. |
+| `log_megabytes` | 100–1,000,000 | 10,000 | Size limit for the security log, in units of 1,048,576 bytes. |
+| `log_folder` | Folder under the start folder. No empty parts, `.` or `..`, links, colons, control characters, or parts ending in a dot or space. | `logs` | Where the website keeps its records. A link here means a name that points to another file or folder. |
+| `version` | 1–40 characters. Use `A`–`Z`, `a`–`z`, `0`–`9`, `.`, `+`, or `-`. | Agni.Web version (`0.2.0`) if omitted | Label for this build of your site. Change it between builds you want to compare. |
+
+For the network limits, a network groups visitors by their connection address.
+It is one address for IPv4 and a shared group of addresses for IPv6. These are
+two forms of network address. Settings can be in range and still fail to start
+if the estimated memory needed is too high.
+
+## What a request must pass
+
+The server first applies connection and request-reading limits. For a request
+that reaches Agni.Web, these checks run in order. A failure can stop work early.
+The site skips the per-minute and simultaneous-request limits for its own
+health checks.
+
+1. Check the site name, HTTP/1.1 format, path, method, and headers. HTTP/1.1 is the version of the rules for web messages.
+2. Look up any test key to choose whose requests to count. Check the per-minute limit. A malformed request can still count against its network.
+3. Check that memory has room.
+4. Refuse an `Authorization` header whose key is missing or wrong.
+5. Look up the declared method and path.
+6. Check whether the address is open to everyone, needs a key, or needs a role. A role is a named permission on a test person.
+7. Check where the browser says the request came from. For example, another site cannot read in the background or send a change through the browser.
+8. For methods other than `GET`, check that the security log is usable.
+9. Check that there is room for another request at the same time.
+10. Check the kind and size of the body. Read it, reject extra headers at its end, and check the JSON fields and their values against the address's rules.
+11. For methods other than `GET`, check the log again after checking the data and just before handing work to a copy. The built-in health check has its own reply.
+12. Check the program's status code, reply size, and declared fields. Send the reply. Replies sent this way carry an `X-Request-Number` header for looking up the request.
+
+## agniwatch
+
+`agniwatch` reads the site's records. From the repository's top folder, build
+[`web/watch-tool`](watch-tool/) with `dotnet build web/watch-tool -c Release`.
+You can use `dotnet` followed by the full path to
+`artifacts/bin/AgniWatch.Tool/release/agniwatch.dll` in place of `agniwatch`.
+Run it from the folder you started the website in, or use `--log` to give it a
+different log folder. The examples below are excerpts from real runs on sample
+records.
+
+| Command | What it does | Example output |
+|---|---|---|
+| `agniwatch` | Shows help. | `agniwatch shows how your website is doing and answers questions about its security log.` |
+| `agniwatch --help` | Shows help. | `agniwatch shows how your website is doing and answers questions about its security log.` |
+| `agniwatch --version` | Prints the tool's version. | `0.2.0` |
+| `agniwatch live` | Shows how the site is doing every two seconds in an interactive command window. Stop the view with Ctrl+C. | `Ctrl+C ends this view. The website goes on.` |
+| `agniwatch now` | Shows how the site is doing once. | `The website works.` |
+| `agniwatch slow` | Lists recent slow and failed requests. | `The newest slow and failed requests` |
+| `agniwatch number 7KGJ-Z6PG` | Looks up one request by its request number. | `Request 7KGJ-Z6PG` |
+| `agniwatch person 1 --days 30` | Lists events for person 1 in time order. | `person 1 in the last 30 days` |
+| `agniwatch refused` | Shows the most frequent refusals and their reasons. | `What was refused in the last 7 days` |
+| `agniwatch compare` | Compares the last two versions seen in the log. | `What is different between two versions` |
+| `agniwatch compare 1.4.1 1.4.2` | Compares two versions you name. | `What is different between two versions` |
+| `agniwatch check --log logs` | Checks whether the selected log is whole. | `The log is whole, as far as this can be seen.` |
+| `agniwatch incident 2026-12-27` | Reports from the start of that day to now, and says what is unknown. | `Incident report, 2026-12-27 00:00:00` |
+| `agniwatch incident 2026-12-27 2026-12-29` | Reports through the end of the last day named. | `to 2026-12-29 23:59:59` |
+| `agniwatch month` | Reports on this month. | `Security report for December 2026` |
+| `agniwatch month 2026-12` | Reports on the month you name. | `Security report for December 2026` |
+| `agniwatch now --json` | Gives data for another program to read. | `"title": "The website works."` |
+
+`person` and `refused` look back 7 days by default. Use `--days` for 1–3,650
+days. `--log` defaults to `logs`. Use `--json` to get answers as JSON. `live`
+shows one answer when the output is sent to a file or when `--json` is used.
+`incident` also takes times like `"2026-12-27 14:00"`. Dates and times you enter
+use this computer's clock. JSON output uses UTC, a common world time.
+
+## /health
+
+`GET /health` is built in. Open `http://localhost:5180/health` with the example
+running. A healthy site returns `200` and `{"healthy":true}`. The site checks
+itself, waiting ten seconds between checks. After three failed checks in a row
+with no new replies from the program copies, it reports `503`, meaning the
+service is unavailable. A successful check or a new reply clears the count.
+
+## Where the records go
+
+All paths below are under the folder where you started the website. If you set
+`log_folder`, that name replaces `logs`.
+
+| Where | What is there |
+|---|---|
+| `logs` | `security.log` records starts, stops, answers, refusals, and other events. Older files are kept here until they age out. `security.lock` keeps two writers from opening the same log. |
+| `logs/questions` | Its own `security.log` records who ran `number`, `person`, `refused`, or `incident` and what they asked. The tool writes this before giving an answer. |
+| `logs/live` | `now.json` holds recent counts and status. `slow.json` holds details of slow and failed requests when there are any to write. |
+
+On macOS and Linux, the tool requires owner-only access to the log folders and
+files. Use the same computer account that owns the records to read them or run
+`agniwatch`. The Windows code leaves access to the system's file permissions.
+Keep the folders private. They can contain visitor numbers and network addresses.
+To see who asked a question, use `person` with their computer account name and
+point `--log` at `logs/questions`.
+
+## Build for a server
+
+With `agniweb` from this source and the matching Agni.Web package, run
+`agniweb build main.agni` from your site's source folder. The tool needs Agni
+`2.0.0`, a current .NET 11 SDK (the tools that build .NET programs), and the
+system tools for building programs. It checks the source and builds programs for
+the same system and kind of processor as the build computer.
+
+Copy the files it lists into one folder on the server. For the example, the
+programs go in `bin` as `main` and `agniweb-front` (`main.exe` and
+`agniweb-front.exe` on Windows). The front program receives and checks requests.
+Copy `web.settings` too if you have one. Start your site program from that folder.
+Both programs carry .NET with them. On Linux the tool also calls for OpenSSL 3, a
+system library, and the same Linux version as the build computer or a newer one.
+After a .NET security update, update the SDK, rebuild, and copy the files again.
+The build still listens only on the computer running it.
+
+## What is missing
+
+There is no real sign-in, no built-in database protection, and no encrypted web
+connection. The framework sends data and has no support for serving web pages or
+files. Use it for local experiments only.
