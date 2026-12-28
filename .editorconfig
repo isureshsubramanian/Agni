@@ -31,3 +31,11 @@ dotnet_diagnostic.IL2026.severity = none
 dotnet_diagnostic.IL2072.severity = none
 dotnet_diagnostic.IL2075.severity = none
 dotnet_diagnostic.IL3000.severity = none
+
+# CA1707 (no underscores in names): test names read as sentences.
+[web/tests/**.cs]
+dotnet_diagnostic.CA1707.severity = none
+
+# CA1031 (do not catch general exceptions): these are the last places before a visitor or the start; nothing may leave them unhandled.
+[web/front/Pipeline.cs]
+dotnet_diagnostic.CA1031.severity = none

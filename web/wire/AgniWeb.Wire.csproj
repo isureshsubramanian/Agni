@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>AgniWeb</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsPackable>true</IsPackable>
+    <PackageId>AgniWeb.Wire</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>Agni contributors</Authors>
+    <Description>The private connection between an Agni web program and its front program.</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../core/Frame.cs" Link="Frame.cs" />
+    <Compile Include="../core/Site.cs" Link="Site.cs" />
+    <ProjectReference Include="../front/AgniWeb.Front.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+  </ItemGroup>
+  <PropertyGroup>
+    <FrontPlace>$(ArtifactsPath)/bin/AgniWeb.Front/$(Configuration.ToLowerInvariant())/</FrontPlace>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(FrontPlace)agniweb-front.dll" LogicalName="agniweb-front.dll" Visible="false" />
+    <EmbeddedResource Include="$(FrontPlace)agniweb-front.runtimeconfig.json" LogicalName="agniweb-front.runtimeconfig.json" Visible="false" />
+    <EmbeddedResource Include="$(FrontPlace)agniweb-front.deps.json" LogicalName="agniweb-front.deps.json" Visible="false" />
+    <EmbeddedResource Include="$(FrontPlace)AgniWeb.Core.dll" LogicalName="AgniWeb.Core.dll" Visible="false" />
+    <EmbeddedResource Include="$(FrontPlace)AgniWatch.dll" LogicalName="AgniWatch.dll" Visible="false" />
+  </ItemGroup>
+</Project>

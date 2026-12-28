@@ -1,0 +1,103 @@
+use package "AgniWeb.Wire"
+
+foreign "AgniWeb.Wire" {
+    async fn Open(site: Text) -> Bool
+    async fn Next() -> Bool
+    fn AskedAddress() -> Text
+    fn AskedPerson() -> Text
+    fn AskedBody() -> Text
+    async fn Answer(status: Int, body: Text)
+}
+
+/// One field of the data that an address takes or gives.
+pub record Field {
+    name: Text
+    kind: Text
+    least: Int
+    most: Int
+    personal: Bool
+}
+
+/// One address of the website, who may use it, and the data it takes and gives.
+pub record Address {
+    method: Text
+    path: Text
+    access: Text
+    takes: List<Field>
+    gives: List<Field>
+    most_bytes: Int json "mostBytes"
+}
+
+/// An invented person for trying the website on this computer.
+pub record Person {
+    name: Text
+    roles: List<Text>
+}
+
+/// The whole website: its port, its addresses and its invented people.
+pub record Site {
+    port: Int
+    addresses: List<Address>
+    people: List<Person>
+}
+
+/// What a copy of the program gets next: a checked request, or the end.
+pub choice Visit {
+    Asked(address: Text, person: Text, body: Text)
+    Closed
+}
+
+/// The access word for an address that everybody may use.
+pub fn everybody() -> Text {
+    return "everybody"
+}
+
+/// The access word for an address that every signed-in person may use.
+pub fn signed_in() -> Text {
+    return "signed-in"
+}
+
+/// A text field with its shortest and longest length.
+pub fn text(name: Text, least: Int, most: Int) -> Field {
+    return Field(name: name, kind: "text", least: least, most: most, personal: false)
+}
+
+/// A whole number field with its smallest and largest value.
+pub fn number(name: Text, least: Int, most: Int) -> Field {
+    return Field(name: name, kind: "number", least: least, most: most, personal: false)
+}
+
+/// A yes or no field.
+pub fn yes_no(name: Text) -> Field {
+    return Field(name: name, kind: "yes-no", least: 0, most: 0, personal: false)
+}
+
+/// The same field, marked as personal, so that it never reaches a log.
+pub fn personal(field: Field) -> Field {
+    return Field(name: field.name, kind: field.kind, least: field.least, most: field.most, personal: true)
+}
+
+/// Opens the website. True in each copy that serves visitors; false when the website has ended.
+pub async fn open(site: Site) -> Bool {
+    match to_json(site) {
+        Ok(written) => {
+            return await Open(written)
+        }
+        Err(_) => {
+            return false
+        }
+    }
+}
+
+/// Waits for the next request that passed every check.
+pub async fn next() -> Visit {
+    if await Next() {
+        return Asked(address: AskedAddress(), person: AskedPerson(), body: AskedBody())
+    }
+    return Closed
+}
+
+/// Sends the answer, a JSON text with the declared fields, to the visitor.
+pub async fn answer(status: Int, body: Text) {
+    await Answer(status, body)
+}

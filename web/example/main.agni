@@ -1,0 +1,75 @@
+use package "agniweb"
+
+record Greeting {
+    greeting: Text
+}
+
+record Note {
+    title: Text
+    count: Int
+}
+
+async fn greet() {
+    match to_json(Greeting(greeting: "Hello from Agni")) {
+        Ok(text) => {
+            await agniweb.answer(200, text)
+        }
+        Err(_) => {
+            await agniweb.answer(500, "")
+        }
+    }
+}
+
+async fn echo(body: Text) {
+    let note: Result<Note, JsonError> = from_json(body)
+    match note {
+        Ok(right) => {
+            match to_json(right) {
+                Ok(text) => {
+                    await agniweb.answer(200, text)
+                }
+                Err(_) => {
+                    await agniweb.answer(500, "")
+                }
+            }
+        }
+        Err(_) => {
+            await agniweb.answer(500, "")
+        }
+    }
+}
+
+async fn serve() {
+    var going = true
+    while going {
+        match await agniweb.next() {
+            Asked(address, _, body) => {
+                if address == "GET /hello" {
+                    await greet()
+                } else if address == "POST /echo" {
+                    await echo(body)
+                } else {
+                    await agniweb.answer(404, "")
+                }
+            }
+            Closed => {
+                going = false
+            }
+        }
+    }
+}
+
+async fn main() {
+    let note = [agniweb.text("title", least: 1, most: 100), agniweb.number("count", least: 0, most: 1_000)]
+    let site = agniweb.Site(
+        port: 5180,
+        addresses: [
+            agniweb.Address(method: "GET", path: "/hello", access: agniweb.everybody(), takes: [], gives: [agniweb.text("greeting", least: 0, most: 200)], most_bytes: 0),
+            agniweb.Address(method: "POST", path: "/echo", access: agniweb.signed_in(), takes: note, gives: note, most_bytes: 10_000),
+        ],
+        people: [agniweb.Person(name: "ann", roles: []), agniweb.Person(name: "ben", roles: [])]
+    )
+    if await agniweb.open(site) {
+        await serve()
+    }
+}
