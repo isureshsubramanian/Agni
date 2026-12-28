@@ -216,6 +216,25 @@ internal static class TrapTests
             Check.True(!row.TryGetProperty("times", out _), "event 410 must be written every time, not counted");
         }
 
+        (string Name, string Text)[] odd =
+        [
+            ("old version", $"GET /hello HTTP/1.0\r\nHost: localhost:{site.Port}\r\nAuthorization: Bearer {trapKey}\r\n\r\n"),
+            ("foreign site name", $"GET /hello HTTP/1.1\r\nHost: elsewhere\r\nAuthorization: Bearer {trapKey}\r\n\r\n"),
+            ("unusual command", $"OPTIONS /hello HTTP/1.1\r\nHost: localhost:{site.Port}\r\nAuthorization: Bearer {trapKey}\r\n\r\n"),
+            ("two keys", $"GET /hello HTTP/1.1\r\nHost: localhost:{site.Port}\r\nAuthorization: Bearer {wrongKey}\r\nAuthorization: Bearer {trapKey}\r\n\r\n"),
+            ("small letters", $"GET /hello HTTP/1.1\r\nHost: localhost:{site.Port}\r\nAuthorization: Bearer {trapKey.ToLowerInvariant()}\r\n\r\n"),
+            ("without its first word", $"GET /hello HTTP/1.1\r\nHost: localhost:{site.Port}\r\nAuthorization: {trapKey}\r\n\r\n"),
+        ];
+        int told = before + repeatCount;
+        foreach ((string name, string text) in odd)
+        {
+            using System.Net.Sockets.Socket visitor = new(System.Net.Sockets.AddressFamily.InterNetwork, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
+            await visitor.ConnectAsync(System.Net.IPAddress.Loopback, site.Port, cancellationToken);
+            await visitor.SendAsync(Encoding.ASCII.GetBytes(text), cancellationToken);
+            Check.True(await visitor.ReceiveAsync(new byte[4096], cancellationToken) > 0, name);
+            Check.Equal(++told, (await WaitLogCountAsync(site, "WEB-0410", told, cancellationToken)).Count, name);
+        }
+
         LogReader reader = new(Path.Combine(place.Folder, "logs"), "test", TimeProvider.System, worldTime: true);
         LogAnswer refused = await reader.RefusedAsync("tester", 1, cancellationToken);
         Check.Contains("trap key", refused.ToText());
@@ -234,6 +253,8 @@ internal static class TrapTests
         IReadOnlyList<JsonElement> limitedTraps = await WaitLogCountAsync(limitedSite, "WEB-0410", 3, cancellationToken);
         Check.Equal(3, limitedTraps.Count);
     }
+
+    private static (TestPerson? Person, string? Trap) Both(People people, DefaultHttpContext context) => (people.Find(context.Request), people.TrapIn(context.Request));
 
     [Test]
     private static async Task Trap_key_timing_matches_wrong_key(CancellationToken cancellationToken)
@@ -258,20 +279,20 @@ internal static class TrapTests
         DefaultHttpContext lastContext = RequestWithKey(keys[^1]);
         for (int i = 0; i < 200; i++)
         {
-            _ = people.Check(wrongContext.Request);
-            _ = people.Check(firstContext.Request);
-            _ = people.Check(lastContext.Request);
+            _ = Both(people, wrongContext);
+            _ = Both(people, firstContext);
+            _ = Both(people, lastContext);
         }
 
         long wrongTicks = 0, firstTicks = 0, lastTicks = 0;
         for (int i = 0; i < 4000; i++)
         {
             long t0 = Stopwatch.GetTimestamp();
-            Check.Equal((null, (string?)null), people.Check(wrongContext.Request));
+            Check.Equal((null, (string?)null), Both(people, wrongContext));
             long t1 = Stopwatch.GetTimestamp();
-            Check.Equal((null, "trap-1"), people.Check(firstContext.Request));
+            Check.Equal((null, "trap-1"), Both(people, firstContext));
             long t2 = Stopwatch.GetTimestamp();
-            Check.Equal((null, "trap-100"), people.Check(lastContext.Request));
+            Check.Equal((null, "trap-100"), Both(people, lastContext));
             long t3 = Stopwatch.GetTimestamp();
             wrongTicks += t1 - t0;
             firstTicks += t2 - t1;
@@ -316,7 +337,7 @@ internal static class TrapTests
         Check.True(collided.TrapProblem is not null, "matching real key and trap key must refuse start");
 
         DefaultHttpContext context = RequestWithKey(sharedKey);
-        Check.Equal((null, "shared trap"), collided.Check(context.Request));
+        Check.Equal((null, "shared trap"), Both(collided, context));
         Check.Equal<TestPerson?>(null, collided.Find(context.Request));
 
         using Place place = new();

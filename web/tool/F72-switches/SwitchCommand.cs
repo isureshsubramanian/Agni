@@ -1,11 +1,16 @@
 using System.Globalization;
 using AgniWatch;
+using AgniWatch.Live;
 using AgniWatch.Switches;
 
 namespace AgniWeb.Tool;
 
 internal static class SwitchCommand
 {
+    private const int MostLooks = 24;
+    private static readonly TimeSpan Look = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan Silent = TimeSpan.FromSeconds(6);
+
     private const string Usage = """
         Run agniweb switch to see the settings.
         To make a change, run one of these commands and add --why "your reason":
@@ -29,7 +34,7 @@ internal static class SwitchCommand
                     folder = args[++i];
                     break;
                 case "--why" when why is null && i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal):
-                    why = SwitchEntry.Reason(args[++i]);
+                    why = args[++i].Contains('?', StringComparison.Ordinal) ? "?" : SwitchEntry.Reason(args[i]);
                     break;
                 default:
                     words.Add(args[i]);
@@ -37,7 +42,8 @@ internal static class SwitchCommand
             }
         }
 
-        SwitchFile file = new(root, folder ?? "logs");
+        folder ??= LogPlace.Find(root);
+        SwitchFile file = new(root, folder);
         string? wrong = null;
         SwitchEntry? change = null;
         if (words.Count > 0)
@@ -47,6 +53,11 @@ internal static class SwitchCommand
         else if (why is "")
         {
             wrong = "The reason is empty or too long. Give a reason of up to 200 characters.";
+        }
+
+        if (wrong is null && !File.Exists(Path.Combine(root, folder, "security.log")))
+        {
+            wrong = $"No website was ever started here: there is no security log in {Path.Combine(root, folder)}. Go to the start folder of the website.";
         }
 
         if (wrong is not null)
@@ -60,13 +71,14 @@ internal static class SwitchCommand
             string answer;
             if (change is null)
             {
-                answer = Show(SwitchEntry.Latest(await file.ReadAsync(cancellationToken).ConfigureAwait(false)), showTargets);
+                answer = Show(SwitchEntry.Latest(await file.ReadAsync(cancellationToken).ConfigureAwait(false)), showTargets)
+                    + "\n" + await ObeyedAsync(file, Path.Combine(root, folder), cancellationToken).ConfigureAwait(false);
             }
             else
             {
-                answer = await file.SetAsync(change, cancellationToken).ConfigureAwait(false)
-                    ? "The switch was saved. A running website should use it within two seconds. Run agniweb switch to check."
-                    : "The switch was already set that way. Run agniweb switch to see the settings.";
+                bool changed = await file.SetAsync(change, cancellationToken).ConfigureAwait(false);
+                answer = (changed ? "The switch was saved. " : "The switch was already set that way. ")
+                    + await ObeyedAsync(file, Path.Combine(root, folder), cancellationToken).ConfigureAwait(false);
                 if (change.Kind == SwitchEntry.Person)
                 {
                     answer += "\nA person's number is their place in the site's list of people, starting at 1.";
@@ -82,6 +94,28 @@ internal static class SwitchCommand
             await errors.WriteLineAsync(message.AsMemory(), cancellationToken).ConfigureAwait(false);
             return 1;
         }
+    }
+
+    private static async Task<string> ObeyedAsync(SwitchFile file, string logs, CancellationToken cancellationToken)
+    {
+        string newest = await file.ReadAsync(cancellationToken).ConfigureAwait(false) is [.., { } last] ? last.Id.ToString() : "";
+        LiveFolder live = new(logs);
+        for (int look = 0; look < MostLooks; look++)
+        {
+            if (live.ReadState() is not { Stopped: false } state || DateTimeOffset.UtcNow - state.Time > Silent)
+            {
+                return "No website is running from this folder. It will use these settings at its next start.";
+            }
+
+            if ((state.Switch ?? "") == newest)
+            {
+                return "The running website uses these settings.";
+            }
+
+            await Task.Delay(Look, cancellationToken).ConfigureAwait(false);
+        }
+
+        return "WARNING: the running website does not use these settings yet. Look at its screen, and run agniweb switch again.";
     }
 
     private static (SwitchEntry? Change, string? Wrong) Read(string[] words, string? why)
@@ -127,6 +161,11 @@ internal static class SwitchCommand
         if (string.IsNullOrWhiteSpace(why))
         {
             return (null, "The switch was not changed. Give a reason of up to 200 characters with --why.");
+        }
+
+        if (why.Contains('?', StringComparison.Ordinal))
+        {
+            return (null, "The switch was not changed. Leave the question mark out of the reason.");
         }
 
         string who = LogText.Clean(Environment.UserName);

@@ -55,16 +55,15 @@ internal static class AddressChanges
             changes.Add($"{access}, from {AddressesCommand.Access(old.Access)} to {AddressesCommand.Access(now.Access)}.");
         }
 
-        if (!SameFields(old.Takes, now.Takes))
+        string[] shown = [.. now.Gives.Where(field => !field.Personal && old.Gives.Any(one => one.Name == field.Name && one.Personal)).Select(static field => field.Name)];
+        if (shown.Length > 0)
         {
-            changes.Add("Takes other data.");
+            order = AddressesCommand.Rank(now.Access);
+            changes.Add($"No longer marked personal: {string.Join(", ", shown)}.");
         }
 
-        if (!SameFields(old.Gives, now.Gives))
-        {
-            changes.Add("Gives other data.");
-        }
-
+        AddFields(changes, "Takes", old.Takes, now.Takes);
+        AddFields(changes, "Gives", old.Gives, now.Gives);
         if (old.MostBytes != now.MostBytes)
         {
             string size = now.MostBytes > old.MostBytes ? "Larger" : "Smaller";
@@ -74,7 +73,17 @@ internal static class AddressChanges
         return (order, [.. changes]);
     }
 
-    private static bool SameFields(IReadOnlyList<ListedField> before, IReadOnlyList<ListedField> now) =>
-        before.Count == now.Count && before.OrderBy(static field => field.Name, StringComparer.Ordinal)
-            .SequenceEqual(now.OrderBy(static field => field.Name, StringComparer.Ordinal));
+    private static void AddFields(List<string> changes, string verb, IReadOnlyList<ListedField> before, IReadOnlyList<ListedField> now)
+    {
+        string[] added = [.. now.Where(field => before.All(one => one.Name != field.Name)).Select(static field => field.Name)];
+        string[] gone = [.. before.Where(field => now.All(one => one.Name != field.Name)).Select(static field => field.Name)];
+        string[] other = [.. now.Where(field => before.Any(one => one.Name == field.Name && one != field)).Select(static field => field.Name)];
+        foreach ((string[] names, string words) in new[] { (added, "now also"), (gone, "no longer"), (other, "in another form") })
+        {
+            if (names.Length > 0)
+            {
+                changes.Add($"{verb} {words}: {string.Join(", ", names)}.");
+            }
+        }
+    }
 }

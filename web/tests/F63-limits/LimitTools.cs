@@ -137,7 +137,7 @@ internal sealed class LimitSite : IAsyncDisposable
         await app.StartAsync(cancellationToken);
         int port = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()).Port;
         Vitals vitals = TestVitals.Of(book, log, memory, settings.TargetMilliseconds);
-        pipeline = new Pipeline(settings, book, people, limits, copies, vitals, log, port);
+        pipeline = new Pipeline(settings, book, people, limits, copies, vitals, new TrapAlarms(log), log, port);
         await copies.OpenAsync(settings.Copies, cancellationToken);
         await copies.Ready.WaitAsync(cancellationToken);
         return new LimitSite(app, copies, people, limits, log, port) { Vitals = vitals };

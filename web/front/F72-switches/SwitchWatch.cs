@@ -13,6 +13,8 @@ internal sealed class SwitchWatch(SwitchFile file, IEventLog log, Action<string>
     private SwitchState state = SwitchState.Clear;
     private Task? watching;
 
+    public string Obeyed => Volatile.Read(ref last) is [.., { } newest] && !damaged ? newest.Id.ToString() : "";
+
     public SwitchState Now => Volatile.Read(ref state);
 
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -42,8 +44,8 @@ internal sealed class SwitchWatch(SwitchFile file, IEventLog log, Action<string>
             if (!damaged)
             {
                 damaged = true;
-                Volatile.Write(ref state, new SwitchState(last, damaged: true));
-                const string message = "The switch file could not be trusted. Changes are paused. " + SwitchFile.Repair;
+                Volatile.Write(ref state, new SwitchState(last, damaged: true, unknown: !loaded));
+                string message = (loaded ? "The switch file could not be trusted. Changes are paused, and the last known switches stay. " : "The switch file could not be trusted. Changes are paused and no key is accepted, because nobody knows who was blocked. ") + SwitchFile.Repair;
                 log.Write(new Happening(Events.SwitchFileUnsafe) { Detail = message });
                 tell(message);
             }
@@ -67,9 +69,10 @@ internal sealed class SwitchWatch(SwitchFile file, IEventLog log, Action<string>
             tell("The website can read the switches again. Run agniweb switch to see the settings.");
         }
 
-        foreach (SwitchEntry change in first ? settings : next.Except(last))
+        foreach (SwitchEntry change in first ? settings.Where(static one => one.On) : next.Except(last))
         {
-            log.Write(new Happening(Events.SwitchChanged) { Who = change.Who, Detail = $"{change.Setting}: {change.Why}" });
+            log.Write(first ? new Happening(Events.SwitchChanged) { Detail = $"still set at the start, by {change.Who}: {change.Setting}: {change.Why}" }
+                : new Happening(Events.SwitchChanged) { Who = change.Who, Detail = $"{change.Setting}: {change.Why}" });
         }
 
         foreach (SwitchEntry gone in SwitchEntry.Latest(last).Where(static one => one.On).Where(one => !settings.Any(found => found.Kind == one.Kind && found.Target == one.Target)))

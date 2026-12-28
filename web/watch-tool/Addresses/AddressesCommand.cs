@@ -35,7 +35,7 @@ internal static class AddressesCommand
             }
         }
 
-        (AddressList? list, string problem) = await AddressFiles.ReadAsync(folder ?? "logs", null, cancellationToken).ConfigureAwait(false);
+        (AddressList? list, string problem) = await AddressFiles.ReadAsync(folder ?? LogPlace.Find(Environment.CurrentDirectory), null, cancellationToken).ConfigureAwait(false);
         if (list is null)
         {
             await errors.WriteLineAsync(problem.AsMemory(), cancellationToken).ConfigureAwait(false);
@@ -49,7 +49,7 @@ internal static class AddressesCommand
         }
         else
         {
-            (AddressList? before, string wrong) = await AddressFiles.ReadAsync(folder ?? "logs", older, cancellationToken).ConfigureAwait(false);
+            (AddressList? before, string wrong) = await AddressFiles.ReadAsync(folder ?? LogPlace.Find(Environment.CurrentDirectory), older, cancellationToken).ConfigureAwait(false);
             if (before is null)
             {
                 await errors.WriteLineAsync(wrong.AsMemory(), cancellationToken).ConfigureAwait(false);

@@ -37,7 +37,7 @@ internal static class Explain
         1012 => ("a problem has ended", "Run agniwatch alarms to see what cleared."),
         1013 => ("a problem is still present", "Run agniwatch alarms to see its latest count."),
         1100 => ("somebody set an emergency switch or a saved setting was removed", "Run agniweb switch to see the settings."),
-        1101 => ("the emergency switch file is damaged or cannot be read safely", "Fix or remove switches/switches.json in the website's log folder, then run agniweb switch."),
+        1101 => ("the emergency switch file is damaged or cannot be read safely", "Repair switches/switches.json in the website's log folder. Removing it turns every switch off, also all blocks."),
         1102 => ("somebody tried to make a change while the website was read-only", "Check the switches with agniweb switch before trying again."),
         1103 => ("a blocked person tried to use the website", "Check the switches with agniweb switch before letting the person back in."),
         1104 => ("a request came from a blocked network", "Check the switches with agniweb switch before letting the network back in."),

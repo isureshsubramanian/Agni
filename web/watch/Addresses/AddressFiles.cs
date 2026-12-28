@@ -8,13 +8,14 @@ namespace AgniWatch.Addresses;
 
 public static class AddressFiles
 {
-    public const int MostAddresses = 1_000;
+    public const int MostAddresses = 1_001;
     private const int MostBytes = 16 * 1024 * 1024;
     private const string Name = "addresses.json";
 
     public static async Task<bool> WriteAsync(string logFolder, AddressList list, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(list);
+        RemoveOld(logFolder);
         if (!IsWhole(list))
         {
             return false;
@@ -93,7 +94,7 @@ public static class AddressFiles
             {
                 if (TooMany(content))
                 {
-                    return (null, $"{which} has more than 1,000 addresses. Use a smaller website's list.");
+                    return (null, $"{which} has more than 1,001 addresses. Use a smaller website's list.");
                 }
 
                 AddressList? list = JsonSerializer.Deserialize(content, AddressListJson.Default.AddressList);
@@ -123,6 +124,18 @@ public static class AddressFiles
         }
 
         return (null, Damaged(which));
+    }
+
+    private static void RemoveOld(string logFolder)
+    {
+        try
+        {
+            File.Delete(Path.Combine(logFolder, LiveFolder.Name, Name));
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
     }
 
     private static string Damaged(string which) =>

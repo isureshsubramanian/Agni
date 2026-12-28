@@ -22,14 +22,13 @@ internal static class KitTests
             using TcpListener listener = new(IPAddress.Loopback, 0);
             listener.Start();
             using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            Task server = ServeAsync(listener, inside, stop.Token);
+            string logs = Path.Combine(root, "logs");
+            await using FileEventLog kept = new(logs, "test");
+            Task server = ServeAsync(listener, inside, kept, stop.Token);
             try
             {
-                string logs = Path.Combine(root, "logs");
                 string live = Path.Combine(logs, "live");
-                LogFile.MakeFolder(logs);
                 LogFile.MakeFolder(live);
-                Write(Path.Combine(logs, "security.log"), "");
                 Write(Path.Combine(live, "addresses.json"), "{\"port\":" + ((IPEndPoint)listener.LocalEndpoint).Port + ",\"folder\":" + System.Text.Json.JsonSerializer.Serialize(root) + ",\"addresses\":[{\"method\":\"GET\",\"path\":\"/hello\",\"access\":\"signed-in\",\"takes\":[],\"gives\":[],\"mostBytes\":0}]}");
                 WriteSign(logs, DateTimeOffset.UtcNow, false);
                 using StringReader input = new("yes\n");
@@ -54,7 +53,7 @@ internal static class KitTests
         Site wide = WebSite.Usual with { Addresses = [.. WebSite.Usual.Addresses.Select(static one => one.Path == "/echo" ? one with { Takes = [one.Takes[0] with { Most = 200 }, one.Takes[1]] } : one)] };
         foreach ((string name, Site site, bool withKey, int code, string told) in new[]
         {
-            ("usual", WebSite.Usual, true, 0, "Passed: too long title: POST /echo"), ("without a key file", WebSite.Usual, false, 0, "Not tested: signed-in data checks"),
+            ("usual", WebSite.Usual, true, 0, "Passed: too long title: POST /echo"), ("without a key file", WebSite.Usual, false, 0, "no key file was given"),
             ("a private address is open", open, true, 1, "Failed: stranger without a key: GET /staff"), ("a limit is missing", wide, true, 1, "Failed: too long title: POST /echo"),
         })
         {
@@ -71,6 +70,51 @@ internal static class KitTests
             Check.Contains(told, output.ToString());
             Check.DoesNotContain(website.Keys["ann"], output.ToString());
         }
+    }
+
+    [Test]
+    private static async Task Healthy_websites_are_not_accused_and_others_not_touched(CancellationToken cancellationToken)
+    {
+        Site roles = WebSite.Usual with { Addresses = [.. WebSite.Usual.Addresses.Select(static one => one.Path == "/echo" ? one with { Access = "staff" } : one)] };
+        await using WebSite website = await WebSite.OpenAsync(cancellationToken, roles, "copies = 2\nlog_folder = records");
+        await using WebSite other = await WebSite.OpenAsync(cancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(website.Folder, "web.settings"), "log_folder = records\n", cancellationToken);
+        string logs = Path.Combine(website.Folder, "records"), keys = Path.Combine(website.Folder, "keys.json");
+        await LimitSite.UntilAsync(() => new LiveFolder(logs).ReadState() is not null, 10, "the first sign of life", cancellationToken);
+        Write(keys, $"{{\"ann\":\"{website.Keys["ann"]}\",\"sue\":\"{website.Keys["sue"]}\"}}");
+        (int code, string text) = await RunAsync(website, keys, cancellationToken);
+        Check.Equal(0, code, text);
+        Check.Contains("Passed: too long title: POST /echo", text);
+
+        Write(keys, $"{{\"ann\":\"{new string('A', 64)}\"}}");
+        (code, text) = await RunAsync(website, keys, cancellationToken);
+        Check.Equal(0, code, text);
+        Check.Contains("The website makes new keys at every start", text);
+        Check.Contains("could NOT be made", text);
+
+        await Switches.SwitchTests.SetAsync(website.Folder, ["read-only", "on", "--log", "records", "--why", "test"], cancellationToken);
+        (code, text) = await RunAsync(website, null, cancellationToken);
+        Check.Equal(2, code, text);
+        Check.Contains("emergency switch is set (read-only on)", text);
+        await Switches.SwitchTests.SetAsync(website.Folder, ["read-only", "off", "--log", "records", "--why", "test"], cancellationToken);
+
+        int before = (await other.LogAsync("WEB-0402", cancellationToken)).Count;
+        ListedAddress[] planned = [.. roles.Addresses.Select(AddressNotice.Listed)];
+        Check.True(await AddressFiles.WriteAsync(logs, new AddressList(other.Port, website.Folder, planned), cancellationToken), "the wrong port");
+        (code, text) = await RunAsync(website, keys, cancellationToken);
+        Check.Equal(2, code, text);
+        Check.Contains("does not write into this website's log", text);
+        await Task.Delay(300, cancellationToken);
+        Check.Equal(0, (await other.LogAsync("WEB-0400", cancellationToken)).Count, "no key and no try reaches another website");
+        Check.True((await other.LogAsync("WEB-0402", cancellationToken)).Count - before <= 3, "only the harmless question");
+    }
+
+    private static async Task<(int Code, string Text)> RunAsync(WebSite website, string? keys, CancellationToken cancellationToken)
+    {
+        using StringReader input = new("yes\n");
+        using StringWriter output = new();
+        int code = await Attack.RunAsync(website.Folder, keys, input, output, cancellationToken);
+        return (code, output.ToString());
     }
 
     [Test]
@@ -133,7 +177,7 @@ internal static class KitTests
         file.Write(bytes);
     }
 
-    private static async Task ServeAsync(TcpListener listener, bool inside, CancellationToken cancellationToken)
+    private static async Task ServeAsync(TcpListener listener, bool inside, FileEventLog kept, CancellationToken cancellationToken)
     {
         List<Task> calls = [];
         try
@@ -141,7 +185,7 @@ internal static class KitTests
             while (!cancellationToken.IsCancellationRequested)
             {
                 TcpClient client = await listener.AcceptTcpClientAsync(cancellationToken);
-                calls.Add(AnswerAsync(client, inside, cancellationToken));
+                calls.Add(AnswerAsync(client, inside, kept, cancellationToken));
             }
         }
         catch (Exception problem) when (problem is OperationCanceledException or SocketException)
@@ -156,7 +200,7 @@ internal static class KitTests
         }
     }
 
-    private static async Task AnswerAsync(TcpClient client, bool inside, CancellationToken cancellationToken)
+    private static async Task AnswerAsync(TcpClient client, bool inside, FileEventLog kept, CancellationToken cancellationToken)
     {
         using (client)
         using (StreamReader reader = new(client.GetStream(), leaveOpen: true))
@@ -167,8 +211,14 @@ internal static class KitTests
             }
 
             bool health = first.Contains("/health", StringComparison.Ordinal);
-            string body = health ? "{\"healthy\":true}" : "{\"status\":401,\"title\":\"A key is needed.\",\"request\":\"ABCD-1234\"" + (inside ? ",\"inside\":\"private\"}" : "}");
-            string answer = "HTTP/1.1 " + (health ? "200 OK" : "401 Unauthorized") + "\r\nContent-Type: application/json\r\nX-Request-Number: ABCD-1234\r\nContent-Length: " + Encoding.UTF8.GetByteCount(body) + "\r\nConnection: close\r\n\r\n" + body;
+            string number = System.Security.Cryptography.RandomNumberGenerator.GetString("23456789ABCD", 4) + "-" + System.Security.Cryptography.RandomNumberGenerator.GetString("23456789ABCD", 4);
+            if (inside || first.Contains("agni-self-test", StringComparison.Ordinal))
+            {
+                kept.Write(new Happening(Events.NoSuchAddress) { Request = number, Status = 404 });
+            }
+
+            string body = health ? "{\"healthy\":true}" : "{\"status\":401,\"title\":\"A key is needed.\",\"request\":\"" + number + "\"" + (inside ? ",\"inside\":\"private\"}" : "}");
+            string answer = "HTTP/1.1 " + (health ? "200 OK" : "401 Unauthorized") + "\r\nContent-Type: application/json\r\nX-Request-Number: " + number + "\r\nContent-Length: " + Encoding.UTF8.GetByteCount(body) + "\r\nConnection: close\r\n\r\n" + body;
             await client.GetStream().WriteAsync(Encoding.UTF8.GetBytes(answer), cancellationToken);
         }
     }

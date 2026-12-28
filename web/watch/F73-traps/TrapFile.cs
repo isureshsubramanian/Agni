@@ -95,6 +95,19 @@ internal static class TrapFile
         return Validate(entries);
     }
 
+    public static FileStream? Lock(string folder)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        try
+        {
+            return new FileStream(Path.Combine(folder, FileName + ".lock"), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     public static void Write(string folder, IReadOnlyList<TrapEntry> traps)
     {
         ArgumentNullException.ThrowIfNull(folder);
@@ -126,6 +139,7 @@ internal static class TrapFile
     {
         _ when string.IsNullOrWhiteSpace(name) => "is empty",
         _ when name.Length > LongestName => "is too long",
+        _ when name.Contains('?', StringComparison.Ordinal) => "has a question mark",
         _ when name.EnumerateRunes().Any(IsUnseen) || name.Trim().Length != name.Length => "has spaces at its ends or letters that cannot be seen",
         _ => null,
     };

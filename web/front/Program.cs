@@ -108,6 +108,7 @@ internal static class Program
     private static async Task<int> RunAsync(StartOrder order, Settings settings, AddressBook book, People people, FileEventLog log, Stream input)
     {
         CrashNote.Watch(log);
+        await using TrapAlarms traps = new(log);
         await using SwitchWatch switches = new(new SwitchFile(order.Folder, settings.LogFolder), log, Console.Error.WriteLine);
         await switches.StartAsync(CancellationToken.None).ConfigureAwait(false);
         using VisitorLimits limits = new(settings, TimeProvider.System, log);
@@ -157,7 +158,8 @@ internal static class Program
                 }
 
                 int port = new Uri(doors[0]).Port;
-                pipeline = new Pipeline(settings, book, people, limits, copies, vitals, log, port) { Switches = switches };
+                pipeline = new Pipeline(settings, book, people, limits, copies, vitals, traps, log, port) { Switches = switches };
+                vitals.Meter.Switch = () => switches.Obeyed;
                 using PosixSignalRegistration hangUp = PosixSignalRegistration.Create(PosixSignal.SIGHUP, signal =>
                 {
                     signal.Cancel = true;

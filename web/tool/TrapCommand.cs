@@ -8,6 +8,7 @@ namespace AgniWeb.Tool;
 internal static class TrapCommand
 {
     private const int KeyBytes = 32;
+    private const string Restart = "Restart the website: it reads the traps only at its start.";
 
     public const string Usage = """
         agniweb builds a website written in Agni into native files for a server and manages trap keys.
@@ -74,6 +75,13 @@ internal static class TrapCommand
 
     private static async Task<int> AddAsync(string folder, string name, TextWriter output, TextWriter errors, TimeProvider time, CancellationToken cancellationToken)
     {
+        using FileStream? only = TrapFile.Lock(folder);
+        if (only is null)
+        {
+            await errors.WriteLineAsync("Nothing was changed: another agniweb trap command is running here. Try again in a moment.".AsMemory(), cancellationToken).ConfigureAwait(false);
+            return 1;
+        }
+
         if (TrapFile.NameProblem(name) is { } wrong)
         {
             await errors.WriteLineAsync($"Not added: the trap name {wrong}. Choose a short plain name without spaces at the ends or invisible letters.".AsMemory(), cancellationToken).ConfigureAwait(false);
@@ -119,12 +127,19 @@ internal static class TrapCommand
         }
 
         await output.WriteLineAsync($"Trap key for \"{name}\": {key}".AsMemory(), cancellationToken).ConfigureAwait(false);
-        await output.WriteLineAsync("Hide this key where only an intruder would look, for example in an old backup file, and never give it to anyone.".AsMemory(), cancellationToken).ConfigureAwait(false);
+        await output.WriteLineAsync("Hide this key where only an intruder would look, for example in an old backup file, and never give it to anyone. " + Restart.AsMemory(), cancellationToken).ConfigureAwait(false);
         return 0;
     }
 
     private static async Task<int> RemoveAsync(string folder, string name, TextWriter output, TextWriter errors, CancellationToken cancellationToken)
     {
+        using FileStream? only = TrapFile.Lock(folder);
+        if (only is null)
+        {
+            await errors.WriteLineAsync("Nothing was changed: another agniweb trap command is running here. Try again in a moment.".AsMemory(), cancellationToken).ConfigureAwait(false);
+            return 1;
+        }
+
         if (TrapFile.NameProblem(name) is { } wrong)
         {
             await errors.WriteLineAsync($"Not removed: the trap name {wrong}.".AsMemory(), cancellationToken).ConfigureAwait(false);
@@ -155,7 +170,7 @@ internal static class TrapCommand
             return 1;
         }
 
-        await output.WriteLineAsync($"Removed trap \"{found.Name}\".".AsMemory(), cancellationToken).ConfigureAwait(false);
+        await output.WriteLineAsync($"Removed trap \"{found.Name}\". {Restart}".AsMemory(), cancellationToken).ConfigureAwait(false);
         return 0;
     }
 }

@@ -18,7 +18,7 @@ internal static class AddressNotice
         if (!await AddressFiles.WriteAsync(Path.Combine(order.Folder, settings.LogFolder), list, cancellationToken).ConfigureAwait(false))
         {
             await screen.WriteLineAsync(
-                "The website goes on, but could not write its address list. Check that the log folder is private and writable and the list fits within 1,000 addresses and 16 MB.".AsMemory(),
+                "The website goes on, but could not write its address list. Check that the log folder is private and writable and the list fits within 16 MB.".AsMemory(),
                 cancellationToken).ConfigureAwait(false);
         }
     }

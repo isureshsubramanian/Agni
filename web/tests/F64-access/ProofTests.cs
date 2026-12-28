@@ -46,7 +46,7 @@ internal static class ProofTests
             await using CopyPool copies = new(order, log);
             Settings settings = new();
             using VisitorLimits limits = new(settings, TimeProvider.System, log);
-            Pipeline pipeline = new(settings, AddressBook.Read(site, settings).Book, people, limits, copies, TestVitals.Of(AddressBook.Read(site, settings).Book, log), log, 80);
+            Pipeline pipeline = new(settings, AddressBook.Read(site, settings).Book, people, limits, copies, TestVitals.Of(AddressBook.Read(site, settings).Book, log), new TrapAlarms(log), log, 80);
             DefaultHttpContext context = Context(people.Keys[0].Key, body);
             await pipeline.HandleAsync(context);
             Check.Equal(status, context.Response.StatusCode, what);
@@ -75,7 +75,7 @@ internal static class ProofTests
             await using CopyPool copies = new(new StartOrder(site, "", Path.GetTempPath(), "none", []), log);
             Settings settings = new();
             using VisitorLimits limits = new(settings, TimeProvider.System, log);
-            Pipeline pipeline = new(settings, AddressBook.Read(site, settings).Book, people, limits, copies, TestVitals.Of(AddressBook.Read(site, settings).Book, log), log, 80);
+            Pipeline pipeline = new(settings, AddressBook.Read(site, settings).Book, people, limits, copies, TestVitals.Of(AddressBook.Read(site, settings).Book, log), new TrapAlarms(log), log, 80);
             DefaultHttpContext context = Context(people.Keys[0].Key, new MemoryStream());
             context.Request.Method = "POST";
             await pipeline.HandleAsync(context);
@@ -95,7 +95,7 @@ internal static class ProofTests
             await using CopyPool copies = new(new StartOrder(small, "", Path.GetTempPath(), "none", []), log);
             Settings settings = new() { RequestSeconds = 2 };
             using VisitorLimits limits = new(settings, TimeProvider.System, log);
-            Pipeline pipeline = new(settings, AddressBook.Read(small, settings).Book, people, limits, copies, TestVitals.Of(AddressBook.Read(small, settings).Book, log), log, 80) { NewProof = () => new Proof(left) };
+            Pipeline pipeline = new(settings, AddressBook.Read(small, settings).Book, people, limits, copies, TestVitals.Of(AddressBook.Read(small, settings).Book, log), new TrapAlarms(log), log, 80) { NewProof = () => new Proof(left) };
             DefaultHttpContext context = Context(people.Keys[0].Key, new MemoryStream());
             await pipeline.HandleAsync(context);
             Check.Equal((500, "a check was left out"), (context.Response.StatusCode, log.Seen.Single().Detail), left.ToString());
@@ -160,7 +160,7 @@ internal static class ProofTests
         HalfSent half = new() { Body = context.Response.Body };
         context.Features.Set<IHttpResponseFeature>(half);
         context.Features.Set<IHttpRequestLifetimeFeature>(half);
-        await new Pipeline(settings, AddressBook.Read(site, settings).Book, people, limits, copies, TestVitals.Of(AddressBook.Read(site, settings).Book, log), log, 80).HandleAsync(context);
+        await new Pipeline(settings, AddressBook.Read(site, settings).Book, people, limits, copies, TestVitals.Of(AddressBook.Read(site, settings).Book, log), new TrapAlarms(log), log, 80).HandleAsync(context);
         Check.True(half.CutOff, "a half-sent answer is cut off");
     }
 

@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Http;
 
 namespace AgniWeb.Front;
 
-internal sealed class SwitchState(SwitchEntry[] entries, bool damaged = false)
+internal sealed class SwitchState(SwitchEntry[] entries, bool damaged = false, bool unknown = false)
 {
     private readonly HashSet<NetworkAddress> networks = entries
         .Where(static one => one is { Kind: SwitchEntry.Network, On: true })
@@ -18,7 +18,7 @@ internal sealed class SwitchState(SwitchEntry[] entries, bool damaged = false)
 
     public bool ReadOnly { get; } = damaged || entries.Any(static one => one is { Kind: SwitchEntry.ReadOnly, On: true });
 
-    public bool KeysOff { get; } = entries.Any(static one => one is { Kind: SwitchEntry.Keys, On: true });
+    public bool KeysOff { get; } = unknown || entries.Any(static one => one is { Kind: SwitchEntry.Keys, On: true });
 
     public static Refusal NoKeys { get; } = new(401, "Sign-in is paused. Try again later.", Events.SwitchKeysRefused);
 

@@ -63,7 +63,7 @@ internal static class UnsafeSwitchTests
             Check.True(watch.Now.ReadOnly, row);
             Check.Equal(403, watch.Now.JudgePerson("2")?.Status, row);
             Check.Equal(1, log.Events.Count(static one => one.Kind == Events.SwitchFileUnsafe), row);
-            Check.Contains("Fix or remove", screen.Single());
+            Check.Contains("Repair switches", screen.Single());
 
             switch (row)
             {
@@ -123,7 +123,17 @@ internal static class UnsafeSwitchTests
             Check.Equal(200, (await site.SendAsync("GET", "/hello", null, null, cancellationToken)).Status);
         }
 
-        Check.Contains("Fix or remove switches/switches.json", string.Join('\n', site.Screen));
-        Check.Equal(1, (await site.LogAsync("WEB-1101", cancellationToken)).Count);
+        await SwitchTests.SetAsync(site.Folder, ["block", "person", "3", "--why", "practice"], cancellationToken);
+        await File.WriteAllTextAsync(path, "broken", cancellationToken);
+        KeptLog kept = new();
+        await using (SwitchWatch afterRestart = new(new AgniWatch.Switches.SwitchFile(site.Folder, "logs"), kept, static _ => { }))
+        {
+            await afterRestart.StartAsync(cancellationToken);
+            Check.Equal((true, true), (afterRestart.Now.ReadOnly, afterRestart.Now.KeysOff), "after a restart nobody knows who was blocked, so no key counts");
+        }
+
+        File.Delete(path);
+        Check.Contains("Repair switches/switches.json", string.Join('\n', site.Screen));
+        Check.True((await site.LogAsync("WEB-1101", cancellationToken)).Count is 1 or 2, "one alarm for each break");
     }
 }

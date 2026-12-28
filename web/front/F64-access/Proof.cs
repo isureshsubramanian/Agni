@@ -5,9 +5,9 @@ namespace AgniWeb.Front;
 internal enum Checks
 {
     Request,
-    Switches,
     Rate,
     Memory,
+    Switches,
     Key,
     Address,
     Access,

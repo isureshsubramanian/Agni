@@ -4,7 +4,7 @@ namespace AgniWatch.Switches;
 
 internal sealed class SwitchFile(string root, string logFolder)
 {
-    public const string Repair = "Fix or remove switches/switches.json in the website's log folder. Keep the log folder and switch folder private, then run agniweb switch.";
+    public const string Repair = "Repair switches/switches.json in the website's log folder, or its rights. Removing it turns every switch off, also all blocks. Then run agniweb switch.";
     private const string StateName = "switches.json";
     private const int Largest = 64 * 1024;
     private const int RoomForEmergencyChanges = 3 * 6400;

@@ -81,8 +81,8 @@ The site skips the per-minute and simultaneous-request limits for its own
 health checks.
 
 1. Check the site name, HTTP/1.1 format, path, method, and headers. HTTP/1.1 is the version of the rules for web messages.
-2. Apply the emergency switches. Look up a test key if keys are on, then check the per-minute limit. A malformed request can still count against its network.
-3. Check that memory has room.
+2. Look up a test key, unless a switch turned keys off, then check the per-minute limit. A malformed request can still count against its network.
+3. Check that memory has room. Then apply the emergency switches.
 4. Refuse an `Authorization` header whose key is missing or wrong.
 5. Look up the declared method and path.
 6. Check whether the address is open to everyone, needs a key, or needs a role. A role is a named permission on a test person.
@@ -128,7 +128,7 @@ records.
 | `agniwatch now --json` | Gives data for another program to read. | `"title": "The website works."` |
 
 `person` and `refused` look back 7 days by default. Use `--days` for 1–3,650
-days. `--log` defaults to `logs`. Use `--json` to get answers as JSON. `live`
+days. Without `--log`, the folder comes from `log_folder` in `web.settings`, usually `logs`. Use `--json` to get answers as JSON. `live`
 shows one answer when the output is sent to a file or when `--json` is used.
 `incident` also takes times like `"2026-12-27 14:00"`. Dates and times you enter
 use this computer's clock. JSON output uses UTC, a common world time.
@@ -144,8 +144,7 @@ Before a release, save a copy in a private file and folder. After starting the
 new version from the same start folder, run `agniwatch addresses --since <file>`.
 It shows only what changed, putting addresses opened to more people first.
 If startup says it could not write the list, check the log folder before using
-the list for review. A list holds at most 1,000 addresses, including health, and
-may be up to 16 MB.
+the list for review. A list may be up to 16 MB.
 
 Run `agniwatch watch` beside the website. It tells you when the website stops
 or becomes unhealthy, the security log cannot be trusted, or requests are
@@ -166,7 +165,7 @@ Keep keys, names, and other private information out of reasons.
 | Command | What happens |
 |---|---|
 | `agniweb switch read-only on --why "checking reports"` | Reads still work. Changes are refused with 503. Use `read-only off` to allow changes again. |
-| `agniweb switch block person 2 --why "checking access"` | Person 2 is refused with 403. The number is their place in the site's list of people, starting at 1. Use `unblock person 2` to let them back in. |
+| `agniweb switch block person 2 --why "checking access"` | Person 2 is refused with 403. The number is their place in the site's list of people, starting at 1. Use `unblock person 2` to let them back in. The block works on the key: without a key the same human can still open what is open to everybody. |
 | `agniweb switch block network 10.0.0.9 --why "too many requests"` | Requests from the address are refused with 403. IPv6 blocks cover a whole group of addresses that share their first half. Use `unblock network` with the same address to let it back in. The computer's own loopback address cannot be blocked. |
 | `agniweb switch keys off --why "checking keys"` | Everyone is treated as signed out. Use `keys on` to accept keys again. |
 
@@ -174,7 +173,9 @@ The site checks the private `switches/switches.json` file in the log folder twic
 a second and records the changes it applies. Settings survive a restart and
 `/health` still answers. If the file or its folder is unsafe, the site pauses
 changes and keeps the last settings it could read. Follow the message on the
-site's screen to fix the file. Removing the file clears all switches. View
+site's screen to fix the file. Removing the file turns every switch off, also all blocks. If the file is
+already damaged when the site starts, no key is accepted until it is repaired,
+because nobody knows who was blocked. View
 blocked people and addresses only in a private command window.
 
 ## /health
@@ -197,6 +198,8 @@ Run these commands in the folder of your website:
   it, and saves its name, date, and fingerprint in `web.traps`.
 - `agniweb trap` lists the trap names and dates, never the keys.
 - `agniweb trap remove "old backup"` removes that trap from `web.traps`.
+
+Restart the website after a change: it reads the traps only at its start.
 
 `web.traps` is optional, private to your account, and holds at most 100 traps.
 The website reads it at the start and refuses to start if the file is damaged

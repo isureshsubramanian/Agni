@@ -6,6 +6,7 @@ using AgniWatch;
 using AgniWatch.Live;
 using AgniWatch.Switches;
 using AgniWeb.Front;
+using AgniWeb.Tests.Front;
 using AgniWeb.Tool;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -32,7 +33,9 @@ internal static class SwitchTests
             (["block", "network", "::1", "--why", "test"], "own address"),
             (["block", "network", "10.0.0.9/24", "--why", "test"], "not valid"),
             (["block", "network", "10.9", "--why", "test"], "not valid"),
-            (["read-only", "on", "--log", "../logs", "--why", "test"], "could not be read or saved"),
+            (["read-only", "on", "--log", "../logs", "--why", "test"], "No website was ever started here"),
+            (["read-only", "on", "--why", "test"], "No website was ever started here"),
+            (["keys", "off", "--why", "key shown?remove"], "question mark"),
             (["keys", "off", "--why", "test", "--why", "second"], "not understood"),
         ];
 
@@ -54,7 +57,7 @@ internal static class SwitchTests
         (string[] Words, string Kind, string Target, string Why)[] rows =
         [
             (["read-only", "on"], SwitchEntry.ReadOnly, "", new string('x', 200)),
-            (["keys", "off"], SwitchEntry.Keys, "", "key shown?remove this"),
+            (["keys", "off"], SwitchEntry.Keys, "", "key shown, remove this"),
             (["block", "person", "02"], SwitchEntry.Person, "2", "person"),
             (["block", "network", "2001:db8:1:2::1234"], SwitchEntry.Network, "2001:db8:1:2::/64", "network"),
         ];
@@ -66,7 +69,7 @@ internal static class SwitchTests
 
         SwitchEntry[] entries = await files.File.ReadAsync(cancellationToken);
         Check.SameItems(rows.Select(static one => (one.Kind, one.Target)), entries.Select(static one => (one.Kind, one.Target)));
-        Check.Equal("key shown", entries.Single(static one => one.Kind == SwitchEntry.Keys).Why);
+        Check.Equal("key shown, remove this", entries.Single(static one => one.Kind == SwitchEntry.Keys).Why);
         Check.True(entries.All(static one => one.Who == LogText.Clean(Environment.UserName)), "the computer account was saved");
         if (!OperatingSystem.IsWindows())
         {
@@ -158,6 +161,15 @@ internal static class SwitchTests
         Check.SameItems(rows.Select(static row => string.Join(' ', row.Words) + ": practice"),
             changes.Select(static item => item.GetProperty("detail").GetString()));
         Check.True(changes.All(static item => item.GetProperty("who").GetString() == LogText.Clean(Environment.UserName)), "each change named the computer account");
+
+        await using WebSite counted = await WebSite.OpenAsync(cancellationToken, settings: "copies = 1\nrequests_per_minute_network = 4\nlog_folder = records");
+        await File.WriteAllTextAsync(Path.Combine(counted.Folder, "web.settings"), "log_folder = records\n", cancellationToken);
+        await RunningSite.WaitAsync(() => new AgniWatch.Live.LiveFolder(Path.Combine(counted.Folder, "records")).ReadState() is not null, 10, "the first sign of life", cancellationToken);
+        (int done, string told, _) = await CommandAsync(counted.Folder, ["read-only", "on", "--why", "test"], cancellationToken);
+        Check.Equal(0, done);
+        Check.Contains("The running website uses these settings.", told);
+        int[] answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(async _ => (await counted.SendAsync("DELETE", "/hello", null, null, cancellationToken)).Status));
+        Check.Equal((4, 4), (answers.Count(static one => one == 503), answers.Count(static one => one == 429)), "requests that a switch refuses are counted too");
     }
 
     [Test]
@@ -175,7 +187,7 @@ internal static class SwitchTests
         AddressBook book = AddressBook.Read(site, settings).Book;
         await using CopyPool copies = new(new StartOrder(site, "", files.Root, "none", []), log);
         using VisitorLimits limits = new(settings, TimeProvider.System, log);
-        Pipeline pipeline = new(settings, book, new People(site.People), limits, copies, TestVitals.Of(book, log), log, 80) { Switches = watch };
+        Pipeline pipeline = new(settings, book, new People(site.People), limits, copies, TestVitals.Of(book, log), new TrapAlarms(log), log, 80) { Switches = watch };
         (string? From, string Path, int Status)[] rows =
         [
             ("10.0.0.9", "/unknown", 403),
@@ -219,7 +231,7 @@ internal static class SwitchTests
         using VisitorLimits limits = new(settings, TimeProvider.System, log);
         foreach ((Checks? missing, int expected) in new (Checks?, int)[] { (null, 200), (Checks.Switches, 500) })
         {
-            Pipeline pipeline = new(settings, book, new People(site.People), limits, copies, TestVitals.Of(book, log), log, 80)
+            Pipeline pipeline = new(settings, book, new People(site.People), limits, copies, TestVitals.Of(book, log), new TrapAlarms(log), log, 80)
             {
                 NewProof = () => new Proof(missing),
             };
@@ -281,8 +293,18 @@ internal static class SwitchTests
         return context;
     }
 
+    internal static async Task StartedOnceAsync(string root, string log)
+    {
+        string folder = Path.Combine(root, log);
+        if (!File.Exists(Path.Combine(folder, "security.log")))
+        {
+            await using FileEventLog first = new(folder, "test");
+        }
+    }
+
     internal static async Task SetAsync(string root, string[] words, CancellationToken cancellationToken)
     {
+        await StartedOnceAsync(root, Array.IndexOf(words, "--log") is >= 0 and var at ? words[at + 1] : LogPlace.Find(root));
         (int code, string output, string errors) = await CommandAsync(root, words, cancellationToken);
         Check.Equal(0, code, errors);
         Check.Contains("The switch was saved.", output);

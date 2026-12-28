@@ -98,13 +98,13 @@ internal static class AddressTests
         File.Move(place.Path, older);
         Check.True(await AddressFiles.WriteAsync(place.Folder, place.List(
             Get("/new"), Get("/closed", ListedAddress.SignedIn), Get("/opened"), Get("/role", "owner"),
-            form with { Takes = [ListedTitle with { Personal = false }], Gives = [count], MostBytes = 600 },
+            form with { Takes = [ListedTitle with { Personal = false }], Gives = [ListedTitle with { Personal = false }, count], MostBytes = 600 },
             same with { Takes = [count, ListedTitle] }), cancellationToken), "the snapshot was written");
         foreach (string[] flags in new string[][] { [], ["--json"] })
         {
             (int code, string text) = await AskAsync(place.Folder, cancellationToken, ["--since", older, .. flags]);
             Check.Equal(0, code, text);
-            foreach (string part in new[] { "New", "Gone", "Now open to more people", "Now open to fewer people", "Now open to a different role", "Takes other data", "Gives other data", "Larger limit, from 500 to 600 bytes" })
+            foreach (string part in new[] { "New", "Gone", "Now open to more people", "Now open to fewer people", "Now open to a different role", "Takes in another form: title.", "Gives now also: count.", "No longer marked personal: title.", "Larger limit, from 500 to 600 bytes" })
             {
                 Check.Contains(part, text);
             }
@@ -192,17 +192,17 @@ internal static class AddressTests
     private static async Task The_reader_limits_the_file_and_the_number_of_addresses(CancellationToken cancellationToken)
     {
         using Place place = new();
-        ListedAddress[] limit = [.. Enumerable.Range(0, 1_000).Select(static at => Get("/a" + at.ToString(CultureInfo.InvariantCulture)))];
+        ListedAddress[] limit = [.. Enumerable.Range(0, 1_001).Select(static at => Get("/a" + at.ToString(CultureInfo.InvariantCulture)))];
         Check.True(await AddressFiles.WriteAsync(place.Folder, place.List(limit), cancellationToken), "the snapshot was written");
         (int accepted, string table) = await AskAsync(place.Folder, cancellationToken);
         Check.Equal(0, accepted, table);
-        Check.Contains("1000 of 1000 addresses", table);
+        Check.Contains("1001 of 1001 addresses", table);
 
         byte[] tooMany = JsonSerializer.SerializeToUtf8Bytes(place.List([.. limit, Get("/extra")]), AddressListJson.Default.AddressList);
         await File.WriteAllBytesAsync(place.Path, tooMany, cancellationToken);
         (int rejected, string count) = await AskAsync(place.Folder, cancellationToken);
         Check.Equal(3, rejected, count);
-        Check.Contains("more than 1,000 addresses", count);
+        Check.Contains("more than 1,001 addresses", count);
 
         await using (FileStream file = new(place.Path, FileMode.Open, FileAccess.Write))
         {

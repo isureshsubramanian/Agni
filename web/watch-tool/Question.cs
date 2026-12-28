@@ -51,11 +51,11 @@ internal sealed record Question(string Folder, bool Json, bool Live, Func<LogRea
         {
             return json && words[0] == "watch"
                 ? (null, "The watch command shows messages as text. Use agniwatch alarms --json to read saved alarms as data.")
-                : (new Question(folder ?? "logs", json, false, null, words[0]), "");
+                : (new Question(folder ?? LogPlace.Find(Environment.CurrentDirectory), json, false, null, words[0]), "");
         }
 
         (Func<LogReader, CancellationToken, Task<LogAnswer>>? ask, string problem) = Choose([.. words], days ?? UsualDays, user, time);
-        return ask is null ? (null, problem) : (new Question(folder ?? "logs", json, words is ["live"], ask), "");
+        return ask is null ? (null, problem) : (new Question(folder ?? LogPlace.Find(Environment.CurrentDirectory), json, words is ["live"], ask), "");
     }
 
     private static (Func<LogReader, CancellationToken, Task<LogAnswer>>? Ask, string Problem) Choose(string[] words, int days, string user, TimeProvider time)

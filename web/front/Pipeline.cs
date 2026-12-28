@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.WebUtilities;
 
 namespace AgniWeb.Front;
 
-internal sealed partial class Pipeline(Settings settings, AddressBook book, People people, VisitorLimits limits, CopyPool copies, Vitals vitals, IEventLog log, int port)
+internal sealed partial class Pipeline(Settings settings, AddressBook book, People people, VisitorLimits limits, CopyPool copies, Vitals vitals, TrapAlarms traps, IEventLog log, int port)
 {
     private const long WrappingOfPieces = 8;
     private const string Letters = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -31,12 +31,12 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         Reply? reply = null;
         IDisposable? place = null;
         SiteAddress? address = null;
-        string? trap = null;
+        string? trap = people.TrapIn(context.Request);
         using CancellationTokenSource timeLimit = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
         timeLimit.CancelAfter(TimeSpan.FromSeconds(settings.RequestSeconds));
         try
         {
-            (refusal, address, TestPerson? person, trap) = JudgeHead(context, proof, own);
+            (refusal, address, TestPerson? person) = JudgeHead(context, proof, own);
             happening = happening with { Address = address?.Name ?? "", Who = people.NumberOf(person) };
             refusal = LeaveBodyUnread(context, refusal);
             if (refusal is null && address is not null)
@@ -105,30 +105,6 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         }
 
         Measure(happening, address, proof, refusal, context.Response.StatusCode);
-        if (trap is not null)
-        {
-            string knownAddress = (address ?? book.Find(context.Request))?.Name ?? "";
-            if (refusal?.Kind == Events.NotSignedIn)
-            {
-                await WriteLogAsync(happening with
-                {
-                    Kind = Events.TrapUsed,
-                    Status = refusal.Status,
-                    Address = knownAddress,
-                    Detail = trap,
-                    Milliseconds = (long)Stopwatch.GetElapsedTime(begin).TotalMilliseconds,
-                }).ConfigureAwait(false);
-                return;
-            }
-
-            await WriteLogAsync(happening with
-            {
-                Kind = Events.TrapUsed,
-                Address = knownAddress,
-                Detail = trap,
-            }).ConfigureAwait(false);
-        }
-
         await WriteLogAsync(happening with
         {
             Kind = refusal?.Kind ?? Events.Answered,
@@ -136,6 +112,10 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
             Detail = refusal?.Detail ?? detail,
             Milliseconds = (long)Stopwatch.GetElapsedTime(begin).TotalMilliseconds,
         }).ConfigureAwait(false);
+        if (trap is not null)
+        {
+            traps.Tell(happening with { Kind = Events.TrapUsed, Address = (address ?? book.Find(context.Request))?.Name ?? "", Detail = trap });
+        }
     }
 
     private void Measure(Happening happening, SiteAddress? address, Proof proof, Refusal? refusal, int status)
@@ -236,57 +216,59 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         }
     }
 
-    private (Refusal? Refusal, SiteAddress? Address, TestPerson? Person, string? Trap) JudgeHead(HttpContext context, Proof proof, bool own)
+    private (Refusal? Refusal, SiteAddress? Address, TestPerson? Person) JudgeHead(HttpContext context, Proof proof, bool own)
     {
         if (RequestCheck.Judge(context, port) is { } notClear)
         {
-            return (limits.Enter(context.Connection.RemoteIpAddress, "") ?? notClear, null, null, null);
+            return (limits.Enter(context.Connection.RemoteIpAddress, "") ?? notClear, null, null);
         }
 
         proof.Passed(Checks.Request);
-        (SwitchState switches, Refusal? switched, TestPerson? person, string? trap) = JudgeSwitches(context, proof);
-        if (switched is not null)
-        {
-            return (switched, null, person, trap);
-        }
-
+        SwitchState switches = Switches?.Now ?? SwitchState.Clear;
+        TestPerson? person = switches.KeysOff ? null : people.Find(context.Request);
         if (!own && limits.Enter(context.Connection.RemoteIpAddress, person?.Name ?? "") is { } tooMany)
         {
-            return (tooMany, null, person, trap);
+            return (tooMany, null, person);
         }
 
         proof.Passed(Checks.Rate);
         if (!vitals.Memory.HasRoom())
         {
-            return (new Refusal(503, "This website is busy. Please try again.", Events.LimitReached, "memory", RetryAfterSeconds: 5), null, person, trap);
+            return (new Refusal(503, "This website is busy. Please try again.", Events.LimitReached, "memory", RetryAfterSeconds: 5), null, person);
         }
 
         proof.Passed(Checks.Memory);
+        if (JudgeSwitches(context, switches, person) is { } switched)
+        {
+            return (switched, null, person);
+        }
+
+        proof.Passed(Checks.Switches);
         if (!switches.KeysOff && People.JudgeKey(context.Request, person) is { } wrongKey)
         {
-            return (wrongKey, null, person, trap);
+            return (wrongKey, null, person);
         }
 
         proof.Passed(Checks.Key);
         if (book.Find(context.Request) is not { } address)
         {
-            return (book.JudgeMissing(context.Request, person), null, person, trap);
+            return (book.JudgeMissing(context.Request, person), null, person);
         }
 
         proof.Passed(Checks.Address);
         if ((switches.KeysOff && address.Access != SiteAddress.Everybody ? SwitchState.NoKeys : People.Judge(address, person)) is { } notAllowed)
         {
-            return (notAllowed, address, person, trap);
+            return (notAllowed, address, person);
         }
 
         proof.Passed(Checks.Access);
         if (BrowserProtection.JudgeOrigin(context.Request, port) is { } foreign)
         {
-            return (foreign, address, person, trap);
+            return (foreign, address, person);
         }
 
         proof.Passed(Checks.Origin);
-        return (JudgeLog(address, proof), address, person, trap);
+        return (JudgeLog(address, proof), address, person);
     }
 
     private Refusal? JudgeLog(SiteAddress address, Proof proof)

@@ -1,16 +1,19 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using AgniWatch;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Primitives;
 
 namespace AgniWeb.Front;
 
-internal sealed class People
+internal sealed partial class People
 {
     private const string Scheme = "Bearer ";
     private const int KeyBytes = 32;
+    private const int MostHeaders = 4;
+    private const int LongestHeader = 500;
 
     private readonly List<(TestPerson Person, byte[] Fingerprint)> known = [];
     private readonly List<(string Name, byte[] Fingerprint)> trapKeys = [];
@@ -52,14 +55,12 @@ internal sealed class People
 
     public string? TrapProblem { get; }
 
-    public TestPerson? Find(HttpRequest request) => Check(request).Person;
-
-    public (TestPerson? Person, string? Trap) Check(HttpRequest request)
+    public TestPerson? Find(HttpRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (GivenKey(request.Headers.Authorization) is not { } key)
         {
-            return (null, null);
+            return null;
         }
 
         byte[] fingerprint = Fingerprint(key);
@@ -69,13 +70,26 @@ internal sealed class People
             found = CryptographicOperations.FixedTimeEquals(fingerprint, expected) ? person : found;
         }
 
+        return TrapProblem is null ? found : null;
+    }
+
+    public string? TrapIn(HttpRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
         string? trap = null;
-        foreach ((string name, byte[] expected) in trapKeys)
+        foreach (string? header in request.Headers.Authorization.Take(MostHeaders))
         {
-            trap = CryptographicOperations.FixedTimeEquals(fingerprint, expected) ? name : trap;
+            foreach (Match key in KeyForm().Matches(header is { Length: > LongestHeader } ? header[..LongestHeader] : header ?? ""))
+            {
+                byte[] fingerprint = Fingerprint(key.Value.ToUpperInvariant());
+                foreach ((string name, byte[] expected) in trapKeys)
+                {
+                    trap = CryptographicOperations.FixedTimeEquals(fingerprint, expected) ? name : trap;
+                }
+            }
         }
 
-        return trap is not null ? (null, trap) : (found, null);
+        return trap;
     }
 
     public string NumberOf(TestPerson? person)
@@ -121,6 +135,9 @@ internal sealed class People
         string key = header[Scheme.Length..];
         return key.Length == KeyBytes * 2 && key.All(char.IsAsciiHexDigitUpper) ? key : null;
     }
+
+    [GeneratedRegex("(?<![0-9A-Fa-f])[0-9A-Fa-f]{64}(?![0-9A-Fa-f])")]
+    private static partial Regex KeyForm();
 
     private static byte[] Fingerprint(string key) => SHA256.HashData(Encoding.ASCII.GetBytes(key));
 }

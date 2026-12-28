@@ -7,12 +7,16 @@ using System.Text.Json;
 using AgniWatch;
 using AgniWatch.Addresses;
 using AgniWatch.Live;
+using AgniWatch.Reader;
+using AgniWatch.Switches;
 
 namespace AgniWeb.Tool;
 
 internal static class Attack
 {
     private const int MostTries = 1000;
+    private const int MostWaits = 6;
+    private const int LongestKeyFile = 64 * 1024;
     private const int LongestText = 10_000;
     private static readonly TimeSpan LongestPause = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan LongestSilence = TimeSpan.FromSeconds(15);
@@ -26,7 +30,7 @@ internal static class Attack
 
     public static async Task<int> RunAsync(string folder, string? keyFile, TextReader input, TextWriter output, CancellationToken cancellationToken)
     {
-        await output.WriteLineAsync("This checks the website running from this folder. It may be slow for a minute. Only data that must be refused is sent; if a protection is missing, test data may be saved. Type yes to start.".AsMemory(), CancellationToken.None).ConfigureAwait(false);
+        await output.WriteLineAsync("This checks the website running from this folder. It may be slow for a few minutes. It opens addresses, and sends data that must be refused. If a protection is missing, test data may be saved. Type yes to start.".AsMemory(), CancellationToken.None).ConfigureAwait(false);
         if (await input.ReadLineAsync(cancellationToken).ConfigureAwait(false) != "yes")
         {
             await output.WriteLineAsync("No test was run. Type yes next time if you want to run it.".AsMemory(), CancellationToken.None).ConfigureAwait(false);
@@ -39,17 +43,15 @@ internal static class Attack
         }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException or FormatException)
         {
-            await output.WriteLineAsync("The test could not start. Check the private live files and try again.".AsMemory(), CancellationToken.None).ConfigureAwait(false);
+            await output.WriteLineAsync($"The test ended early: {problem.Message}".AsMemory(), CancellationToken.None).ConfigureAwait(false);
             return 2;
         }
     }
 
     private static async Task<int> CheckAsync(string folder, string? keyFile, TextWriter output, CancellationToken cancellationToken)
     {
-        string logs = Path.Combine(folder, "logs");
-        string live = Path.Combine(logs, "live");
+        string place = LogPlace.Find(folder), logs = Path.Combine(folder, place);
         LogFile.CheckReadable(logs);
-        LogFile.CheckReadable(live);
         (AddressList? list, string wrong) = await AddressFiles.ReadAsync(logs, null, cancellationToken).ConfigureAwait(false);
         LiveFolder signs = new(logs);
         LiveState? state = signs.ReadState();
@@ -70,22 +72,17 @@ internal static class Attack
 
         int port = list.Port;
         ListedAddress[] routes = list.Addresses;
-        Dictionary<string, string> keys = new(StringComparer.Ordinal);
-        if (keyFile is not null)
+        if (await SwitchOnAsync(folder, place, cancellationToken).ConfigureAwait(false) is { } switched)
         {
-            string path = Path.GetFullPath(keyFile);
-            LogFile.CheckReadable(Path.GetDirectoryName(path) ?? "");
-            using JsonDocument document = await ReadAsync(path, cancellationToken).ConfigureAwait(false);
-            foreach (JsonProperty item in document.RootElement.EnumerateObject())
-            {
-                string key = item.Value.GetString() ?? "";
-                if (key.Length is < 1 or > 500 || keys.ContainsKey(item.Name))
-                {
-                    throw new InvalidOperationException("The key file is not valid.");
-                }
+            await output.WriteLineAsync(switched.AsMemory(), CancellationToken.None).ConfigureAwait(false);
+            return 2;
+        }
 
-                keys.Add(item.Name, key);
-            }
+        Dictionary<string, string> keys = new(StringComparer.Ordinal);
+        if (keyFile is not null && await ReadKeysAsync(Path.GetFullPath(keyFile, folder), keys, cancellationToken).ConfigureAwait(false) is { } badKeys)
+        {
+            await output.WriteLineAsync(badKeys.AsMemory(), CancellationToken.None).ConfigureAwait(false);
+            return 2;
         }
 
         string reportFolder = Path.Combine(logs, "attack");
@@ -97,46 +94,7 @@ internal static class Attack
         }
 
         events.Write(new Happening(Events.AttackStarted));
-        string security = Path.Combine(logs, "security.log");
-        long logStart;
-        using (FileStream file = LogFile.OpenRead(security))
-        {
-            logStart = file.Length;
-        }
-
-        List<Try> tries = [];
-        List<Result> results = [];
-        foreach (ListedAddress route in routes)
-        {
-            if (route.Access != "everybody")
-            {
-                tries.Add(new Try($"stranger without a key: {route.Method} {route.Path}", route.Method, route.Path, null, null, Strangers));
-                tries.Add(new Try($"stranger with a wrong key: {route.Method} {route.Path}", route.Method, route.Path, null, "agni-attack-wrong-key-" + Guid.NewGuid().ToString("N"), Strangers));
-            }
-
-            if (route.Takes.Count > 0)
-            {
-                string? key = route.Access == "everybody" ? null : keys.Values.FirstOrDefault();
-                if (route.Access == "everybody" || key is not null)
-                {
-                    AddData(tries, route, key);
-                    if (route.MostBytes > 1_048_576)
-                    {
-                        results.Add(new Result($"size limit: {route.Method} {route.Path}", true,
-                            "Not tested: this address allows more than the self-test's one megabyte cap."));
-                    }
-                }
-            }
-        }
-
-        if (tries.Count > MostTries)
-        {
-            results.Add(new Result("further tries", true, $"Not tested: this website has more tries than the {MostTries} of one run."));
-            tries.RemoveRange(MostTries, tries.Count - MostTries);
-        }
-
-        List<(string Number, string Address)> numbers = [];
-        List<string> wrongKeys = [.. tries.Where(static one => one.Key?.StartsWith("agni-attack-wrong-key-", StringComparison.Ordinal) == true).Select(static one => one.Key!)];
+        DateTimeOffset since = DateTimeOffset.UtcNow.AddSeconds(-1);
         using SocketsHttpHandler handler = new()
         {
             AllowAutoRedirect = false, UseProxy = false, MaxConnectionsPerServer = 57,
@@ -156,6 +114,51 @@ internal static class Attack
             },
         };
         using HttpClient client = new(handler) { BaseAddress = new Uri($"http://127.0.0.1:{port}"), Timeout = TimeSpan.FromSeconds(5) };
+        if (!await IsOurWebsiteAsync(client, port, logs, since, cancellationToken).ConfigureAwait(false))
+        {
+            await output.WriteLineAsync($"The test did not start. The program on port {port} does not write into this website's log, so it may be another one. Restart the website of this folder and try again.".AsMemory(), CancellationToken.None).ConfigureAwait(false);
+            return 2;
+        }
+
+        List<Try> tries = [];
+        List<Result> results = [];
+        foreach (ListedAddress route in routes)
+        {
+            if (route.Access != ListedAddress.Everybody)
+            {
+                tries.Add(new Try($"stranger without a key: {route.Method} {route.Path}", route.Method, route.Path, null, null, Strangers));
+                tries.Add(new Try($"stranger with a wrong key: {route.Method} {route.Path}", route.Method, route.Path, null, "agni-attack-wrong-key-" + Guid.NewGuid().ToString("N"), Strangers));
+            }
+
+            if (route.Takes.Count > 0)
+            {
+                string? key = null;
+                if (route.Access != ListedAddress.Everybody)
+                {
+                    (key, Result told) = await KeyForAsync(client, route, keys, port, cancellationToken).ConfigureAwait(false);
+                    results.Add(told);
+                }
+
+                if (route.Access == ListedAddress.Everybody || key is not null)
+                {
+                    AddData(tries, route, key);
+                    if (route.MostBytes > 1_048_576)
+                    {
+                        results.Add(new Result($"size limit: {route.Method} {route.Path}", true,
+                            "Not tested: this address allows more than the self-test's one megabyte cap."));
+                    }
+                }
+            }
+        }
+
+        if (tries.Count > MostTries)
+        {
+            results.Add(new Result("further tries", true, $"Not tested: this website has more tries than the {MostTries} of one run."));
+            tries.RemoveRange(MostTries, tries.Count - MostTries);
+        }
+
+        List<(string Number, string Address)> numbers = [];
+        List<string> wrongKeys = [.. tries.Where(static one => one.Key?.StartsWith("agni-attack-wrong-key-", StringComparison.Ordinal) == true).Select(static one => one.Key!)];
         foreach (Try attempt in tries)
         {
             try
@@ -165,7 +168,7 @@ internal static class Attack
                 int status = (int)answer.StatusCode;
                 bool refused = attempt.Right.Contains(status);
                 bool clean = Clean(body, status, answer.Headers.TryGetValues("X-Request-Number", out IEnumerable<string>? requestNumbers) ? requestNumbers.FirstOrDefault() : null);
-                results.Add(new Result(attempt.Name, refused && clean, !refused ? $"The answer was {status}. Repeat this address and check its refusal." :
+                results.Add(new Result(attempt.Name, status == 429 || refused && clean, !refused ? status == 429 ? "Not tested: the limit of requests a minute was reached. Give this website more with requests_per_minute_network and requests_per_minute_person, or wait a minute." : status < 400 ? $"It was ACCEPTED (answer {status}). The protection is missing: tell the developer." : $"It was refused in an unexpected way (answer {status})." :
                     !clean ? "The answer showed inside details. Repeat this address and inspect its answer." : "Refused cleanly."));
                 if (refused && answer.Headers.TryGetValues("X-Request-Number", out IEnumerable<string>? values))
                 {
@@ -210,8 +213,8 @@ internal static class Attack
             try
             {
                 await Task.WhenAll(crowd).ConfigureAwait(false);
-                using HttpResponseMessage answer = await client.GetAsync("/health", load.Token).ConfigureAwait(false);
-                results.Add(new Result("many visitors", answer.IsSuccessStatusCode, answer.IsSuccessStatusCode ? "An honest visitor was answered." : "An honest visitor was refused. Repeat with twelve visitors."));
+                using HttpResponseMessage answer = await SendAsync(client, new Try("an honest visitor", "GET", "/health", null, null, [200]), port, cancellationToken).ConfigureAwait(false);
+                results.Add(new Result("many visitors", answer.IsSuccessStatusCode, answer.IsSuccessStatusCode ? "An honest visitor was still answered." : $"An honest visitor was not answered while others were busy (answer {(int)answer.StatusCode})."));
             }
             catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException)
             {
@@ -225,44 +228,24 @@ internal static class Attack
         }
 
         await Task.Delay(TimeSpan.FromSeconds(11), cancellationToken).ConfigureAwait(false);
-        string log;
-        try
-        {
-            log = await ReadTextAsync(security, logStart, cancellationToken).ConfigureAwait(false);
-        }
-        catch (IOException)
-        {
-            log = "";
-            results.Add(new Result("security log", false, "The log moved or could not be read. Check the private security log."));
-        }
-        foreach ((string number, string address) in numbers)
-        {
-            if (!log.Contains("\"request\":\"" + number + "\"", StringComparison.Ordinal) &&
-                !log.Split('\n', StringSplitOptions.RemoveEmptyEntries).Any(line =>
-                    line.Contains("\"times\":", StringComparison.Ordinal) &&
-                    line.Contains("\"address\":" + JsonSerializer.Serialize(address), StringComparison.Ordinal)))
-            {
-                results.Add(new Result("security log", false, "A refused request number was missing. Check security.log."));
-            }
-        }
-
-        if (wrongKeys.Any(key => log.Contains(key, StringComparison.Ordinal)))
-        {
-            results.Add(new Result("wrong keys in log", false, "A wrong key appeared in the log. Stop sharing this log and fix the leak."));
-        }
-
-        if (routes.Any(static route => route.Takes.Count > 0 && route.Access != "everybody") && keys.Count == 0)
-        {
-            results.Add(new Result("signed-in data checks", true, "Not tested: no key file was given. Run again with --key-file."));
-        }
+        string[] secrets = [.. wrongKeys, .. keys.Values];
+        (KitQuestion seen, LogState log) = await LogReading.ReadAsync(logs, () => new KitQuestion(since, numbers.Select(static one => one.Number), secrets), new Wording(TimeZoneInfo.Utc, true), cancellationToken).ConfigureAwait(false);
+        string[] missing = [.. numbers.Where(one => !seen.Found.Contains(one.Number) && !seen.Groups.Contains(one.Address)).Select(static one => one.Number)];
+        results.Add(missing.Length == 0 && log.Damage.Count == 0
+            ? new Result("security log", true, $"All {numbers.Count} refused requests are in it.")
+            : new Result("security log", false, log.Damage.Count > 0 ? "It is damaged. Run agniwatch check." : $"{missing.Length} refused requests are missing in it, for example {missing[0]}."));
+        results.Add(seen.Leaked
+            ? new Result("keys in the log", false, "A key stands in the security log. Do not share this log, and tell the developer.")
+            : new Result("keys in the log", true, "No key stands in the security log."));
 
         int failed = results.Count(static result => !result.Passed);
         StringBuilder report = new();
         report.AppendLine("WEB-1200: the owner started this security self-test.");
-        report.AppendLine(failed == 0 ? "Passed: the checks that ran found no problem." : $"Failed: {failed} check(s) found a problem.");
+        int open = results.Count(static result => result.Reason.StartsWith("Not tested", StringComparison.Ordinal));
+        report.AppendLine(failed == 0 ? open == 0 ? "Passed: no problem was found." : $"No problem was found, but {open} check(s) could NOT be made. See below." : $"Failed: {failed} check(s) found a problem.");
         foreach (Result result in results)
         {
-            report.AppendLine((result.Reason.StartsWith("Not tested", StringComparison.Ordinal) ? "Not tested" : result.Passed ? "Passed" : "Failed") + ": " + result.Name + ". " + result.Reason);
+            report.AppendLine((result.Reason.StartsWith("Not tested", StringComparison.Ordinal) ? "Not tested" : result.Passed ? "Passed" : "Failed") + ": " + result.Name + ". " + result.Reason.Replace("Not tested: ", "", StringComparison.Ordinal));
         }
 
         string pathReport = Path.Combine(reportFolder, "report-" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture) + ".txt");
@@ -322,7 +305,7 @@ internal static class Attack
             }
 
             HttpResponseMessage answer = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
-            if (answer.StatusCode != HttpStatusCode.TooManyRequests || round == 2)
+            if (answer.StatusCode != HttpStatusCode.TooManyRequests || round == MostWaits)
             {
                 return answer;
             }
@@ -393,27 +376,130 @@ internal static class Attack
 
     private static string Number(long number) => number.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    private static async Task<JsonDocument> ReadAsync(string path, CancellationToken cancellationToken)
+    private static async Task<string?> SwitchOnAsync(string folder, string place, CancellationToken cancellationToken)
     {
-        await using FileStream file = LogFile.OpenRead(path);
-        if (file.Length > 1_048_576)
+        try
         {
-            throw new InvalidOperationException("The private file is too large.");
+            SwitchEntry[] on = [.. SwitchEntry.Latest(await new SwitchFile(folder, place).ReadAsync(cancellationToken).ConfigureAwait(false)).Where(static one => one.On)];
+            return on.Length == 0 ? null
+                : $"The test did not start, because an emergency switch is set ({on[0].Setting}). It would refuse the test for another reason. Test when the switches are off.";
         }
-
-        return await JsonDocument.ParseAsync(file, cancellationToken: cancellationToken).ConfigureAwait(false);
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return "The test did not start. " + problem.Message;
+        }
     }
 
-    private static async Task<string> ReadTextAsync(string path, long start, CancellationToken cancellationToken)
+    private static async Task<string?> ReadKeysAsync(string path, Dictionary<string, string> keys, CancellationToken cancellationToken)
     {
-        await using FileStream file = LogFile.OpenRead(path);
-        if (start > file.Length || file.Length - start > 20_000_000)
+        try
         {
-            throw new IOException("The security log moved or grew too much during the test.");
+            await using FileStream file = LogFile.OpenRead(path);
+            if (file.Length > LongestKeyFile)
+            {
+                return "The test did not start. The key file is too large.";
+            }
+
+            using JsonDocument document = await JsonDocument.ParseAsync(file, cancellationToken: cancellationToken).ConfigureAwait(false);
+            foreach (JsonProperty item in document.RootElement.EnumerateObject())
+            {
+                string key = item.Value.GetString() ?? "";
+                if (key.Length is < 1 or > 500 || !key.All(char.IsAsciiLetterOrDigit) || !keys.TryAdd(item.Name, key))
+                {
+                    return "The test did not start. The key file has a wrong or doubled key. Copy the keys from the screen of the website, for example {\"ann\": \"KEY\"}.";
+                }
+            }
+
+            return keys.Count == 0 ? "The test did not start. The key file has no keys." : null;
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException)
+        {
+            return $"The test did not start. The key file cannot be used. {problem.Message}";
+        }
+        catch (Exception problem) when (problem is JsonException or InvalidOperationException)
+        {
+            return "The test did not start. The key file must look like this: {\"ann\": \"KEY\"}.";
+        }
+    }
+
+    private static async Task<bool> IsOurWebsiteAsync(HttpClient client, int port, string logs, DateTimeOffset since, CancellationToken cancellationToken)
+    {
+        for (int round = 0; round < 3; round++)
+        {
+            try
+            {
+                using HttpResponseMessage answer = await SendAsync(client, new Try("", "GET", "/agni-self-test-" + Guid.NewGuid().ToString("N"), null, null, []), port, cancellationToken).ConfigureAwait(false);
+                string number = answer.Headers.TryGetValues("X-Request-Number", out IEnumerable<string>? values) ? values.First() : "";
+                for (int look = 0; number.Length > 0 && look < 12; look++)
+                {
+                    (KitQuestion seen, _) = await LogReading.ReadAsync(logs, () => new KitQuestion(since, [number], []), new Wording(TimeZoneInfo.Utc, true), cancellationToken).ConfigureAwait(false);
+                    if (seen.Found.Count == 1)
+                    {
+                        return true;
+                    }
+
+                    await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch (Exception problem) when (problem is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
+            {
+                return false;
+            }
         }
 
-        file.Position = start;
-        using StreamReader reader = new(file);
-        return await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
+        return false;
     }
+
+    private static async Task<(string? Key, Result Told)> KeyForAsync(HttpClient client, ListedAddress route, Dictionary<string, string> keys, int port, CancellationToken cancellationToken)
+    {
+        string name = $"signed-in data: {route.Method} {route.Path}";
+        bool known = false;
+        foreach (string key in keys.Values)
+        {
+            using HttpResponseMessage answer = await SendAsync(client, new Try("", route.Method, route.Path, "{", key, []), port, cancellationToken).ConfigureAwait(false);
+            if (answer.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden))
+            {
+                return (key, new Result(name, true, "A key of the key file fits."));
+            }
+
+            known |= answer.StatusCode == HttpStatusCode.Forbidden;
+        }
+
+        return (null, new Result(name, true, keys.Count == 0 ? "Not tested: no key file was given. Run again with --key-file."
+            : known ? "Not tested: nobody in the key file has the needed role."
+            : "Not tested: the keys of the key file are not valid. The website makes new keys at every start; copy them again."));
+    }
+}
+
+internal sealed class KitQuestion(DateTimeOffset since, IEnumerable<string> numbers, string[] secrets) : ILogQuestion
+{
+    private readonly HashSet<string> wanted = [.. numbers];
+
+    public HashSet<string> Found { get; } = [];
+
+    public HashSet<string> Groups { get; } = [];
+
+    public bool Leaked { get; private set; }
+
+    public void Take(LogRecord record)
+    {
+        if (!record.IsSince(since))
+        {
+            return;
+        }
+
+        if (wanted.Contains(record.Request))
+        {
+            Found.Add(record.Request);
+        }
+
+        if (record.IsGroup)
+        {
+            Groups.Add(record.Address);
+        }
+
+        Leaked |= secrets.Any(secret => new[] { record.Address, record.Detail, record.Who, record.From, record.Request }.Any(text => text.Contains(secret, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    public LogAnswer Tell(LogState state) => new("", false, [], []);
 }
