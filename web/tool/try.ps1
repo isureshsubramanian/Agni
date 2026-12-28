@@ -233,7 +233,7 @@ function Site-Processes($parent) {
 try {
     if ($env:OS -ne 'Windows_NT') { throw 'Run this script on Windows.' }
     $feed = Join-Path $top 'web\feed'
-    if (!(Test-Path -LiteralPath (Join-Path $feed 'Agni.Web.Tool.0.2.0.nupkg'))) {
+    if (!(Test-Path -LiteralPath (Join-Path $feed 'Agni.Web.Tool.0.3.0.nupkg'))) {
         throw 'Run web/pack.sh first.'
     }
 
@@ -522,7 +522,7 @@ public static class TryRun
         $answer = Invoke-Run $dotnet $line $site
         if ($answer.Code -ne 0) { throw "Could not install agni (exit code $($answer.Code)). $($answer.Text)" }
     }
-    $line = 'tool install Agni.Web.Tool --version 0.2.0 --tool-path "{0}" --configfile "{1}"' -f $tools, $config
+    $line = 'tool install Agni.Web.Tool --version 0.3.0 --tool-path "{0}" --configfile "{1}"' -f $tools, $config
     $answer = Invoke-Run $dotnet $line $site
     if ($answer.Code -ne 0) { throw "Could not install agniweb (exit code $($answer.Code)). $($answer.Text)" }
     Set-Env PATH "$tools;$env:PATH"
@@ -640,9 +640,9 @@ public static class TryRun
     $builtFront = Join-Path $bin 'agniweb-front.exe'
     if (Test-Path -LiteralPath $builtFront -PathType Leaf) {
         if (!$hasSite) { Copy-Item -LiteralPath $builtFront -Destination $front }
-        Order '{"library":"0.0.9"}' 'has version 0.2.0 and the program needs 0.0.9' 'a program of another version'
+        Order '{"library":"0.0.9"}' 'has version 0.3.0 and the program needs 0.0.9' 'a program of another version'
         Order '{"site":{}}' 'needs another version' 'a program that names no version'
-        Order '{"library":"0.2.0"}' 'is not clear' 'the right version with a broken order'
+        Order '{"library":"0.3.0"}' 'is not clear' 'the right version with a broken order'
     } else {
         Write-Host 'Skipped the checks that send orders to the front program. Fix the build so it makes that program.'
     }

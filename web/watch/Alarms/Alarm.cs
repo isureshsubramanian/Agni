@@ -6,11 +6,11 @@ namespace AgniWatch.Alarms;
 internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last, long Count, long Told, DateTimeOffset? Ended, string Mark)
 {
     public const int Down = -1, Hung = -2, Damaged = -3, Quiet = -4, Keys = -5, Addresses = -6,
-        Unclear = -7, Version = -8, Screen = -9, File = -10, Unknown = -11, Live = -12;
+        Unclear = -7, Version = -8, Screen = -9, File = -10, Unknown = -11, Live = -12, Dotnet = -13;
 
     public bool Open => Ended is null;
 
-    public static bool IsKey(int key) => key is >= Live and <= Down || IsEventKey(key);
+    public static bool IsKey(int key) => key is >= Dotnet and <= Down || IsEventKey(key);
 
     public static bool IsEventKey(int key) => key is > 0 and <= 9999 and not (>= 1010 and <= 1019);
 
@@ -32,6 +32,7 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
             File => ("The watcher could not save its alarms.", "The alarm history may be incomplete.", "Check disk space and access to the log and alarms folders."),
             Unknown => ("The website wrote an alarm this watcher does not know.", "The website needs attention.", "Use the agniwatch that belongs to this version of the website."),
             Live => ("The watcher could not read the website's live file.", "The website's condition is unknown.", "Check the live folder and its access."),
+            Dotnet => ("The .NET inside the website has known security problems.", "Attackers may know them too.", "Run agniwatch dotnet. It says which .NET to install and what to do then."),
             _ => WordsOf(Key),
         };
         string began = ShowTime(Since, zone);

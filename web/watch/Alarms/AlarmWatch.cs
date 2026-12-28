@@ -6,6 +6,7 @@ public sealed class AlarmWatch : IAsyncDisposable
 {
     private static readonly TimeSpan Often = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan AskAgain = TimeSpan.FromHours(1);
     private static readonly TimeSpan Past = TimeSpan.FromMinutes(5);
     private readonly string folder;
     private readonly string version;
@@ -26,9 +27,13 @@ public sealed class AlarmWatch : IAsyncDisposable
     private bool loaded;
     private bool fileBad;
     private DateOnly copied;
+    private readonly Func<CancellationToken, Task<bool?>>? dotnet;
+    private Task<bool?>? asking;
+    private long? askedAt;
 
-    public AlarmWatch(string folder, string version, IAlarmWay screen, TimeProvider time)
+    public AlarmWatch(string folder, string version, IAlarmWay screen, TimeProvider time, Func<CancellationToken, Task<bool?>>? dotnet = null)
     {
+        this.dotnet = dotnet;
         ArgumentNullException.ThrowIfNull(folder);
         ArgumentNullException.ThrowIfNull(version);
         ArgumentNullException.ThrowIfNull(screen);
@@ -64,6 +69,7 @@ public sealed class AlarmWatch : IAsyncDisposable
     {
         bool root = await Task.Run(() => Sample(cancellationToken), cancellationToken).ConfigureAwait(false);
         DateTimeOffset now = time.GetUtcNow();
+        AskDotnet(now, cancellationToken);
         bool written = root && !fileBad && await Task.Run(Save, cancellationToken).ConfigureAwait(false);
         Condition(Alarm.File, written || !Directory.Exists(folder) && dirty.Count == 0 ? 0 : 1, now);
         bool shown = true;
@@ -95,6 +101,26 @@ public sealed class AlarmWatch : IAsyncDisposable
             }
 
             notices.Clear();
+        }
+    }
+
+    private void AskDotnet(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (asking is { IsCompleted: true } answered)
+        {
+            asking = null;
+            if (answered.IsCompletedSuccessfully && answered.Result is { } needed)
+            {
+                Condition(Alarm.Dotnet, needed ? 1 : 0, now);
+            }
+
+            _ = answered.Exception;
+        }
+
+        if (dotnet is not null && asking is null && (askedAt is not { } last || time.GetElapsedTime(last) >= AskAgain))
+        {
+            askedAt = time.GetTimestamp();
+            asking = dotnet(cancellationToken);
         }
     }
 

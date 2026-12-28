@@ -81,6 +81,24 @@ internal static class AlarmTests
             await watch.PollAsync(cancellationToken);
             Check.True(screen.Messages.Last().StartsWith("Over since", StringComparison.Ordinal), trouble);
         }
+
+        using Place old = new();
+        Screen told = new();
+        bool? needed = null;
+        int asked = 0;
+        await using AlarmWatch dotnet = new(old.Folder, "1", told, old.Clock, _ => { asked++; return Task.FromResult(needed); });
+        foreach ((bool? answer, int seconds, int messages, int questions) in new (bool?, int, int, int)[]
+        {
+            (null, 1, 0, 1), (true, 1, 0, 1), (true, 3600, 1, 2), (null, 3600, 1, 3), (false, 3600, 2, 4),
+        })
+        {
+            needed = answer;
+            old.Clock.Go(seconds);
+            old.Live();
+            await dotnet.PollAsync(cancellationToken);
+            await dotnet.PollAsync(cancellationToken);
+            Check.Equal((messages, questions), (told.Messages.Count(static one => one.Contains("known security problems", StringComparison.Ordinal)), asked), $"{answer} after {seconds} seconds");
+        }
     }
 
     [Test]

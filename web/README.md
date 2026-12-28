@@ -66,7 +66,7 @@ numbers. You can put an underscore between digits, as in `10_000`.
 | `log_days` | 1–3,650 | 90 | How many days of old security log files to keep. A log is a written record of events. |
 | `log_megabytes` | 100–1,000,000 | 10,000 | Size limit for the security log, in units of 1,048,576 bytes. |
 | `log_folder` | Folder under the start folder. No empty parts, `.` or `..`, links, colons, control characters, or parts ending in a dot or space. | `logs` | Where the website keeps its records. A link here means a name that points to another file or folder. |
-| `version` | 1–40 characters. Use `A`–`Z`, `a`–`z`, `0`–`9`, `.`, `+`, or `-`. | Agni.Web version (`0.2.0`) if omitted | Label for this build of your site. Change it between builds you want to compare. |
+| `version` | 1–40 characters. Use `A`–`Z`, `a`–`z`, `0`–`9`, `.`, `+`, or `-`. | Agni.Web version (`0.3.0`) if omitted | Label for this build of your site. Change it between builds you want to compare. |
 
 For the network limits, a network groups visitors by their connection address.
 It is one address for IPv4 and a shared group of addresses for IPv6. These are
@@ -107,7 +107,7 @@ records.
 |---|---|---|
 | `agniwatch` | Shows help. | `agniwatch shows how your website is doing and answers questions about its security log.` |
 | `agniwatch --help` | Shows help. | `agniwatch shows how your website is doing and answers questions about its security log.` |
-| `agniwatch --version` | Prints the tool's version. | `0.2.0` |
+| `agniwatch --version` | Prints the tool's version. | `0.3.0` |
 | `agniwatch watch` | Watches for problems every two seconds. Stop watching with Ctrl+C. | `Watching the website for problems. Press Ctrl+C to stop watching.` |
 | `agniwatch alarms` | Shows up to 50 saved alarms, open ones first. | `The newest alarms, open ones first.` |
 | `agniwatch live` | Shows how the site is doing every two seconds in an interactive command window. Stop the view with Ctrl+C. | `Ctrl+C ends this view. The website goes on.` |

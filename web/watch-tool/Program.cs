@@ -5,7 +5,7 @@ namespace AgniWatch.Tool;
 
 internal static class Program
 {
-    private const string Version = "0.2.0";
+    private const string Version = "0.3.0";
 
     private const string Usage = """
         agniwatch shows how your website is doing and answers questions about its security log.

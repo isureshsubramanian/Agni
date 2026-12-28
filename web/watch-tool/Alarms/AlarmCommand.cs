@@ -1,4 +1,6 @@
 using AgniWatch.Alarms;
+using AgniWatch.Dotnet;
+using AgniWatch.Live;
 using AgniWatch.Reader;
 
 namespace AgniWatch.Tool;
@@ -12,7 +14,7 @@ internal static class AlarmCommand
         {
             Screen screen = new(output);
             await screen.TellAsync("Watching the website for problems. Press Ctrl+C to stop watching.", cancellationToken).ConfigureAwait(false);
-            await using AlarmWatch watch = new(question.Folder, version, screen, time);
+            await using AlarmWatch watch = new(question.Folder, version, screen, time, stop => NeedsNewDotnetAsync(question.Folder, time, stop));
             await watch.RunAsync(cancellationToken).ConfigureAwait(false);
             return 0;
         }
@@ -37,6 +39,17 @@ internal static class AlarmCommand
         }
 
         return damaged ? 3 : alarms.Count == 0 ? 1 : 0;
+    }
+
+    private static async Task<bool?> NeedsNewDotnetAsync(string folder, TimeProvider time, CancellationToken cancellationToken)
+    {
+        if (new LiveFolder(folder).ReadState()?.Dotnet is not { Length: > 0 } inside)
+        {
+            return null;
+        }
+
+        DotnetCheckResult found = await new DotnetCheck(folder, time).CheckDailyAsync(inside, cancellationToken).ConfigureAwait(false);
+        return found.Status == DotnetStatus.Unknown ? null : found.Status == DotnetStatus.UpdateNeeded;
     }
 
     private sealed class Screen(TextWriter output) : IAlarmWay
