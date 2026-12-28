@@ -29,9 +29,12 @@ public static class Events
     public static EventKind ProgramFailed { get; } = new(900, "the program failed while it answered", Weight.Alarm);
     public static EventKind LogNotWritten { get; } = new(901, "the security log cannot be written", Weight.Alarm);
 
+    public static EventKind LogInterrupted { get; } = new(902, "an incomplete security log line was kept", Weight.Alarm);
+    public static EventKind LogResumed { get; } = new(903, "the security log can be written again", Weight.Alarm);
+
     public static IReadOnlyList<EventKind> All { get; } =
     [
         Started, StartRefused, Stopped, Answered, RequestNotClear, UnknownSiteName, NotSignedIn, NotAllowed,
-        NoSuchAddress, WrongData, LimitReached, OtherWebsite, CopyRefused, CopyEnded, ProgramFailed, LogNotWritten,
+        NoSuchAddress, WrongData, LimitReached, OtherWebsite, CopyRefused, CopyEnded, ProgramFailed, LogNotWritten, LogInterrupted, LogResumed,
     ];
 }

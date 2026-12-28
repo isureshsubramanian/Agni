@@ -1,0 +1,170 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace AgniWatch;
+
+public static class LogChain
+{
+    private const int MaxLine = 32 * 1024;
+    private const string Damage = "kept incomplete lines: ";
+    internal static ReadOnlySpan<byte> ChainField => ",\"chain\":\""u8;
+    internal static ReadOnlySpan<byte> EndInterrupted => "!\n"u8;
+
+    public static long? Check(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        using FileStream file = LogFile.OpenRead(path);
+        return Scan(file).FirstBad;
+    }
+
+    internal static byte[] Hash(ReadOnlySpan<byte> previous, ReadOnlySpan<byte> body)
+    {
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(previous);
+        hash.AppendData(body);
+        hash.AppendData("}"u8);
+        return hash.GetHashAndReset();
+    }
+
+    internal static ScanResult Scan(Stream file)
+    {
+        file.Position = 0;
+        LineReader reader = new(file);
+        using IncrementalHash damage = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        long number = 0, line = 0;
+        long? firstBad = null, pending = null;
+        byte[] chain = new byte[32];
+        while (reader.Read() is { } record)
+        {
+            line++;
+            if (reader.TooLong)
+            {
+                return new(number, chain, firstBad ?? line, true, null, false);
+            }
+
+            using JsonDocument? document = reader.Ended ? Parse(record) : null;
+            if (document is null)
+            {
+                if (reader.Ended && !record.Span.EndsWith("!"u8))
+                {
+                    return new(number, chain, firstBad ?? line, true, null, false);
+                }
+
+                firstBad ??= line;
+                pending ??= line;
+                damage.AppendData(record.Span);
+                damage.AppendData(reader.Ended ? "\n"u8 : EndInterrupted);
+                continue;
+            }
+
+            string? expected = pending.HasValue ? Damage + Convert.ToBase64String(damage.GetHashAndReset()) : null;
+            if (!TryRead(document.RootElement, record.Span, number + 1, chain, expected, out byte[] next))
+            {
+                return new(number, chain, firstBad ?? line, true, null, false);
+            }
+
+            pending = null;
+            number++;
+            chain = next;
+        }
+
+        string? detail = pending.HasValue ? Damage + Convert.ToBase64String(damage.GetHashAndReset()) : null;
+        return new(number, chain, firstBad, false, detail, pending.HasValue && !reader.Ended);
+    }
+
+    private static JsonDocument? Parse(ReadOnlyMemory<byte> record)
+    {
+        try
+        {
+            return JsonDocument.Parse(record);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static bool TryRead(JsonElement root, ReadOnlySpan<byte> record, long number, byte[] previous,
+        string? expected, out byte[] chain)
+    {
+        chain = [];
+        int offset = record.Length - ChainField.Length - 66;
+        if (offset < 0 || !record.Slice(offset, ChainField.Length).SequenceEqual(ChainField)
+            || record[^2] != '"' || record[^1] != '}' || root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("n", out JsonElement n) || n.ValueKind != JsonValueKind.Number
+            || !n.TryGetInt64(out long found) || found != number)
+        {
+            return false;
+        }
+
+        bool interrupted = root.TryGetProperty("event", out JsonElement kind)
+            && kind.ValueKind == JsonValueKind.String && kind.ValueEquals(LogLine.EventCode(Events.LogInterrupted));
+        if (interrupted)
+        {
+            if (expected is null || !root.TryGetProperty("detail", out JsonElement detail)
+                || detail.ValueKind != JsonValueKind.String || !detail.ValueEquals(expected))
+            {
+                return false;
+            }
+        }
+        else if (expected is not null)
+        {
+            return false;
+        }
+
+        chain = Hash(previous, record[..offset]);
+        Span<byte> hex = stackalloc byte[64];
+        Encoding.ASCII.GetBytes(Convert.ToHexString(chain), hex);
+        return record.Slice(offset + ChainField.Length, hex.Length).SequenceEqual(hex);
+    }
+
+    internal sealed record ScanResult(long Number, byte[] Chain, long? FirstBad, bool Refuse, string? DamageDetail, bool NeedsEnd);
+
+    private sealed class LineReader(Stream file)
+    {
+        private readonly byte[] input = new byte[8192];
+        private readonly byte[] line = new byte[MaxLine];
+        private int start;
+        private int end;
+
+        public bool Ended { get; private set; }
+        public bool TooLong { get; private set; }
+
+        public ReadOnlyMemory<byte>? Read()
+        {
+            int length = 0;
+            while (true)
+            {
+                if (start == end)
+                {
+                    start = 0;
+                    end = file.Read(input);
+                    if (end == 0)
+                    {
+                        return length == 0 ? (ReadOnlyMemory<byte>?)null : line.AsMemory(0, length);
+                    }
+                }
+
+                ReadOnlySpan<byte> chunk = input.AsSpan(start, end - start);
+                int newline = chunk.IndexOf((byte)'\n');
+                int take = newline >= 0 ? newline : chunk.Length;
+                if (take > line.Length - length)
+                {
+                    TooLong = true;
+                    return ReadOnlyMemory<byte>.Empty;
+                }
+
+                chunk[..take].CopyTo(line.AsSpan(length));
+                length += take;
+                start += take;
+                Ended = newline >= 0;
+                if (Ended)
+                {
+                    start++;
+                    return line.AsMemory(0, length);
+                }
+            }
+        }
+    }
+}
