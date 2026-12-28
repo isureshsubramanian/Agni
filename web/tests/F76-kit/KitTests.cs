@@ -22,7 +22,7 @@ internal static class KitTests
         {
             ("silent", 1, ["security log"]), ("inside", 1, ["inside details"]),
             ("limited", 0, ["Not tested: signed-in data: POST /hello. the limit of requests a minute was reached while a fitting key was searched.", "check(s) could NOT be made. They are listed above"]),
-            ("long text", 0, ["Not tested: too long title: POST /hello.", "Not tested: keys in the log. no key was used", "Passed: too short title", "2 check(s) could NOT be made."]),
+            ("long text", 1, ["Not tested: too long title: POST /hello.", "Not tested: keys in the log. no key was used", "Passed: too short title", "Not tested: too deep: POST /hello.", "3 check(s) could NOT be made."]),
             ("open door", 1, ["It was not stopped at the door (answer 422)."]),
         }.Select(async row =>
         {
