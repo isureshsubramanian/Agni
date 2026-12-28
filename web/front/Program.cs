@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Diagnostics;
 using System.Globalization;
+using System.Net.Sockets;
 using System.Text.Json;
 using AgniWatch;
 using Microsoft.AspNetCore.Builder;
@@ -33,23 +34,55 @@ internal static class Program
         }
 
         Dictionary<string, string> environment = Environment.GetEnvironmentVariables().Cast<DictionaryEntry>()
-            .ToDictionary(static entry => (string)entry.Key, static entry => entry.Value as string ?? "", StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(static entry => (string)entry.Key, static entry => entry.Value as string ?? "", StringComparer.Ordinal);
         (Settings settings, IReadOnlyList<string> problems) = StartCheck.Check(order, environment);
         (AddressBook book, IReadOnlyList<string> addressProblems) = AddressBook.Read(order.Site, settings);
-        await using FileEventLog log = new(Path.Combine(order.Folder, settings.LogFolder), Version);
-        string[] all = [.. problems, .. addressProblems];
-        if (all.Length > 0)
+        List<string> all = [.. problems, .. addressProblems];
+        await using FileEventLog? log = OpenLog(order.Folder, settings.LogFolder);
+        if (log is null)
         {
-            foreach (string problem in all)
-            {
-                log.Write(new Happening(Events.StartRefused) { Detail = problem });
-                await Console.Error.WriteLineAsync($"Not started: {problem}").ConfigureAwait(false);
-            }
-
-            return 1;
+            all.Add("The security log could not be opened safely.");
         }
 
-        return await RunAsync(order, settings, book, log, input).ConfigureAwait(false);
+        if (all.Count == 0 && log is not null)
+        {
+            return await RunAsync(order, settings, book, log, input).ConfigureAwait(false);
+        }
+
+        foreach (string problem in all)
+        {
+            await RefuseAsync(log, problem).ConfigureAwait(false);
+        }
+
+        if (log is { CanWrite: false })
+        {
+            await Console.Error.WriteLineAsync("The security log could not be written.").ConfigureAwait(false);
+        }
+
+        return 1;
+    }
+
+    private static FileEventLog? OpenLog(string root, string folder)
+    {
+        if (!SettingsText.CanUseLogFolder(root, folder))
+        {
+            return null;
+        }
+
+        try
+        {
+            return new FileEventLog(Path.Combine(root, folder), Version);
+        }
+        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private static async Task RefuseAsync(FileEventLog? log, string problem)
+    {
+        log?.Write(new Happening(Events.StartRefused) { Detail = problem });
+        await Console.Error.WriteLineAsync($"Not started: {problem}").ConfigureAwait(false);
     }
 
     private static async Task<int> RunAsync(StartOrder order, Settings settings, AddressBook book, FileEventLog log, Stream input)
@@ -86,9 +119,20 @@ internal static class Program
                     await Console.Error.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"Not started: port {order.Site.Port} is in use by another program.")).ConfigureAwait(false);
                     return 1;
                 }
+                catch (SocketException)
+                {
+                    await RefuseAsync(log, "The loopback listener could not be opened.").ConfigureAwait(false);
+                    return 1;
+                }
 
-                string at = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses.Single() ?? "";
-                int port = new Uri(at).Port;
+                string[] doors = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()?.Addresses.ToArray() ?? [];
+                if (StartCheck.JudgeDoors(doors) is { } unsafeDoor)
+                {
+                    await RefuseAsync(log, unsafeDoor).ConfigureAwait(false);
+                    return 1;
+                }
+
+                int port = new Uri(doors[0]).Port;
                 pipeline = new Pipeline(settings, book, people, limits, copies, log, port);
                 copies.Open(settings.Copies);
                 log.Write(new Happening(Events.Started));

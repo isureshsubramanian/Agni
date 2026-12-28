@@ -91,12 +91,10 @@ public static class Wire
     private static async Task RunFrontAsync(string siteText, CancellationToken cancellationToken)
     {
         Site site = JsonSerializer.Deserialize(siteText, WireJson.Default.Site) ?? throw new InvalidDataException("The site is empty.");
-        string settingsFile = Path.Combine(Environment.CurrentDirectory, "web.settings");
-        string settings = File.Exists(settingsFile) ? await File.ReadAllTextAsync(settingsFile, cancellationToken).ConfigureAwait(false) : "";
         string program = Environment.ProcessPath ?? throw new InvalidOperationException("The program does not know its own place.");
         string[] line = Environment.GetCommandLineArgs();
         bool byDotnet = Path.GetFileNameWithoutExtension(program).Equals("dotnet", StringComparison.OrdinalIgnoreCase);
-        StartOrder order = new(site, settings, Environment.CurrentDirectory, program, byDotnet ? line : line[1..]);
+        StartOrder order = new(site, "", Environment.CurrentDirectory, program, byDotnet ? line : line[1..]);
 
         string unpacked = Directory.CreateTempSubdirectory("agniweb-front-").FullName;
         try
