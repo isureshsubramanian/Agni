@@ -1,115 +1,175 @@
 namespace AgniWatch.Reader;
 
-internal sealed record LogState(DateTimeOffset? First, DateTimeOffset? Last, long Lines, IReadOnlyList<string> Damage, IReadOnlyList<string> Notes);
+internal sealed record LogState(DateTimeOffset? First, DateTimeOffset? Last, long Lines, IReadOnlyList<string> Damage, IReadOnlyList<string> Gaps, bool OlderDeleted);
 
 internal static class LogReading
 {
     private const int Tries = 5;
+    private const int MostTold = 5;
     private static readonly TimeSpan Pause = TimeSpan.FromMilliseconds(100);
 
-    public static async Task<(T Question, LogState State)> ReadAsync<T>(string folder, Func<T> start, CancellationToken cancellationToken)
-        where T : ILogQuestion
+    public static void CheckThere(string folder)
     {
         LogFile.CheckReadable(folder);
+        if (!HasNewest(folder) && Names(folder).Length == 0)
+        {
+            throw new FileNotFoundException(null, LogFile.Name);
+        }
+    }
+
+    public static async Task<(T Question, LogState State)> ReadAsync<T>(string folder, Func<T> start, Wording wording, CancellationToken cancellationToken)
+        where T : ILogQuestion
+    {
+        CheckThere(folder);
         for (int attempt = 1; ; attempt++)
         {
             string[] before = Names(folder);
+            bool newest = HasNewest(folder);
             T question = start();
+            bool gone = false;
             try
             {
-                (LogState state, bool moving) = Read(folder, before, question, cancellationToken);
-                bool changed = !before.SequenceEqual(Names(folder));
-                if (attempt == Tries || !changed && !moving)
+                if (newest || attempt == Tries)
                 {
-                    return (question, changed ? state with { Damage = [.. state.Damage, "The log files changed while they were read. Please ask again."] } : state);
+                    LogState state = new Pass(folder, wording, question, cancellationToken).Read(newest ? [.. before, LogFile.Name] : before, newest);
+                    bool moved = !before.SequenceEqual(Names(folder)) || newest != HasNewest(folder);
+                    if (!moved && (state.Damage.Count == 0 || attempt == Tries || !await GrowsAsync(folder, cancellationToken).ConfigureAwait(false)))
+                    {
+                        return (question, state);
+                    }
+
+                    if (attempt == Tries)
+                    {
+                        return (question, state with { Damage = ["The website changed its log files while they were read. Please ask again."] });
+                    }
                 }
             }
-            catch (FileNotFoundException) when (attempt < Tries)
+            catch (FileNotFoundException)
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                gone = true;
+            }
+
+            if (gone && attempt == Tries)
+            {
+                throw new LogProblemException("The website changes its log files faster than they can be read. Please ask again.");
             }
 
             await Task.Delay(Pause, cancellationToken).ConfigureAwait(false);
         }
     }
 
+    private static async Task<bool> GrowsAsync(string folder, CancellationToken cancellationToken)
+    {
+        FileInfo file = new(Path.Combine(folder, LogFile.Name));
+        long length = file.Exists ? file.Length : 0;
+        await Task.Delay(Pause, cancellationToken).ConfigureAwait(false);
+        file.Refresh();
+        return file.Exists && file.Length != length;
+    }
+
+    private static bool HasNewest(string folder) => File.Exists(Path.Combine(folder, LogFile.Name));
+
     private static string[] Names(string folder) => [.. LogArchive.List(folder).Select(static one => one.Name)];
 
-    private static (LogState State, bool Moving) Read(string folder, string[] archives, ILogQuestion question, CancellationToken cancellationToken)
+    private sealed class Pass(string folder, Wording wording, ILogQuestion question, CancellationToken cancellationToken)
     {
-        DateTimeOffset? first = null, last = null;
-        long lines = 0, strange = 0;
-        List<string> damage = [], notes = [];
-        string deletedTo = "", missing = "", link = "", before = "";
-        bool moving = false;
-        foreach (string name in archives.Append(LogFile.Name))
+        private readonly List<string> damage = [];
+        private readonly List<string> gaps = [];
+        private DateTimeOffset? first;
+        private DateTimeOffset? last;
+        private long lines;
+        private long strange;
+        private long moreGaps;
+        private string deletedTo = "";
+
+        public LogState Read(string[] names, bool newest)
         {
-            using FileStream file = LogFile.OpenRead(Path.Combine(folder, name));
-            LogChain.ScanResult found = LogChain.Scan(file, (line, proven) =>
+            string missing = "", link = "", before = "";
+            foreach (string name in names)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (LogRecord.Read(line, proven) is not { } record)
+                using FileStream file = LogFile.OpenRead(Path.Combine(folder, name));
+                LogChain.ScanResult found = LogChain.Scan(file, Take);
+                if (found.Refuse)
                 {
-                    strange++;
-                    return;
+                    damage.Add($"{name}: line {found.FirstBad} was changed, removed or added by hand. From there on nothing in this file is proven.");
+                }
+                else if (found.DamageDetail is not null)
+                {
+                    damage.Add($"{name}: the last line was cut off. This happens when the website or the computer stopped suddenly.");
                 }
 
-                lines++;
-                first = first is null || record.Time < first ? record.Time : first;
-                last = last is null || record.Time > last ? record.Time : last;
-                if (proven && record.Kind == Events.LogDeleted)
+                if (before.Length == 0)
                 {
-                    string to = record.Detail[(record.Detail.LastIndexOf(' ') + 1)..];
-                    deletedTo = string.CompareOrdinal(to, deletedTo) > 0 ? to : deletedTo;
+                    missing = found.Link ?? "";
+                }
+                else if (!found.Refuse && found.Link != link)
+                {
+                    damage.Add($"{name} does not continue {before}. A file between them was changed or removed.");
                 }
 
-                question.Take(record);
-            });
-            if (found.Refuse)
-            {
-                damage.Add($"{name}: line {found.FirstBad} was changed, removed or added by hand. From there on nothing in this file is proven.");
-            }
-            else if (found.DamageDetail is not null)
-            {
-                moving |= name == LogFile.Name;
-                damage.Add($"{name}: the last line was cut off. This happens when the website or the computer stopped suddenly.");
-            }
-            else if (found.FirstBad is { } cut)
-            {
-                notes.Add($"{name}: line {cut} was cut off, probably by a sudden stop. The website noticed it itself and went on.");
+                link = LogArchive.Link(name, found.Chain);
+                before = name;
             }
 
-            if (before.Length == 0)
+            if (!newest)
             {
-                missing = found.Link ?? "";
-            }
-            else if (!found.Refuse && found.Link != link)
-            {
-                damage.Add($"{name} does not continue {before}. A file between them was changed or removed.");
+                damage.Add($"The newest log file, {LogFile.Name}, is gone. Everything after {before} is missing.");
             }
 
-            link = LogArchive.Link(name, found.Chain);
-            before = name;
+            bool deleted = missing.Split(' ', ',') is ["after", { Length: > 0 } older, ..] && string.CompareOrdinal(older, deletedTo) <= 0;
+            if (missing.Length > 0 && !deleted)
+            {
+                gaps.Add("Older log files are not here, and the log does not say that the website deleted them. If you moved them yourself, this is fine. If not, somebody removed them.");
+            }
+
+            if (strange > 0)
+            {
+                damage.Add($"{strange} lines have no readable time and were left out.");
+            }
+
+            if (moreGaps > 0)
+            {
+                gaps.Add($"There are {moreGaps} more gaps of this kind.");
+            }
+
+            return new LogState(first, last, lines, damage, gaps, deleted);
         }
 
-        if (missing.Length > 0)
+        private void Take(System.Text.Json.JsonElement line, bool proven)
         {
-            string older = missing.Split(' ', ',') is ["after", { } named, ..] ? named : "";
-            if (older.Length > 0 && string.CompareOrdinal(older, deletedTo) <= 0)
+            cancellationToken.ThrowIfCancellationRequested();
+            if (LogRecord.Read(line, proven) is not { } record)
             {
-                notes.Add("Older log files were deleted as planned, because their time was over.");
+                strange++;
+                return;
             }
-            else
+
+            lines++;
+            first = first is null || record.Time < first ? record.Time : first;
+            last = last is null || record.Time > last ? record.Time : last;
+            if (proven && record.Kind == Events.LogDeleted)
             {
-                damage.Add("Older log files are gone, and the log does not say that the website deleted them. Somebody moved or deleted them.");
+                string to = record.Detail[(record.Detail.LastIndexOf(' ') + 1)..];
+                deletedTo = string.CompareOrdinal(to, deletedTo) > 0 ? to : deletedTo;
             }
-        }
 
-        if (strange > 0)
-        {
-            damage.Add($"{strange} lines have no readable time and were left out.");
-        }
+            string gap = record.Kind.Number switch
+            {
+                902 => $"Before {wording.Time(record.Time)} a line was cut off by a sudden stop. The website noticed it itself.",
+                903 when record.Lost > 0 => $"Before {wording.Time(record.Time)} {record.Lost} events were lost, because the log could not be written.",
+                908 => $"At {wording.Time(record.Time)} the newest log file was missing. What stood in it is lost.",
+                _ => "",
+            };
+            if (gap.Length > 0 && gaps.Count < MostTold)
+            {
+                gaps.Add(gap);
+            }
+            else if (gap.Length > 0)
+            {
+                moreGaps++;
+            }
 
-        return (new LogState(first, last, lines, damage, notes), moving);
+            question.Take(record);
+        }
     }
 }

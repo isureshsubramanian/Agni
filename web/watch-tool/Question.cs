@@ -57,13 +57,15 @@ internal sealed record Question(string Folder, bool Json, Func<LogReader, Cancel
         {
             case ["number", { } written]:
                 return NumberOf(written) is { } number
-                    ? ((reader, stop) => reader.RequestAsync(number, stop), "")
+                    ? ((reader, stop) => reader.RequestAsync(user, number, stop), "")
                     : (null, "A request number has 8 letters and digits, such as 7KGJ-Z6PG. The letters I, L, O and U and the digits 0 and 1 are never used.");
-            case ["person", .. { Length: > 0 } name]:
-                string person = name is [{ } only] && only.All(char.IsAsciiDigit) ? "person " + only : string.Join(' ', name);
+            case ["person", .. { Length: > 0 } name] when name.Any(static word => !string.IsNullOrWhiteSpace(word)):
+                string person = string.Join(' ', name).Trim();
+                string place = person.StartsWith("person ", StringComparison.OrdinalIgnoreCase) ? person[7..] : person;
+                person = place.Length > 0 && place.All(char.IsAsciiDigit) ? "person " + place : person;
                 return ((reader, stop) => reader.PersonAsync(user, person, days, stop), "");
             case ["refused"]:
-                return ((reader, stop) => reader.RefusedAsync(days, stop), "");
+                return ((reader, stop) => reader.RefusedAsync(user, days, stop), "");
             case ["compare"]:
                 return ((reader, stop) => reader.CompareAsync(null, null, stop), "");
             case ["compare", { } older, { } newer]:
@@ -109,7 +111,18 @@ internal sealed record Question(string Folder, bool Json, Func<LogReader, Cancel
         TimeZoneInfo zone = time.LocalTimeZone;
         try
         {
-            return zone.IsInvalidTime(local) ? null : new DateTimeOffset(local, zone.GetUtcOffset(local));
+            for (int step = 0; wholeDay && step < 24 && zone.IsInvalidTime(local); step++)
+            {
+                local = local.AddMinutes(15);
+            }
+
+            if (zone.IsInvalidTime(local))
+            {
+                return null;
+            }
+
+            TimeSpan[] offsets = zone.IsAmbiguousTime(local) ? zone.GetAmbiguousTimeOffsets(local) : [zone.GetUtcOffset(local)];
+            return new DateTimeOffset(local, end ? offsets.Min() : offsets.Max());
         }
         catch (ArgumentOutOfRangeException)
         {

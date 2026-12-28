@@ -81,7 +81,7 @@ public sealed class FileEventLog : IEventLog
     {
         ArgumentNullException.ThrowIfNull(happening);
         ArgumentNullException.ThrowIfNull(happening.Kind);
-        if (happening.Kind.Number >= Events.LogInterrupted.Number && happening.Kind.Number <= Events.LogNearlyFull.Number)
+        if (happening.Kind.Number >= Events.LogInterrupted.Number && happening.Kind.Number <= Events.LogFileMissing.Number)
         {
             throw new ArgumentException("This event is reserved for the security log.", nameof(happening));
         }
@@ -224,6 +224,7 @@ public sealed class FileEventLog : IEventLog
             day = Today > day ? Today : day;
             WriteLine(OwnEvent(Events.LogContinues, link), null);
             WriteNotes();
+            WarnNearlyFull();
         }
         else if (current.Stream.Position == 0 && Today > day)
         {
@@ -287,7 +288,10 @@ public sealed class FileEventLog : IEventLog
             WriteLine(notes[0], null);
             notes.RemoveAt(0);
         }
+    }
 
+    private void WarnNearlyFull()
+    {
         if (file is not null && stored + file.Stream.Length >= limits.Bytes / 10 * 8)
         {
             WriteLine(OwnEvent(Events.LogNearlyFull, "more than 80 percent are used"), null);
@@ -307,9 +311,14 @@ public sealed class FileEventLog : IEventLog
     {
         try
         {
+            bool there = File.Exists(Path.Combine(folder, LogFile.Name));
             file = LogFile.Open(folder);
             DeleteOld();
-            CheckRoom(file);
+            if (notes.Count == 0)
+            {
+                CheckRoom(file);
+            }
+
             LogChain.ScanResult found = LogChain.Scan(file.Stream);
             if (found.Refuse || found.Number < number
                 || (found.Number == number && !found.Chain.AsSpan().SequenceEqual(chain)))
@@ -338,9 +347,15 @@ public sealed class FileEventLog : IEventLog
             {
                 using FileStream old = LogFile.OpenRead(Path.Combine(folder, newest.Name));
                 WriteLine(OwnEvent(Events.LogContinues, LogArchive.Link(newest.Name, LogChain.Scan(old).Chain)), null);
+                if (!there)
+                {
+                    WriteLine(OwnEvent(Events.LogFileMissing, "somebody removed it, or the website stopped just while it changed files"), null);
+                }
             }
 
             WriteNotes();
+            CheckRoom(file);
+            WarnNearlyFull();
             if (failedAt != 0)
             {
                 WriteLine(OwnEvent(Events.LogResumed, "events lost while the log could not be written"), lost);

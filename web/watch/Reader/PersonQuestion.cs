@@ -10,7 +10,7 @@ internal sealed class PersonQuestion(string person, DateTimeOffset since, int da
 
     public void Take(LogRecord record)
     {
-        if (record.Time < since)
+        if (!record.IsSince(since))
         {
             return;
         }
@@ -26,7 +26,7 @@ internal sealed class PersonQuestion(string person, DateTimeOffset since, int da
         }
 
         lines++;
-        requests += record.Times;
+        requests += record.IsRequest ? record.Times : 0;
         newest.Enqueue(record);
         if (newest.Count > MostRows)
         {
@@ -59,12 +59,13 @@ internal sealed class PersonQuestion(string person, DateTimeOffset since, int da
             notes.Add("A line with a count stands for that many equal requests within 10 seconds. The time is the time of the first one of them.");
         }
 
+        notes.Add("A number such as person 1 is a place in the list of people. If that list was changed, the same number may be somebody else.");
         notes.Add("The log shows what was asked and answered, not yet which stored data was seen. That comes with the database step.");
         return new LogAnswer($"{person} in the last {days} days: {requests} requests", true,
             [
                 new AnswerPart("", ["time", "request", "times", "answer", "address", "what", "detail"],
                     [.. newest.OrderBy(static one => one.Time).Select(one => (IReadOnlyList<AnswerCell>)
-                        [new(wording.Time(one.Time)), Wording.Foreign(one.Request), Wording.Cell(one.Times), Wording.Cell(one.Status), Wording.Foreign(Wording.Address(one)), new(one.Kind.Meaning), Wording.Foreign(one.Detail)])]),
+                        [wording.TimeCell(one.Time), Wording.Foreign(one.Request), Wording.Cell(one.Times), Wording.Cell(one.Status), Wording.Foreign(Wording.Address(one)), new(one.Kind.Meaning), Wording.Foreign(one.Detail)])]),
             ], notes);
     }
 }

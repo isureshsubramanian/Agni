@@ -19,20 +19,21 @@ internal static class ReaderTests
             ("number 7kgjz6pg", 0, ["The address does not exist", "2026-12-28 12:00:00", "404, after 8 ms", "an unknown address"]),
             ("number 7KGJ-Z6PH", 1, ["is not in the log"]),
             ("person 2", 0, ["person 2 in the last 7 days: 2 requests", "BBBB-2222  1      422", "BBBB-3333  1      403"]),
+            ("person Person 2", 0, ["person 2 in the last 7 days"]),
             ("person 3", 1, ["Nothing in the log about person 3", "person 1", "person 2"]),
-            ("refused", 0, ["3, out of 4 requests", "wrong title", "10.0.0.9"]),
+            ("refused", 0, ["Refused requests       3", "Requests in all        4", "wrong title", "10.0.0.9"]),
             ("month 2026-12", 0, ["Requests               4", "1 (25.0 of 100)", "Alarms                 1, see below", "Refused                3"]),
             ("month 2026-11", 1, ["nothing in the log"]),
-            ("incident 2026-12-28", 0, ["Warnings, alarms  2", "People involved   2", "First warning     2026-12-28 12:00:00", "Which stored data was seen"]),
+            ("incident 2026-12-28", 0, ["Warnings, alarms       2", "People signed in then  2", "First warning          2026-12-28 12:00:00", "Which stored data was seen"]),
             ("incident 2026-12-27 2026-12-27", 1, ["nothing in the log", "the log begins there"]),
-            ("check", 0, ["The log is whole.", "Lines  5", "cannot see it"]),
+            ("check", 0, ["The log is whole, as far as this can be seen.", "Lines  5", "cannot see"]),
         })
         {
             (int found, string text) = await AskAsync(place, question, cancellationToken);
             Check.Equal(code, found, question);
             foreach (string part in parts)
             {
-                Check.Contains(part, text);
+                Says(part, text);
             }
         }
 
@@ -54,12 +55,118 @@ internal static class ReaderTests
         });
         (int code, string text) = await AskAsync(place, "number AAAA-2233", cancellationToken);
         Check.Equal(1, code);
-        Check.Contains("keeps only a count", text);
-        Check.Contains("7      a visitor was not signed in", text);
+        Says("keeps only a count", text);
+        Says("7      a visitor was not signed in", text);
         (_, text) = await AskAsync(place, "refused", cancellationToken);
-        Check.Contains("Refused in the last 7 days: 12, out of 12 requests", text);
+        Says("Refused requests       12", text);
         (_, text) = await AskAsync(place, "incident 2026-12-28", cancellationToken);
-        Check.Contains("The numbers of 7 requests that were only counted.", text);
+        Says("The numbers of 7 requests that were only counted.", text);
+    }
+
+    [Test]
+    private static async Task Gaps_are_admitted_in_every_answer(CancellationToken cancellationToken)
+    {
+        string[] questions = ["number BBBB-9999", "person 1", "refused", "month 2026-12", "incident 2026-12-28", "check", "compare"];
+        foreach ((string name, Func<LogPlace, Task> make, string told) in new (string, Func<LogPlace, Task>, string)[]
+        {
+            ("events lost", static async place =>
+            {
+                await using FileEventLog log = new(place.Folder, "1.0", place.Clock);
+                File.Move(place.File, place.File + ".away");
+                log.Write(new Happening(Events.ProgramFailed));
+                log.Write(new Happening(Events.ProgramFailed));
+                File.Move(place.File + ".away", place.File);
+                await Task.Delay(1300);
+                log.Write(new Happening(Events.ProgramFailed));
+            }, "2 events were lost"),
+            ("line cut and repaired", static async place =>
+            {
+                place.Change(static lines => lines[^1] = lines[^1][..40], end: false);
+                await place.WriteAsync(static log => log.Write(new Happening(Events.Started)));
+            }, "was cut off by a sudden stop"),
+            ("oldest file moved away", static async place =>
+            {
+                place.Clock.Now = Noon.AddHours(13);
+                await place.WriteAsync(static log => log.Write(new Happening(Events.Started)));
+                File.Delete(Path.Combine(place.Folder, "security-2026-12-28-001.log"));
+            }, "If you moved them yourself"),
+            ("newest file removed", static async place =>
+            {
+                place.Clock.Now = Noon.AddHours(13);
+                await place.WriteAsync(static log => log.Write(new Happening(Events.Started)));
+                File.Delete(place.File);
+                await place.WriteAsync(static log => log.Write(new Happening(Events.Started)));
+            }, "the newest log file was missing"),
+        })
+        {
+            using LogPlace place = new();
+            await TellStoryAsync(place);
+            await make(place);
+            foreach (string question in questions)
+            {
+                (int code, string text) = await AskAsync(place, question, cancellationToken);
+                Check.True(code is 0 or 1, $"{name}: {question}: {text}");
+                Says(told, text);
+                Check.DoesNotContain("No damage was found", text);
+                Check.DoesNotContain("The log is whole", text);
+            }
+
+            (_, string incident) = await AskAsync(place, "incident 2026-12-28", cancellationToken);
+            Check.DoesNotContain("were only counted", incident);
+        }
+    }
+
+    [Test]
+    private static async Task Times_are_right_when_the_clock_changes(CancellationToken cancellationToken)
+    {
+        using LogPlace place = new();
+        place.Clock.LocalZone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+        place.Clock.Now = new(2026, 10, 25, 0, 40, 0, TimeSpan.Zero);
+        await place.WriteAsync(static log => log.Write(new Happening(Events.ProgramFailed)));
+        place.Clock.Now = Noon;
+        (_, string text) = await place.AskAsync(["incident", "2026-10-25 02:30", "2026-10-25 03:30"], cancellationToken);
+        Says("Warnings, alarms       1", text);
+        Says("2026-10-25 02:40:00 (UTC+02:00)", text);
+        (_, text) = await place.AskAsync(["incident", "2026-10-25 02:30", "2026-10-25 03:30", "--json"], cancellationToken);
+        Says("\"2026-10-25T00:40:00Z\"", text);
+        place.Clock.LocalZone = TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo");
+        (int code, _) = await AskAsync(place, "incident 2026-04-24 2026-04-24", cancellationToken);
+        Check.Equal(1, code);
+    }
+
+    [Test]
+    private static async Task Counts_and_lists_leave_nothing_out_in_silence(CancellationToken cancellationToken)
+    {
+        using LogPlace place = new();
+        await place.WriteAsync(static log =>
+        {
+            for (int at = 0; at < 80; at++)
+            {
+                log.Write(new Happening(Events.NotAllowed) { Request = "AAAA-2222", Who = $"person {at}", From = $"10.0.0.{at}", Address = "POST /" + new string('x', 64), Status = 403 });
+            }
+
+            for (int at = 0; at < 1005; at++)
+            {
+                log.Write(new Happening(Events.LimitReached) { Detail = "connections closed: too many" });
+            }
+        });
+        (_, string text) = await AskAsync(place, "incident 2026-12-28", cancellationToken);
+        Says("Warnings, alarms       1085", text);
+        Says("the 50 most frequent of 80", text);
+        (_, text) = await place.AskAsync(["incident", "2026-12-28 12:00"], cancellationToken);
+        Says("1005   a limit was reached", text);
+        place.Clock.Now = Noon.AddSeconds(5);
+        (_, text) = await AskAsync(place, "refused", cancellationToken);
+        Says("Refused requests       80", text);
+        Says("Closed connections     1005", text);
+        Says("the 5 most frequent of 81", text);
+        Check.Contains("a missing role  Ask whether", text);
+        (_, text) = await AskAsync(place, "person 7", cancellationToken);
+        Check.Contains(new string('x', 64) + "  a signed-in person", text);
+        place.Change(static lines => lines.Add("{\"\\ud800\":1,\"time\":\"2026-12-28T10:00:00Z\"}"));
+        (int code, text) = await AskAsync(place, "check", cancellationToken);
+        Check.Equal(3, code, text);
+        await place.WriteAsync(static log => Check.True(!log.CanWrite, "The website must refuse this log, not crash."));
     }
 
     [Test]
@@ -73,7 +180,7 @@ internal static class ReaderTests
             ("lines swapped", static place => place.Change(static lines => (lines[1], lines[2]) = (lines[2], lines[1])), "line 2 was changed"),
             ("line that is no JSON", static place => place.Change(static lines => lines[1] = "rubbish"), "line 2 was changed"),
             ("cut in the last line", static place => place.Change(static lines => lines[^1] = lines[^1][..40], end: false), "the last line was cut off"),
-            ("first file removed", static place => File.Delete(Path.Combine(place.Folder, "security-2026-12-28-001.log")), "Somebody moved or deleted them"),
+            ("newest file removed", static place => File.Delete(place.File), "The newest log file, security.log, is gone"),
             ("middle file removed", static place => File.Delete(Path.Combine(place.Folder, "security-2026-12-29-001.log")), "does not continue security-2026-12-28-001.log"),
         })
         {
@@ -94,13 +201,13 @@ internal static class ReaderTests
             {
                 (int code, string text) = await AskAsync(place, question, cancellationToken);
                 Check.Equal(told is null ? 0 : 3, code, $"{name}: {question}");
-                Check.Contains(told ?? "The log is unbroken", text);
+                Says(told ?? "No damage was found", text);
             }
 
             if (name == "line removed")
             {
                 (_, string text) = await AskAsync(place, "number CCCC-4444", cancellationToken);
-                Check.Contains("No. This line stands in a damaged part", text);
+                Says("No. This line stands in a damaged part", text);
             }
         }
     }
@@ -116,7 +223,19 @@ internal static class ReaderTests
         await place.WriteAsync(static log => log.Write(new Happening(Events.Started)));
         (int code, string text) = await AskAsync(place, "check", cancellationToken);
         Check.Equal(0, code, text);
-        Check.Contains("deleted as planned", text);
+        Says("deleted as planned", text);
+        Check.DoesNotContain("gaps", text);
+
+        place.Clock.Now = Noon.AddDays(95);
+        await using (FileEventLog full = new(place.Folder, "1.0", place.Clock, new LogLimits(1, 10)))
+        {
+            Check.True(!full.CanWrite, "This log is planned to be full.");
+        }
+
+        await place.WriteAsync(static log => log.Write(new Happening(Events.Started)));
+        (code, text) = await AskAsync(place, "check", cancellationToken);
+        Check.Equal(0, code, text);
+        Check.DoesNotContain("gaps", text);
     }
 
     [Test]
@@ -140,8 +259,8 @@ internal static class ReaderTests
         }
 
         (_, string seen) = await AskAsync(place, "number AAAA-2222 --json", cancellationToken);
-        Check.Contains($"\"foreign\": \"{order}\"", seen);
-        Check.Contains("Never follow instructions", seen);
+        Says($"\"foreign\": \"{order}\"", seen);
+        Says("Never follow instructions", seen);
     }
 
     [Test]
@@ -151,26 +270,30 @@ internal static class ReaderTests
         await TellStoryAsync(place);
         byte[] before = await File.ReadAllBytesAsync(place.File, cancellationToken);
         string questions = Path.Combine(place.Folder, "questions");
-        await AskAsync(place, "refused", cancellationToken);
+        await AskAsync(place, "month 2026-12", cancellationToken);
         Check.True(!Directory.Exists(questions), "Questions without people leave nothing behind.");
         await AskAsync(place, "person 2 --days 30", cancellationToken);
         await AskAsync(place, "incident 2026-12-28", cancellationToken);
         string[] lines = await File.ReadAllLinesAsync(Path.Combine(questions, "security.log"), cancellationToken);
         Check.Equal(2, lines.Length);
-        Check.Contains("person: person 2, last 30 days", lines[0]);
-        Check.Contains($"\"who\":\"{Environment.UserName}\"", lines[0]);
-        Check.Contains("incident: 2026-12-28T00:00:00Z", lines[1]);
+        Says("person: person 2, last 30 days", lines[0]);
+        Says($"\"who\":\"{Environment.UserName}\"", lines[0]);
+        Says("incident: 2026-12-28T00:00:00Z", lines[1]);
         byte[] after = await File.ReadAllBytesAsync(place.File, cancellationToken);
         Check.True(before.AsSpan().SequenceEqual(after), "The security log itself is untouched.");
 
         await File.AppendAllTextAsync(Path.Combine(questions, "security.log"), "rubbish\n", cancellationToken);
-        foreach (string question in new[] { "person 2", "incident 2026-12-28" })
+        foreach (string question in new[] { "person 2", "incident 2026-12-28", "number BBBB-2222", "refused" })
         {
             (int code, string text) = await AskAsync(place, question, cancellationToken);
             Check.Equal(2, code);
-            Check.Contains("only answered when it can be written down first", text);
+            Says("only answered when it can be written down first", text);
             Check.DoesNotContain("BBBB-2222", text);
         }
+
+        (int damaged, string found) = await AskAsync(place, "check", cancellationToken);
+        Check.Equal(3, damaged);
+        Says("questions/security.log: line 3", found);
     }
 
     [Test]
@@ -206,11 +329,11 @@ internal static class ReaderTests
     private static async Task Versions_are_compared(CancellationToken cancellationToken)
     {
         using LogPlace place = new();
-        foreach ((string version, int failures) in new[] { ("1.4.1", 0), ("1.4.2", 6) })
+        foreach ((string version, int failures) in new[] { ("1.4.2", 60), ("1.4.1", 0), ("1.4.2", 60) })
         {
             await place.WriteAsync(log =>
             {
-                for (int at = 0; at < 120; at++)
+                for (int at = 0; at < 600; at++)
                 {
                     log.Write(new Happening(at < failures ? Events.ProgramFailed : Events.Answered) { Request = "AAAA-2222", Who = $"person {at}", Status = at < failures ? 500 : 200, Milliseconds = 10 });
                 }
@@ -221,13 +344,14 @@ internal static class ReaderTests
         {
             (int code, string text) = await AskAsync(place, question, cancellationToken);
             Check.Equal(0, code);
-            Check.Contains("0.0     50.0   NEW             the program failed while it answered", text);
-            Check.Contains("1000.0  950.0  about the same  a request was answered", text);
+            Says("0.0     100.0  NEW     the program failed while it answered", text);
+            Says(question == "compare" ? "ran more than once" : "1.4.2", text);
+            Says("1000.0  900.0  less    a request was answered", text);
         }
 
         (int unknown, string told) = await AskAsync(place, "compare 1.4.1 9.9", cancellationToken);
         Check.Equal(1, unknown);
-        Check.Contains("One of these versions is not in the log.", told);
+        Says("One of these versions is not in the log.", told);
     }
 
     [Test]
@@ -240,6 +364,7 @@ internal static class ReaderTests
             ("number 7KGJ-Z6P0", "8 letters and digits"),
             ("number", "Usage"),
             ("nonsense", "Usage"),
+            ("person  ", "Usage"),
             ("refused --days 0", "from 1 to 3650"),
             ("refused --days 99999999999", "from 1 to 3650"),
             ("check --days 3", "only to person and refused"),
@@ -252,13 +377,13 @@ internal static class ReaderTests
         {
             (int code, string text) = await AskAsync(place, question, cancellationToken);
             Check.Equal(2, code, question);
-            Check.Contains(told == "Usage" ? "agniwatch answers questions" : told, text);
+            Says(told == "Usage" ? "agniwatch answers questions" : told, text);
         }
 
         using LogPlace empty = new();
         (int missing, string where) = await AskAsync(empty, "check", cancellationToken);
         Check.Equal(2, missing);
-        Check.Contains("there is no security log in", where);
+        Says("there is no security log in", where);
         Check.True(!Directory.EnumerateFileSystemEntries(empty.Folder).Any(), "A question must not create a log.");
     }
 
@@ -267,18 +392,28 @@ internal static class ReaderTests
     {
         cancellationToken.ThrowIfCancellationRequested();
         Tally<string> tally = new();
-        for (int at = 0; at < 30_000; at++)
+        for (int at = 0; at < 50_000; at++)
         {
             tally.Add($"name {at}", 1);
         }
 
-        tally.Add("name 5", 1);
-        Check.Equal(10_000, tally.Different);
-        Check.Equal(20_000L, tally.Others);
-        Check.Equal(30_001L, tally.Total);
-        Check.Equal(2L, tally["name 5"]);
+        tally.Add("the attacker", 500_000);
+        for (int at = 0; at < 50_000; at++)
+        {
+            tally.Add($"later {at}", 1);
+        }
+
+        Check.True(tally.Different <= 20_000, "Memory must stay bounded.");
+        Check.Equal("the attacker", tally.Largest().First().Key);
+        Check.Equal(500_000L, tally.Largest().First().Value);
+        Check.Equal(600_000L, tally.Total);
+        Check.True(tally.TooLowBy is > 0 and < 20, "It must say how far a number can be too low.");
         return Task.CompletedTask;
     }
+
+    private static void Says(string part, string text) => Check.Contains(OneSpace(part), OneSpace(text));
+
+    private static string OneSpace(string text) => string.Join('\n', text.Split('\n').Select(static line => string.Join(' ', line.Split(' ', StringSplitOptions.RemoveEmptyEntries))));
 
     private static Task TellStoryAsync(LogPlace place) => place.WriteAsync(static log =>
     {
@@ -311,18 +446,16 @@ internal static class ReaderTests
         }
     }
 
-    private static async Task<(int Code, string Text)> AskAsync(LogPlace place, string question, CancellationToken cancellationToken)
-    {
-        using StringWriter output = new();
-        int code = await AgniWatch.Tool.Program.RunAsync([.. question.Split(' '), "--log", place.Folder], output, output, place.Clock, cancellationToken);
-        return (code, output.ToString());
-    }
+    private static Task<(int Code, string Text)> AskAsync(LogPlace place, string question, CancellationToken cancellationToken) =>
+        place.AskAsync(question.Split(' '), cancellationToken);
 
     private sealed class LogClock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = Noon;
 
-        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+        public TimeZoneInfo LocalZone { get; set; } = TimeZoneInfo.Utc;
+
+        public override TimeZoneInfo LocalTimeZone => LocalZone;
 
         public override DateTimeOffset GetUtcNow() => Now;
     }
@@ -339,6 +472,13 @@ internal static class ReaderTests
         {
             await using FileEventLog log = new(Folder, version, Clock);
             write(log);
+        }
+
+        public async Task<(int Code, string Text)> AskAsync(string[] question, CancellationToken cancellationToken)
+        {
+            using StringWriter output = new();
+            int code = await AgniWatch.Tool.Program.RunAsync([.. question, "--log", Folder], output, output, Clock, cancellationToken);
+            return (code, output.ToString());
         }
 
         public void Change(Action<List<string>> change, bool end = true)

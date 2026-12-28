@@ -93,7 +93,7 @@ internal sealed class LogFile : IDisposable
     public static FileStream OpenRead(string path)
     {
         RefuseLink(new FileInfo(path));
-        return Checked(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1));
+        return Checked(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1));
     }
 
     public void CheckPlace()

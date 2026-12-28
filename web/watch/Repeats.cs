@@ -7,7 +7,7 @@ internal sealed class Repeats(TimeProvider time, Action<LogLine, long?> append)
 {
     private const int Capacity = 10_000;
     private const int First = 5;
-    private static readonly TimeSpan Window = TimeSpan.FromSeconds(10);
+    internal static readonly TimeSpan Window = TimeSpan.FromSeconds(10);
     private readonly Dictionary<Key, Seen> entries = new(Capacity);
     private readonly Queue<Seen> oldest = new(Capacity);
 

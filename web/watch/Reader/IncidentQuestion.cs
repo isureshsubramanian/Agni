@@ -9,17 +9,20 @@ internal sealed class IncidentQuestion(DateTimeOffset from, DateTimeOffset to, W
     private readonly Tally<string> versions = new();
     private readonly List<LogRecord> first = [];
     private long serious;
+    private long seriousLines;
+    private bool early;
     private long requests;
     private long grouped;
     private long unproven;
 
     public void Take(LogRecord record)
     {
-        if (record.Time < from || record.Time > to)
+        if (!record.IsSince(from) || record.Time > to)
         {
             return;
         }
 
+        early |= record.Time < from;
         kinds.Add(record.Kind, record.Times);
         versions.Add(record.Version, record.Times);
         requests += record.IsRequest ? record.Times : 0;
@@ -35,7 +38,8 @@ internal sealed class IncidentQuestion(DateTimeOffset from, DateTimeOffset to, W
             return;
         }
 
-        serious++;
+        serious += record.Times;
+        seriousLines++;
         places.Add(record.From.Length > 0 ? record.From : "(the computer itself)", record.Times);
         if (first.Count < MostRows)
         {
@@ -73,9 +77,14 @@ internal sealed class IncidentQuestion(DateTimeOffset from, DateTimeOffset to, W
         }
 
         List<string> notes = [];
-        if (serious > first.Count)
+        if (early)
         {
-            notes.Add($"Only the first {first.Count} of {serious} warnings and alarms are shown.");
+            notes.Add("A counted group began up to 10 seconds before the start time. It is included.");
+        }
+
+        if (seriousLines > first.Count)
+        {
+            notes.Add($"Only the first {first.Count} of {seriousLines} lines with warnings and alarms are shown.");
         }
 
         LogRecord? start = first.MinBy(static one => one.Time);
@@ -85,18 +94,18 @@ internal sealed class IncidentQuestion(DateTimeOffset from, DateTimeOffset to, W
                     ("First warning", new(start is null ? "none" : $"{wording.Time(start.Time)}, {start.Kind.Meaning}")),
                     ("Requests", Wording.Cell(requests)),
                     ("Warnings, alarms", Wording.Cell(serious)),
-                    ("People involved", Wording.Cell(people.Different)),
+                    ("People signed in then", new(people.TooLowBy > 0 ? $"more than {people.Different}" : $"{people.Different}")),
                     ("Versions", Wording.Foreign(string.Join(", ", versions.Largest().Take(5).Select(static one => one.Key))))),
                 new AnswerPart("What happened, counted", ["times", "what"], [.. kinds.Largest().Select(static one => (IReadOnlyList<AnswerCell>)[Wording.Cell(one.Value), new(one.Key.Meaning)])]),
                 Table("Signed-in people in this time", "person", people),
                 Table("Warnings and alarms came from", "network address", places),
                 new AnswerPart("Warnings and alarms in order", ["time", "request", "times", "what", "who", "address", "detail"],
                     [.. first.OrderBy(static one => one.Time).Select(one => (IReadOnlyList<AnswerCell>)
-                        [new(wording.Time(one.Time)), Wording.Foreign(one.Request), Wording.Cell(one.Times), new(one.Kind.Meaning), Wording.Foreign(one.Who), Wording.Foreign(one.Address), Wording.Foreign(one.Detail)])]),
+                        [wording.TimeCell(one.Time), Wording.Foreign(one.Request), Wording.Cell(one.Times), new(one.Kind.Meaning), Wording.Foreign(one.Who), Wording.Foreign(one.Address), Wording.Foreign(one.Detail)])]),
                 open,
             ], notes);
     }
 
     private static AnswerPart Table(string heading, string column, Tally<string> tally) =>
-        new(heading, ["times", column], [.. tally.Largest().Take(MostRows).Select(static one => (IReadOnlyList<AnswerCell>)[Wording.Cell(one.Value), Wording.Foreign(one.Key)])]);
+        new(tally.Heading(heading, MostRows), ["times", column], [.. tally.Largest().Take(MostRows).Select(static one => (IReadOnlyList<AnswerCell>)[Wording.Cell(one.Value), Wording.Foreign(one.Key)])]);
 }

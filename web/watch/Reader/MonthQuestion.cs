@@ -7,6 +7,7 @@ internal sealed class MonthQuestion(DateOnly month, DateTimeOffset now, Wording 
     private readonly Tally<EventKind> kinds = new();
     private readonly HashSet<DateOnly> days = [];
     private long requests;
+    private long refused;
 
     public void Take(LogRecord record)
     {
@@ -19,6 +20,7 @@ internal sealed class MonthQuestion(DateOnly month, DateTimeOffset now, Wording 
         days.Add(day);
         kinds.Add(record.Kind, record.Times);
         requests += record.IsRequest ? record.Times : 0;
+        refused += record.IsRequest && Explain.IsRefusal(record.Kind) ? record.Times : 0;
     }
 
     public LogAnswer Tell(LogState state)
@@ -41,7 +43,7 @@ internal sealed class MonthQuestion(DateOnly month, DateTimeOffset now, Wording 
         }
 
         notes.Add("The report shows what the website noticed. An attack that nobody noticed is not in it.");
-        long refused = kinds.Largest().Where(static one => Explain.IsRefusal(one.Key)).Sum(static one => one.Value);
+        long closed = kinds.Largest().Where(static one => Explain.IsRefusal(one.Key)).Sum(static one => one.Value) - refused;
         List<IReadOnlyList<AnswerCell>> alarms = [.. kinds.Largest().Where(static one => Explain.IsAlarm(one.Key))
             .Select(static one => (IReadOnlyList<AnswerCell>)[Wording.Cell(one.Value), new(one.Key.Meaning), new(Explain.Of(one.Key).Do)])];
         return new LogAnswer($"Security report for {name}", true,
@@ -51,6 +53,7 @@ internal sealed class MonthQuestion(DateOnly month, DateTimeOffset now, Wording 
                     ("Requests", Wording.Cell(requests)),
                     ("Answered normally", new(requests == 0 ? "0" : FormattableString.Invariant($"{kinds[Events.Answered]} ({100.0 * kinds[Events.Answered] / requests:0.0} of 100)"))),
                     ("Refused", Wording.Cell(refused)),
+                    ("Closed connections", new(closed == 0 ? "" : $"{closed}")),
                     ("Starts of the website", Wording.Cell(kinds[Events.Started])),
                     ("Days with activity", Wording.Cell(days.Count))),
                 new AnswerPart("What was refused", ["times", "what", "usually"],

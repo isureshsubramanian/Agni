@@ -6,6 +6,7 @@ namespace AgniWatch;
 internal static class LogText
 {
     private const int Limit = 512;
+    private const int MostSpaces = 3;
     private const string Cut = "[cut]";
 
     public static string Clean(string? value)
@@ -63,12 +64,19 @@ internal static class LogText
     public static string Show(string value)
     {
         StringBuilder shown = new(value.Length);
+        int spaces = 0;
         foreach (Rune rune in value.EnumerateRunes())
         {
             if (shown.Length >= 2 * Limit)
             {
                 shown.Append(Cut);
                 break;
+            }
+
+            spaces = rune.Value == ' ' ? spaces + 1 : 0;
+            if (spaces > MostSpaces)
+            {
+                continue;
             }
 
             if (rune.Value != '\\' && MustEscape(rune))

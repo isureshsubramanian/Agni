@@ -3,15 +3,19 @@ namespace AgniWatch.Reader;
 internal sealed class RefusedQuestion(DateTimeOffset since, int days, Wording wording) : ILogQuestion
 {
     private const int MostRows = 20;
+    private const int MostPlaces = 5;
+    private const int ManyInAnHour = 50;
     private readonly Tally<EventKind> kinds = new();
     private readonly Tally<(EventKind Kind, string Address, string Detail)> reasons = new();
     private readonly Tally<string> places = new();
-    private readonly Dictionary<EventKind, (long SignedIn, long Strangers)> sides = [];
+    private readonly Tally<EventKind> signedIn = new();
+    private readonly Tally<(EventKind Kind, long Hour)> strangers = new();
     private long requests;
+    private long refused;
 
     public void Take(LogRecord record)
     {
-        if (record.Time < since)
+        if (!record.IsSince(since))
         {
             return;
         }
@@ -22,11 +26,18 @@ internal sealed class RefusedQuestion(DateTimeOffset since, int days, Wording wo
             return;
         }
 
+        refused += record.IsRequest ? record.Times : 0;
         kinds.Add(record.Kind, record.Times);
         reasons.Add((record.Kind, record.Address, record.Detail), record.Times);
-        places.Add(record.From, record.Times);
-        (long signedIn, long strangers) = sides.GetValueOrDefault(record.Kind);
-        sides[record.Kind] = record.Who.Length > 0 ? (signedIn + record.Times, strangers) : (signedIn, strangers + record.Times);
+        places.Add(record.From.Length > 0 ? record.From : "(not known)", record.Times);
+        if (record.Who.Length > 0)
+        {
+            signedIn.Add(record.Kind, record.Times);
+        }
+        else
+        {
+            strangers.Add((record.Kind, record.Time.UtcTicks / TimeSpan.TicksPerHour), record.Times);
+        }
     }
 
     public LogAnswer Tell(LogState state)
@@ -39,37 +50,38 @@ internal sealed class RefusedQuestion(DateTimeOffset since, int days, Wording wo
 
         if (kinds.Total == 0)
         {
-            return new LogAnswer($"Nothing was refused in the last {days} days, out of {requests} requests.", true, [], notes);
+            return new LogAnswer($"Nothing was refused in the last {days} days, out of {requests} requests.", requests > 0, [], notes);
         }
 
-        if (reasons.Others > 0 || places.Others > 0)
-        {
-            notes.Add("There were more than 10,000 different reasons or networks. The rarest are only in the total.");
-        }
-
-        notes.Add("Attack or mistake is a guess from the pattern, not a proof.");
-        return new LogAnswer($"Refused in the last {days} days: {kinds.Total}, out of {requests} requests", true,
+        notes.Add("\"Maybe\" is a guess from the pattern, not a proof.");
+        long closed = kinds.Total - refused;
+        return new LogAnswer($"What was refused in the last {days} days", true,
             [
-                new AnswerPart("By kind", ["times", "what", "looks like", "what to do"],
+                Wording.Facts("",
+                    ("Refused requests", Wording.Cell(refused)),
+                    ("Requests in all", Wording.Cell(requests)),
+                    ("Closed connections", new(closed == 0 ? "" : $"{closed}, before a request arrived"))),
+                new AnswerPart("By kind", ["times", "what", "maybe", "what to do"],
                     [.. kinds.Largest().Select(one => (IReadOnlyList<AnswerCell>)[Wording.Cell(one.Value), new(one.Key.Meaning), new(Guess(one.Key)), new(Explain.Of(one.Key).Do)])]),
-                new AnswerPart("Most frequent reasons", ["times", "what", "address", "detail"],
+                new AnswerPart(reasons.Heading("Reasons", MostRows), ["times", "what", "address", "detail"],
                     [.. reasons.Largest().Take(MostRows).Select(static one => (IReadOnlyList<AnswerCell>)
                         [Wording.Cell(one.Value), new(one.Key.Kind.Meaning), Wording.Foreign(one.Key.Address), Wording.Foreign(one.Key.Detail)])]),
-                new AnswerPart("From where", ["times", "network address"],
-                    [.. places.Largest().Take(5).Select(static one => (IReadOnlyList<AnswerCell>)[Wording.Cell(one.Value), Wording.Foreign(one.Key.Length > 0 ? one.Key : "(not known)")])]),
+                new AnswerPart(places.Heading("From where", MostPlaces), ["times", "network address"],
+                    [.. places.Largest().Take(MostPlaces).Select(static one => (IReadOnlyList<AnswerCell>)[Wording.Cell(one.Value), Wording.Foreign(one.Key)])]),
             ], notes);
     }
 
     private string Guess(EventKind kind)
     {
-        (long signedIn, long strangers) = sides[kind];
+        long most = strangers.Largest().Where(one => one.Key.Kind == kind).Select(static one => one.Value).FirstOrDefault();
         return kind.Number switch
         {
-            300 or 310 or 700 => "attack",
+            300 or 310 => "an attack, or an unusual program",
+            700 => "an attack through another website, or your own second website",
             401 => "a person tries more than allowed, or a missing role",
-            _ when signedIn > strangers => "own mistake: mostly signed-in people",
-            402 or 400 when strangers >= 50 => "attack: many tries by strangers",
-            600 => "many or slow visitors",
+            600 => "many visitors, slow visitors, or a flood",
+            _ when 2 * signedIn[kind] > kinds[kind] => "own mistake: mostly signed-in people",
+            _ when most >= ManyInAnHour => $"an attack: {most} tries by strangers within one hour",
             _ => "own mistake or mistyping",
         };
     }

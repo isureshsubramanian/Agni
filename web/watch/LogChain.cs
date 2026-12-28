@@ -127,17 +127,38 @@ public static class LogChain
             ? DateOnly.FromDateTime(at.UtcDateTime) : null;
 
     private static string? LinkOf(JsonElement root) =>
-        root.GetProperty("event").ValueEquals(LogLine.EventCode(Events.LogContinues)) ? root.GetProperty("detail").GetString() : null;
+        root.TryGetProperty("event", out JsonElement kind) && kind.ValueKind == JsonValueKind.String && kind.ValueEquals(LogLine.EventCode(Events.LogContinues))
+            && root.TryGetProperty("detail", out JsonElement detail) && detail.ValueKind == JsonValueKind.String ? detail.GetString() : null;
 
     private static JsonDocument? Parse(ReadOnlyMemory<byte> record)
     {
         try
         {
-            return JsonDocument.Parse(record);
+            JsonDocument document = JsonDocument.Parse(record);
+            if (record.Span.IndexOf("\\ud"u8) < 0 && record.Span.IndexOf("\\uD"u8) < 0 || HasRealText(document.RootElement))
+            {
+                return document;
+            }
+
+            document.Dispose();
+            return null;
         }
         catch (JsonException)
         {
             return null;
+        }
+    }
+
+    private static bool HasRealText(JsonElement root)
+    {
+        try
+        {
+            return root.ValueKind != JsonValueKind.Object || root.EnumerateObject().All(static one =>
+                one.Name.Length >= 0 && (one.Value.ValueKind != JsonValueKind.String || one.Value.GetString() is not null));
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
         }
     }
 

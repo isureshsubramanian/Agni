@@ -25,7 +25,11 @@ internal static class Program
           --days 30        for person and refused
           --json           the answer as data, for programs and AI agents
 
-        Times are the times of this computer. Questions about people are written down in logs/questions.
+        Times are the times of this computer; with --json they are world time (Z).
+        Answers that can show people or network addresses are written down first, in logs/questions.
+        To see who asked:  agniwatch person <user name of the computer> --log logs/questions
+
+        For scripts: 0 answered, 1 nothing found, 2 not answered, 3 the log is damaged.
         """;
 
     private static async Task<int> Main(string[] args)
@@ -64,7 +68,7 @@ internal static class Program
         {
             LogAnswer answer = await question.Ask(new LogReader(question.Folder, Version, time), cancellationToken).ConfigureAwait(false);
             await output.WriteAsync((question.Json ? answer.ToJson() : answer.ToText()).AsMemory(), CancellationToken.None).ConfigureAwait(false);
-            return !answer.Complete ? 3 : answer.Found ? 0 : 1;
+            return answer.Damage.Count > 0 ? 3 : answer.Found ? 0 : 1;
         }
         catch (OperationCanceledException)
         {
