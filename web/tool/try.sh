@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Tries the way to production with real native builds, on macOS and Linux.
-# Run web/pack.sh first; this script takes the packages from web/feed. It works only in artifacts/try and port 5182.
+# AGNI_HERE may name a folder with an unreleased agni.dll. Run web/pack.sh first; this script takes the packages from web/feed. It works only in artifacts/try and port 5182.
 set -uo pipefail
 top="$(cd "$(dirname "$0")/../.." && pwd)"
 try="$top/artifacts/try"
 rm -rf "$try"
 mkdir -p "$try"/{home,tmp,tools,site,evil,run}
-[ -f "$top/web/feed/AgniWeb.Tool.0.1.0.nupkg" ] || { echo "run web/pack.sh first"; exit 2; }
+[ -f "$top/web/feed/Agni.Web.Tool.0.1.0.nupkg" ] || { echo "run web/pack.sh first"; exit 2; }
 export HOME="$try/home" TMPDIR="$try/tmp" NUGET_PACKAGES="$try/packages" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 unset NUGET_FALLBACK_PACKAGES
 passed=0 failed=0
@@ -18,8 +18,8 @@ site="$try/site"
 printf '<configuration><packageSources><clear /><add key="here" value="%s/web/feed" /><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>\n' "$top" > "$site/nuget.config"
 cp "$top/web/example/main.agni" "$top/web/example/agni.toml" "$site/"
 sed -i.bak 's/port: 51[0-9]*/port: 5182/' "$site/main.agni" && rm "$site/main.agni.bak"
-dotnet tool install agni --version 2.0.0 --tool-path "$try/tools" --configfile "$site/nuget.config" > "$try/install.txt" 2>&1 || { cat "$try/install.txt"; exit 1; }
-dotnet tool install AgniWeb.Tool --version 0.1.0 --tool-path "$try/tools" --configfile "$site/nuget.config" > "$try/install.txt" 2>&1 || { cat "$try/install.txt"; exit 1; }
+if [ -n "${AGNI_HERE:-}" ]; then printf '#!/bin/sh\nexec dotnet "%s/agni.dll" "$@"\n' "$AGNI_HERE" > "$try/tools/agni"; chmod 755 "$try/tools/agni"; else dotnet tool install agni --version 2.0.0 --tool-path "$try/tools" --configfile "$site/nuget.config" > "$try/install.txt" 2>&1 || { cat "$try/install.txt"; exit 1; }; fi
+dotnet tool install Agni.Web.Tool --version 0.1.0 --tool-path "$try/tools" --configfile "$site/nuget.config" > "$try/install.txt" 2>&1 || { cat "$try/install.txt"; exit 1; }
 export PATH="$try/tools:$PATH"
 cd "$site"
 rm -rf "$try/tmp"; mkdir -p "$try/tmp"

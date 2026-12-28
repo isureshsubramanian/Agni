@@ -4,7 +4,7 @@ namespace AgniWeb.Tool;
 
 internal static class Website
 {
-    private const string Wire = "AgniWeb.Wire ";
+    private const string Wire = "Agni.Web.Wire ";
 
     public static async Task<int> BuildAsync(string source, string temporary, CancellationToken cancellationToken)
     {
@@ -46,7 +46,7 @@ internal static class Website
         string version = line?.Split(' ').ElementAtOrDefault(1) ?? throw new NotBuiltException("This program does not use the package agniweb, so agni build is enough for it.");
         if (version != LibraryVersion.Text)
         {
-            throw new NotBuiltException($"The program uses agniweb {version}, and this command is version {LibraryVersion.Text}. Both must be the same: dotnet tool update --global AgniWeb.Tool --version {version}");
+            throw new NotBuiltException($"The program uses Agni.Web {version}, and this command is version {LibraryVersion.Text}. Both must be the same: dotnet tool update --global AgniWeb.Tool --version {version}");
         }
     }
 

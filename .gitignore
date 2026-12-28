@@ -15,5 +15,5 @@ web/packages/
 web/**/nuget.config
 web/**/.agni/
 web/**/logs/
-web/agniweb/agni.lock
+web/library/agni.lock
 web/example/agni.lock

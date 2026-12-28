@@ -1,4 +1,4 @@
-use package "AgniWeb.Wire"
+use package "Agni.Web.Wire"
 
 foreign "AgniWeb.Wire" {
     async fn Open(site: Text) -> Bool

@@ -185,7 +185,7 @@ internal static class NativeTests
             ("agni is stopped, first time", "sleep 30", false, false, LibraryVersion.Text, "stopped", Nothing),
             ("the front program fails", make + tell, true, true, LibraryVersion.Text, "no front", Before),
             ("the front program fails, first time", make + tell, false, true, LibraryVersion.Text, "no front", Nothing),
-            ("another library version", make + tell, true, false, "0.0.9", "uses agniweb 0.0.9", Before),
+            ("another library version", make + tell, true, false, "0.0.9", "uses Agni.Web 0.0.9", Before),
             ("no web library", make + tell, true, false, "", "does not use", Before),
         ];
         foreach ((string name, string script, bool old, bool frontFails, string library, string said, string bin) in rows)
@@ -223,7 +223,7 @@ internal static class NativeTests
     {
         File.WriteAllText(Path.Combine(folder, "main.agni"), "");
         File.WriteAllText(Path.Combine(folder, "agni.toml"), "");
-        File.WriteAllText(Path.Combine(folder, "agni.lock"), library.Length > 0 ? $"# text\nagniweb 1.0.0 sha512-x\nAgniWeb.Wire {library} sha512-x\n" : "# text\n");
+        File.WriteAllText(Path.Combine(folder, "agni.lock"), library.Length > 0 ? $"# text\nAgni.Web 1.0.0 sha512-x\nAgni.Web.Wire {library} sha512-x\n" : "# text\n");
         if (old)
         {
             string bin = Directory.CreateDirectory(Path.Combine(folder, "bin")).FullName;

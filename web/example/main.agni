@@ -1,4 +1,4 @@
-use package "agniweb"
+use package "Agni.Web"
 
 record Greeting {
     greeting: Text
@@ -12,10 +12,10 @@ record Note {
 async fn greet() {
     match to_json(Greeting(greeting: "Hello from Agni")) {
         Ok(text) => {
-            await agniweb.answer(200, text)
+            await web.answer(200, text)
         }
         Err(_) => {
-            await agniweb.answer(500, "")
+            await web.answer(500, "")
         }
     }
 }
@@ -26,15 +26,15 @@ async fn echo(body: Text) {
         Ok(right) => {
             match to_json(right) {
                 Ok(text) => {
-                    await agniweb.answer(200, text)
+                    await web.answer(200, text)
                 }
                 Err(_) => {
-                    await agniweb.answer(500, "")
+                    await web.answer(500, "")
                 }
             }
         }
         Err(_) => {
-            await agniweb.answer(500, "")
+            await web.answer(500, "")
         }
     }
 }
@@ -42,14 +42,14 @@ async fn echo(body: Text) {
 async fn serve() {
     var going = true
     while going {
-        match await agniweb.next() {
+        match await web.next() {
             Asked(address, _, body) => {
                 if address == "GET /hello" {
                     await greet()
                 } else if address == "POST /echo" {
                     await echo(body)
                 } else {
-                    await agniweb.answer(404, "")
+                    await web.answer(404, "")
                 }
             }
             Closed => {
@@ -60,16 +60,16 @@ async fn serve() {
 }
 
 async fn main() {
-    let note = [agniweb.text("title", least: 1, most: 100), agniweb.number("count", least: 0, most: 1_000)]
-    let site = agniweb.Site(
+    let note = [web.text("title", least: 1, most: 100), web.number("count", least: 0, most: 1_000)]
+    let site = web.Site(
         port: 5180,
         addresses: [
-            agniweb.Address(method: "GET", path: "/hello", access: agniweb.everybody(), takes: [], gives: [agniweb.text("greeting", least: 0, most: 200)], most_bytes: 0),
-            agniweb.Address(method: "POST", path: "/echo", access: agniweb.signed_in(), takes: note, gives: note, most_bytes: 10_000),
+            web.Address(method: "GET", path: "/hello", access: web.everybody(), takes: [], gives: [web.text("greeting", least: 0, most: 200)], most_bytes: 0),
+            web.Address(method: "POST", path: "/echo", access: web.signed_in(), takes: note, gives: note, most_bytes: 10_000),
         ],
-        people: [agniweb.Person(name: "ann", roles: []), agniweb.Person(name: "ben", roles: [])]
+        people: [web.Person(name: "ann", roles: []), web.Person(name: "ben", roles: [])]
     )
-    if await agniweb.open(site) {
+    if await web.open(site) {
         await serve()
     }
 }

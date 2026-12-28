@@ -3,7 +3,7 @@
     <RootNamespace>AgniWeb</RootNamespace>
     <IsAotCompatible>true</IsAotCompatible>
     <IsPackable>true</IsPackable>
-    <PackageId>AgniWeb.Wire</PackageId>
+    <PackageId>Agni.Web.Wire</PackageId>
     <Version>0.1.0</Version>
     <Authors>Agni contributors</Authors>
     <Description>The private connection between an Agni web program and its front program.</Description>

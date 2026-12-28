@@ -6,14 +6,14 @@ cd "$(dirname "$0")"
 mkdir -p feed
 rm -f feed/*.nupkg
 export NUGET_PACKAGES="$PWD/packages" NUGET_FALLBACK_PACKAGES="$HOME/.nuget/packages"
-rm -rf packages/agniweb packages/agniweb.wire packages/agniweb.tool
+rm -rf packages/agni.web packages/agni.web.wire packages/agni.web.tool
 dotnet build front -c Release -v q -nologo
 dotnet pack wire -c Release -o feed -v q -nologo
 dotnet pack tool -c Release -o feed -v q -nologo
-for folder in agniweb example; do
+for folder in library example; do
     printf '<configuration><packageSources><clear /><add key="agniweb-here" value="%s/feed" /></packageSources></configuration>\n' "$PWD" > "$folder/nuget.config"
 done
-rm -rf agniweb/bin agniweb/agni.lock example/bin example/agni.lock agniweb/.agni example/.agni
-(cd agniweb && agni build agniweb.agni --pack)
-cp agniweb/bin/*.nupkg feed/
+rm -rf library/bin library/agni.lock example/bin example/agni.lock library/.agni example/.agni
+(cd library && agni build web.agni --pack)
+cp library/bin/*.nupkg feed/
 (cd example && agni check main.agni)

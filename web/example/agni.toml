@@ -1,4 +1,4 @@
 name = "hello_web"
 
 [packages]
-agniweb = "0.1.0"
+Agni.Web = "0.1.0"
