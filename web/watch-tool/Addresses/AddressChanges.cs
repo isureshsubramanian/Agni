@@ -1,7 +1,6 @@
 using System.Text.Json;
 using AgniWatch.Addresses;
 using AgniWatch.Reader;
-using AgniWeb;
 
 namespace AgniWatch.Tool;
 
@@ -11,11 +10,11 @@ internal static class AddressChanges
 {
     public static string Show(AddressList before, AddressList now, bool json)
     {
-        Dictionary<(string Method, string Path), SiteAddress> older = before.Addresses.ToDictionary(static address => (address.Method, address.Path));
+        Dictionary<(string Method, string Path), ListedAddress> older = before.Addresses.ToDictionary(static address => (address.Method, address.Path));
         List<(int Order, AddressChange Change)> changes = [];
-        foreach (SiteAddress address in now.Addresses)
+        foreach (ListedAddress address in now.Addresses)
         {
-            if (!older.Remove((address.Method, address.Path), out SiteAddress? old))
+            if (!older.Remove((address.Method, address.Path), out ListedAddress? old))
             {
                 changes.Add((AddressesCommand.Rank(address.Access), new(address.Method, address.Path, ["New, open to " + AddressesCommand.Access(address.Access) + "."])));
                 continue;
@@ -28,7 +27,7 @@ internal static class AddressChanges
             }
         }
 
-        foreach (SiteAddress address in older.Values)
+        foreach (ListedAddress address in older.Values)
         {
             changes.Add((4, new(address.Method, address.Path, ["Gone."])));
         }
@@ -43,7 +42,7 @@ internal static class AddressChanges
                 [.. sorted.Select(static change => (IReadOnlyList<AnswerCell>)[new(change.Method), new(change.Path, Foreign: true), new(string.Join(' ', change.Changes), Foreign: true)])]);
     }
 
-    private static (int Order, string[] Changes) Compare(SiteAddress old, SiteAddress now)
+    private static (int Order, string[] Changes) Compare(ListedAddress old, ListedAddress now)
     {
         int order = 3;
         List<string> changes = [];
@@ -75,7 +74,7 @@ internal static class AddressChanges
         return (order, [.. changes]);
     }
 
-    private static bool SameFields(IReadOnlyList<Field> before, IReadOnlyList<Field> now) =>
+    private static bool SameFields(IReadOnlyList<ListedField> before, IReadOnlyList<ListedField> now) =>
         before.Count == now.Count && before.OrderBy(static field => field.Name, StringComparer.Ordinal)
             .SequenceEqual(now.OrderBy(static field => field.Name, StringComparer.Ordinal));
 }

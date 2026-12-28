@@ -17,6 +17,7 @@ internal static class Program
           agniwatch live                          how it is doing, again every 2 seconds, until Ctrl+C
           agniwatch now                           the same, once
           agniwatch slow                          the newest slow and failed requests
+          agniwatch parts                         which part of the website takes how much time
           agniwatch addresses                     who may use each address and what data it uses
           agniwatch addresses --since <file>      what changed since an older address list
           agniwatch dotnet                        does this .NET have known security problems

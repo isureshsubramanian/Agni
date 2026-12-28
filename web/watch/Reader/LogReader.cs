@@ -38,6 +38,12 @@ public sealed class LogReader
         return new LiveAnswers(wording, time.GetUtcNow()).Now(new LiveFolder(folder));
     }
 
+    public LogAnswer Parts()
+    {
+        LogFile.CheckReadable(folder);
+        return new LiveAnswers(wording, time.GetUtcNow()).Parts(new LiveFolder(folder));
+    }
+
     public LogAnswer Slow()
     {
         LogFile.CheckReadable(folder);

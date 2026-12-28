@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using AgniWatch.Addresses;
 using AgniWatch.Reader;
-using AgniWeb;
 
 namespace AgniWatch.Tool;
 
@@ -75,13 +74,13 @@ internal static class AddressesCommand
 
     private static string List(AddressList list, bool json)
     {
-        SiteAddress[] sorted =
+        ListedAddress[] sorted =
         [
             .. list.Addresses.OrderBy(static address => Rank(address.Access))
                 .ThenBy(static address => address.Path, StringComparer.Ordinal)
                 .ThenBy(static address => address.Method, StringComparer.Ordinal),
         ];
-        int open = sorted.Count(static address => address.Access == SiteAddress.Everybody);
+        int open = sorted.Count(static address => address.Access == ListedAddress.Everybody);
         if (json)
         {
             return JsonSerializer.Serialize(new AddressTable(open, sorted), AddressOutputJson.Default.AddressTable) + "\n";
@@ -103,27 +102,27 @@ internal static class AddressesCommand
 
     internal static int Rank(string access) => access switch
     {
-        SiteAddress.Everybody => 0,
-        SiteAddress.SignedIn => 1,
+        ListedAddress.Everybody => 0,
+        ListedAddress.SignedIn => 1,
         _ => 2,
     };
 
     internal static string Access(string access) => access switch
     {
-        SiteAddress.Everybody => "everybody",
-        SiteAddress.SignedIn => "every signed-in person",
+        ListedAddress.Everybody => "everybody",
+        ListedAddress.SignedIn => "every signed-in person",
         _ => "role " + access,
     };
 
-    private static string Fields(IReadOnlyList<Field> fields) =>
+    private static string Fields(IReadOnlyList<ListedField> fields) =>
         fields.Count == 0 ? "nothing" : string.Join(", ", fields.Select(static field =>
-            (field.Kind == Field.YesNoKind
+            (field.Kind == ListedField.YesNoKind
                 ? $"{field.Name} ({field.Kind})"
                 : FormattableString.Invariant($"{field.Name} ({field.Kind}, {field.Least} to {field.Most})"))
             + (field.Personal ? " [personal]" : "")));
 }
 
-internal sealed record AddressTable(int OpenToEverybody, SiteAddress[] Addresses);
+internal sealed record AddressTable(int OpenToEverybody, ListedAddress[] Addresses);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
 [JsonSerializable(typeof(AddressTable))]

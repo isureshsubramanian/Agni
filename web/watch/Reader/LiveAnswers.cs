@@ -11,6 +11,20 @@ internal sealed class LiveAnswers(Wording wording, DateTimeOffset now)
     private static readonly TimeSpan Silent = TimeSpan.FromSeconds(6);
     private const int FewFailures = 3;
 
+    public LogAnswer Parts(LiveFolder folder)
+    {
+        LiveState? state = folder.ReadState();
+        return folder.Problem.Length > 0 ? Unreadable(folder.Problem)
+            : state is null ? Now(folder)
+            : new LogAnswer("What each part of the website did since its start", true,
+            [
+                new AnswerPart("", ["part", "times", "refused", "average", "slowest"],
+                    [.. state.Steps.Take(MostSlow).Select(static one => (IReadOnlyList<AnswerCell>)
+                        [Wording.Foreign(LogText.Show(one.Name)), Wording.Cell(one.Times), Wording.Cell(one.Refused), new(Time(one.Milliseconds / Math.Max(1, one.Times))), new(Time(one.Slowest))])]),
+            ], [$"The website wrote this at {wording.Time(state.Time)}."])
+            { Good = "" };
+    }
+
     public LogAnswer Now(LiveFolder folder)
     {
         LiveState? state = folder.ReadState();
@@ -44,9 +58,6 @@ internal sealed class LiveAnswers(Wording wording, DateTimeOffset now)
                 new AnswerPart("How full", ["", "now", "at most", ""], [.. state.Gauges.Take(MostRows).Select(Gauge)]),
                 new AnswerPart(state.Addresses.Count(static one => one.Minute.Requests > 0) > MostRows ? $"The {MostRows} busiest addresses in the last minute" : "Addresses in the last minute", ["", "requests", "refused", "failed", "average", "slowest"],
                     [.. state.Addresses.Where(static one => one.Minute.Requests > 0).Take(MostRows).Select(static one => Row(one.Name, one.Minute, foreign: true))]),
-                new AnswerPart("Each part since the start", ["part", "times", "refused", "average", "slowest"],
-                    [.. state.Steps.Take(MostSlow).Select(static one => (IReadOnlyList<AnswerCell>)
-                        [Wording.Foreign(LogText.Show(one.Name)), Wording.Cell(one.Times), Wording.Cell(one.Refused), new(Time(one.Milliseconds / Math.Max(1, one.Times))), new(Time(one.Slowest))])]),
             ], [])
         { Good = "" };
     }

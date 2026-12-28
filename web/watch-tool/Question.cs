@@ -79,6 +79,8 @@ internal sealed record Question(string Folder, bool Json, bool Live, Func<LogRea
                 return ((reader, stop) => reader.CompareAsync(older, newer, stop), "");
             case ["now" or "live"]:
                 return ((reader, _) => Task.FromResult(reader.Now()), "");
+            case ["parts"]:
+                return ((reader, _) => Task.FromResult(reader.Parts()), "");
             case ["slow"]:
                 return ((reader, _) => Task.FromResult(reader.Slow()), "");
             case ["dotnet"]:

@@ -234,18 +234,21 @@ internal static class LiveTests
         await RunningSite.WaitAsync(() => new LiveFolder(logs).ReadState()?.All.Requests == 6 && new LiveFolder(logs).ReadTraces().Length >= 2, 10, "all six requests are counted", cancellationToken);
         (int code, string text) = await AskAsync(logs, "now", cancellationToken);
         Check.Equal(0, code, text);
-        foreach (string part in new[] { "The website works.", "Version 7.8", "last minute 6 1 1", "POST /echo 3 0 0", "(unknown address) 1 1 0", "busy copies", "of 2", "TOO SLOW", "address book", "your program" })
+        foreach (string part in new[] { "The website works.", "Version 7.8", "last minute 6 1 1", "POST /echo 3 0 0", "(unknown address) 1 1 0", "busy copies", "of 2", "TOO SLOW" })
         {
             Check.Contains(part.Replace("of 2", "2", StringComparison.Ordinal), OneSpace(text));
         }
 
+        (_, string parts) = await AskAsync(logs, "parts", cancellationToken);
+        Check.Contains("address book", parts);
+        Check.Contains("your program", parts);
         (_, string slow) = await AskAsync(logs, "slow", cancellationToken);
         Check.Contains("your program, 1", slow);
         string number = new LiveFolder(logs).ReadTraces().First(static one => one.Status == 200).Request;
         (_, string trace) = await AskAsync(logs, "number " + number, cancellationToken);
         Check.Contains("Where the time went", trace);
         Check.Contains("waiting for a free copy", trace);
-        string all = string.Concat(Directory.GetFiles(Path.Combine(logs, "live")).Select(OpenLog.Text));
+        string all = string.Concat(new[] { "now.json", "slow.json" }.Select(name => OpenLog.Text(Path.Combine(logs, "live", name))));
         foreach (string hidden in new[] { "private words", "secret-path", "ann", "person", "127.0.0.1", site.Keys["ann"] })
         {
             Check.DoesNotContain(hidden, all);

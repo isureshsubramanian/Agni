@@ -112,6 +112,7 @@ records.
 | `agniwatch alarms` | Shows up to 50 saved alarms, open ones first. | `The newest alarms, open ones first.` |
 | `agniwatch live` | Shows how the site is doing every two seconds in an interactive command window. Stop the view with Ctrl+C. | `Ctrl+C ends this view. The website goes on.` |
 | `agniwatch now` | Shows how the site is doing once. | `The website works.` |
+| `agniwatch parts` | Shows how often each check ran, what it refused and how long it took. | `What each part of the website did since its start` |
 | `agniwatch slow` | Lists recent slow and failed requests. | `The newest slow and failed requests` |
 | `agniwatch dotnet` | Checks whether the website's .NET version has known security problems. | `.NET 11.0.1 is safe as far as known.` |
 | `agniwatch number 7KGJ-Z6PG` | Looks up one request by its request number. | `Request 7KGJ-Z6PG` |

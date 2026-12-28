@@ -9,6 +9,8 @@ namespace AgniWeb.Tests.Addresses;
 
 internal static class AddressTests
 {
+    private static ListedField ListedTitle => new("title", ListedField.TextKind, 1, 100, true);
+
     private static Field Title => new("title", Field.TextKind, 1, 100, true);
 
     [Test]
@@ -65,7 +67,7 @@ internal static class AddressTests
         using Place place = new();
         string logs = Path.Combine(place.Folder, "logs");
         LogFile.MakeFolder(logs);
-        Site full = new(0, [.. Enumerable.Range(0, AddressFiles.MostAddresses).Select(static at => Get("/a" + at.ToString(CultureInfo.InvariantCulture)))], []);
+        Site full = new(0, [.. Enumerable.Range(0, AddressFiles.MostAddresses).Select(static at => new SiteAddress("GET", "/a" + at.ToString(CultureInfo.InvariantCulture), SiteAddress.Everybody, [], [], 0))], []);
         string live = Path.Combine(logs, "live");
         foreach ((Site site, bool block) in new[] { (full, false), (WebSite.Usual, true) })
         {
@@ -87,17 +89,17 @@ internal static class AddressTests
     private static async Task Changes_show_opening_first_and_ignore_field_order(CancellationToken cancellationToken)
     {
         using Place place = new();
-        SiteAddress form = new("POST", "/form", "editor", [Title], [Title], 500);
-        Field count = new("count", Field.NumberKind, -1, 5, false);
-        SiteAddress same = form with { Path = "/same", Takes = [Title, count] };
+        ListedAddress form = new("POST", "/form", "editor", [ListedTitle], [ListedTitle], 500);
+        ListedField count = new("count", ListedField.NumberKind, -1, 5, false);
+        ListedAddress same = form with { Path = "/same", Takes = [ListedTitle, count] };
         Check.True(await AddressFiles.WriteAsync(place.Folder, place.List(
-            Get("/gone"), Get("/closed"), Get("/opened", SiteAddress.SignedIn), Get("/role", "editor"), form, same), cancellationToken), "the snapshot was written");
+            Get("/gone"), Get("/closed"), Get("/opened", ListedAddress.SignedIn), Get("/role", "editor"), form, same), cancellationToken), "the snapshot was written");
         string older = Path.Combine(place.Folder, "older copy.json");
         File.Move(place.Path, older);
         Check.True(await AddressFiles.WriteAsync(place.Folder, place.List(
-            Get("/new"), Get("/closed", SiteAddress.SignedIn), Get("/opened"), Get("/role", "owner"),
-            form with { Takes = [Title with { Personal = false }], Gives = [count], MostBytes = 600 },
-            same with { Takes = [count, Title] }), cancellationToken), "the snapshot was written");
+            Get("/new"), Get("/closed", ListedAddress.SignedIn), Get("/opened"), Get("/role", "owner"),
+            form with { Takes = [ListedTitle with { Personal = false }], Gives = [count], MostBytes = 600 },
+            same with { Takes = [count, ListedTitle] }), cancellationToken), "the snapshot was written");
         foreach (string[] flags in new string[][] { [], ["--json"] })
         {
             (int code, string text) = await AskAsync(place.Folder, cancellationToken, ["--since", older, .. flags]);
@@ -124,7 +126,7 @@ internal static class AddressTests
     private static async Task Damaged_or_foreign_lists_are_refused(CancellationToken cancellationToken)
     {
         using Place place = new();
-        Check.True(await AddressFiles.WriteAsync(place.Folder, place.List(Get("/hello") with { Gives = [Title] }), cancellationToken), "the snapshot was written");
+        Check.True(await AddressFiles.WriteAsync(place.Folder, place.List(Get("/hello") with { Gives = [ListedTitle] }), cancellationToken), "the snapshot was written");
         string valid = await File.ReadAllTextAsync(place.Path, cancellationToken);
         string address = valid[(valid.IndexOf("[{", StringComparison.Ordinal) + 1)..^2];
         foreach (string content in new[]
@@ -190,7 +192,7 @@ internal static class AddressTests
     private static async Task The_reader_limits_the_file_and_the_number_of_addresses(CancellationToken cancellationToken)
     {
         using Place place = new();
-        SiteAddress[] limit = [.. Enumerable.Range(0, 1_000).Select(static at => Get("/a" + at.ToString(CultureInfo.InvariantCulture)))];
+        ListedAddress[] limit = [.. Enumerable.Range(0, 1_000).Select(static at => Get("/a" + at.ToString(CultureInfo.InvariantCulture)))];
         Check.True(await AddressFiles.WriteAsync(place.Folder, place.List(limit), cancellationToken), "the snapshot was written");
         (int accepted, string table) = await AskAsync(place.Folder, cancellationToken);
         Check.Equal(0, accepted, table);
@@ -263,7 +265,7 @@ internal static class AddressTests
         Check.True(!File.Exists(place.Path), "no address list may be left in an open folder");
     }
 
-    private static SiteAddress Get(string path, string access = SiteAddress.Everybody) => new("GET", path, access, [], [], 0);
+    private static ListedAddress Get(string path, string access = ListedAddress.Everybody) => new("GET", path, access, [], [], 0);
 
     private static async Task<(int Code, string Text)> AskAsync(string folder, CancellationToken cancellationToken, params string[] flags)
     {
@@ -278,7 +280,7 @@ internal static class AddressTests
 
         public string Path => System.IO.Path.Combine(Folder, "live", "addresses.json");
 
-        public AddressList List(params SiteAddress[] addresses) => new(5180, Folder, addresses);
+        public AddressList List(params ListedAddress[] addresses) => new(5180, Folder, addresses);
 
         public void Dispose() => Directory.Delete(Folder, recursive: true);
     }

@@ -3,7 +3,6 @@ using System.Security;
 using System.Text;
 using System.Text.Json;
 using AgniWatch.Live;
-using AgniWeb;
 
 namespace AgniWatch.Addresses;
 
@@ -178,7 +177,7 @@ public static class AddressFiles
         return list.Addresses.All(address => IsAddress(address) && seen.Add((address.Method, address.Path)));
     }
 
-    private static bool IsAddress(SiteAddress? address) =>
+    private static bool IsAddress(ListedAddress? address) =>
         address is { Method: "GET" or "POST" or "PUT" or "PATCH" or "DELETE", MostBytes: >= 0 and <= 10_485_760 }
         && address.Path is ['/', ..] && address.Path.All(static letter => char.IsAsciiLetterLower(letter) || char.IsAsciiDigit(letter) || letter is '/' or '-' or '_')
         && (address.Path == "/" || !address.Path.EndsWith('/') && !address.Path.Contains("//", StringComparison.Ordinal))
@@ -187,12 +186,12 @@ public static class AddressFiles
         && AreFields(address.Takes) && AreFields(address.Gives)
         && (address.Takes.Count == 0 || address.Method != "GET" && address.MostBytes > 0);
 
-    private static bool AreFields(IReadOnlyList<Field>? fields)
+    private static bool AreFields(IReadOnlyList<ListedField>? fields)
     {
         HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
         return fields is not null && fields.All(field =>
-            field is { Name.Length: > 0 and <= 100, Kind: Field.TextKind or Field.NumberKind or Field.YesNoKind }
+            field is { Name.Length: > 0 and <= 100, Kind: ListedField.TextKind or ListedField.NumberKind or ListedField.YesNoKind }
             && char.IsAsciiLetter(field.Name[0]) && field.Name.All(static letter => char.IsAsciiLetterOrDigit(letter) || letter is '-' or '_')
-            && field.Least <= field.Most && (field.Kind != Field.TextKind || field.Least >= 0) && names.Add(field.Name));
+            && field.Least <= field.Most && (field.Kind != ListedField.TextKind || field.Least >= 0) && names.Add(field.Name));
     }
 }
