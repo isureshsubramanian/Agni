@@ -175,6 +175,13 @@ system library, and the same Linux version as the build computer or a newer one.
 After a .NET security update, update the SDK, rebuild, and copy the files again.
 The build still listens only on the computer running it.
 
+On Windows, run `web\tool\try.ps1` in Windows PowerShell 5.1 after preparing
+the local packages with `web/pack.sh`. The checks let .NET build helpers from
+this run stay open until the script ends. The website and its programs must
+close when stopped. If a process stays open unexpectedly, look for its name,
+number, and command line in the failure. The script still runs checks that
+have what they need.
+
 ## What is missing
 
 There is no real sign-in, no built-in database protection, and no encrypted web

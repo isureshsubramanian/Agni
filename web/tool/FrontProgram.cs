@@ -13,11 +13,11 @@ internal static class FrontProgram
         string home = Directory.CreateDirectory(Path.Combine(folder, "home")).FullName;
         string temporary = Directory.CreateDirectory(Path.Combine(folder, "tmp")).FullName;
         Dictionary<string, string> environment = NativeTools.CleanEnvironment(home, temporary);
-        foreach (string name in new[] { "NUGET_PACKAGES", "NUGET_HTTP_CACHE_PATH", "NUGET_PLUGINS_CACHE_PATH" })
+        foreach (string name in new[] { "NUGET_PACKAGES", "NUGET_HTTP_CACHE_PATH", "NUGET_PLUGINS_CACHE_PATH", "UseSharedCompilation", "DOTNET_CLI_USE_MSBUILD_SERVER" })
         {
-            if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } cache)
+            if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } value)
             {
-                environment[name] = cache;
+                environment[name] = value;
             }
         }
 

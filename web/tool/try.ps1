@@ -9,6 +9,7 @@ $top = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $passed = 0
 $failed = 0
 $running = @{}
+$buildJobs = @()
 $before = @{}
 
 function Set-Env($name, $value) {
@@ -33,7 +34,7 @@ function New-Folder($path) {
     $folder.FullName
 }
 
-function Start-Run($file, $line, $folder, $search = $env:PATH, [switch]$console, [switch]$noRoot) {
+function Start-Run($file, $line, $folder, $search = $env:PATH, [switch]$console, [switch]$noRoot, [switch]$build) {
     $start = New-Object Diagnostics.ProcessStartInfo
     $start.FileName = $runner
     $start.WorkingDirectory = $folder
@@ -47,6 +48,8 @@ function Start-Run($file, $line, $folder, $search = $env:PATH, [switch]$console,
     $start.EnvironmentVariables['AGNI_TRY_ARGS'] = $line
     $start.EnvironmentVariables.Remove('AGNI_TRY_CONSOLE')
     if ($console) { $start.EnvironmentVariables['AGNI_TRY_CONSOLE'] = '1' }
+    $start.EnvironmentVariables.Remove('AGNI_TRY_BUILD')
+    if ($build) { $start.EnvironmentVariables['AGNI_TRY_BUILD'] = $dotnet }
     if ($noRoot) {
         foreach ($name in @($start.EnvironmentVariables.Keys)) {
             if ($name -like 'DOTNET_ROOT*') { $start.EnvironmentVariables.Remove($name) }
@@ -64,9 +67,20 @@ function Finish-Run($run, $seconds) {
     $detail = ''
     if (!$process.WaitForExit($seconds * 1000)) {
         $detail = "Timed out after $seconds s (PID $($process.Id)). "
+        $detail += $run.Job.Left() + [Environment]::NewLine
         End-Run $run
+    } elseif ($process.ExitCode -eq 125) {
+        $run.Job.Stop()
     }
-    if (!$run.Drained()) { $detail += "Output did not close (PID $($process.Id)). " }
+    if (!$run.Drained()) {
+        $detail += "Output did not close (PID $($process.Id)). " + $run.Job.Left() + [Environment]::NewLine
+    }
+    if (!$detail -and $process.ExitCode -ne 125 -and $run.Kept()) {
+        $script:buildJobs += $run.Job
+    } else {
+        $run.Job.Stop()
+        $run.Job.Dispose()
+    }
     $code = if ($detail) { -1 } else { $process.ExitCode }
     $result = @{ Code = $code; Text = $detail + $run.Screen() }
     $running.Remove($process.Id)
@@ -76,6 +90,7 @@ function Finish-Run($run, $seconds) {
 
 function End-Run($run) {
     $process = $run.Process
+    $run.Job.Stop()
     if ($process.HasExited) { return }
     $number = $process.Id
     try {
@@ -87,8 +102,8 @@ function End-Run($run) {
     if (!$process.WaitForExit(5000)) { throw "Could not end PID $number. $kill" }
 }
 
-function Invoke-Run($file, $line, $folder, $search = $env:PATH, $seconds = 900, $packet = $null) {
-    $run = Start-Run $file $line $folder $search
+function Invoke-Run($file, $line, $folder, $search = $env:PATH, $seconds = 900, $packet = $null, [switch]$build) {
+    $run = Start-Run $file $line $folder $search -build:$build
     if ($null -ne $packet) {
         $run.Process.StandardInput.BaseStream.Write($packet, 0, $packet.Length)
     }
@@ -109,6 +124,70 @@ function Wait-Site($run) {
     }
     Write-Host "Opening /hello returned curl exit code $($answer.Code): $($answer.Text)"
     ''
+}
+
+function Test-LiveSite {
+    $url = 'http://localhost:5182'
+    $http = '--disable --ipv4 --noproxy "*" --silent --show-error --max-time 2'
+    $port = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 5182)
+    try {
+        $port.ExclusiveAddressUse = $true
+        $port.Start()
+    } catch {
+        Check $false 'could not open port 5182. Free the port and run the website checks again.' "$_"
+        return
+    } finally {
+        $port.Stop()
+    }
+    $clock.Restart()
+    $server = Start-Run $main '' $evil $evilPath -console -noRoot
+    $key = Wait-Site $server
+    Check ($key.Length -gt 0) 'it answers' ($server.Screen())
+    Write-Host "start until the first answer: $($clock.ElapsedMilliseconds) ms"
+    $server.Process.StandardInput.Close()
+    $firstStop = Finish-Run $server 55
+
+    $clock.Restart()
+    $server = Start-Run $main '' $evil $evilPath -console
+    $key = Wait-Site $server
+    Check ($key.Length -gt 0) 'it answers after a second start' ($server.Screen())
+    Write-Host "second start until the first answer: $($clock.ElapsedMilliseconds) ms"
+
+    $note = Join-Path $runFolder 'note.json'
+    [IO.File]::WriteAllText($note, '{"title":"a","count":3}', $utf8)
+    $answer = if ($key) {
+        $line = '{0} --config - -H "Content-Type: application/json" --data-binary "@{1}" {2}/echo' -f $http, $note, $url
+        $header = $utf8.GetBytes(('header = "Authorization: Bearer {0}"' -f $key) + [char]10)
+        Invoke-Run $curl $line $runFolder -seconds 5 -packet $header
+    } else { @{ Code = -1; Text = 'The website did not print a key for ann.' } }
+    $ok = $answer.Code -eq 0 -and $answer.Text -ceq '{"title":"a","count":3}'
+    Check $ok 'a signed-in person can send data' "Expected the posted JSON (curl exit code $($answer.Code)). $($answer.Text)"
+    [IO.File]::WriteAllText($note, '{}', $utf8)
+    $line = '{0} -o NUL -w "%{{http_code}}" -H "Content-Type: application/json" --data-binary "@{1}" {2}/echo' -f $http, $note, $url
+    $answer = if ($key) { Invoke-Run $curl $line $runFolder -seconds 5 }
+    else { @{ Code = -1; Text = 'The website did not open.' } }
+    $ok = $answer.Code -eq 0 -and $answer.Text.Trim() -ceq '401'
+    Check $ok 'a stranger cannot' "Expected HTTP 401 (curl exit code $($answer.Code)). $($answer.Text)"
+
+    Start-Sleep -Seconds 1
+    try {
+        $programs = @(Site-Processes $server.Process.Id)
+        Write-Host "programs running: $($programs.Count)"
+        $total = 0
+        foreach ($program in $programs) {
+            $memory = [long]$program.WorkingSetSize
+            $total += $memory
+            Write-Host "  $($program.Name): $([int][Math]::Floor($memory / 1MB)) MB"
+        }
+        Write-Host "  together: $([int][Math]::Floor($total / 1MB)) MB"
+    } catch {
+        Write-Host "Could not measure the working sets: $_"
+    }
+    Check (!(Test-Path -LiteralPath $mark)) 'the false programs were not run' "Decoy marker: $mark"
+    $server.Process.StandardInput.Close()
+    $answer = Finish-Run $server 55
+    $ok = $key.Length -gt 0 -and $firstStop.Code -eq 0 -and $answer.Code -eq 0
+    Check $ok 'everything ends with the program' "First stop (exit code $($firstStop.Code)): $($firstStop.Text). Second stop (exit code $($answer.Code)): $($answer.Text)"
 }
 
 function Temp-Left {
@@ -137,7 +216,7 @@ function Order($json, $want, $name) {
 }
 
 function Lacks($search, $want, $name) {
-    $answer = Invoke-Run $web 'build main.agni' $site $search -seconds 20
+    $answer = Invoke-Run $web 'build main.agni' $site $search -seconds 20 -build
     $ok = $answer.Code -eq 1 -and $answer.Text.Contains($want) -and !(Test-Path -LiteralPath $bin)
     Check $ok $name "Expected '$want' and no bin (exit code $($answer.Code)). $($answer.Text)"
 }
@@ -195,6 +274,8 @@ try {
     Set-Env DOTNET_GENERATE_ASPNET_CERTIFICATE 'false'
     Set-Env DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE 'true'
     Set-Env MSBUILDDISABLENODEREUSE '1'
+    Set-Env UseSharedCompilation 'false'
+    Set-Env DOTNET_CLI_USE_MSBUILD_SERVER '0'
     Set-Env AGNIWEB_PLACE $null
     Set-Env AGNIWEB_WORD $null
 
@@ -213,14 +294,27 @@ public sealed class TryCapture
 {
     private readonly ConcurrentQueue<string> lines = new ConcurrentQueue<string>();
     private readonly CountdownEvent drained = new CountdownEvent(2);
+    private int outputDone, errorDone, markers;
     public readonly Process Process;
+    public readonly RunJob Job;
 
     public TryCapture(ProcessStartInfo start)
     {
         Process = new Process { StartInfo = start };
-        Process.OutputDataReceived += Keep;
-        Process.ErrorDataReceived += Keep;
-        Process.Start();
+        Job = new RunJob();
+        try
+        {
+            start.EnvironmentVariables["AGNI_TRY_JOB"] = Job.Name;
+            Process.OutputDataReceived += (sender, line) => Keep(line.Data, ref outputDone);
+            Process.ErrorDataReceived += (sender, line) => Keep(line.Data, ref errorDone);
+            Process.Start();
+        }
+        catch
+        {
+            Job.Dispose();
+            Process.Dispose();
+            throw;
+        }
     }
 
     public void Read()
@@ -229,50 +323,28 @@ public sealed class TryCapture
         Process.BeginErrorReadLine();
     }
 
-    private void Keep(object sender, DataReceivedEventArgs line)
+    private void Keep(string line, ref int done)
     {
-        if (line.Data == null)
-            drained.Signal();
+        if (line == Job.Name)
+            Interlocked.Increment(ref markers);
+        if (line == null || line == Job.Name)
+        {
+            if (Interlocked.Exchange(ref done, 1) == 0)
+                drained.Signal();
+        }
         else
-            lines.Enqueue(line.Data);
+        {
+            lines.Enqueue(line);
+        }
     }
 
     public string Screen() { return string.Join("\n", lines.ToArray()); }
     public bool Drained() { return drained.Wait(2000); }
+    public bool Kept() { return markers == 2; }
 }
 
 public static class TryRun
 {
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Limits
-    {
-        public long ProcessTime, JobTime;
-        public uint Flags;
-        public UIntPtr MinWorkingSet, MaxWorkingSet;
-        public uint ActiveLimit;
-        public UIntPtr Affinity;
-        public uint Priority, Scheduling;
-        public ulong Reads, Writes, Others, ReadBytes, WrittenBytes, OtherBytes;
-        public UIntPtr ProcessMemory, JobMemory, PeakProcessMemory, PeakJobMemory;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Counts
-    {
-        public long UserTime, KernelTime, PeriodUserTime, PeriodKernelTime;
-        public uint Faults, Total, Active, Ended;
-    }
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern IntPtr CreateJobObject(IntPtr attributes, IntPtr name);
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool SetInformationJobObject(IntPtr job, int kind, ref Limits limits, int size);
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool QueryInformationJobObject(IntPtr job, int kind, out Counts counts, int size, IntPtr returned);
-    [DllImport("kernel32.dll")]
-    private static extern IntPtr GetCurrentProcess();
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool AllocConsole();
     [DllImport("kernel32.dll")]
@@ -327,23 +399,21 @@ public static class TryRun
                     return cli.ExitCode;
                 }
             }
-            return Run();
+            using (RunJob job = RunJob.Join(Environment.GetEnvironmentVariable("AGNI_TRY_JOB")))
+                return Run(job);
         }
         catch (Exception problem)
         {
-            Console.Error.WriteLine(problem);
+            Console.Error.WriteLine(problem.Message);
             return 125;
         }
     }
 
-    private static int Run()
+    private static int Run(RunJob job)
     {
-        IntPtr job = CreateJobObject(IntPtr.Zero, IntPtr.Zero);
-        Limits limits = new Limits { Flags = 0x2000 };
-        if (job == IntPtr.Zero || !SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf(typeof(Limits))) ||
-            !AssignProcessToJobObject(job, GetCurrentProcess()))
-            throw new Win32Exception();
-
+        string dotnet = Environment.GetEnvironmentVariable("AGNI_TRY_BUILD");
+        Environment.SetEnvironmentVariable("AGNI_TRY_BUILD", null);
+        Environment.SetEnvironmentVariable("AGNI_TRY_JOB", null);
         string file = Environment.GetEnvironmentVariable("AGNI_TRY_TARGET");
         string line = Environment.GetEnvironmentVariable("AGNI_TRY_ARGS");
         bool console = Environment.GetEnvironmentVariable("AGNI_TRY_CONSOLE") == "1";
@@ -390,18 +460,12 @@ public static class TryRun
                 if (copy.IsCompleted) { copy.GetAwaiter().GetResult(); }
             }
 
-            Stopwatch time = Stopwatch.StartNew();
-            while (true)
+            if (job.WaitForChildren(dotnet))
             {
-                Counts counts;
-                if (!QueryInformationJobObject(job, 1, out counts, Marshal.SizeOf(typeof(Counts)), IntPtr.Zero))
-                    throw new Win32Exception();
-                if (counts.Active == 1)
-                    return child.ExitCode;
-                if (time.Elapsed.TotalSeconds >= 10)
-                    throw new InvalidOperationException("A child process was still running after the program ended.");
-                Thread.Sleep(50);
+                Console.Out.WriteLine("\n" + job.Name);
+                Console.Error.WriteLine("\n" + job.Name);
             }
+            return child.ExitCode;
         }
     }
 
@@ -426,7 +490,9 @@ public static class TryRun
         $options.TreatWarningsAsErrors = $true
         $options.TempFiles = [System.CodeDom.Compiler.TempFileCollection]::new($tmp)
         [void]$options.ReferencedAssemblies.Add('System.dll')
-        $compiled = $compiler.CompileAssemblyFromSource($options, [string[]]@($helper))
+        [void]$options.ReferencedAssemblies.Add('System.Management.dll')
+        $jobSource = [IO.File]::ReadAllText((Join-Path $top 'web\try-windows\RunJob.cs'))
+        $compiled = $compiler.CompileAssemblyFromSource($options, [string[]]@($helper, $jobSource))
         if ($compiled.Errors.HasErrors) { throw ($compiled.Errors -join [Environment]::NewLine) }
         [void]$compiled.CompiledAssembly
     } finally {
@@ -464,18 +530,17 @@ public static class TryRun
 
     Write-Host '== build'
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $answer = Invoke-Run $web 'build main.agni' $site
+    $answer = Invoke-Run $web 'build main.agni' $site -build
     Write-Host "first build, with downloads: $($clock.ElapsedMilliseconds) ms"
     Check ($answer.Code -eq 0) 'the website is built' "Exit code $($answer.Code). $($answer.Text)"
     if ($answer.Code -eq 0) { Write-Host $answer.Text }
-    else { throw 'The other checks need the first build.' }
 
     $clock.Restart()
-    $answer = Invoke-Run $web 'build main.agni' $site
+    $answer = Invoke-Run $web 'build main.agni' $site -build
     Check ($answer.Code -eq 0) 'it is built again over the old one' "Exit code $($answer.Code). $($answer.Text)"
     Write-Host "second build: $($clock.ElapsedMilliseconds) ms"
     $clock.Restart()
-    $answer = Invoke-Run $agni 'build main.agni' $site
+    $answer = Invoke-Run $agni 'build main.agni' $site -build
     Write-Host "of this, agni build alone: $($clock.ElapsedMilliseconds) ms"
     if ($answer.Code -ne 0) { Write-Host "agni build (exit code $($answer.Code)): $($answer.Text)" }
     $files = Bin-Files
@@ -485,98 +550,114 @@ public static class TryRun
     Check (!$left) 'nothing is left in the temporary folder' "Left in tmp: $left"
     Check (!(Test-Path -LiteralPath $stage)) 'nothing is left beside bin' "Still present: $stage"
 
-    Write-Host '== moved, started from another folder, with false programs in that folder and on the PATH'
-    Copy-Item -LiteralPath (Join-Path $bin 'main.exe'), (Join-Path $bin 'agniweb-front.exe') -Destination $moved
-    foreach ($name in 'agniweb-front.exe', 'dotnet.exe', 'main.exe') {
-        Copy-Item -LiteralPath $runner -Destination (Join-Path $evil $name)
-    }
-
-    $url = 'http://localhost:5182'
-    $http = '--disable --ipv4 --noproxy "*" --silent --show-error --max-time 2'
-    $port = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 5182)
-    try {
-        $port.ExclusiveAddressUse = $true
-        $port.Start()
-    } finally {
-        $port.Stop()
-    }
-    $clock.Restart()
-    $server = Start-Run $main '' $evil $evilPath -console -noRoot
-    $key = Wait-Site $server
-    Check ($key.Length -gt 0) 'it answers' ($server.Screen())
-    Write-Host "start until the first answer: $($clock.ElapsedMilliseconds) ms"
-    $server.Process.StandardInput.Close()
-    $firstStop = Finish-Run $server 55
-
-    $clock.Restart()
-    $server = Start-Run $main '' $evil $evilPath -console
-    $key = Wait-Site $server
-    Check ($key.Length -gt 0) 'it answers after a second start' ($server.Screen())
-    Write-Host "second start until the first answer: $($clock.ElapsedMilliseconds) ms"
-
-    $note = Join-Path $runFolder 'note.json'
-    [IO.File]::WriteAllText($note, '{"title":"a","count":3}', $utf8)
-    $answer = if ($key) {
-        $line = '{0} -H "Authorization: Bearer {1}" -H "Content-Type: application/json" --data-binary "@{2}" {3}/echo' -f $http, $key, $note, $url
-        Invoke-Run $curl $line $runFolder -seconds 5
-    } else { @{ Code = -1; Text = 'The website did not print a key for ann.' } }
-    $ok = $answer.Code -eq 0 -and $answer.Text -ceq '{"title":"a","count":3}'
-    Check $ok 'a signed-in person can send data' "Expected the posted JSON (curl exit code $($answer.Code)). $($answer.Text)"
-    [IO.File]::WriteAllText($note, '{}', $utf8)
-    $line = '{0} -o NUL -w "%{{http_code}}" -H "Content-Type: application/json" --data-binary "@{1}" {2}/echo' -f $http, $note, $url
-    $answer = if ($key) { Invoke-Run $curl $line $runFolder -seconds 5 }
-    else { @{ Code = -1; Text = 'The website did not open.' } }
-    $ok = $answer.Code -eq 0 -and $answer.Text.Trim() -ceq '401'
-    Check $ok 'a stranger cannot' "Expected HTTP 401 (curl exit code $($answer.Code)). $($answer.Text)"
-
-    Start-Sleep -Seconds 1
-    try {
-        $programs = @(Site-Processes $server.Process.Id)
-        Write-Host "programs running: $($programs.Count)"
-        $total = 0
-        foreach ($program in $programs) {
-            $memory = [long]$program.WorkingSetSize
-            $total += $memory
-            Write-Host "  $($program.Name): $([int][Math]::Floor($memory / 1MB)) MB"
+    $hasSite = (Test-Path -LiteralPath (Join-Path $bin 'main.exe') -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $bin 'agniweb-front.exe') -PathType Leaf)
+    if ($hasSite) {
+        Write-Host '== moved, started from another folder, with false programs in that folder and on the PATH'
+        Copy-Item -LiteralPath (Join-Path $bin 'main.exe'), (Join-Path $bin 'agniweb-front.exe') -Destination $moved
+        foreach ($name in 'agniweb-front.exe', 'dotnet.exe', 'main.exe') {
+            Copy-Item -LiteralPath $runner -Destination (Join-Path $evil $name)
         }
-        Write-Host "  together: $([int][Math]::Floor($total / 1MB)) MB"
-    } catch {
-        Write-Host "Could not measure the working sets: $_"
-    }
-    Check (!(Test-Path -LiteralPath $mark)) 'the false programs were not run' "Decoy marker: $mark"
-    $server.Process.StandardInput.Close()
-    $answer = Finish-Run $server 55
-    $ok = $key.Length -gt 0 -and $firstStop.Code -eq 0 -and $answer.Code -eq 0
-    Check $ok 'everything ends with the program' "First stop (exit code $($firstStop.Code)): $($firstStop.Text). Second stop (exit code $($answer.Code)): $($answer.Text)"
 
-    Write-Host '== the front file is wrong'
-    [IO.File]::Delete($front)
-    Refuse 'is missing' 'missing'
-    [IO.File]::WriteAllText($front, 'not a program', $utf8)
-    Refuse 'Not started' 'not a program'
-    [IO.File]::Delete($front)
-    try {
-        [TryRun]::Link($front, (Join-Path $bin 'agniweb-front.exe'))
-        Refuse 'only a link' 'a symbolic link'
-    } catch {
-        Check $false 'a symbolic link' "$_"
-    } finally {
+        $url = 'http://localhost:5182'
+        $http = '--disable --ipv4 --noproxy "*" --silent --show-error --max-time 2'
+        $port = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 5182)
+        try {
+            $port.ExclusiveAddressUse = $true
+            $port.Start()
+        } finally {
+            $port.Stop()
+        }
+        $clock.Restart()
+        $server = Start-Run $main '' $evil $evilPath -console -noRoot
+        $key = Wait-Site $server
+        Check ($key.Length -gt 0) 'it answers' ($server.Screen())
+        Write-Host "start until the first answer: $($clock.ElapsedMilliseconds) ms"
+        $server.Process.StandardInput.Close()
+        $firstStop = Finish-Run $server 55
+
+        $clock.Restart()
+        $server = Start-Run $main '' $evil $evilPath -console
+        $key = Wait-Site $server
+        Check ($key.Length -gt 0) 'it answers after a second start' ($server.Screen())
+        Write-Host "second start until the first answer: $($clock.ElapsedMilliseconds) ms"
+
+        $note = Join-Path $runFolder 'note.json'
+        [IO.File]::WriteAllText($note, '{"title":"a","count":3}', $utf8)
+        $answer = if ($key) {
+            $line = '{0} --config - -H "Content-Type: application/json" --data-binary "@{1}" {2}/echo' -f $http, $note, $url
+            $header = $utf8.GetBytes(('header = "Authorization: Bearer {0}"' -f $key) + [char]10)
+            Invoke-Run $curl $line $runFolder -seconds 5 -packet $header
+        } else { @{ Code = -1; Text = 'The website did not print a key for ann.' } }
+        $ok = $answer.Code -eq 0 -and $answer.Text -ceq '{"title":"a","count":3}'
+        Check $ok 'a signed-in person can send data' "Expected the posted JSON (curl exit code $($answer.Code)). $($answer.Text)"
+        [IO.File]::WriteAllText($note, '{}', $utf8)
+        $line = '{0} -o NUL -w "%{{http_code}}" -H "Content-Type: application/json" --data-binary "@{1}" {2}/echo' -f $http, $note, $url
+        $answer = if ($key) { Invoke-Run $curl $line $runFolder -seconds 5 }
+        else { @{ Code = -1; Text = 'The website did not open.' } }
+        $ok = $answer.Code -eq 0 -and $answer.Text.Trim() -ceq '401'
+        Check $ok 'a stranger cannot' "Expected HTTP 401 (curl exit code $($answer.Code)). $($answer.Text)"
+
+        Start-Sleep -Seconds 1
+        try {
+            $programs = @(Site-Processes $server.Process.Id)
+            Write-Host "programs running: $($programs.Count)"
+            $total = 0
+            foreach ($program in $programs) {
+                $memory = [long]$program.WorkingSetSize
+                $total += $memory
+                Write-Host "  $($program.Name): $([int][Math]::Floor($memory / 1MB)) MB"
+            }
+            Write-Host "  together: $([int][Math]::Floor($total / 1MB)) MB"
+        } catch {
+            Write-Host "Could not measure the working sets: $_"
+        }
+        Check (!(Test-Path -LiteralPath $mark)) 'the false programs were not run' "Decoy marker: $mark"
+        $server.Process.StandardInput.Close()
+        $answer = Finish-Run $server 55
+        $ok = $key.Length -gt 0 -and $firstStop.Code -eq 0 -and $answer.Code -eq 0
+        Check $ok 'everything ends with the program' "First stop (exit code $($firstStop.Code)): $($firstStop.Text). Second stop (exit code $($answer.Code)): $($answer.Text)"
+
+        Write-Host '== the front file is wrong'
         [IO.File]::Delete($front)
-        Copy-Item -LiteralPath (Join-Path $bin 'agniweb-front.exe') -Destination $front
+        Refuse 'is missing' 'missing'
+        [IO.File]::WriteAllText($front, 'not a program', $utf8)
+        Refuse 'Not started' 'not a program'
+        [IO.File]::Delete($front)
+        try {
+            [TryRun]::Link($front, (Join-Path $bin 'agniweb-front.exe'))
+            Refuse 'only a link' 'a symbolic link'
+        } catch {
+            Check $false 'a symbolic link' "$_"
+        } finally {
+            [IO.File]::Delete($front)
+            Copy-Item -LiteralPath (Join-Path $bin 'agniweb-front.exe') -Destination $front
+        }
+    } else {
+        Write-Host 'Skipped the checks that need both programs. Fix the build and run the checks again.'
     }
-    Order '{"library":"0.0.9"}' 'has version 0.2.0 and the program needs 0.0.9' 'a program of another version'
-    Order '{"site":{}}' 'needs another version' 'a program that names no version'
-    Order '{"library":"0.2.0"}' 'is not clear' 'the right version with a broken order'
+
+    $builtFront = Join-Path $bin 'agniweb-front.exe'
+    if (Test-Path -LiteralPath $builtFront -PathType Leaf) {
+        if (!$hasSite) { Copy-Item -LiteralPath $builtFront -Destination $front }
+        Order '{"library":"0.0.9"}' 'has version 0.2.0 and the program needs 0.0.9' 'a program of another version'
+        Order '{"site":{}}' 'needs another version' 'a program that names no version'
+        Order '{"library":"0.2.0"}' 'is not clear' 'the right version with a broken order'
+    } else {
+        Write-Host 'Skipped the checks that send orders to the front program. Fix the build so it makes that program.'
+    }
 
     Write-Host '== broken off in the middle'
+    $priors = @('none')
+    if ($hasSite) { $priors += 'there' }
     foreach ($wait in 0.3, 1, 2, 3, 4, 5, 6, 7) {
-        foreach ($prior in 'none', 'there') {
+        foreach ($prior in $priors) {
             if (Test-Path -LiteralPath $bin) { Remove-Item -LiteralPath $bin -Recurse -Force }
             if ($prior -eq 'there') {
                 [void](New-Folder $bin)
                 Copy-Item -LiteralPath $main, $front -Destination $bin
             }
-            $build = Start-Run $web 'build main.agni' $site -console
+            $build = Start-Run $web 'build main.agni' $site -console -build
             Start-Sleep -Milliseconds ($wait * 1000)
             $build.Process.StandardInput.Close()
             $answer = Finish-Run $build 55
@@ -597,7 +678,7 @@ public static class TryRun
     if (Test-Path -LiteralPath $bin) { Remove-Item -LiteralPath $bin -Recurse -Force }
     try {
         [IO.File]::AppendAllText($source, ([string][char]10 + 'fn wrong(' + [char]10), $utf8)
-        $answer = Invoke-Run $web 'build main.agni' $site
+        $answer = Invoke-Run $web 'build main.agni' $site -build
         $binExists = Test-Path -LiteralPath $bin
         Check ($answer.Code -eq 1 -and !$binExists) "a mistake in the program: exit code $($answer.Code) and no bin" "bin present: $binExists. $($answer.Text)"
     } finally {
@@ -610,20 +691,33 @@ public static class TryRun
     Lacks "$old;$basePath" 'has 1.9.0' 'an old agni'
 } catch {
     $detail = "$_" + [Environment]::NewLine + $_.ScriptStackTrace
-    if ($failed -eq 0) { Check $false 'could not finish the checks' $detail }
-    else { Write-Host ($detail -creplace '(?m)^(Key of [^:]+: ).*', '$1...') }
+    Check $false 'could not finish the checks. Fix the problem below and run the script again.' $detail
 } finally {
     foreach ($run in @($running.Values)) {
         try {
             End-Run $run
-            $run.Process.Dispose()
         } catch {
             Check $false 'could not clean up a process' "$_"
+        } finally {
+            $run.Job.Dispose()
+            $run.Process.Dispose()
+        }
+    }
+    foreach ($job in $buildJobs) {
+        try {
+            $job.Stop()
+        } catch {
+            Check $false 'could not end a build server' "$_"
+        } finally {
+            $job.Dispose()
         }
     }
     foreach ($name in $before.Keys) { [Environment]::SetEnvironmentVariable($name, $before[$name]) }
 }
 
 Write-Host "$passed passed, $failed failed"
-if ($failed) { exit 1 }
+if ($failed) {
+    Write-Host 'Review the failed checks above, fix the reported problems, and run the script again.'
+    exit 1
+}
 exit 0
