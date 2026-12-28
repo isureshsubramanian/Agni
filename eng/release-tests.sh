@@ -23,26 +23,29 @@ git archive --format=tar.gz -o "$work/code.tgz" "$commit"
 run="dotnet run --no-build --project tests/Agni.Tests.csproj -c Release -- --json"
 build="dotnet build Agni.slnx -c Release -v q -nologo"
 
+unix="AGNI_REDIS_LOOPBACK_TESTS=1 $run"
+windows_run="\$env:AGNI_REDIS_LOOPBACK_TESTS = 1; $run"
+
 on_mac() {
   mkdir "$work/code"
   tar xzf "$work/code.tgz" -C "$work/code"
   cd "$work/code"
   $build > "$work/macos.build" 2>&1
-  $run > "$work/macos.json" 2> "$work/macos.errors"
+  env $unix > "$work/macos.json" 2> "$work/macos.errors"
 }
 
 on_linux() {
   ssh -o BatchMode=yes "$linux" "rm -rf ~/$name && mkdir ~/$name"
   scp -q "$work/code.tgz" "$linux:$name/code.tgz"
   ssh -o BatchMode=yes "$linux" "bash -lc 'cd ~/$name && tar xzf code.tgz && $build'" > "$work/linux.build" 2>&1
-  ssh -o BatchMode=yes "$linux" "bash -lc 'cd ~/$name && $run'" > "$work/linux.json" 2> "$work/linux.errors"
+  ssh -o BatchMode=yes "$linux" "bash -lc 'cd ~/$name && $unix'" > "$work/linux.json" 2> "$work/linux.errors"
 }
 
 on_windows() {
   ssh -o BatchMode=yes "$windows" "powershell -NoProfile -Command \"if (Test-Path \$HOME\\$name) { Remove-Item -Recurse -Force \$HOME\\$name }; New-Item -ItemType Directory \$HOME\\$name | Out-Null\"" 2> "$work/windows.errors"
   scp -q "$work/code.tgz" "$windows:$name/code.tgz" 2>> "$work/windows.errors"
   ssh -o BatchMode=yes "$windows" "powershell -NoProfile -Command \"Set-Location \$HOME\\$name; tar xzf code.tgz; $build; exit \$LASTEXITCODE\"" > "$work/windows.build" 2>&1
-  ssh -o BatchMode=yes "$windows" "powershell -NoProfile -Command \"Set-Location \$HOME\\$name; $run; exit \$LASTEXITCODE\"" > "$work/windows.json" 2>> "$work/windows.errors"
+  ssh -o BatchMode=yes "$windows" "powershell -NoProfile -Command \"Set-Location \$HOME\\$name; $windows_run; exit \$LASTEXITCODE\"" > "$work/windows.json" 2>> "$work/windows.errors"
 }
 
 echo "Full test run of $commit on macOS, Linux and Windows. Output: $work"
