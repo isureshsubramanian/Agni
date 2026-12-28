@@ -385,7 +385,7 @@ problem: the code, then `agni.toml:line:column`, then the message.
 | `AGNI3602` | Keep one line for each setting and package, and one `[packages]` section. |
 | `AGNI3603` | Put the value in double quotes with nothing after it; move a comment to its own line. |
 | `AGNI3604` | Use `[packages]` or `[database]`, the only sections. |
-| `AGNI3605` | Start the name with an English letter; use letters, digits and underscores, at most 64 characters. A library also may not be named like a word of Agni (`test`, `use`) or a .NET library (`System`), nor `main`, and is written lower_case_with_underscores (`shop_tools`). |
+| `AGNI3605` | Start the name with an English letter; use letters, digits and underscores, at most 64 characters. A library also may not be named like a word of Agni (`test`, `use`) or a .NET library (`System`), nor `main`, and is written lower_case_with_underscores (`shop_tools`). Only the web library `Agni.Web` has a dot in its name. |
 | `AGNI3606` | Write the version as three whole numbers, as in `"1.0.0"`. |
 | `AGNI3607` | Use a supported target; the message lists them (today `net11.0`). Under `dotnet build`, fix an evaluated `TargetFramework` that differs from the SDK target (`net11.0`) or an evaluated nonempty `TargetFrameworks`: the target comes from `agni.toml`. |
 | `AGNI3608` | Write `kind = "program"` or `kind = "library"`, or leave the line out for a program. |

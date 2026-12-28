@@ -6,6 +6,8 @@ public sealed record PackageContractModule(
 {
     public const string ModuleMark = "$package$";
 
+    public const string WebLibrary = "Agni.Web";
+
     public IReadOnlyDictionary<string, string> Imports { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);
 
     public IReadOnlySet<string> PublicTypes { get; init; } = new HashSet<string>(StringComparer.Ordinal);
@@ -22,6 +24,12 @@ public sealed record PackageContractModule(
 
     public IReadOnlyDictionary<string, IReadOnlySet<string>> AssumableInterfaceEnsures { get; init; } =
         new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
+
+    public static string AliasFor(string package)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        return string.Equals(package, WebLibrary, StringComparison.OrdinalIgnoreCase) ? "web" : package.ToLowerInvariant();
+    }
 
     public static string ModuleName(string alias) => ModuleMark + alias;
 
