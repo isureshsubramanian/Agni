@@ -858,10 +858,15 @@ internal static class AlarmTests
             return alarms;
         }
 
-        public FileStream Open() => LogFile.CreatePrivate(Security, new()
+        public FileStream Open()
         {
-            Mode = FileMode.Append, Access = FileAccess.Write, Share = FileShare.Read, BufferSize = 65536,
-        });
+            FileStream file = LogFile.CreatePrivate(Security, new()
+            {
+                Mode = FileMode.OpenOrCreate, Access = FileAccess.Write, Share = FileShare.Read, BufferSize = 65536,
+            });
+            file.Seek(0, SeekOrigin.End);
+            return file;
+        }
 
         public void Add(EventKind kind, int status = 0, long? times = 1, string detail = Personal)
         {
