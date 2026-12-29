@@ -34,7 +34,7 @@ internal enum ReplyCheck { Unknown, Matched, Missing }
 internal sealed class Look(DateTimeOffset now)
 {
     public DateTimeOffset Now => now;
-    public TimeSpan Watched { get; init; }
+    public TimeSpan ClockObserved { get; set; }
     public TimeSpan Covered { get; set; }
     public bool VerifiedLog { get; init; }
     public DateTimeOffset? RecordedReply { get; set; }

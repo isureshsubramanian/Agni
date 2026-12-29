@@ -736,6 +736,64 @@ internal static class AlarmTests
             Check.Contains("Over since", row.Read(cancellationToken).Single(static one => one.Contains("cannot confirm that the website is running", StringComparison.Ordinal)));
         }
 
+        foreach (string source in new[] { "live", "log" })
+        {
+            using Place row = new();
+            row.Add(Events.Started);
+            await using AlarmWatch watch = row.Watch(new());
+            async Task LookAsync(int seconds, CancellationToken stop)
+            {
+                row.Clock.Go(seconds);
+                row.Live();
+                await watch.PollAsync(stop);
+            }
+
+            string Mismatch() => row.Read(cancellationToken).Single(static line => line.Contains("Record times disagree", StringComparison.Ordinal));
+            row.Clock.Set(60);
+            await LookAsync(2, cancellationToken);
+            row.Clock.Set(-60);
+            await LookAsync(2, cancellationToken);
+            Check.Contains("Open since", Mismatch());
+            Check.DoesNotContain("was set back", Mismatch());
+            await LookAsync(1800, cancellationToken);
+            Check.Contains("Open since", Mismatch());
+            for (int seconds = 0; seconds < 900; seconds += 10)
+            {
+                await LookAsync(10, cancellationToken);
+            }
+
+            row.Clock.Set(3600);
+            await LookAsync(2, cancellationToken);
+            Check.Contains("Open since", Mismatch());
+            for (int seconds = 0; seconds < 1790; seconds += 10)
+            {
+                await LookAsync(10, cancellationToken);
+            }
+
+            await LookAsync(9, cancellationToken);
+            Check.Contains("Open since", Mismatch());
+            if (source == "log")
+            {
+                row.Clock.Set(-30);
+                row.Add(Events.Answered, 200);
+                row.Clock.Set(30);
+                row.Clock.Go(1);
+                await watch.PollAsync(cancellationToken);
+                Check.Contains("Open since", Mismatch());
+                row.Clock.Go(2);
+                row.Add(Events.Answered, 200);
+                await watch.PollAsync(cancellationToken);
+            }
+            else
+            {
+                await LookAsync(1, cancellationToken);
+            }
+
+            Check.Contains("Over since", Mismatch());
+            Check.Contains("30 minutes of observation", Mismatch());
+            Check.Contains("correct time is still unknown", Mismatch());
+        }
+
         foreach (bool futureLive in new[] { false, true })
         {
             using Place row = new();
@@ -761,7 +819,7 @@ internal static class AlarmTests
             await using AlarmWatch watch = row.Watch(shown);
             await watch.PollAsync(cancellationToken);
             await watch.PollAsync(cancellationToken);
-            Check.Equal(1, shown.Messages.Count(static one => one.Contains("the clock of this computer was set back", StringComparison.Ordinal)),
+            Check.Equal(1, shown.Messages.Count(static one => one.Contains("Record times disagree with the computer clock", StringComparison.Ordinal)),
                 string.Join(' ', shown.Messages));
             IReadOnlyList<string> running = row.Read(cancellationToken);
             Check.Equal(futureLive ? 1 : 2, running.Count);

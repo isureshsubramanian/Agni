@@ -56,7 +56,7 @@ internal static class Stories
         ("saved alarms folder deleted while watching", static async one => { Directory.Delete(Path.GetDirectoryName(one.Place.AlarmFile) ?? "", true); await one.LookAsync(10); }, [], [], [], []),
         ("log flows, live file never seen", static async one => { await one.StopAsync(); one.Alive = false; File.Delete(one.Place.LiveFile); await one.RestartAsync(); for (int at = 0; at < 20; at++) { one.Place.Add(Events.Answered, 200); await one.LookAsync(1); } }, [], [], [], [Down]),
         ("dies and every look is slow", static async one => { one.Alive = false; for (int at = 0; at < 40; at++) { one.Place.Clock.Go(12); await one.LookAsync(1); } }, [Hung], [], [], []),
-        ("quiet website", static async one => { for (int at = 0; at < 3000; at++) { if (at % 7 == 0) { one.Requests++; one.Place.Add(Events.Answered, 200); } await one.LookAsync(1); } }, [], [], [], [Down, Hung, Quiet, Keys, Damaged, "clock of this computer", "live file"]),
+        ("quiet website", static async one => { for (int at = 0; at < 3000; at++) { if (at % 7 == 0) { one.Requests++; one.Place.Add(Events.Answered, 200); } await one.LookAsync(1); } }, [], [], [], [Down, Hung, Quiet, Keys, Damaged, "Record times disagree", "live file"]),
     ];
 
     public static async Task<string[]> TryAllAsync(CancellationToken cancellationToken)

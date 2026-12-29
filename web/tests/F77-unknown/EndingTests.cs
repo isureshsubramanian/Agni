@@ -39,7 +39,11 @@ internal static class EndingTests
             await one.LookAsync(3);
         }, static async one => { Reopen(one.Place.AlarmFile); await one.LookAsync(3); }, [SavedFile, "watcher restarted", "ahead and back, watcher restarted", "ahead while not watching"]),
         ("could not read the website's live file", static async one => { one.Alive = false; File.WriteAllText(one.Place.LiveFile, "{"); await one.LookAsync(2); }, static async one => { one.Alive = true; await one.LookAsync(3); }, [SiteStart, LiveFile]),
-        ("the clock of this computer was set back", static async one => { one.Place.Clock.Set(Day); await one.LookAsync(2); one.Place.Clock.Set(-Day); await one.LookAsync(2); }, static one => one.LookAsync(10, 400), []),
+        ("Record times disagree with the computer clock", static async one => { one.Place.Clock.Set(Day); await one.LookAsync(2); one.Place.Clock.Set(-Day); await one.LookAsync(2); }, static async one =>
+        {
+            await one.LookAsync(151, 12);
+            await one.LookAsync(1, recordReply: true);
+        }, []),
         ("The .NET inside the website", static async one => { one.OldDotnet = true; await one.LookAsync(3, 1800); }, static async one =>
         {
             if (one.Started > one.Place.Clock.GetUtcNow())

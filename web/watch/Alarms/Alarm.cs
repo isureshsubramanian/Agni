@@ -67,7 +67,7 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
             Denied => ("Many signed-in requests were refused because they were not allowed.", "Someone may be trying to access restricted pages.", "Run agniwatch refused and check the access rules."),
             Foreign => ("Many requests may come from another website.", "Another site may be sending unwanted requests.", "Run agniwatch refused and check where the requests came from."),
             Copies => ("Many copies of the program ended.", "Requests may be failing.", "Check the website and its copies."),
-            Clock => ("It looks like the clock of this computer was set back.", "Times from the future count as now.", "Check the time on this computer."),
+            Clock => ("Record times disagree with the computer clock.", "The correct time is unknown.", "Check the clock and the order of events."),
             Version => ("Many more requests fail with the new version.", "The share of failed requests has risen sharply.", "Run agniwatch compare and check whether to go back to the previous version."),
             Screen => ("The watcher could not show an alarm on the screen.", "You may have missed a warning.", "Check the screen output and run agniwatch alarms."),
             File => ("The watcher could not save its alarms.", "", "Check disk space and access to the log and alarms folders."),
@@ -182,7 +182,9 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
             return $"{when}{total}. Earlier warning — {what} Recording resumed.{loss}";
         }
 
-        string ending = Key == Clock ? "Since then the times of new records fit the clock. Whether the clock is right is not known."
+        string ending = Key == Clock ? Note == "observed"
+            ? "After 30 minutes of observation, new records agree with the clock. The correct time is still unknown."
+            : "The earlier watcher did not record how it checked the times."
             : "The problem cleared. Run agniwatch alarms to check for other open alarms.";
         return Open ? $"{when}{total}. {what} {(bad.Length > 0 ? bad + " " : "")}{next}"
             : $"{when}{total}. {what} {ending}";

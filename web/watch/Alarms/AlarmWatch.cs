@@ -46,6 +46,7 @@ public sealed class AlarmWatch : IAsyncDisposable
     private long? wokeAt;
     private DateTimeOffset? signAtWake;
     private DateTimeOffset jumpedAt;
+    private TimeSpan clockObserved;
     private string moving = "";
     private string gap = "";
     private string savedGap = "";
@@ -296,12 +297,12 @@ public sealed class AlarmWatch : IAsyncDisposable
         Look look = new(now)
         {
             VerifiedLog = log == TailResult.Whole && tail.HasEntries && tail.Problem.Length == 0 && tail.Gap.Length == 0 && !fileBad,
-            LogWhole = log == TailResult.Whole, Watched = now - jumpedAt,
+            LogWhole = log == TailResult.Whole,
             OldDotnet = assessment is { Result: null } ? new(now) : null,
         };
         bool lives = root && JudgeLive(state, look, assessment);
         JudgeSilence(lives ? state : null, look);
-        JudgeClock(state, setBack, look);
+        JudgeClock(state, setBack, elapsed, look);
         if (log == TailResult.Missing && (facts.SawLog || lives && time.GetElapsedTime(started) >= Settle))
         {
             log = TailResult.Moving;
@@ -368,9 +369,9 @@ public sealed class AlarmWatch : IAsyncDisposable
             {
                 Change(old with { Note = found.Note, Last = Max(old.Last, found.At) }, Events.AlarmCounted, tell);
             }
-            else if (key == Alarm.Clock && found.At - old.Last >= Idle)
+            else if (key == Alarm.Clock && (found.At - old.Last >= Idle || found.Mark.Length > 0 && found.Mark != old.Mark))
             {
-                Change(old with { Last = found.At }, Events.AlarmCounted, tell: false);
+                Change(old with { Last = found.At, Mark = found.Mark.Length > 0 ? found.Mark : old.Mark }, Events.AlarmCounted, tell: false);
             }
         }
         else if (old is { Open: true } && !book.Fresh.Contains(key))
@@ -385,6 +386,7 @@ public sealed class AlarmWatch : IAsyncDisposable
             {
                 string note = key switch
                 {
+                    Alarm.Clock => "observed",
                     Alarm.File => old.Note.Length > 0 ? "read" : "saved",
                     Alarm.Version => old.Note + look.VersionRecovery,
                     Alarm.Dotnet => old.Note + "|" + look.SafeDotnet?.Note,
@@ -441,12 +443,28 @@ public sealed class AlarmWatch : IAsyncDisposable
         jumpedAt = now;
     }
 
-    private void JudgeClock(LiveState? state, bool setBack, Look look)
+    private void JudgeClock(LiveState? state, bool setBack, TimeSpan elapsed, Look look)
     {
-        bool lineAhead = facts.Ahead == true && book.Latest.GetValueOrDefault(Alarm.Clock)?.Mark != facts.AheadMark;
-        bool ahead = setBack || lineAhead || state is not null && ComputerClock.IsAhead(state.Time, look.Now);
-        look.ClockBack = ahead ? new(look.Now, Mark: lineAhead ? facts.AheadMark : "") : null;
-        look.TimesFit = facts.Ahead == false || signNew;
+        Alarm? old = book.Latest.GetValueOrDefault(Alarm.Clock);
+        bool lineAhead = facts.Ahead == true && old?.Mark != facts.AheadMark;
+        if (setBack || lineAhead || state is not null && ComputerClock.IsAhead(state.Time, look.Now))
+        {
+            look.ClockBack = new(look.Now, Mark: lineAhead ? facts.AheadMark : "");
+        }
+
+        bool report = signNew && state is { Stopped: false } && state.Started == newestRun && state.Started <= state.Time
+            && state.Time > lookedWall && state.Time <= look.Now && look.Now - state.Time <= Settle;
+        bool log = look.VerifiedLog && !facts.Interrupted;
+        if (old is not { Open: true } || look.ClockBack is not null || facts.Ahead == true || !(report || log)
+            || elapsed <= TimeSpan.Zero || elapsed > Often + Settle || look.Now - lookedWall > Often + Settle)
+        {
+            clockObserved = TimeSpan.Zero;
+            return;
+        }
+
+        clockObserved += elapsed;
+        look.ClockObserved = clockObserved;
+        look.TimesFit = report || log && facts.Ahead == false && facts.LatestEntry > lookedWall && facts.LatestEntry <= look.Now;
     }
 
     private bool JudgeLive(LiveState? state, Look look, RuntimeCheck? assessment)

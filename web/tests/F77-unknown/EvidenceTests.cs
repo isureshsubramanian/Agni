@@ -9,7 +9,7 @@ namespace AgniWeb.Tests.Unknown;
 internal static class EvidenceTests
 {
     private const long Day = 86_400;
-    private const string Clock = "the clock of this computer was set back";
+    private const string Clock = "Record times disagree with the computer clock";
     private const string Keys = "missing or wrong keys";
     private const string Log = "security log is damaged";
     private const string Live = "live file";

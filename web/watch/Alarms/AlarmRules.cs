@@ -58,7 +58,7 @@ internal static class AlarmRules
         [Alarm.File] = new(static look => look.NotSaved, static (look, _) => look.Saved && look.HistoryRead),
         [Alarm.Live] = new(static look => look.LiveTrouble, static (look, _) => look.LiveRead),
         [Alarm.Clock] = new(static look => look.ClockBack, static (look, alarm) =>
-            look.TimesFit && look.Now - alarm.Last >= ShortMemory && look.Watched >= ShortMemory),
+            look.TimesFit && look.Now - alarm.Last >= ShortMemory && look.ClockObserved >= ShortMemory),
         [Alarm.Dotnet] = new(static look => look.OldDotnet, static (look, alarm) => look.SafeDotnet?.At > alarm.Last),
         [Events.StartRefused.Number] = new(ByItsLines, ByLinesOnly) { EndLines = [Events.Started.Number] },
         [Events.LogNotWritten.Number] = new(ByItsLines, static (look, alarm) => look.VerifiedLog && look.RecordedReply > alarm.Last)
