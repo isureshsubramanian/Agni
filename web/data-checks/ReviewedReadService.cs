@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+using System.Data.Common;
 using System.Text.Json;
 using AgniWeb.Front;
 
@@ -10,12 +12,24 @@ public sealed class ReviewedReadService
     private readonly ReadNotice ready;
     private readonly DataEndpoint endpoint;
 
-    private ReviewedReadService(string rulesId, CommandCatalog catalog, ReadRecordAsync read)
+    private delegate Task<string?> FetchAsync(CheckedOperation operation, long? actor, IReadOnlyList<object> values, CancellationToken cancellationToken);
+
+    private ReviewedReadService(string rulesId, CommandCatalog catalog, FetchAsync read)
     {
         ready = new(rulesId, catalog.Ids);
-        endpoint = new(catalog.Operations.Values.Select(operation => operation.Bind(async (_, _, values, stop) =>
+        endpoint = new(catalog.Operations.Values.Select(operation => operation.Bind(async (actor, _, values, stop) =>
         {
-            string? row = await read(operation.Sent, values, stop).ConfigureAwait(false);
+            string? row;
+            try
+            {
+                row = await read(operation, actor, values, stop).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is DbException or InvalidDataException or IOException or InvalidCastException)
+            {
+                stop.ThrowIfCancellationRequested();
+                return null;
+            }
+
             stop.ThrowIfCancellationRequested();
             if (row is null)
             {
@@ -32,12 +46,32 @@ public sealed class ReviewedReadService
         })));
     }
 
-    public static async Task<ReviewedReadService?> OpenAsync(Site site, string permissionFolder, string savedDatabase,
+    public static Task<ReviewedReadService?> OpenDatabaseAsync(Site site, string permissionFolder, string savedDatabase,
+        IReadOnlyList<string> reviewedContracts, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(open);
+        ArgumentNullException.ThrowIfNull(policies);
+        var expected = policies.ToFrozenDictionary(StringComparer.Ordinal);
+        return CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts, catalog =>
+            DatabaseCommands.Covers(catalog, expected)
+                ? new DatabaseRead(catalog.Provider, open, expected).FetchAsync : null, cancellationToken);
+    }
+
+    public static Task<ReviewedReadService?> OpenAsync(Site site, string permissionFolder, string savedDatabase,
         IReadOnlyList<string> reviewedContracts, ReadRecordAsync read, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        return CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts,
+            catalog => catalog.Provider == RowProvider.Sqlite
+                ? (operation, _, values, stop) => read(operation.Sent, values, stop) : null, cancellationToken);
+    }
+
+    private static async Task<ReviewedReadService?> CreateAsync(Site site, string permissionFolder, string savedDatabase,
+        IReadOnlyList<string> reviewedContracts, Func<CommandCatalog, FetchAsync?> bind, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(site);
         ArgumentException.ThrowIfNullOrWhiteSpace(permissionFolder);
-        ArgumentNullException.ThrowIfNull(read);
         if (site.Declarations.ValueKind != JsonValueKind.Object)
         {
             return null;
@@ -51,7 +85,7 @@ public sealed class ReviewedReadService
             return null;
         }
 
-        return new ReviewedReadService(approved.RulesId, catalog, read);
+        return bind(catalog) is { } fetch ? new ReviewedReadService(approved.RulesId, catalog, fetch) : null;
     }
 
     public Task WriteReadyAsync(Stream output, CancellationToken cancellationToken)

@@ -325,15 +325,22 @@ internal static class SiteTests
                 (actor, limit, values, stop) =>
                 {
                     stop.ThrowIfCancellationRequested();
+                    if (values[0] is 14L)
+                    {
+                        throw new RowPolicyRefusalException();
+                    }
+
                     executed++;
                     Check.True(actor == 41 && limit == 1 && values.SequenceEqual([12L, 41L, 1L]), "only bound values");
                     return Task.FromResult<string[]?>([ActionSamples.Result]);
                 });
             DataEndpoint endpoint = new([read]);
             string call = $$"""{"action":"view","commandId":"{{mark}}","actor":41,"limit":1,"values":[12,41,1]}""";
+            string intervention = call.Replace("[12,", "[14,", StringComparison.Ordinal);
             foreach ((string text, bool permitted) in new[]
             {
                 (call, true),
+                (intervention, false),
                 (call.Replace("view", "other", StringComparison.Ordinal), false),
                 (call.Replace(mark, new string('b', 64), StringComparison.Ordinal), false),
                 (call.Replace(":41", ":null", StringComparison.Ordinal), false),
@@ -360,6 +367,7 @@ internal static class SiteTests
                 var result = await TaggedFrame.ReadAsync(outgoing, cancellationToken);
                 Check.True(result.Tag.Span.SequenceEqual(tag), "reply belongs to this call");
                 JsonElement answer = JsonElement.Parse(result.Content.Span);
+                Check.Equal(text == intervention, answer.TryGetProperty("policyRefused", out var refused) && refused.GetBoolean());
                 Check.Equal(permitted, answer.GetProperty("completed").GetBoolean());
                 Check.Equal(permitted ? 1 : 0, answer.GetProperty("rows").GetArrayLength());
             }

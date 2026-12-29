@@ -23,9 +23,33 @@ internal static class CommandSamples
             ReviewedReadHost Host(Stream stream, string review) =>
                 new(saved, [review], stream, static _ => throw new InvalidOperationException("Startup must not request a row."));
 
-            ReviewedReadService service = await ReviewedReadService.OpenAsync(site, folder, saved, [contract],
-                static (_, _, _) => throw new InvalidOperationException("Startup must not call the driver."), cancellationToken)
+            var expected = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (provider != RowProvider.Sqlite)
+            {
+                expected.Add("entry", "test_policy");
+            }
+
+            var simple = await ReviewedReadService.OpenAsync(site, folder, saved, [contract],
+                static (_, _, _) => throw new InvalidOperationException("No row during startup."), cancellationToken);
+            Agni.TestRunner.Check.Equal(provider == RowProvider.Sqlite, simple is not null);
+            foreach (var mismatch in new Dictionary<string, string>[]
+            {
+                new() { ["entry"] = "" },
+                new(StringComparer.OrdinalIgnoreCase) { ["ENTRY"] = "other" },
+                new() { ["entry"] = "test_policy", ["more"] = "unrelated" },
+            })
+            {
+                var refused = await ReviewedReadService.OpenDatabaseAsync(site, folder, saved, [contract],
+                    static (_, _) => throw new InvalidOperationException("No connection during startup."), mismatch, cancellationToken);
+                Agni.TestRunner.Check.True(refused is null, "incorrect provider policy mapping");
+            }
+
+            ReviewedReadService service = await ReviewedReadService.OpenDatabaseAsync(site, folder, saved, [contract],
+                static (_, _) => throw new InvalidOperationException("Startup must not call the driver."), expected, cancellationToken)
                 ?? throw new InvalidDataException("Missing read service.");
+            var change = await ReviewedChangeService.OpenAsync(site, folder, saved, [contract],
+                static (_, _) => throw new InvalidOperationException("No change during startup."), expected, cancellationToken);
+            Agni.TestRunner.Check.True(change is null, "a reviewed read cannot authorize a change");
             await using MemoryStream ready = new();
             await service.WriteReadyAsync(ready, cancellationToken);
             ready.Position = 0;

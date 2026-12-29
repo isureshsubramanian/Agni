@@ -5,6 +5,8 @@ using AgniWeb.Operations;
 
 namespace AgniWeb.Front;
 
+internal sealed class PolicyStoppedException : Exception;
+
 internal sealed class LocalOperations(RowProvider provider, IReadOnlyDictionary<string, string> reviewed,
     Func<CancellationToken, Task<Stream>> open) : IApprovedOperations
 {
@@ -75,6 +77,16 @@ internal sealed class LocalOperations(RowProvider provider, IReadOnlyDictionary<
         }
 
         DataReply? answer = JsonSerializer.Deserialize(content.Span, DataJson.Default.DataReply);
+        if (answer is { PolicyRefused: true })
+        {
+            if (!answer.Completed && answer.Rows.Length == 0 && Provider != RowProvider.Sqlite)
+            {
+                throw new PolicyStoppedException();
+            }
+
+            return null;
+        }
+
         return answer is { Completed: true } && answer.Rows.LongLength <= limit
             && Array.TrueForAll(answer.Rows, static row => row is not null) ? answer.Rows : null;
     }

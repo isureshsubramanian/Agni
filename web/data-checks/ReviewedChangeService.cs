@@ -1,0 +1,130 @@
+using System.Collections.Frozen;
+using System.Data.Common;
+using System.Globalization;
+using System.Text.Json;
+using AgniWeb.Front;
+
+namespace AgniWeb.Data.Checks;
+
+public sealed class ReviewedChangeService
+{
+    private readonly ReadNotice ready;
+    private readonly DataEndpoint endpoint;
+
+    private ReviewedChangeService(string rulesId, CommandCatalog catalog, OpenDataConnectionAsync open,
+        IReadOnlyDictionary<string, string> policies)
+    {
+        ready = new(rulesId, catalog.Ids);
+        DatabaseRead reader = new(catalog.Provider, open, policies);
+        endpoint = new(catalog.Operations.Values.Select(operation => operation.Bind(async (actor, _, values, stop) =>
+        {
+            if (actor is not > 0)
+            {
+                return null;
+            }
+
+            try
+            {
+                await using DbConnection connection = await open(actor, stop).ConfigureAwait(false);
+                return await ChangeAsync(connection, catalog.Provider, reader, operation, policies.GetValueOrDefault(operation.Table),
+                    actor.Value, values, stop).ConfigureAwait(false);
+            }
+            catch (Exception error) when (error is DbException or InvalidDataException or IOException or InvalidCastException)
+            {
+                stop.ThrowIfCancellationRequested();
+                return null;
+            }
+        })));
+    }
+
+    public static async Task<ReviewedChangeService?> OpenAsync(Site site, string permissionFolder, string savedDatabase,
+        IReadOnlyList<string> reviewedContracts, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(site);
+        ArgumentException.ThrowIfNullOrWhiteSpace(permissionFolder);
+        ArgumentNullException.ThrowIfNull(open);
+        ArgumentNullException.ThrowIfNull(policies);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (site.Declarations.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var expected = policies.ToFrozenDictionary(StringComparer.Ordinal);
+        var (approved, _) = await ApprovedActions.CheckAsync(site, new Settings(), permissionFolder, TextWriter.Null,
+            TextWriter.Null, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+        if (approved is null || approved.Actions.Any(static action => action is not { Effect: ChangeOne, Allow: Identified })
+            || CommandCatalog.Read(approved, savedDatabase, reviewedContracts, cancellationToken) is not { } catalog
+            || !DatabaseCommands.Covers(catalog, expected))
+        {
+            return null;
+        }
+
+        return new ReviewedChangeService(approved.RulesId, catalog, open, expected);
+    }
+
+    public Task WriteReadyAsync(Stream output, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Frame.WriteAsync(output, JsonSerializer.SerializeToUtf8Bytes(ready, ReadJson.Default.ReadNotice), cancellationToken);
+    }
+
+    public Task ServeOnceAsync(Stream input, Stream output, CancellationToken cancellationToken) =>
+        endpoint.ServeOnceAsync(input, output, cancellationToken);
+
+    private static async Task<string[]?> ChangeAsync(DbConnection connection, RowProvider provider, DatabaseRead reader,
+        CheckedOperation operation, string? policy, long actor, IReadOnlyList<object> values, CancellationToken cancellationToken)
+    {
+        await using DbTransaction transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        if (!await DatabaseCommands.HasRuleAsync(connection, transaction, provider, operation.Table, policy, true, cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        string[]? result;
+        await using (DbCommand change = DatabaseCommands.Prepare(connection, transaction, provider, operation.Sent, values))
+        {
+            result = await ApplyAsync(change, reader, operation, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (result is null || result.Length != operation.MostRows)
+        {
+            return result;
+        }
+
+        const string named = "insert into agni_changes (at_ms, command, rows_changed, changed_by) values (@p1, @p2, @p3, @p4)";
+        const string positional = "insert into agni_changes (at_ms, command, rows_changed, changed_by) values ($1, $2, $3, $4)";
+        object[] facts = [DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), operation.Action, 1L, actor.ToString(CultureInfo.InvariantCulture)];
+        await using (DbCommand history = DatabaseCommands.Prepare(connection, transaction, provider,
+            provider == RowProvider.Postgres ? positional : named, facts))
+        {
+            if (await history.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
+            {
+                return null;
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return result;
+    }
+
+    private static async Task<string[]?> ApplyAsync(DbCommand change, DatabaseRead reader, CheckedOperation operation,
+        CancellationToken cancellationToken)
+    {
+        if (operation.Output.Length == 0)
+        {
+            return await change.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 1 ? [] : null;
+        }
+
+        string? row = await reader.ReadOneAsync(change, operation, cancellationToken).ConfigureAwait(false);
+        if (row is null)
+        {
+            return [];
+        }
+
+        var (clean, valid, detail) = DataCheck.CheckGiven(row, operation.Output);
+        return valid && detail.Length == 0 ? [clean] : null;
+    }
+}

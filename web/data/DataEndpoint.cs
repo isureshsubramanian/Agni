@@ -6,6 +6,8 @@ using AgniWeb.Operations;
 
 namespace AgniWeb.Data;
 
+public sealed class RowPolicyRefusalException() : Exception("The database reported an independent row policy refusal.");
+
 internal enum Source { Input, Actor, Limit, Role }
 
 internal sealed record Slot(Source From, Field? Input = null)
@@ -68,6 +70,10 @@ internal sealed class DataEndpoint(IEnumerable<DataOperation> reviewed)
         {
             DataCall? call = JsonSerializer.Deserialize(content.Span, DataJson.Default.DataCall);
             reply = call is null ? Refused : await DispatchAsync(call, cancellationToken).ConfigureAwait(false);
+        }
+        catch (RowPolicyRefusalException)
+        {
+            reply = Refused with { PolicyRefused = true };
         }
         catch (JsonException)
         {

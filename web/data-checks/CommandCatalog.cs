@@ -11,6 +11,8 @@ namespace AgniWeb.Data.Checks;
 internal sealed record CheckedOperation(string Action, string Id, string Sent, bool Changes, bool NeedsActor, long MostRows,
     ImmutableArray<Slot> Slots, ImmutableArray<Field> Output)
 {
+    internal required string Table { get; init; }
+
     internal DataOperation Bind(Func<long?, long, IReadOnlyList<object>, CancellationToken, Task<string[]?>> run) =>
         new(Action, Id, NeedsActor, MostRows, Slots, run);
 }
@@ -121,7 +123,7 @@ internal sealed class CommandCatalog
             long most = action.Effect is ReadMany list ? list.Most : output.Length == 0 ? 0 : 1;
             bool needsActor = action.Allow is Identified || statement.Arguments.Any(static a => a.Kind == ArgumentKind.Actor);
             commands.Add(action.Name, new(action.Name, id, description.Sent, statement.Changes, needsActor,
-                most, [.. statement.Arguments.Select(ToSlot)], [.. output]));
+                most, [.. statement.Arguments.Select(ToSlot)], [.. output]) { Table = action.Resource.Table });
         }
 
         return (new CommandCatalog(provider, commands), null);

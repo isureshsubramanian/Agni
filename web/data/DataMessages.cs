@@ -4,7 +4,11 @@ using System.Text.Json.Serialization;
 namespace AgniWeb.Operations;
 
 internal sealed record DataCall(string Action, string CommandId, long? Actor, long Limit, JsonElement[] Values);
-internal sealed record DataReply(bool Completed, string[] Rows);
+internal sealed record DataReply(bool Completed, string[] Rows)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PolicyRefused { get; init; }
+}
 
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,

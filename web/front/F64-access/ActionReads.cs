@@ -30,7 +30,17 @@ internal sealed class ActionReads(ApprovedActions approved, IApprovedOperations 
             return (Missing, null);
         }
 
-        IReadOnlyList<string>? rows = await visit.RunAsync(name, operations, null, cancellationToken).ConfigureAwait(false);
+        IReadOnlyList<string>? rows;
+        try
+        {
+            rows = await visit.RunAsync(name, operations, null, cancellationToken).ConfigureAwait(false);
+        }
+        catch (PolicyStoppedException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return (new Refusal(Missing.Status, Missing.Sentence, Events.ProgramFailed, "independent database policy refused the action"), null);
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         return rows switch
         {
