@@ -90,6 +90,46 @@ internal static class NativeTests
         string root = Directory.CreateTempSubdirectory("agniweb-test-").FullName;
         try
         {
+            string packageFolder = Directory.CreateDirectory(Path.Combine(root, "inventory")).FullName;
+            string nested = Directory.CreateDirectory(Path.Combine(packageFolder, "nested")).FullName;
+            await File.WriteAllTextAsync(Path.Combine(packageFolder, "agni.toml"), "", cancellationToken);
+            string lockPath = Path.Combine(packageFolder, "agni.lock");
+            string content = "sha512-" + Convert.ToBase64String(new byte[64]);
+            string wire = $"Agni.Web.Wire {LibraryVersion.Text} {content}";
+            foreach ((string line, string problem) in new[]
+            {
+                ($"Other 1.2.3 {content}", ""),
+                ($"  Other   1.2.3.4-alpha.2 {content}  ", ""),
+                ($"Other 1.* {content}", "invalid"),
+                ($"Other 1.2 {content}", "invalid"),
+                ($"Other [1.2.3,2.0.0) {content}", "invalid"),
+                ($"Other 01.2.3 {content}", "invalid"),
+                ($"Other 1.2.3-a..b {content}", "invalid"),
+                ($"Other 1.2.3 {content} more", "invalid"),
+                ($"Other/part 1.2.3 {content}", "invalid"),
+                ("Other 1.2.3 sha512-x", "invalid"),
+                ($"agni.web.wire 1.0.0 {content}", "one exact version"),
+                (wire, "one exact version"),
+                ($"Other 1.2.3 {content}\nOTHER 2.0.0 {content}", "one exact version"),
+            })
+            {
+                await File.WriteAllTextAsync(lockPath, $"# packages\r\n{line}\r\n{wire}\r\n", cancellationToken);
+                if (problem.Length != 0)
+                {
+                    Check.Contains(problem, await RefusalAsync(() => PackageInventory.ReadAsync(nested, cancellationToken)));
+                    continue;
+                }
+
+                var inventory = await PackageInventory.ReadAsync(nested, cancellationToken);
+                Check.Equal(2, inventory.Count);
+                Check.Equal("Agni.Web.Wire", inventory[0].Name);
+                Check.Equal("Other", inventory[1].Name);
+                Check.Equal(content, inventory[1].Content);
+                Check.Contains(inventory[1].Version, line);
+                await File.WriteAllTextAsync(lockPath, $"{wire}\n{line}\n", cancellationToken);
+                Check.True(inventory.SequenceEqual(await PackageInventory.ReadAsync(nested, cancellationToken)), "order independent");
+            }
+
             Check.Contains("No .NET 11 SDK", Refusal<NotBuiltException>(() => DotnetSdk.Find(root)));
             (string Sdk, string Compiler, string Web, string Said)[] rows =
             [
@@ -177,6 +217,10 @@ internal static class NativeTests
         [
             ("all good", make + tell, true, false, LibraryVersion.Text, "", "agniweb-front=new main=new"),
             ("all good, first time", make + tell, false, false, LibraryVersion.Text, "", "agniweb-front=new main=new"),
+            ("version changes", "sed 's/Agni.Web 1.0.0 /Agni.Web 1.0.1 /' agni.lock > updated && mv updated agni.lock; " + tell,
+                true, false, LibraryVersion.Text, "package list changed", Before),
+            ("content changes", "sed 's/sha512-A/sha512-B/' agni.lock > updated && mv updated agni.lock; " + tell,
+                true, false, LibraryVersion.Text, "package list changed", Before),
             ("agni fails", "echo '{\"problems\":[\"it broke\"]}'; exit 1", true, false, LibraryVersion.Text, "it broke", Before),
             ("agni fails, first time", "exit 1", false, false, LibraryVersion.Text, "did not make", Nothing),
             ("agni says nothing clear", "echo '{'", false, false, LibraryVersion.Text, "not clear", Nothing),
@@ -223,7 +267,8 @@ internal static class NativeTests
     {
         File.WriteAllText(Path.Combine(folder, "main.agni"), "");
         File.WriteAllText(Path.Combine(folder, "agni.toml"), "");
-        File.WriteAllText(Path.Combine(folder, "agni.lock"), library.Length > 0 ? $"# text\nAgni.Web 1.0.0 sha512-x\nAgni.Web.Wire {library} sha512-x\n" : "# text\n");
+        string hash = Convert.ToBase64String(new byte[64]);
+        File.WriteAllText(Path.Combine(folder, "agni.lock"), library.Length > 0 ? $"# text\nAgni.Web 1.0.0 sha512-{hash}\nAgni.Web.Wire {library} sha512-{hash}\n" : "# text\n");
         if (old)
         {
             string bin = Directory.CreateDirectory(Path.Combine(folder, "bin")).FullName;

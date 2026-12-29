@@ -4,7 +4,10 @@ using Agni.Cli;
 
 namespace AgniWeb.Tool;
 
-internal sealed record BuiltProgram(string File, IReadOnlyList<string> Beside);
+internal sealed record BuiltProgram(string File, IReadOnlyList<string> Beside)
+{
+    internal IReadOnlyList<PackagePart> Packages { get; init; } = [];
+}
 
 internal sealed class AgniCommand(string file, string temporary)
 {

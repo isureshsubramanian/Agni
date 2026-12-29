@@ -395,7 +395,7 @@ internal static class DotnetTests
             string project = Directory.CreateDirectory(Path.Combine(buildPlace.Folder, "project")).FullName;
             await File.WriteAllTextAsync(Path.Combine(project, "main.agni"), "", cancellationToken);
             await File.WriteAllTextAsync(Path.Combine(project, "agni.toml"), "", cancellationToken);
-            await File.WriteAllTextAsync(Path.Combine(project, "agni.lock"), $"# text\nAgni.Web.Wire {LibraryVersion.Text} sha512-x\n", cancellationToken);
+            await File.WriteAllTextAsync(Path.Combine(project, "agni.lock"), $"# text\nAgni.Web.Wire {LibraryVersion.Text} sha512-{Convert.ToBase64String(new byte[64])}\n", cancellationToken);
             string agni = Path.Combine(buildPlace.Folder, "agni");
             await File.WriteAllTextAsync(agni, "#!/bin/sh\n[ \"$1\" = check ] && exit 0\nmkdir -p bin\necho new > bin/main\necho '{\"files\":{\"program\":\"bin/main\",\"beside\":[]}}'\n", cancellationToken);
             File.SetUnixFileMode(agni, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -403,6 +403,8 @@ internal static class DotnetTests
             await File.WriteAllTextAsync(front, "new", cancellationToken);
             BuiltProgram built = await Website.BuildAsync(Path.Combine(project, "main.agni"), new AgniCommand(agni, buildPlace.Folder), _ => Task.FromResult(front), cancellationToken);
             Check.True(File.Exists(Path.Combine(project, built.File)), "built file exists without network");
+            Check.Equal("Agni.Web.Wire", built.Packages.Single().Name);
+            Check.Equal(LibraryVersion.Text, built.Packages.Single().Version);
         }
     }
 

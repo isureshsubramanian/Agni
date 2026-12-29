@@ -4,8 +4,6 @@ namespace AgniWeb.Tool;
 
 internal static class Website
 {
-    private const string Wire = "Agni.Web.Wire ";
-
     public static async Task<int> BuildAsync(string source, string temporary, CancellationToken cancellationToken)
     {
         DotnetSdk sdk = DotnetSdk.Find(DotnetSdk.RunningRoot());
@@ -27,26 +25,26 @@ internal static class Website
         }
 
         await agni.CheckProgramAsync(source, cancellationToken).ConfigureAwait(false);
-        CheckLibrary(folder);
+        var packages = await PackageInventory.ReadAsync(folder, cancellationToken).ConfigureAwait(false);
         using BinFolder bin = new(folder, name);
         string front = await makeFront(cancellationToken).ConfigureAwait(false);
-        return await bin.FillAsync(front, () => agni.BuildAsync(source, cancellationToken)).ConfigureAwait(false);
+        await CheckPackagesAsync(folder, packages, cancellationToken).ConfigureAwait(false);
+        return await bin.FillAsync(front, () => BuildCheckedAsync(cancellationToken)).ConfigureAwait(false);
+
+        async Task<BuiltProgram> BuildCheckedAsync(CancellationToken stop)
+        {
+            BuiltProgram built = await agni.BuildAsync(source, stop).ConfigureAwait(false);
+            await CheckPackagesAsync(folder, packages, stop).ConfigureAwait(false);
+            return built with { Packages = packages };
+        }
     }
 
-    private static void CheckLibrary(string folder)
+    private static async Task CheckPackagesAsync(string folder, IReadOnlyList<PackagePart> packages, CancellationToken cancellationToken)
     {
-        string? project = folder;
-        while (project is not null && !File.Exists(Path.Combine(project, "agni.toml")))
+        var current = await PackageInventory.ReadAsync(folder, cancellationToken).ConfigureAwait(false);
+        if (!packages.SequenceEqual(current))
         {
-            project = Path.GetDirectoryName(project);
-        }
-
-        string lockFile = Path.Combine(project ?? folder, "agni.lock");
-        string? line = File.Exists(lockFile) ? File.ReadLines(lockFile).FirstOrDefault(static line => line.StartsWith(Wire, StringComparison.OrdinalIgnoreCase)) : null;
-        string version = line?.Split(' ').ElementAtOrDefault(1) ?? throw new NotBuiltException("This program does not use the package agniweb, so agni build is enough for it.");
-        if (version != LibraryVersion.Text)
-        {
-            throw new NotBuiltException($"The program uses Agni.Web {version}, and this command is version {LibraryVersion.Text}. Both must be the same: dotnet tool update --global AgniWeb.Tool --version {version}");
+            throw new NotBuiltException("The package list changed during the build. Do not deploy these files. Review agni.lock and build again.");
         }
     }
 
@@ -61,7 +59,13 @@ internal static class Website
             text.Append("  ").AppendLine(file);
         }
 
-        string inside = await InsideAsync(built.File).ConfigureAwait(false);
+        text.AppendLine("Packages recorded in agni.lock");
+        foreach (PackagePart part in built.Packages)
+        {
+            text.Append("  ").Append(part.Name).Append(' ').AppendLine(part.Version);
+        }
+
+        string inside = await InsideAsync(built.File, cancellationToken).ConfigureAwait(false);
         text.AppendLine(inside == sdk.Runtime ? $".NET {inside} is inside both programs." : $".NET {inside} is inside the program and .NET {sdk.Runtime} inside {FrontProgram.FileName}.");
         if (OperatingSystem.IsLinux())
         {
@@ -73,9 +77,9 @@ internal static class Website
         await DotnetWarning.WriteAsync(sdk.Runtime, inside, Console.Error, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<string> InsideAsync(string program)
+    private static async Task<string> InsideAsync(string program, CancellationToken cancellationToken)
     {
-        byte[] bytes = await File.ReadAllBytesAsync(program).ConfigureAwait(false);
+        byte[] bytes = await File.ReadAllBytesAsync(program, cancellationToken).ConfigureAwait(false);
         int start = bytes.AsSpan().IndexOf("Agni native program\n"u8);
         string record = start < 0 ? "" : Encoding.UTF8.GetString(bytes.AsSpan(start, Math.Min(200, bytes.Length - start)));
         return record.Split('\n').FirstOrDefault(static line => line.StartsWith(".NET ", StringComparison.Ordinal))?[5..] ?? "of an unknown version";
