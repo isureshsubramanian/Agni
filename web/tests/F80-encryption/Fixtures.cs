@@ -25,6 +25,27 @@ internal static partial class CertificateTests
     private const string Password = "invented-test-password";
     private static readonly UnixFileMode PrivateFileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 
+    internal static async Task<byte[]> WriteLocalhostAsync(string folder, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        AgniWatch.LogFile.MakeFolder(folder);
+        using RSA key = RSA.Create(2048);
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        using X509Certificate2 certificate = Make(key, "localhost", "SHA256", now.AddDays(-1), now.AddDays(30));
+        await WritePrivateAsync(Path.Combine(folder, "localhost.pem"), Encoding.ASCII.GetBytes(certificate.ExportCertificatePem()), cancellationToken);
+        byte[] pem = Encoding.ASCII.GetBytes(key.ExportPkcs8PrivateKeyPem());
+        try
+        {
+            await WritePrivateAsync(Path.Combine(folder, "localhost.key"), pem, cancellationToken);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(pem);
+        }
+
+        return certificate.RawData;
+    }
+
     private static X509Certificate2 Make(RSA key, string name, string signature, DateTimeOffset start, DateTimeOffset end)
     {
         X500DistinguishedName subject = new("CN=" + name);

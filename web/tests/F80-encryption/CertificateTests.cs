@@ -58,6 +58,7 @@ internal static partial class CertificateTests
         await using CertificateWatch watch = new(files, Name, clock, notices.Add);
         await watch.StartAsync(cancellationToken);
         await using var server = await OpenAsync(watch, cancellationToken);
+        RemoteCertificateValidationCallback pin = TlsPolicy.ForOwnVisit(watch).RemoteCertificateValidationCallback!;
         (string What, X509Certificate2 Candidate, string Expected, int Refusals)[] rows =
         [
             ("initial certificate", first, first.Thumbprint, 0),
@@ -72,6 +73,10 @@ internal static partial class CertificateTests
             await watch.RefreshAsync(cancellationToken);
             var result = await ConnectAsync(server, SslProtocols.Tls12, [SslApplicationProtocol.Http11], cancellationToken);
             Check.Equal(expected, result?.Thumbprint, what);
+            Check.Equal(expected == first.Thumbprint, pin(server, first, null, SslPolicyErrors.RemoteCertificateChainErrors), what);
+            Check.Equal(expected == second.Thumbprint, pin(server, second, null, SslPolicyErrors.RemoteCertificateChainErrors), what);
+            Check.Equal(false, pin(server, bad, null, SslPolicyErrors.None), what);
+            Check.Equal(false, pin(server, candidate, null, SslPolicyErrors.RemoteCertificateNameMismatch), what);
             Check.Equal(refusals, notices.Count(one => one.Kind == CertificateEvent.Refused), what);
         }
     }
@@ -100,6 +105,7 @@ internal static partial class CertificateTests
             }
 
             Check.Equal(days > 0, watch.Current is not null, $"handshakes with {days} days left");
+            Check.Equal(days > 0, TlsPolicy.ForOwnVisit(watch).RemoteCertificateValidationCallback!(watch, certificate, null, SslPolicyErrors.None), $"own visit with {days} days left");
         }
     }
 }

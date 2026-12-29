@@ -20,19 +20,29 @@ internal sealed class OwnVisit : IAsyncDisposable
     private readonly Task work;
     private long seen;
 
-    public OwnVisit(int port, Vitals vitals, Func<long> answers, TimeSpan pause)
+    public OwnVisit(int port, Vitals vitals, Func<long> answers, TimeSpan pause, CertificateWatch? certificates = null)
     {
         this.vitals = vitals;
         this.answers = answers;
-        client = new HttpClient(new SocketsHttpHandler
+        SocketsHttpHandler handler = new()
         {
             UseProxy = false,
             AllowAutoRedirect = false,
             PooledConnectionLifetime = TimeSpan.Zero,
             ConnectCallback = static (context, cancellationToken) => ConnectAsync(context.DnsEndPoint.Port, cancellationToken),
-        })
-        { BaseAddress = new Uri($"http://localhost:{port}"), Timeout = Longest, MaxResponseContentBufferSize = 4096 };
-        work = RunAsync(pause);
+        };
+        if (certificates is not null)
+        {
+            handler.SslOptions = TlsPolicy.ForOwnVisit(certificates);
+        }
+
+        client = new HttpClient(handler)
+        {
+            BaseAddress = new UriBuilder(certificates is null ? Uri.UriSchemeHttp : Uri.UriSchemeHttps, "localhost", port).Uri,
+            Timeout = Longest,
+            MaxResponseContentBufferSize = 4096,
+        };
+        work = RunAsync(pause, stop.Token);
     }
 
     public async ValueTask DisposeAsync()
@@ -46,13 +56,13 @@ internal sealed class OwnVisit : IAsyncDisposable
         resting.Dispose();
     }
 
-    private async Task RunAsync(TimeSpan pause)
+    private async Task RunAsync(TimeSpan pause, CancellationToken cancellationToken)
     {
         while (true)
         {
             long begin = Stopwatch.GetTimestamp();
-            string problem = await VisitAsync().ConfigureAwait(false);
-            stop.Token.ThrowIfCancellationRequested();
+            string problem = await VisitAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             vitals.Meter.Step(LiveStep.OwnVisit, Stopwatch.GetElapsedTime(begin), refused: problem.Length > 0);
             long now = answers();
             if (problem != Closed || now > seen)
@@ -65,14 +75,18 @@ internal sealed class OwnVisit : IAsyncDisposable
         }
     }
 
-    private async Task<string> VisitAsync()
+    private async Task<string> VisitAsync(CancellationToken cancellationToken)
     {
         try
         {
             using HttpRequestMessage request = new(HttpMethod.Get, Vitals.HealthPath);
             request.Headers.Add(Vitals.OwnHeader, vitals.OwnWord);
-            using HttpResponseMessage response = await client.SendAsync(request, stop.Token).ConfigureAwait(false);
+            using HttpResponseMessage response = await client.SendAsync(request, cancellationToken).ConfigureAwait(false);
             return response.IsSuccessStatusCode ? "" : $"status {(int)response.StatusCode}";
+        }
+        catch (HttpRequestException failed) when (failed.HttpRequestError == HttpRequestError.SecureConnectionError)
+        {
+            return "the HTTPS connection failed";
         }
         catch (HttpRequestException failed)
         {

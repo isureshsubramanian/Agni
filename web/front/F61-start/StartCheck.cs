@@ -24,18 +24,19 @@ internal static class StartCheck
         return (settings, problems);
     }
 
-    public static string? JudgeDoors(IEnumerable<string> addresses)
+    public static string? JudgeDoors(IEnumerable<string> addresses, bool https = false)
     {
         ArgumentNullException.ThrowIfNull(addresses);
         using IEnumerator<string> doors = addresses.GetEnumerator();
-        return doors.MoveNext() && IsLoopback(doors.Current) && !doors.MoveNext()
+        string scheme = https ? Uri.UriSchemeHttps : Uri.UriSchemeHttp;
+        return doors.MoveNext() && IsLoopback(doors.Current, scheme) && !doors.MoveNext()
             ? null
-            : "The server must report exactly one HTTP address on a loopback IP.";
+            : $"The server must report exactly one {scheme.ToUpperInvariant()} address on a loopback IP.";
     }
 
-    private static bool IsLoopback(string address) =>
+    private static bool IsLoopback(string address, string scheme) =>
         Uri.TryCreate(address, UriKind.Absolute, out Uri? uri) &&
-        uri.Scheme == Uri.UriSchemeHttp &&
+        uri.Scheme == scheme &&
         uri.Port > 0 &&
         uri.UserInfo.Length == 0 &&
         uri.PathAndQuery == "/" &&

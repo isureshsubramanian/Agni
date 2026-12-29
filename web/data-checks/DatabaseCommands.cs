@@ -38,6 +38,7 @@ internal static class DatabaseCommands
 
                 parameter.DbType = values[i] switch
                 {
+                    byte[] => DbType.Binary,
                     long => DbType.Int64,
                     string => DbType.String,
                     bool => DbType.Boolean,

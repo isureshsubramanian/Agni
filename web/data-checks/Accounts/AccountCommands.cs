@@ -1,0 +1,54 @@
+using System.Collections.Frozen;
+using AgniWeb.Front;
+
+namespace AgniWeb.Data.Checks;
+
+public sealed partial class ReviewedAccountService
+{
+    private static FrozenDictionary<string, string> Commands(RowProvider provider)
+    {
+        const string eligible = "enabled = 1 and invite_hash = @p1 and invite_ms > @p2 and invite_ms <= @p3"
+            + " and not exists (select 1 from agni_devices d where d.account_id = agni_accounts.account_id)";
+        Dictionary<string, string> sql = new(StringComparer.Ordinal)
+        {
+            ["account"] = "select account_name from agni_accounts where account_id = @p1 and enabled = 1",
+            ["invitation"] = "select account_id, account_name from agni_accounts where " + eligible,
+            ["credential"] = "select a.account_id, a.account_name, d.data_json from agni_accounts a"
+                + " join agni_devices d on d.account_id = a.account_id where a.enabled = 1 and d.credential_hash = @p1",
+            ["consume"] = "update agni_accounts set invite_hash = null, invite_ms = null where account_id = @p1"
+                + " and enabled = 1 and invite_hash = @p2 and invite_ms > @p3 and invite_ms <= @p4"
+                + " and not exists (select 1 from agni_devices where account_id = @p1)",
+            ["register"] = "insert into agni_devices (account_id, credential_hash, data_json, version_hash) values (@p1, @p2, @p3, @p4)",
+            ["verify"] = "update agni_devices set data_json = @p1, version_hash = @p2"
+                + " where account_id = @p3 and credential_hash = @p4 and version_hash = @p5",
+            ["confirmed"] = "select device_id from agni_devices where account_id = @p1 and credential_hash = @p2 and version_hash = @p3",
+            ["devices"] = provider == RowProvider.SqlServer
+                ? "select top (32) device_id from agni_devices where account_id = @p1 order by device_id"
+                : "select device_id from agni_devices where account_id = @p1 order by device_id limit 32",
+            ["remove"] = "delete from agni_devices where account_id = @p1 and device_id = @p2"
+                + " and exists (select 1 from agni_devices where account_id = @p1 and device_id <> @p2)",
+            ["notice"] = "insert into agni_messages (event_id, account_id, at_ms, event_kind, state, attempts) values (@p1, @p2, @p3, @p4, 0, 0)",
+            ["recipient"] = "select a.account_id, a.recipient, m.event_kind from agni_messages m"
+                + " join agni_accounts a on a.account_id = m.account_id where m.event_id = @p1 and m.state = 1 and m.attempts = @p2",
+            ["claim"] = "update agni_messages set state = 1, attempts = attempts + 1 where event_id = @p1 and state = 0 and attempts = @p2",
+            ["outcome"] = "update agni_messages set state = @p1 where event_id = @p2 and state = 1 and attempts = @p3",
+            ["pending"] = provider == RowProvider.SqlServer
+                ? "select top (1) event_id, attempts from agni_messages where state = 0 and attempts < @p1 order by at_ms, event_id"
+                : "select event_id, attempts from agni_messages where state = 0 and attempts < @p1 order by at_ms, event_id limit 1",
+        };
+        if (provider == RowProvider.Postgres)
+        {
+            foreach (string name in sql.Keys)
+            {
+                sql[name] = sql[name].Replace("@p", "$", StringComparison.Ordinal);
+            }
+        }
+
+        foreach (var (name, text) in DatabaseSessionStore.Commands(provider))
+        {
+            sql.Add(name, text);
+        }
+
+        return sql.ToFrozenDictionary(StringComparer.Ordinal);
+    }
+}

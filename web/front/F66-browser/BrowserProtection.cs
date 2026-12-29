@@ -1,4 +1,3 @@
-using System.Globalization;
 using AgniWatch;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Primitives;
@@ -7,8 +6,6 @@ namespace AgniWeb.Front;
 
 internal static class BrowserProtection
 {
-    private static readonly string[] OwnNames = ["localhost", "127.0.0.1", "[::1]"];
-
     private static readonly string NoFeatures = string.Join(", ", ((string[])
     [
         "accelerometer", "autoplay", "bluetooth", "camera", "clipboard-read", "clipboard-write", "display-capture", "encrypted-media",
@@ -16,6 +13,10 @@ internal static class BrowserProtection
         "payment", "picture-in-picture", "publickey-credentials-create", "publickey-credentials-get", "screen-wake-lock", "serial",
         "storage-access", "usb", "web-share", "window-management", "xr-spatial-tracking",
     ]).Select(static feature => feature + "=()"));
+
+    internal static string AccountFeatures { get; } = NoFeatures
+        .Replace("publickey-credentials-create=()", "publickey-credentials-create=(self)", StringComparison.Ordinal)
+        .Replace("publickey-credentials-get=()", "publickey-credentials-get=(self)", StringComparison.Ordinal);
 
     public static void AddHeaders(HttpResponse response, bool everybody)
     {
@@ -39,13 +40,13 @@ internal static class BrowserProtection
     public static Refusal? JudgeOrigin(HttpRequest request, int port)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return request.Method is "GET" or "HEAD" ? JudgeReading(request.Headers) : JudgeChange(request.Headers, port);
+        return request.Method is "GET" or "HEAD" ? JudgeReading(request.Headers) : JudgeChange(request.Headers, port, request.IsHttps);
     }
 
     private static Refusal? JudgeReading(IHeaderDictionary headers) =>
         IsOwnSite(headers) || Is(headers, "Sec-Fetch-Mode", "navigate") ? null : Foreign("another website reads in the background");
 
-    private static Refusal? JudgeChange(IHeaderDictionary headers, int port)
+    private static Refusal? JudgeChange(IHeaderDictionary headers, int port, bool https)
     {
         if (!IsOwnSite(headers))
         {
@@ -54,7 +55,7 @@ internal static class BrowserProtection
 
         if (headers.ContainsKey("Origin"))
         {
-            return IsOwnOrigin(headers.Origin, headers.Host, port) ? null : Foreign("the origin is not ours");
+            return IsOwnOrigin(headers.Origin, headers.Host, port, https) ? null : Foreign("the origin is not ours");
         }
 
         return headers.ContainsKey("Sec-Fetch-Site") || headers.ContainsKey("Authorization") ? null
@@ -64,10 +65,9 @@ internal static class BrowserProtection
     private static bool IsOwnSite(IHeaderDictionary headers) =>
         !headers.ContainsKey("Sec-Fetch-Site") || Is(headers, "Sec-Fetch-Site", "same-origin") || Is(headers, "Sec-Fetch-Site", "none");
 
-    private static bool IsOwnOrigin(StringValues origin, StringValues host, int port) =>
-        origin.Count == 1 && host.Count == 1
-        && OwnNames.Any(name => origin[0] == string.Create(CultureInfo.InvariantCulture, $"http://{name}:{port}"))
-        && string.Equals(origin[0], "http://" + host[0], StringComparison.OrdinalIgnoreCase);
+    private static bool IsOwnOrigin(StringValues origin, StringValues host, int port, bool https) =>
+        origin.Count == 1 && RequestCheck.CanonicalHost(host, port, https) is { } name
+        && origin[0] == (https ? "https://" : "http://") + name;
 
     private static bool Is(IHeaderDictionary headers, string name, string value) =>
         headers.TryGetValue(name, out StringValues given) && given.Count == 1 && given[0] == value;

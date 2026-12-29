@@ -1,9 +1,14 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Agni.TestRunner;
+using AgniWatch.Live;
 using AgniWeb.Front;
+using AgniWeb.Tests.Encryption;
+using AgniWeb.Tests.Front;
 
 namespace AgniWeb.Tests.Start;
 
@@ -204,6 +209,11 @@ internal static class StartTests
         foreach (string accepted in new[] { "http://127.0.0.1:1234", "http://[::1]:1234" })
         {
             Check.Equal<string?>(null, StartCheck.JudgeDoors([accepted]));
+            Has(StartCheck.JudgeDoors([accepted], https: true) ?? "", "exactly one HTTPS address");
+            string encrypted = "https" + accepted[4..];
+            Check.Equal<string?>(null, StartCheck.JudgeDoors([encrypted], https: true));
+            Has(StartCheck.JudgeDoors([encrypted]) ?? "", "exactly one HTTP address");
+            Has(StartCheck.JudgeDoors([encrypted, accepted], https: true) ?? "", "exactly one HTTPS address");
         }
 
         string[][] rows =
@@ -247,6 +257,7 @@ internal static class StartTests
             ("copies = 1\ncopies = 2", null, "appears more than once"),
             ("copies = 1", "ASPNETCORE_URLS", "The environment variable ASPNETCORE_URLS must be unset."),
             ("copies = 1", "DOTNET_URLS", "The environment variable DOTNET_URLS must be unset."),
+            ("copies = 1", "AGNIWEB_HTTPS_FOLDER", "localhost.pem"),
             ("urls = http://0.0.0.0:5555", null, "The setting urls is unknown."),
             ("# " + new string('x', 1024 * 1024), null, "65536 UTF-8 bytes"),
             ("copies = \0", null, "copies must be"),
@@ -280,23 +291,41 @@ internal static class StartTests
 
         await File.WriteAllTextAsync(file, "copies = 1\r\nlog_folder = private/nested\r\n", cancellationToken);
         await File.WriteAllTextAsync(Path.Combine(folder.Path, "appsettings.Development.json"), """{"Kestrel":{"Endpoints":{"Other":{"Url":"http://127.0.0.1:0"}}}}""", cancellationToken);
-        using Process healthy = Start(folder, null);
-        try
+        string tls = Path.Combine(folder.Path, "certificates");
+        byte[] expected = await CertificateTests.WriteLocalhostAsync(tls, cancellationToken);
+        foreach ((string scheme, string? certificates) in new[] { ("http", (string?)null), ("https", tls) })
         {
-            await SendOrderAsync(healthy, order with { Site = order.Site with { Port = 0 } }, cancellationToken);
-            Check.Equal("Your website is running. Only this computer can open it.", await healthy.StandardOutput.ReadLineAsync(cancellationToken));
-            string open = await healthy.StandardOutput.ReadLineAsync(cancellationToken) ?? "";
-            Has(open, "  GET    http://localhost:");
-            Has(open, "/hello   everybody");
-            using HttpClient client = new(new SocketsHttpHandler { UseProxy = false });
-            Uri address = new(open.Split(' ').First(static word => word.StartsWith("http:", StringComparison.Ordinal)));
-            string body = await client.GetStringAsync(new Uri(address, "/hello"), cancellationToken);
-            Check.Equal("""{"greeting":"hello"}""", body);
-            Check.True(File.Exists(Path.Combine(folder.Path, "private", "nested", "security.log")), "The custom log folder was not used.");
-        }
-        finally
-        {
-            await EndAsync(healthy);
+            using Process healthy = Start(folder, null, certificates);
+            try
+            {
+                await SendOrderAsync(healthy, order with { Site = order.Site with { Port = 0 } }, cancellationToken);
+                Check.Equal("Your website is running. Only this computer can open it.", await healthy.StandardOutput.ReadLineAsync(cancellationToken));
+                string open = await healthy.StandardOutput.ReadLineAsync(cancellationToken) ?? "";
+                Has(open, $"  GET    {scheme}://localhost:");
+                Has(open, "/hello   everybody");
+                using SocketsHttpHandler handler = Loopback.Handler();
+                handler.UseProxy = false;
+                handler.AllowAutoRedirect = false;
+                handler.SslOptions.RemoteCertificateValidationCallback = (_, certificate, _, errors) =>
+                    (errors & ~SslPolicyErrors.RemoteCertificateChainErrors) == SslPolicyErrors.None
+                    && certificate is X509Certificate2 peer && peer.RawDataMemory.Span.SequenceEqual(expected);
+                using HttpClient client = new(handler);
+                Uri address = new(open.Split(' ').First(word => word.StartsWith(scheme + ":", StringComparison.Ordinal)));
+                string body = await client.GetStringAsync(new Uri(address, "/hello"), cancellationToken);
+                Check.Equal("""{"greeting":"hello"}""", body);
+                string logs = Path.Combine(folder.Path, "private", "nested");
+                Check.True(File.Exists(Path.Combine(logs, "security.log")), "The custom log folder was not used.");
+                if (certificates is not null)
+                {
+                    LiveFolder live = new(logs);
+                    await RunningSite.WaitAsync(() => live.ReadState() is { Stopped: false, LastSuccessfulCheck: not null },
+                        10, "a successful HTTPS health check", cancellationToken);
+                }
+            }
+            finally
+            {
+                await EndAsync(healthy);
+            }
         }
     }
 
@@ -306,7 +335,7 @@ internal static class StartTests
     private static void Has(string text, string expected) =>
         Check.True(text.Contains(expected, StringComparison.Ordinal), $"Expected '{expected}' in '{text}'.");
 
-    private static Process Start(Folder folder, string? variable)
+    private static Process Start(Folder folder, string? variable, string? certificates = null)
     {
         ProcessStartInfo start = new(ProcessRun.DotnetPath())
         {
@@ -317,6 +346,12 @@ internal static class StartTests
         };
         start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "agniweb-front.dll"));
         start.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
+        start.Environment.Remove("AGNIWEB_HTTPS_FOLDER");
+        if (certificates is not null)
+        {
+            start.Environment["AGNIWEB_HTTPS_FOLDER"] = certificates;
+        }
+
         if (variable is not null)
         {
             start.Environment[variable] = "http://0.0.0.0:5555";

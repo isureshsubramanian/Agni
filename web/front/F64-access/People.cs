@@ -16,12 +16,18 @@ internal sealed partial class People
     private readonly List<(TestPerson Person, byte[] Fingerprint)> known = [];
     private readonly List<(string Name, byte[] Fingerprint)> trapKeys = [];
 
-    public People(IReadOnlyList<TestPerson> people, IReadOnlyList<TrapEntry>? traps = null, Func<string>? makeKey = null)
+    public People(IReadOnlyList<TestPerson> people, IReadOnlyList<TrapEntry>? traps = null, Func<string>? makeKey = null, bool passkeysOnly = false)
     {
         ArgumentNullException.ThrowIfNull(people);
         List<(string Name, string Key)> keys = [];
         foreach (TestPerson person in people)
         {
+            if (passkeysOnly)
+            {
+                known.Add((person, []));
+                continue;
+            }
+
             string key = makeKey?.Invoke() ?? Convert.ToHexString(RandomNumberGenerator.GetBytes(KeyBytes));
             keys.Add((person.Name, key));
             known.Add((person, Fingerprint(key)));

@@ -6,13 +6,14 @@ using AgniWatch;
 using AgniWeb.Front;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Identity;
 
 namespace AgniWeb.Tests.Access;
 
 internal static class ProofTests
 {
     [Test]
-    private static Task One_missing_check_is_enough_for_a_no(CancellationToken cancellationToken)
+    private static async Task One_missing_check_is_enough_for_a_no(CancellationToken cancellationToken)
     {
         Checks[] all = Enum.GetValues<Checks>();
         Check.Equal(all.Length, all.Distinct().Count());
@@ -24,7 +25,59 @@ internal static class ProofTests
             Check.True(!With([.. all.Where(check => check != left)]).Complete, $"{left} was left out");
         }
 
-        return Task.CompletedTask;
+        Questions questions = new(TimeProvider.System, 1);
+        QuestionState attempt = new("sign-in", "sample", 0, null);
+        string? firstHandle = questions.Issue(attempt);
+        Check.True(firstHandle is not null && questions.Issue(attempt) is null, "outstanding challenges are bounded");
+        Check.True(questions.Take(firstHandle, "enroll") is null && questions.Take(firstHandle, "sign-in") is null, "one use even on a mismatch");
+        string? secondHandle = questions.Issue(attempt);
+        Check.True(questions.Take(secondHandle, "sign-in") == attempt && questions.Take(secondHandle, "sign-in") is null, "one use per question");
+        People privatePeople = new([new("local", [])], passkeysOnly: true);
+        Check.Equal(0, privatePeople.Keys.Count);
+        Passkeys passkeys = new(4443);
+        DefaultHttpContext context = new();
+        (string Scheme, string Host, string? Origin, bool Allowed)[] sites =
+        [
+            ("http", "localhost:4443", "https://localhost:4443", false),
+            ("https", "localhost:4444", "https://localhost:4443", false),
+            ("https", "localhost:4443", null, false),
+            ("https", "localhost:4443", "https://localhost:4444", false),
+            ("https", "localhost:4443", "https://localhost:4443", true),
+        ];
+        foreach ((string scheme, string host, string? origin, bool allowed) in sites)
+        {
+            context.Request.Scheme = scheme;
+            context.Request.Headers.Host = host;
+            context.Request.Headers.Origin = origin;
+            Check.Equal(allowed, passkeys.IsSite(context));
+        }
+
+        UserPasskeyInfo info = new([1, 2], [3], DateTimeOffset.UnixEpoch, 7, ["internal"], true, true, false, [4], [5]);
+        StoredPasskey key = StoredPasskey.Save(42, info) ?? throw new CheckFailedException("Passkey record was lost.");
+        Check.Equal("AQI", key.CredentialId);
+        Check.Equal(7u, key.Restore()?.SignCount);
+        foreach (StoredPasskey invalid in (StoredPasskey[])[key with { Person = 43 }, key with { CredentialId = "AgE" }, key with { Data = "{}" }])
+        {
+            Check.True(invalid.Restore() is null, "inconsistent passkey record");
+        }
+
+        PasskeyOptions registration = await passkeys.BeginRegistrationAsync(context, 42, "Ann", [key], cancellationToken);
+        JsonElement creation = JsonElement.Parse(registration.OptionsJson);
+        Check.Equal("localhost", creation.GetProperty("rp").GetProperty("id").GetString());
+        Check.Equal("NDI", creation.GetProperty("user").GetProperty("id").GetString());
+        Check.Equal("AQI", creation.GetProperty("excludeCredentials")[0].GetProperty("id").GetString());
+        Check.Equal("required", creation.GetProperty("authenticatorSelection").GetProperty("userVerification").GetString());
+        Check.Equal("required", creation.GetProperty("authenticatorSelection").GetProperty("residentKey").GetString());
+        PasskeyOptions signIn = await passkeys.BeginSignInAsync(context, cancellationToken);
+        JsonElement request = JsonElement.Parse(signIn.OptionsJson);
+        Check.Equal("localhost", request.GetProperty("rpId").GetString());
+        Check.Equal("required", request.GetProperty("userVerification").GetString());
+        Check.True(creation.GetProperty("challenge").GetString() != request.GetProperty("challenge").GetString(), "distinct challenges");
+        const string incomplete = """{"id":"AQI","rawId":"AQI","type":"public-key"}""";
+        Check.Equal("AQI", Passkeys.CredentialId(incomplete));
+        Check.True(Passkeys.CredentialId("""{"id":"AQI","rawId":"AgE"}""") is null, "conflicting credential IDs");
+        Check.True(await passkeys.CompleteRegistrationAsync(context, 42, registration.State, incomplete, cancellationToken) is null, "no registration proof");
+        Check.True(await passkeys.CompleteSignInAsync(context, key, signIn.State, incomplete, cancellationToken) is null, "no sign-in proof");
     }
 
     [Test]

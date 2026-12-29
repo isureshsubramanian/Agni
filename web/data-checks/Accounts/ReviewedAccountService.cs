@@ -1,0 +1,257 @@
+using System.Collections.Frozen;
+using System.Data.Common;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using AgniWeb.Front;
+
+namespace AgniWeb.Data.Checks;
+
+public sealed partial class ReviewedAccountService
+{
+    private static readonly AccountResult Denied = new(false);
+    private readonly RowProvider provider;
+    private readonly OpenDataConnectionAsync open;
+    private readonly FrozenDictionary<string, string> commands;
+    private readonly SessionTokens sessions;
+    private readonly TimeProvider time;
+
+    private ReviewedAccountService(RowProvider provider, OpenDataConnectionAsync open, TimeProvider time)
+    {
+        this.provider = provider;
+        this.open = open;
+        this.time = time;
+        commands = Commands(provider);
+        sessions = new SessionTokens(new DatabaseSessionStore(provider, open, time), TimeSpan.FromMinutes(30), TimeSpan.FromHours(8), time);
+    }
+
+    public AccountDelivery CreateSender(Uri endpoint, int maximumAttempts, int perMinute) =>
+        new(provider, open, commands, endpoint, maximumAttempts, perMinute, time);
+
+    public static IReadOnlyDictionary<string, string> ProposedCommands(string engine) => Commands(Engine(engine));
+
+    public static ReviewedAccountService? Open(string engine, IReadOnlyDictionary<string, string> reviewed, OpenDataConnectionAsync open)
+    {
+        ArgumentNullException.ThrowIfNull(open);
+        ArgumentNullException.ThrowIfNull(reviewed);
+        ReviewedAccountService service = new(Engine(engine), open, TimeProvider.System);
+        return reviewed.Count == service.commands.Count && reviewed.All(item =>
+            service.commands.TryGetValue(item.Key, out string? text) && text == item.Value) ? service : null;
+    }
+
+    private static RowProvider Engine(string engine) =>
+        Enum.TryParse(engine, out RowProvider selected) && Enum.IsDefined(selected) && selected.ToString() == engine
+            ? selected : throw new ArgumentException("Unsupported account database.", nameof(engine));
+
+    public async Task ServeOnceAsync(Stream input, Stream output, CancellationToken cancellationToken)
+    {
+        (ReadOnlyMemory<byte> tag, ReadOnlyMemory<byte> content) = await TaggedFrame.ReadAsync(input, cancellationToken).ConfigureAwait(false);
+        AccountResult result;
+        try
+        {
+            AccountCall? call = content.Length <= 1024 * 1024 ? JsonSerializer.Deserialize(content.Span, AccountJson.Default.AccountCall) : null;
+            result = call is null ? Denied : await DispatchAsync(call, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is DbException or JsonException or InvalidDataException or ArgumentException or InvalidOperationException or IOException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            result = Denied;
+        }
+
+        await TaggedFrame.WriteAsync(output, tag, JsonSerializer.SerializeToUtf8Bytes(result, AccountJson.Default.AccountResult),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    private static byte[] Digest(string value) => SHA256.HashData(Encoding.UTF8.GetBytes(value));
+
+    private DbCommand Prepare(DbConnection db, DbTransaction? tx, string name, params object[] args) =>
+        DatabaseCommands.Prepare(db, tx, provider, commands[name], args);
+
+    internal async Task<AccountResult> DispatchAsync(AccountCall call, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        switch (call.Operation)
+        {
+            case AccountOperation.Ready:
+                return new(true) { Name = provider.ToString() };
+            case AccountOperation.Invitation when call.Invitation is { Length: 32 } invitation:
+                return await LookupAsync(null, invitation, cancellationToken).ConfigureAwait(false);
+            case AccountOperation.Credential when call.Credential is { Length: > 0 and <= 1364 } id:
+                return await LookupAsync(id, null, cancellationToken).ConfigureAwait(false);
+            case AccountOperation.Enroll when call.Invitation is { Length: 32 }:
+            case AccountOperation.SignIn:
+            case AccountOperation.AddDevice:
+            case AccountOperation.RemoveDevice when call.Device > 0:
+                return await SaveAsync(call, cancellationToken).ConfigureAwait(false);
+            case AccountOperation.SignOut:
+                return new(await sessions.EndAsync(call.Token, cancellationToken).ConfigureAwait(false));
+            case AccountOperation.Find:
+            case AccountOperation.EndAll:
+            case AccountOperation.Devices:
+            case AccountOperation.Sessions:
+                return await CurrentAsync(call, cancellationToken).ConfigureAwait(false);
+            default:
+                return Denied;
+        }
+    }
+
+    private async Task<AccountResult> CurrentAsync(AccountCall call, CancellationToken cancellationToken)
+    {
+        if (await sessions.FindAsync(call.Token, cancellationToken).ConfigureAwait(false) is not { } info
+            || !long.TryParse(info.Person, NumberStyles.None, CultureInfo.InvariantCulture, out long person) || person <= 0)
+        {
+            return Denied;
+        }
+
+        if (call.Operation == AccountOperation.EndAll)
+        {
+            await sessions.EndAllOfPersonAsync(info.Person, cancellationToken).ConfigureAwait(false);
+            return new(true);
+        }
+
+        if (call.Operation == AccountOperation.Sessions)
+        {
+            var rows = await sessions.ListOfPersonAsync(info.Person, cancellationToken).ConfigureAwait(false);
+            return new(true) { Numbers = [.. rows.Select(static row => row.CreatedAt.ToUnixTimeMilliseconds())] };
+        }
+
+        await using DbConnection db = await open(null, cancellationToken).ConfigureAwait(false);
+        if (call.Operation == AccountOperation.Devices)
+        {
+            await using DbCommand devices = Prepare(db, null, "devices", person);
+            await using DbDataReader reader = await devices.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+            List<long> numbers = [];
+            while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            {
+                numbers.Add(await reader.GetFieldValueAsync<long>(0, cancellationToken).ConfigureAwait(false));
+            }
+
+            return new(true) { Numbers = [.. numbers] };
+        }
+
+        await using DbCommand name = Prepare(db, null, "account", person);
+        return await name.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is string value
+            ? new(true) { Person = person, Name = value } : Denied;
+    }
+
+    private async Task<AccountResult> LookupAsync(string? credential, byte[]? invitation, CancellationToken cancellationToken)
+    {
+        await using DbConnection db = await open(null, cancellationToken).ConfigureAwait(false);
+        long now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        await using DbCommand find = credential is null
+            ? Prepare(db, null, "invitation", invitation!, now - 900000, now)
+            : Prepare(db, null, "credential", Digest(credential));
+        await using DbDataReader reader = await find.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return Denied;
+        }
+
+        long person = await reader.GetFieldValueAsync<long>(0, cancellationToken).ConfigureAwait(false);
+        string name = await reader.GetFieldValueAsync<string>(1, cancellationToken).ConfigureAwait(false);
+        StoredPasskey? key = credential is null ? null : new(person, credential,
+            await reader.GetFieldValueAsync<string>(2, cancellationToken).ConfigureAwait(false));
+        return person <= 0 || await reader.ReadAsync(cancellationToken).ConfigureAwait(false)
+            ? Denied : new(true) { Person = person, Name = name, Key = key };
+    }
+
+    private async Task<AccountResult> SaveAsync(AccountCall call, CancellationToken cancellationToken)
+    {
+        if (call.Verified is not { Person: > 0 } key || key.Restore() is null)
+        {
+            return Denied;
+        }
+
+        long person = key.Person;
+        bool enroll = call.Operation == AccountOperation.Enroll;
+        bool signIn = call.Operation == AccountOperation.SignIn;
+        if (!enroll && (call.Previous is not { } previous || previous.Person != person
+            || (signIn && previous.CredentialId != key.CredentialId) || previous.Restore() is null))
+        {
+            return Denied;
+        }
+
+        if (!enroll && !signIn && (await sessions.FindAsync(call.Token, cancellationToken).ConfigureAwait(false))?.Person
+            != person.ToString(CultureInfo.InvariantCulture))
+        {
+            return Denied;
+        }
+
+        if (!await CommitAsync(call, key, cancellationToken).ConfigureAwait(false))
+        {
+            return Denied;
+        }
+
+        if (!signIn)
+        {
+            return new(true) { Person = person };
+        }
+
+        var created = await sessions.CreateAsync(person.ToString(CultureInfo.InvariantCulture), cancellationToken).ConfigureAwait(false);
+        return new(true) { Person = person, Token = created.Token };
+    }
+
+    private async Task<bool> CommitAsync(AccountCall call, StoredPasskey key, CancellationToken cancellationToken)
+    {
+        await using DbConnection db = await open(null, cancellationToken).ConfigureAwait(false);
+        await using DbTransaction tx = await db.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        long now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        long person = key.Person;
+        async Task<bool> ApplyAsync(string command, object[] values, CancellationToken stop)
+        {
+            await using DbCommand statement = Prepare(db, tx, command, values);
+            return await statement.ExecuteNonQueryAsync(stop).ConfigureAwait(false) == 1;
+        }
+
+        await using (DbCommand locked = Prepare(db, tx, "session-lock", person))
+        {
+            if (await locked.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not long owner || owner != person)
+            {
+                return false;
+            }
+        }
+
+        if (call.Operation == AccountOperation.SignIn)
+        {
+            if (!await ApplyAsync("verify", [key.Data, Digest(key.Data), person, Digest(key.CredentialId), Digest(call.Previous!.Data)], cancellationToken).ConfigureAwait(false))
+            {
+                return false;
+            }
+        }
+        else
+        {
+            if (call.Operation == AccountOperation.Enroll)
+            {
+                if (!await ApplyAsync("consume", [person, call.Invitation!, now - 900000, now], cancellationToken).ConfigureAwait(false))
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                await using DbCommand proof = Prepare(db, tx, "confirmed", person, Digest(call.Previous!.CredentialId), Digest(call.Previous.Data));
+                if (await proof.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not long)
+                {
+                    return false;
+                }
+            }
+
+            bool remove = call.Operation == AccountOperation.RemoveDevice;
+            if (remove ? !await ApplyAsync("remove", [person, call.Device], cancellationToken).ConfigureAwait(false)
+                : !await ApplyAsync("register", [person, Digest(key.CredentialId), key.Data, Digest(key.Data)], cancellationToken).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            if (!await ApplyAsync("notice", [Guid.NewGuid().ToString("N"), person, now, remove ? "device-removed" : "device-added"], cancellationToken).ConfigureAwait(false))
+            {
+                return false;
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+}

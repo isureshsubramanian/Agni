@@ -110,6 +110,13 @@ internal static class RequestTests
         Check.Equal("site name", RequestCheck.Judge(context, site.Port)?.Detail);
         context.Request.Headers.Host = new Microsoft.Extensions.Primitives.StringValues([$"localhost:{site.Port}", $"localhost:{site.Port}"]);
         Check.Equal("site name", RequestCheck.Judge(context, site.Port)?.Detail);
+        context.Request.IsHttps = true;
+        foreach ((string host, int? status) in new (string, int?)[] { ("localhost", null), ("LOCALHOST", null), ("127.0.0.1", 421), ("[::1]", 421) })
+        {
+            context.Request.Headers.Host = $"{host}:{site.Port}";
+            Check.Equal(status, RequestCheck.Judge(context, site.Port)?.Status, host);
+        }
+
         await CheckLogAsync(site, "site name", 5, cancellationToken);
         await CheckLogAsync(site, "Kestrel refused the request", 3, cancellationToken);
     }

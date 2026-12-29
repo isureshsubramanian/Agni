@@ -39,7 +39,7 @@ internal static class RequestCheck
         ArgumentNullException.ThrowIfNull(context);
         HttpRequest request = context.Request;
         IHeaderDictionary headers = request.Headers;
-        if (!AllowedHost(headers.Host, port))
+        if (CanonicalHost(headers.Host, port, request.IsHttps) is null)
         {
             return new Refusal(421, "This site name is not accepted.", Events.UnknownSiteName, "site name", CloseConnection: true);
         }
@@ -62,15 +62,21 @@ internal static class RequestCheck
         return JudgeHeaders(request);
     }
 
-    private static bool AllowedHost(StringValues host, int port)
+    internal static string? CanonicalHost(StringValues host, int port, bool https)
     {
         if (host.Count != 1)
         {
-            return false;
+            return null;
         }
 
         string suffix = port.ToString(CultureInfo.InvariantCulture);
-        return string.Equals(host[0], "localhost:" + suffix, StringComparison.OrdinalIgnoreCase) || host[0] == "127.0.0.1:" + suffix || host[0] == "[::1]:" + suffix;
+        string local = "localhost:" + suffix;
+        if (string.Equals(host[0], local, StringComparison.OrdinalIgnoreCase))
+        {
+            return local;
+        }
+
+        return !https && (host[0] == "127.0.0.1:" + suffix || host[0] == "[::1]:" + suffix) ? host[0] : null;
     }
 
     private static Refusal? JudgeHeaders(HttpRequest request)

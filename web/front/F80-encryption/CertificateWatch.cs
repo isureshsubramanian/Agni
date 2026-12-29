@@ -14,7 +14,7 @@ internal enum CertificateEvent
 
 internal sealed record CertificateNotice(CertificateEvent Kind, int DaysLeft, string Message);
 
-internal sealed class CertificateWatch(CertificateFiles files, string siteName, TimeProvider time, Action<CertificateNotice> tell) : IAsyncDisposable
+internal sealed class CertificateWatch(CertificateFiles files, string siteName, TimeProvider time, Func<CertificateNotice, CancellationToken, Task> tellAsync) : IAsyncDisposable
 {
     private const string NoCertificate = "The HTTPS certificate could not be used. Install a valid certificate for the website in the private certificate folder.";
     private readonly CancellationTokenSource stop = new();
@@ -23,6 +23,15 @@ internal sealed class CertificateWatch(CertificateFiles files, string siteName, 
     private bool refused;
     private int lastWarning = int.MaxValue;
     private Task? watching;
+
+    public CertificateWatch(CertificateFiles files, string siteName, TimeProvider time, Action<CertificateNotice> tell)
+        : this(files, siteName, time, (notice, _) =>
+        {
+            tell(notice);
+            return Task.CompletedTask;
+        })
+    {
+    }
 
     public SslStreamCertificateContext? Current
     {
@@ -53,7 +62,10 @@ internal sealed class CertificateWatch(CertificateFiles files, string siteName, 
         try
         {
             await ReplaceAsync(cancellationToken).ConfigureAwait(false);
-            Warn();
+            if (Warning() is { } warning)
+            {
+                await tellAsync(warning, cancellationToken).ConfigureAwait(false);
+            }
         }
         finally
         {
@@ -75,7 +87,7 @@ internal sealed class CertificateWatch(CertificateFiles files, string siteName, 
                 refused = true;
                 string message = Current is null ? NoCertificate
                     : "The new HTTPS certificate was refused. The previous certificate stays in use. Check the new certificate and file permissions.";
-                tell(new(CertificateEvent.Refused, DaysLeft ?? 0, message));
+                await tellAsync(new(CertificateEvent.Refused, DaysLeft ?? 0, message), cancellationToken).ConfigureAwait(false);
             }
 
             return;
@@ -89,21 +101,21 @@ internal sealed class CertificateWatch(CertificateFiles files, string siteName, 
             }
 
             Volatile.Write(ref active, next);
-            tell(new(CertificateEvent.Loaded, DaysLeft ?? 0, "The website loaded its HTTPS certificate."));
+            await tellAsync(new(CertificateEvent.Loaded, DaysLeft ?? 0, "The website loaded its HTTPS certificate."), cancellationToken).ConfigureAwait(false);
         }
         else if (refused)
         {
-            tell(new(CertificateEvent.Restored, DaysLeft ?? 0, "The HTTPS certificate files can be read again."));
+            await tellAsync(new(CertificateEvent.Restored, DaysLeft ?? 0, "The HTTPS certificate files can be read again."), cancellationToken).ConfigureAwait(false);
         }
 
         refused = false;
     }
 
-    private void Warn()
+    private CertificateNotice? Warning()
     {
         if (DaysLeft is not int days)
         {
-            return;
+            return null;
         }
 
         int warning = days switch
@@ -116,14 +128,14 @@ internal sealed class CertificateWatch(CertificateFiles files, string siteName, 
         };
         if (warning >= lastWarning)
         {
-            return;
+            return null;
         }
 
         lastWarning = warning;
         string unit = days == 1 ? "day" : "days";
         string message = days <= 0 ? "The HTTPS certificate has expired. Replace it to accept HTTPS connections."
             : string.Create(CultureInfo.InvariantCulture, $"The HTTPS certificate has {days} {unit} left. Replace it before it expires.");
-        tell(new(days <= 0 ? CertificateEvent.Expired : CertificateEvent.Expiring, days, message));
+        return new(days <= 0 ? CertificateEvent.Expired : CertificateEvent.Expiring, days, message);
     }
 
     private static int Days(DateTimeOffset end, DateTimeOffset now) => (int)Math.Ceiling((end - now).TotalDays);

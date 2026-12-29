@@ -16,6 +16,8 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
     private const long WrappingOfPieces = 8;
     private const string Letters = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
 
+    internal AccountRoutes? Accounts { get; init; }
+
     internal Func<Proof> NewProof { get; init; } = static () => new Proof();
 
     public async Task HandleAsync(HttpContext context)
@@ -36,7 +38,7 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         timeLimit.CancelAfter(TimeSpan.FromSeconds(settings.RequestSeconds));
         try
         {
-            (refusal, address, TestPerson? person) = JudgeHead(context, proof, own);
+            (refusal, address, TestPerson? person) = await JudgeHeadAsync(context, proof, own, timeLimit.Token).ConfigureAwait(false);
             happening = happening with { Address = address?.Name ?? "", Who = people.NumberOf(person) };
             refusal = LeaveBodyUnread(context, refusal);
             if (refusal is null && address is not null)
@@ -217,7 +219,8 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         }
     }
 
-    private (Refusal? Refusal, SiteAddress? Address, TestPerson? Person) JudgeHead(HttpContext context, Proof proof, bool own)
+    private async Task<(Refusal? Refusal, SiteAddress? Address, TestPerson? Person)> JudgeHeadAsync(
+        HttpContext context, Proof proof, bool own, CancellationToken cancellationToken)
     {
         if (RequestCheck.Judge(context, port) is { } notClear)
         {
@@ -226,7 +229,19 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
 
         proof.Passed(Checks.Request);
         SwitchState switches = Switches?.Now ?? SwitchState.Clear;
-        TestPerson? person = switches.KeysOff ? null : people.Find(context.Request);
+        TestPerson? person = switches.KeysOff || own || Accounts is not null ? null : people.Find(context.Request);
+        if (Accounts is not null && !own)
+        {
+            if (context.Request.Headers.ContainsKey("Authorization") || CookieReader.Read(context.Request).Reason is not null)
+            {
+                return (new Refusal(401, "Use the account page to sign in.", Events.NotSignedIn), null, null);
+            }
+
+            if (!switches.KeysOff && switches.JudgeNetwork(context) is null && BrowserProtection.JudgeOrigin(context.Request, port) is null)
+            {
+                person = await Accounts.ResolveAsync(context, cancellationToken).ConfigureAwait(false);
+            }
+        }
         if (!own && limits.Enter(context.Connection.RemoteIpAddress, person?.Name ?? "") is { } tooMany)
         {
             return (tooMany, null, person);
@@ -251,7 +266,8 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         }
 
         proof.Passed(Checks.Key);
-        if (book.Find(context.Request) is not { } address)
+        SiteAddress? builtIn = Accounts is null ? null : AccountRoutes.Find(context);
+        if ((builtIn ?? book.Find(context.Request)) is not { } address)
         {
             return (book.JudgeMissing(context.Request, person), null, person);
         }
@@ -282,6 +298,8 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         proof.Working = Proof.Log;
         return NoLog;
     }
+
+    private static Refusal AccountDenied { get; } = new(403, "The account request could not be completed.", Events.NotAllowed, "account request refused");
 
     private static Refusal NoLog { get; } = new(503, "Changes are not possible at the moment.", Events.LogNotWritten);
 
@@ -336,6 +354,37 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
             return (wrongEnd, null);
         }
 
+        if (Accounts is not null && AccountRoutes.Own(address))
+        {
+            proof.Passed(Checks.Data);
+            bool Allowed(TestPerson? actor) => proof.Complete && Switches?.Now.KeysOff != true
+                && JudgeBeforeWork(context, address, actor, proof) is null;
+            if (!proof.Complete)
+            {
+                return (ActionReads.InvalidAnswer, null);
+            }
+
+            if (JudgeBeforeWork(context, address, person, proof) is { } stop)
+            {
+                return (stop, null);
+            }
+
+            if (Switches?.Now.KeysOff == true && address.Method != "GET")
+            {
+                return (SwitchState.NoKeys, null);
+            }
+
+            try
+            {
+                Reply? result = await Accounts.ServeAsync(context, address, person, body.WrittenMemory, Allowed, cancellationToken).ConfigureAwait(false);
+                return result is null ? (AccountDenied, null) : (null, result);
+            }
+            catch (Exception error) when (error is JsonException or FormatException or InvalidDataException)
+            {
+                return (AccountDenied, null);
+            }
+        }
+
         DataResult data = address.Method == "GET" && address.Takes.Count == 1
             ? DataCheck.CheckNumber(context.Request.Path.Value ?? "", address.Takes[0])
             : DataCheck.CheckTaken(body.WrittenMemory, address.Takes);
@@ -376,6 +425,12 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
                 return (null, null);
             }
 
+            if (Accounts is not null && person is not null
+                && !ReferenceEquals(person, await Accounts.ResolveAsync(context, cancellationToken).ConfigureAwait(false)))
+            {
+                return (AccountDenied, null);
+            }
+
             if (book.Reads is not { } reads || !reads.Handles(address))
             {
                 return answer.Action is null ? (null, answer) : (ActionReads.InvalidAnswer, null);
@@ -393,6 +448,12 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
 
             string? guestProof = context.Request.Headers["Agni-Guest-Proof"] is [{ } value] ? value : null;
             var result = await reads.AnswerAsync(address, person, data.Clean, answer, guestProof, cancellationToken).ConfigureAwait(false);
+            if (Accounts is not null && person is not null
+                && !ReferenceEquals(person, await Accounts.ResolveAsync(context, cancellationToken).ConfigureAwait(false)))
+            {
+                return (AccountDenied, null);
+            }
+
             return JudgeBeforeWork(context, address, person, proof) is { } changed ? (changed, null) : result;
         }
         catch (LogUnusableException) when (stopped is not null)
@@ -422,7 +483,8 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         string detail = "";
         if (refusal is null && reply is not null && address is not null)
         {
-            (refusal, text, detail) = JudgeReply(reply, address);
+            (refusal, text, detail) = AccountRoutes.Own(address)
+                ? (null, reply.Body, "") : JudgeReply(reply, address);
             proof.Step(Proof.Answer, refused: refusal is not null);
             context.Response.StatusCode = refusal?.Status ?? reply.Status;
         }
@@ -436,7 +498,7 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
                 context.Response.Headers.Connection = "close";
             }
 
-            if (refusal.Status == StatusCodes.Status401Unauthorized)
+            if (Accounts is null && refusal.Status == StatusCodes.Status401Unauthorized)
             {
                 context.Response.Headers.WWWAuthenticate = "Bearer";
             }
@@ -453,12 +515,20 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         }
 
         BrowserProtection.AddHeaders(context.Response, address is not null && refusal is null
-            && BrowserProtection.IsPublic(address) && book.Reads?.Handles(address) != true);
+            && BrowserProtection.IsPublic(address) && book.Reads?.Handles(address) != true && !AccountRoutes.Own(address)
+            && !context.Request.Headers.ContainsKey("Cookie"));
+        if (AccountRoutes.Own(address) && refusal is null)
+        {
+            context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+            context.Response.Headers["Referrer-Policy"] = "same-origin";
+            context.Response.Headers["Permissions-Policy"] = BrowserProtection.AccountFeatures;
+        }
         context.Response.Headers["X-Request-Number"] = number;
         byte[] bytes = Encoding.UTF8.GetBytes(text);
         if (bytes.Length > 0)
         {
-            context.Response.ContentType = refusal is null ? "application/json; charset=utf-8" : "application/problem+json; charset=utf-8";
+            context.Response.ContentType = refusal is null && address is not null && AccountRoutes.Own(address)
+                ? AccountRoutes.ContentType(address) : refusal is null ? "application/json; charset=utf-8" : "application/problem+json; charset=utf-8";
         }
 
         if (context.Response.StatusCode is not (204 or 304))

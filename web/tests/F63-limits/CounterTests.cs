@@ -1,5 +1,6 @@
 using System.Net;
 using AgniWatch;
+using AgniWeb.Data.Checks;
 using AgniWeb.Front;
 using Agni.TestRunner;
 
@@ -30,6 +31,32 @@ internal static class CounterTests
             {
                 var at = eligible.AddSeconds(row.Seconds).ToOffset(TimeSpan.FromMinutes(330));
                 Check.Equal(row.Expected, DeliveryRetry.Decide(row.Outcome, row.Attempts, row.Limit, eligible, at));
+            }
+
+            foreach ((string address, int attempts, int perMinute, bool testPin, bool accepted) in new[]
+            {
+                ("https://mail.example.invalid/send", 1, 1, false, true),
+                ("http://mail.example.invalid/send", 1, 1, false, false),
+                ("https://user@mail.example.invalid/send", 1, 1, false, false),
+                ("https://mail.example.invalid/send#fragment", 1, 1, false, false),
+                ("https://mail.example.invalid/send", 0, 1, false, false),
+                ("https://mail.example.invalid/send", 1, 0, false, false),
+                ("https://mail.example.invalid/send", 1, 1, true, false),
+                ("https://localhost.example.invalid/send", 1, 1, true, false),
+            })
+            {
+                bool valid = true;
+                try
+                {
+                    using AccountDelivery delivery = new(RowProvider.Sqlite, static (_, _) => throw new InvalidOperationException(),
+                        new Dictionary<string, string>(StringComparer.Ordinal), new Uri(address), attempts, perMinute, TimeProvider.System, testPin ? [1] : null);
+                }
+                catch (ArgumentException)
+                {
+                    valid = false;
+                }
+
+                Check.Equal(accepted, valid, address);
             }
         }
 

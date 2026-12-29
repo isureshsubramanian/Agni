@@ -1,5 +1,6 @@
 using System.Net.Security;
 using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
@@ -41,6 +42,20 @@ internal static class TlsPolicy
         options.AllowRenegotiation = false;
         options.AllowTlsResume = false;
     }
+
+    public static SslClientAuthenticationOptions ForOwnVisit(CertificateWatch watch) => new()
+    {
+        AllowTlsResume = false,
+        CertificateChainPolicy = new X509ChainPolicy
+        {
+            DisableCertificateDownloads = true,
+            RevocationMode = X509RevocationMode.NoCheck,
+        },
+        RemoteCertificateValidationCallback = (_, certificate, _, errors) =>
+            (errors & ~SslPolicyErrors.RemoteCertificateChainErrors) == SslPolicyErrors.None
+            && certificate is X509Certificate2 presented && watch.Current is { } current
+            && presented.RawDataMemory.Span.SequenceEqual(current.TargetCertificate.RawDataMemory.Span),
+    };
 
     private static SslServerAuthenticationOptions ForHandshake(CertificateWatch watch)
     {

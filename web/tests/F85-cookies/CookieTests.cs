@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Agni.TestRunner;
+using AgniWeb.Data.Checks;
 using AgniWeb.Front;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Primitives;
@@ -239,16 +240,18 @@ internal static class CookieTests
         char flipped = token[^1] == 'A' ? 'B' : 'A';
         (string What, string? Token, string? Session, string Address, string? Origin, string? FetchSite, TimeSpan AdvanceBy, bool Allowed)[] rows =
         [
-            ("same-origin with valid token", token, "session-A", "POST /transfer", "http://localhost:5180", "same-origin", TimeSpan.Zero, true),
-            ("older browser with Origin only", token, "session-A", "POST /transfer", "http://localhost:5180", null, TimeSpan.Zero, true),
-            ("wrong session", token, "session-B", "POST /transfer", "http://localhost:5180", "same-origin", TimeSpan.Zero, false),
-            ("missing session", token, "", "POST /transfer", "http://localhost:5180", "same-origin", TimeSpan.Zero, false),
-            ("wrong form address", token, "session-A", "POST /delete", "http://localhost:5180", "same-origin", TimeSpan.Zero, false),
-            ("prefix collision on form address", token, "session-A", "POST /transfer2", "http://localhost:5180", "same-origin", TimeSpan.Zero, false),
-            ("boundary collision attack", boundaryToken, "a", "b|c", "http://localhost:5180", "same-origin", TimeSpan.Zero, false),
-            ("expired token", token, "session-A", "POST /transfer", "http://localhost:5180", "same-origin", TimeSpan.FromMinutes(20), false),
-            ("tampered token", token[..^1] + flipped, "session-A", "POST /transfer", "http://localhost:5180", "same-origin", TimeSpan.Zero, false),
-            ("missing token", null, "session-A", "POST /transfer", "http://localhost:5180", "same-origin", TimeSpan.Zero, false),
+            ("same-origin with valid token", token, "session-A", "POST /transfer", "https://localhost:5180", "same-origin", TimeSpan.Zero, true),
+            ("older browser with Origin only", token, "session-A", "POST /transfer", "https://localhost:5180", null, TimeSpan.Zero, true),
+            ("wrong session", token, "session-B", "POST /transfer", "https://localhost:5180", "same-origin", TimeSpan.Zero, false),
+            ("missing session", token, "", "POST /transfer", "https://localhost:5180", "same-origin", TimeSpan.Zero, false),
+            ("wrong form address", token, "session-A", "POST /delete", "https://localhost:5180", "same-origin", TimeSpan.Zero, false),
+            ("prefix collision on form address", token, "session-A", "POST /transfer2", "https://localhost:5180", "same-origin", TimeSpan.Zero, false),
+            ("boundary collision attack", boundaryToken, "a", "b|c", "https://localhost:5180", "same-origin", TimeSpan.Zero, false),
+            ("expired token", token, "session-A", "POST /transfer", "https://localhost:5180", "same-origin", TimeSpan.FromMinutes(20), false),
+            ("tampered token", token[..^1] + flipped, "session-A", "POST /transfer", "https://localhost:5180", "same-origin", TimeSpan.Zero, false),
+            ("missing token", null, "session-A", "POST /transfer", "https://localhost:5180", "same-origin", TimeSpan.Zero, false),
+            ("plain origin for an encrypted request", token, "session-A", "POST /transfer", "http://localhost:5180", "same-origin", TimeSpan.Zero, false),
+            ("other localhost port", token, "session-A", "POST /transfer", "https://localhost:5181", "same-origin", TimeSpan.Zero, false),
             ("cross-site browser even with valid token", token, "session-A", "POST /transfer", "http://other.example", "cross-site", TimeSpan.Zero, false),
             ("browser missing origin and fetch site", token, "session-A", "POST /transfer", null, null, TimeSpan.Zero, false),
         ];
@@ -475,5 +478,56 @@ internal static class CookieTests
         Check.Equal(9, endedAll);
         Check.Equal(0, (await sessions.ListOfPersonAsync("ann", cancellationToken)).Count);
         Check.True(await sessions.FindAsync(sueSession.Token, cancellationToken) is not null, "ending ann does not affect sue");
+
+        SessionInfo valid = sueSession.Info with { Person = "17" };
+        foreach (RowProvider provider in Enum.GetValues<RowProvider>())
+        {
+            IReadOnlyDictionary<string, string> commands = DatabaseSessionStore.Commands(provider);
+            Check.SameItems(["session-prune", "session-lock", "session-evict", "session-put", "session-find",
+                "session-end", "session-end-all", "session-list"], commands.Keys, provider.ToString());
+            foreach (string statement in commands.Values)
+            {
+                Check.Contains(provider == RowProvider.Postgres ? "$1" : "@p1", statement);
+                Check.DoesNotContain(provider == RowProvider.Postgres ? "@p" : "$", statement);
+                Check.DoesNotContain("token", statement);
+            }
+
+            Check.Contains("enabled = 1", commands["session-lock"]);
+            Check.Contains("enabled = 1", commands["session-find"]);
+            Check.Contains(provider == RowProvider.SqlServer ? "output inserted." : "returning ", commands["session-find"]);
+            Check.Contains(provider == RowProvider.SqlServer ? "top (10)" : "limit 10", commands["session-prune"]);
+
+            DatabaseSessionStore database = new(provider, static (_, _) =>
+                throw new CheckFailedException("Invalid session input reached the database."), clock);
+            (string What, Func<CancellationToken, Task> Run)[] refusals =
+            [
+                ("non-numeric account", stop => database.PutAsync(sueSession.Info, stop)),
+                ("leading zero", stop => database.PutAsync(valid with { Person = "017" }, stop)),
+                ("zero account", stop => database.ListOfPersonAsync("0", stop)),
+                ("negative account", stop => database.EndAllOfPersonAsync("-1", stop)),
+                ("sign", stop => database.ListOfPersonAsync("+17", stop)),
+                ("overflow", stop => database.EndAllOfPersonAsync("9223372036854775808", stop)),
+                ("short fingerprint", stop => database.FindAsync(new byte[31], stop)),
+                ("long fingerprint", stop => database.EndAsync(new byte[33], stop)),
+                ("absent fingerprint", stop => database.PutAsync(valid with { Fingerprint = [] }, stop)),
+                ("inconsistent idle timeout", stop => database.PutAsync(valid with { IdleTimeout = TimeSpan.Zero }, stop)),
+                ("already refreshed", stop => database.PutAsync(valid with { LastSeenAt = valid.CreatedAt.AddMilliseconds(1) }, stop)),
+                ("idle beyond absolute", stop => database.PutAsync(valid with { AbsoluteExpiresAt = valid.CreatedAt }, stop)),
+                ("excessive lifetime", stop => database.PutAsync(valid with { AbsoluteExpiresAt = valid.CreatedAt.AddDays(366) }, stop)),
+                ("expired", stop => database.PutAsync(first.Info with { Person = "17" }, stop)),
+            ];
+            foreach ((string what, Func<CancellationToken, Task> run) in refusals)
+            {
+                try
+                {
+                    await run(cancellationToken);
+                    Check.Fail(what);
+                }
+                catch (InvalidDataException error)
+                {
+                    Check.DoesNotContain(sueSession.Token, error.Message);
+                }
+            }
+        }
     }
 }

@@ -6,25 +6,27 @@ namespace AgniWeb.Front;
 
 internal sealed partial class DataChannel(RowProvider provider, Stream input, Stream output) : IAsyncDisposable
 {
-    private const string InputName = "AGNIWEB_DATA_IN";
-    private const string OutputName = "AGNIWEB_DATA_OUT";
-    private const string ProviderName = "AGNIWEB_DATA_PROVIDER";
     private readonly SemaphoreSlim available = new(1, 1);
     private bool broken;
 
-    internal static DataChannel? Take()
+    internal RowProvider Provider => provider;
+
+    internal static DataChannel? Take(string prefix = "AGNIWEB_DATA")
     {
-        string? read = Environment.GetEnvironmentVariable(InputName);
-        string? write = Environment.GetEnvironmentVariable(OutputName);
-        string? engine = Environment.GetEnvironmentVariable(ProviderName);
+        string inputName = prefix + "_IN";
+        string outputName = prefix + "_OUT";
+        string providerName = prefix + "_PROVIDER";
+        string? read = Environment.GetEnvironmentVariable(inputName);
+        string? write = Environment.GetEnvironmentVariable(outputName);
+        string? engine = Environment.GetEnvironmentVariable(providerName);
         if (read is null && write is null && engine is null)
         {
             return null;
         }
 
-        Environment.SetEnvironmentVariable(InputName, null);
-        Environment.SetEnvironmentVariable(OutputName, null);
-        Environment.SetEnvironmentVariable(ProviderName, null);
+        Environment.SetEnvironmentVariable(inputName, null);
+        Environment.SetEnvironmentVariable(outputName, null);
+        Environment.SetEnvironmentVariable(providerName, null);
         if (!Enum.TryParse(engine, out RowProvider selected) || !Enum.IsDefined(selected) || engine != selected.ToString()
             || read is null || write is null || read == write
             || !MakePrivate(read, PipeDirection.In) || !MakePrivate(write, PipeDirection.Out))
@@ -57,7 +59,7 @@ internal sealed partial class DataChannel(RowProvider provider, Stream input, St
         await output.DisposeAsync().ConfigureAwait(false);
     }
 
-    private async Task<ReadOnlyMemory<byte>> ExchangeAsync(byte[] payload, CancellationToken cancellationToken)
+    internal async Task<ReadOnlyMemory<byte>> ExchangeAsync(byte[] payload, CancellationToken cancellationToken)
     {
         await available.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
