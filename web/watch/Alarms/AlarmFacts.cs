@@ -27,7 +27,7 @@ internal sealed class AlarmFacts
     public DateTimeOffset? Stopped { get; private set; }
     public DateTimeOffset? Crashed { get; private set; }
     public DateTimeOffset? Started { get; private set; }
-    public bool Life { get; private set; }
+    public DateTimeOffset? Served { get; private set; }
     public Dictionary<int, AlarmSurge> Surges { get; private set; }
     public Dictionary<int, Hit> Hits { get; } = [];
     public List<(int Key, Hit? Hit, DateTimeOffset At, string Mark, long Lost)> Ends { get; } = [];
@@ -61,7 +61,7 @@ internal sealed class AlarmFacts
         LatestEntry = null;
         Interrupted = false;
         Ahead = null;
-        Life = false;
+        Served = null;
         Ends.Clear();
         Past.Clear();
         Lost.Clear();
@@ -135,7 +135,7 @@ internal sealed class AlarmFacts
         switch (code)
         {
             case 100:
-                RecordedReply = null;
+                Served = RecordedReply = null;
                 Array.Clear(recorded);
                 lostAt = null;
                 Started = at;
@@ -143,15 +143,22 @@ internal sealed class AlarmFacts
                 Crashed = null;
                 Start(line);
                 break;
-            case 102 or 104:
-                Stopped ??= at;
+            case 102 when validTime:
+                Served = null;
+                Stopped = at;
+                Crashed = null;
                 break;
-            case 105:
+            case 105 when validTime:
+                Served = null;
                 Crashed = at;
                 Stopped = null;
                 break;
             case 200 when validTime && status is >= 100 and <= 599:
                 RecordedReply = at;
+                if (fresh && status >= 200 && !(Started > at) && !(Stopped >= at) && !(Crashed >= at))
+                {
+                    Served = Later(Served, at);
+                }
                 break;
             case 901:
                 RecordedReply = null;
@@ -170,13 +177,6 @@ internal sealed class AlarmFacts
                 }
                 break;
         }
-
-        Life = code switch
-        {
-            100 => fresh,
-            102 or 104 or 105 => false,
-            _ => Life || fresh && status > 0 && Stopped is null && Crashed is null,
-        };
 
         if (code == 200 || status is >= 500 and <= 599)
         {

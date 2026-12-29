@@ -39,8 +39,13 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
     {
         (string what, string bad, string next) = Key switch
         {
-            Down => (Note.Length == 0 ? "The website is not running." : $"The website was stopped at {ShowTime(Last, zone)} and has not been started again.", "Visitors cannot use it.", "Start the website."),
-            Hung => ($"The website gives no sign of life since {ShowTime(Last, zone)}. It may have ended suddenly or be stuck.", "", "Check whether it is running and restart it if needed."),
+            Down => ("The watcher cannot confirm that the website is running.", Note switch
+            {
+                "stopped" => $"A website stop was recorded at {ShowTime(Last, zone)}.",
+                "crash" => $"A crash was recorded at {ShowTime(Last, zone)}.",
+                _ => "",
+            }, "Check the website and compare its latest start, stop and live report."),
+            Hung => ("No recent sign of progress.", "The website or its reporting may have stopped.", "Check both the website and its live report."),
             Damaged => ($"The security log is damaged or cannot be read. {Note}", "Some events may be missing.", "Run agniwatch check, and keep all log files. They may be needed as evidence. " + CloseWith("log")),
             Quiet => ("The website reports replies that did not appear in the security log.", "Some requests may have gone unrecorded.", "Check the log and its disk space. " + CloseWith("answers")),
             Keys => ("Many requests were refused for missing or wrong keys.", "Someone may be guessing keys.", "Run agniwatch refused and check where the requests came from."),
@@ -82,6 +87,17 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
 
         bool state = Key is Down or Hung or Damaged or Quiet or Screen or File or Live or Dotnet or Clock;
         string total = state ? "" : Count == 1 ? ", 1 time" : FormattableString.Invariant($", {Count} times");
+        if (!Open && Key is Down or Hung)
+        {
+            string reason = Note switch
+            {
+                "activity" => "The watcher observed new website activity.",
+                "stopped" when Key == Hung => "The website stopped. Check the separate availability warning.",
+                _ => "The older watcher did not record the evidence for this ending.",
+            };
+            return $"{when}. Earlier warning — {what} {reason}";
+        }
+
         if (Key == Events.LogNotWritten.Number)
         {
             if (Open)

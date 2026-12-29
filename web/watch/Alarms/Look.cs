@@ -27,7 +27,7 @@ internal sealed class Look(DateTimeOffset now)
     public Found? NotShown { get; set; }
 
     public bool Ended { get; set; }
-    public bool Life { get; set; }
+    public DateTimeOffset? Activity { get; set; }
     public bool LiveRead { get; set; }
     public bool TimesFit { get; set; }
     public DateTimeOffset? LastSuccessfulCheck { get; set; }

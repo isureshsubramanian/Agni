@@ -14,8 +14,8 @@ internal static class EndingTests
 
     private static readonly (string Text, Func<Scene, Task> Open, Func<Scene, Task> End, string[] Skip)[] Alarms =
     [
-        ("has not been started again", static async one => { one.StopSite(); await one.LookAsync(20); }, static one => one.StartSiteAsync(), [SiteStart]),
-        ("gives no sign of life", static one => one.DieAsync(), static one => one.StartSiteAsync(), [SiteStart]),
+        ("cannot confirm that the website is running", static async one => { one.StopSite(); await one.LookAsync(20); }, static one => one.StartSiteAsync(), [SiteStart]),
+        ("No recent sign of progress", static one => one.DieAsync(), static one => one.StartSiteAsync(), [SiteStart]),
         ("security log is damaged", static one => one.BreakAsync(one.Place.Security, static path => File.AppendAllText(path, "{")), static one => CloseAsync(one, "log"), []),
         ("did not appear in the security log", static one => one.SilentAsync(14), static async one => { await one.LookAsync(40); await CloseAsync(one, "answers"); }, []),
         .. new (EventKind Kind, string Text)[]

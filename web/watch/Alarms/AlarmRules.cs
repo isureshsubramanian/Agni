@@ -20,8 +20,8 @@ internal static class AlarmRules
 
     private static readonly Dictionary<int, AlarmRule> Table = new()
     {
-        [Alarm.Down] = new(static look => look.Gone, static (look, _) => look.Life),
-        [Alarm.Hung] = new(static look => look.Silent, static (look, _) => look.Life || look.Ended),
+        [Alarm.Down] = new(static look => look.Gone, static (look, alarm) => look.Activity > alarm.Last),
+        [Alarm.Hung] = new(static look => look.Silent, static (look, alarm) => look.Activity > alarm.Last || look.Ended && look.Gone?.At >= alarm.Last),
         [Alarm.Damaged] = new(static look => look.LogTrouble, ByAPerson)
         {
             ClosedAs = "log",

@@ -15,7 +15,7 @@ internal static class EvidenceTests
     private const string Live = "live file";
     private const string Saved = "alarm file was damaged";
     private const string NotSaved = "could not save its alarms";
-    private const string NoSign = "no sign of life";
+    private const string NoSign = "No recent sign of progress";
 
     private static readonly (string Name, EventKind? Kind, int Status, long Times)[] Lines =
     [
@@ -128,7 +128,7 @@ internal static class EvidenceTests
         Expect(row.Told.All(part => messages.Any(one => one.Contains(part, StringComparison.Ordinal))), "the trouble is not told");
         Expect(!messages.Any(one => (one.StartsWith("Over since", StringComparison.Ordinal) || one.StartsWith("Repeat group ended", StringComparison.Ordinal))
             && !row.MayEnd.Any(part => one.Contains(part, StringComparison.Ordinal))), "an end is told without evidence");
-        Expect(!scene.Alive || !messages.Any(static one => one.Contains("not running", StringComparison.Ordinal) || one.Contains(NoSign, StringComparison.Ordinal)), "a living website is called dead");
+        Expect(!scene.Alive || !messages.Any(static one => one.Contains("cannot confirm that the website is running", StringComparison.Ordinal) || one.Contains(NoSign, StringComparison.Ordinal)), "a living website is called dead");
         Expect(!scene.Screen.Startup.Contains("No alarms are open."), "it says that no alarms are open");
         int before = messages.Count;
         scene.Guess(1000);

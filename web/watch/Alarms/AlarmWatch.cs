@@ -29,6 +29,7 @@ public sealed class AlarmWatch : IAsyncDisposable
     private long waitingSince;
     private DateTimeOffset? checkpoint;
     private DateTimeOffset? sign;
+    private DateTimeOffset? newestRun;
     private long signAt;
     private bool signSeen;
     private bool signNew;
@@ -364,8 +365,14 @@ public sealed class AlarmWatch : IAsyncDisposable
 
             if (rule.IsOver(look, old))
             {
-                string note = rule.RepeatWindow is null ? old.Note : "group";
-                Change(old with { Ended = Max(old.Last, look.Now), Note = key == Events.LogNotWritten.Number ? "written" : note }, Events.AlarmEnded, tell);
+                string note = key switch
+                {
+                    Alarm.Hung when look.Ended => "stopped",
+                    Alarm.Hung or Alarm.Down => "activity",
+                    _ when key == Events.LogNotWritten.Number => "written",
+                    _ => rule.RepeatWindow is null ? old.Note : "group",
+                };
+                Change(old with { Ended = Max(old.Last, look.Now), Note = note }, Events.AlarmEnded, tell);
             }
         }
     }
@@ -394,7 +401,7 @@ public sealed class AlarmWatch : IAsyncDisposable
         book.PullBack(now);
         waitingForReplies = null;
         ownVisits = null;
-        liveStop = seenStop = null;
+        newestRun = liveStop = seenStop = null;
         started = signAt = time.GetTimestamp();
         lifeAt = lifeAt is null ? null : started;
         lifeSeen = ComputerClock.NotAfter(lifeSeen, now);
@@ -417,6 +424,17 @@ public sealed class AlarmWatch : IAsyncDisposable
         bool bad = live.Problem.Length > 0;
         look.LiveTrouble = bad ? new(now) : null;
         look.LiveRead = state is not null;
+        Alarm? availability = book.Latest.GetValueOrDefault(Alarm.Down);
+        DateTimeOffset? lastStop = availability is { Open: true, Note: "stopped" or "crash" } ? availability.Last : null;
+        bool currentRun = state is not null && !(state.Started < newestRun) && !(state.Started < lastStop);
+        if (currentRun && state is not null && state.Started <= state.Time && state.Time <= now && now - state.Time <= Settle)
+        {
+            newestRun = state.Started;
+        }
+
+        bool advancing = currentRun && state is { Stopped: false } && state.Started <= state.Time
+            && lookedAt.HasValue && state.Time > lookedWall && (sign is null || state.Time > sign)
+            && state.Time <= now && now - state.Time <= Settle;
         if (state is not null && state.Time != sign)
         {
             bool near = (now - state.Time).Duration() <= Settle;
@@ -426,34 +444,59 @@ public sealed class AlarmWatch : IAsyncDisposable
         }
 
         DateTimeOffset seen = state is null ? now : ComputerClock.NotAfter(state.Time, now);
-        if (state is { Stopped: true } && !(facts.Started > seen))
+        if (currentRun && state is { Stopped: true } && state.Time <= now && !(facts.Started > seen))
         {
             liveStop ??= seen;
         }
-        else if (state is not null || facts.Started > liveStop)
+        else if (advancing || facts.Started > liveStop)
         {
             liveStop = null;
         }
 
-        DateTimeOffset? stopped = facts.Stopped ?? liveStop;
-        if (stopped != seenStop)
+        DateTimeOffset? stopped = look.VerifiedLog ? facts.Stopped : null;
+        if (liveStop is { } recorded && !(stopped >= recorded))
         {
-            seenStop = stopped;
-            stopSeenAt = time.GetTimestamp();
+            stopped = recorded;
         }
 
-        bool running = state is { Stopped: false } && !(stopped >= seen) && !(facts.Crashed >= seen);
+        DateTimeOffset? crash = look.VerifiedLog ? facts.Crashed : null;
+        bool running = state is { Stopped: false } && !(stopped >= seen) && !(crash >= seen);
         if (running && state is not null && state.Time <= now && now - state.Time <= Settle)
         {
             ObserveVisits(state, look);
         }
 
-        look.Life = facts.Life || running && signNew;
-        if (look.Life)
+        if (running && advancing && !(facts.Started > seen))
+        {
+            look.Activity = seen;
+        }
+
+        if (look.VerifiedLog && facts.Served is { } reply && reply >= lookedWall && now - reply <= Settle
+            && !(liveStop >= reply) && !(look.Activity >= reply))
+        {
+            look.Activity = reply;
+        }
+
+        if (look.Activity is { } activity)
         {
             lifeAt = time.GetTimestamp();
-            lifeSeen = now;
-            lifeOnlyInLog = !signNew;
+            lifeSeen = activity;
+            lifeOnlyInLog = !advancing;
+        }
+
+        DateTimeOffset? lastActivity = availability is { Open: false, Note: "activity" } ? availability.Ended : null;
+        if (lifeAt.HasValue && !(lastActivity >= lifeSeen))
+        {
+            lastActivity = lifeSeen;
+        }
+
+        stopped = stopped < lastActivity ? null : stopped;
+        crash = crash < lastActivity ? null : crash;
+
+        if (stopped != seenStop)
+        {
+            seenStop = stopped;
+            stopSeenAt = time.GetTimestamp();
         }
 
         if (wokeAt is { } wake && time.GetElapsedTime(wake) < Settle)
@@ -463,19 +506,19 @@ public sealed class AlarmWatch : IAsyncDisposable
 
         bool silent = time.GetElapsedTime(signAt) >= Settle;
         TimeSpan? sinceLife = lifeAt is { } last ? time.GetElapsedTime(last) : null;
-        if (running)
+        if (stopped is { } stop)
         {
-            look.Silent = silent && !(sinceLife < Settle) ? new(seen) : null;
-        }
-        else if (stopped is { } stop)
-        {
-            look.Ended = now - stop >= StopGrace || time.GetElapsedTime(stopSeenAt) >= StopGrace;
+            look.Ended = time.GetElapsedTime(stopSeenAt) >= StopGrace;
             look.Gone = look.Ended ? new(stop, "stopped") : null;
         }
-        else if (facts.Crashed is not null)
+        else if (crash is { } failed)
         {
             look.Ended = true;
-            look.Gone = new(now);
+            look.Gone = new(failed, "crash");
+        }
+        else if (running)
+        {
+            look.Silent = silent && !(sinceLife < Settle) ? new(seen) : null;
         }
         else if (!bad && sinceLife is not null)
         {

@@ -377,11 +377,11 @@ internal static class AlarmTests
     {
         foreach ((string trouble, Action<Place> change, string message) in new (string, Action<Place>, string)[]
         {
-            ("not started", static one => one.Clock.Go(11), "website is not running"),
-            ("stopped", static one => one.Live(stopped: true), "was stopped at"),
-            ("asked to stop", static one => one.Add(Events.AskedToStop), "was stopped at"),
-            ("proper stop", static one => one.Add(Events.Stopped), "was stopped at"),
-            ("hung", static one => { one.Add(Events.Started); one.Live(); one.Clock.Go(11); }, "gives no sign of life"),
+            ("not started", static one => one.Clock.Go(11), "cannot confirm that the website is running"),
+            ("stopped", static one => one.Live(stopped: true), "A website stop was recorded"),
+            ("asked to stop", static one => { one.Add(Events.AskedToStop); one.Clock.Go(11); }, "cannot confirm that the website is running"),
+            ("proper stop", static one => one.Add(Events.Stopped), "A website stop was recorded"),
+            ("hung", static one => { one.Add(Events.Started); one.Live(); one.Clock.Go(11); }, "No recent sign of progress"),
             ("not healthy", static one => one.Live(healthy: false), "does not answer its own visit"),
             ("unreadable live file", static one => { one.Live(); File.WriteAllText(one.LiveFile, "{"); }, "could not read the website's live file"),
         })
@@ -393,7 +393,7 @@ internal static class AlarmTests
             Check.Equal(0, screen.Messages.Count, trouble);
             change(place);
             await watch.PollAsync(cancellationToken);
-            if (trouble is "stopped" or "asked to stop" or "proper stop")
+            if (trouble is "stopped" or "proper stop")
             {
                 for (int elapsed = 0; elapsed < 30; elapsed += 2)
                 {
@@ -416,11 +416,157 @@ internal static class AlarmTests
                 Check.DoesNotContain("1 time", screen.Messages.Single());
             }
             Check.Contains(message, screen.Messages.Single());
+            if (trouble is "asked to stop" or "not started")
+            {
+                Check.DoesNotContain("stop was recorded", screen.Messages.Single());
+                Check.DoesNotContain("Visitors cannot use it", screen.Messages.Single());
+            }
             place.Clock.Go(2);
             place.Live();
             place.Add(Events.Started);
             await watch.PollAsync(cancellationToken);
             Check.True(screen.Messages.Last().StartsWith("Over since", StringComparison.Ordinal), trouble);
+        }
+
+        foreach (string scenario in new[] { "start only", "old report", "future report", "late reply", "future reply",
+            "unrelated status", "damaged log", "served reply", "restart", "recurrence" })
+        {
+            using Place row = new();
+            Screen shown = new();
+            string[] Availability() => row.Read(cancellationToken)
+                .Where(static line => line.Contains("cannot confirm that the website is running", StringComparison.Ordinal)).ToArray();
+            row.Add(Events.Stopped);
+            await using (AlarmWatch watch = row.Watch(shown))
+            {
+                for (int tick = 0; tick <= 15; tick++)
+                {
+                    await watch.PollAsync(cancellationToken);
+                    row.Clock.Go(2);
+                }
+
+                Check.Contains("A website stop was recorded", Availability().Single());
+                if (scenario is "start only" or "restart")
+                {
+                    row.Add(Events.Started);
+                }
+                else if (scenario is "old report" or "future report")
+                {
+                    long offset = scenario == "old report" ? -18 : 60;
+                    row.Clock.Set(offset);
+                    row.Live();
+                    row.Clock.Set(-offset);
+                }
+                else
+                {
+                    long offset = scenario switch { "late reply" => -22, "future reply" => 5, _ => 0 };
+                    row.Clock.Set(offset);
+                    row.Add(scenario == "unrelated status" ? Events.VisitorLeft : Events.Answered, 200);
+                    row.Clock.Set(-offset);
+                    if (scenario == "damaged log")
+                    {
+                        await File.AppendAllTextAsync(row.Security, "{", cancellationToken);
+                    }
+                }
+
+                await watch.PollAsync(cancellationToken);
+                bool recovered = scenario is "served reply" or "recurrence";
+                Check.True(Availability().Single().StartsWith(recovered ? "Over since" : "Open since", StringComparison.Ordinal), scenario);
+                if (scenario == "recurrence")
+                {
+                    row.Clock.Go(2);
+                    row.Add(Events.Stopped);
+                    for (int tick = 0; tick <= 15; tick++)
+                    {
+                        await watch.PollAsync(cancellationToken);
+                        row.Clock.Go(2);
+                    }
+
+                    Check.SameItems(["Open", "Over"], Availability().Select(static line => line.Split(' ')[0]));
+                }
+            }
+
+            if (scenario == "restart")
+            {
+                row.Add(Events.Answered, 200);
+                row.Live();
+                await using AlarmWatch resumed = row.Watch(shown);
+                await resumed.PollAsync(cancellationToken);
+                Check.Contains("Open since", Availability().Single());
+                row.Clock.Go(2);
+                row.Live();
+                await resumed.PollAsync(cancellationToken);
+                Check.Contains("observed new website activity", Availability().Single());
+            }
+        }
+
+        foreach (bool reportStop in new[] { false, true })
+        {
+            using Place row = new();
+            Screen shown = new();
+            row.Add(Events.Started);
+            row.Clock.Go(3);
+            if (reportStop)
+            {
+                row.Live(stopped: true);
+            }
+            else
+            {
+                row.Add(Events.Stopped);
+            }
+
+            await using AlarmWatch watch = row.Watch(shown);
+            for (int tick = 0; tick <= 15; tick++)
+            {
+                await watch.PollAsync(cancellationToken);
+                row.Clock.Go(2);
+            }
+
+            row.Live();
+            await watch.PollAsync(cancellationToken);
+            Check.Contains("Open since", row.Read(cancellationToken).Single());
+            row.Clock.Go(2);
+            var current = row.Clock.GetUtcNow();
+            Check.True(new LiveFolder(row.Folder).Write(new LiveState(current, current, row.Version, false, true,
+                new(100, 99), LiveCount.None, LiveCount.None, LiveCount.None, [], [], [])), "new site run");
+            await watch.PollAsync(cancellationToken);
+            Check.Contains("observed new website activity", row.Read(cancellationToken).Single());
+        }
+
+        foreach (bool restart in new[] { false, true })
+        {
+            using Place row = new();
+            Screen shown = new();
+            row.Live();
+            await using (AlarmWatch watch = row.Watch(shown))
+            {
+                await watch.PollAsync(cancellationToken);
+                row.Clock.Go(11);
+                await watch.PollAsync(cancellationToken);
+                Check.Contains("No recent sign of progress", shown.Messages.Single());
+            }
+
+            await using (AlarmWatch watch = row.Watch(shown))
+            {
+                row.Clock.Go(2);
+                row.Add(Events.Stopped);
+                row.Live(stopped: true);
+                for (int tick = 0; tick <= 15; tick++)
+                {
+                    await watch.PollAsync(cancellationToken);
+                    row.Clock.Go(2);
+                }
+
+                if (restart)
+                {
+                    row.Add(Events.Started);
+                    await watch.PollAsync(cancellationToken);
+                }
+            }
+
+            IReadOnlyList<string> history = row.Read(cancellationToken);
+            Check.Contains("A website stop was recorded", history.Single(static line => line.StartsWith("Open since", StringComparison.Ordinal)));
+            Check.Contains("The website stopped.", history.Single(static line => line.StartsWith("Over since", StringComparison.Ordinal)));
+            Check.DoesNotContain("The problem cleared", string.Join(' ', shown.Messages.Concat(history)));
         }
 
         foreach (string activity in new[] { "visitor", "failed visit", "site restart", "old recovery message" })
@@ -569,7 +715,7 @@ internal static class AlarmTests
             {
                 row.Clock.Go(11);
                 await watch.PollAsync(cancellationToken);
-                Check.Contains("not running", shown.Messages.Single());
+                Check.Contains("cannot confirm that the website is running", shown.Messages.Single());
             }
 
             shown.Messages.Clear();
@@ -581,12 +727,12 @@ internal static class AlarmTests
             }
 
             await restarted.PollAsync(cancellationToken);
-            Check.Equal(true, shown.Startup.Any(static one => one.Contains("not running", StringComparison.Ordinal)));
-            Check.Contains("Open since", row.Read(cancellationToken).Single(static one => one.Contains("not running", StringComparison.Ordinal)));
+            Check.Equal(true, shown.Startup.Any(static one => one.Contains("cannot confirm that the website is running", StringComparison.Ordinal)));
+            Check.Contains("Open since", row.Read(cancellationToken).Single(static one => one.Contains("cannot confirm that the website is running", StringComparison.Ordinal)));
             row.Clock.Go(2);
             row.Live();
             await restarted.PollAsync(cancellationToken);
-            Check.Contains("Over since", row.Read(cancellationToken).Single(static one => one.Contains("not running", StringComparison.Ordinal)));
+            Check.Contains("Over since", row.Read(cancellationToken).Single(static one => one.Contains("cannot confirm that the website is running", StringComparison.Ordinal)));
         }
 
         foreach (bool futureLive in new[] { false, true })
@@ -618,7 +764,7 @@ internal static class AlarmTests
                 string.Join(' ', shown.Messages));
             IReadOnlyList<string> running = row.Read(cancellationToken);
             Check.Equal(futureLive ? 1 : 2, running.Count);
-            Check.Equal(false, running.Any(static one => one.Contains("not running", StringComparison.Ordinal)));
+            Check.Equal(false, running.Any(static one => one.Contains("cannot confirm that the website is running", StringComparison.Ordinal)));
             row.Clock.Go(60);
             row.Live();
             await watch.PollAsync(cancellationToken);
@@ -645,7 +791,7 @@ internal static class AlarmTests
                 }
             }
 
-            Check.Contains("gives no sign of life", shown.Messages.Single());
+            Check.Contains("No recent sign of progress", shown.Messages.Single());
         }
 
         using Place old = new();

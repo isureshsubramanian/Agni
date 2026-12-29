@@ -7,9 +7,9 @@ internal static class Stories
 {
     private const long Day = 86_400;
     private const string Quiet = "did not appear in the security log";
-    private const string Down = "The website is not running";
-    private const string Stopped = "has not been started again";
-    private const string Hung = "no sign of life";
+    private const string Down = "cannot confirm that the website is running";
+    private const string Stopped = "A website stop was recorded";
+    private const string Hung = "No recent sign of progress";
     private const string Damaged = "security log is damaged";
     private const string Keys = "missing or wrong keys";
     private const string Crash = "The website crashed";
