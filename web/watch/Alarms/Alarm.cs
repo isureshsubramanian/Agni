@@ -82,6 +82,23 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
 
         bool state = Key is Down or Hung or Damaged or Quiet or Screen or File or Live or Dotnet or Clock;
         string total = state ? "" : Count == 1 ? ", 1 time" : FormattableString.Invariant($", {Count} times");
+        if (Key == Events.LogNotWritten.Number)
+        {
+            if (Open)
+            {
+                return $"{when}{total}. {what} We cannot confirm that recording has resumed. {next}";
+            }
+
+            if (Note.Length == 0)
+            {
+                return $"{when}{total}. {what} The older watcher did not record how it verified recovery.";
+            }
+
+            string loss = long.TryParse(Note, CultureInfo.InvariantCulture, out long lost) && lost > 0
+                ? FormattableString.Invariant($" The writer reported {lost} lost events.") : "";
+            return $"{when}{total}. Earlier warning — {what} Recording resumed.{loss}";
+        }
+
         string ending = Key == Clock ? "Since then the times of new records fit the clock. Whether the clock is right is not known."
             : "The problem cleared. Run agniwatch alarms to check for other open alarms.";
         return Open ? $"{when}{total}. {what} {(bad.Length > 0 ? bad + " " : "")}{next}"

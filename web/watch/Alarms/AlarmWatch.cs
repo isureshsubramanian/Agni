@@ -276,6 +276,7 @@ public sealed class AlarmWatch : IAsyncDisposable
         book.Fresh.Clear();
         Look look = new(now)
         {
+            VerifiedLog = log == TailResult.Whole && tail.HasEntries && tail.Problem.Length == 0 && tail.Gap.Length == 0 && !fileBad,
             LogWhole = log == TailResult.Whole, Watched = now - jumpedAt,
             OldDotnet = needsDotnet == true ? new(now) : null, SafeDotnet = needsDotnet == false,
         };
@@ -308,7 +309,7 @@ public sealed class AlarmWatch : IAsyncDisposable
 
         JudgeRefusals(look);
         JudgeVersion(look);
-        JudgeEvents();
+        JudgeEvents(look);
         MeasureCoverage(look, elapsed);
         lookedWall = now;
         lookedAt = time.GetTimestamp();
@@ -322,8 +323,7 @@ public sealed class AlarmWatch : IAsyncDisposable
 
     private void MeasureCoverage(Look look, TimeSpan elapsed)
     {
-        bool whole = look.LogWhole && tail.HasEntries && tail.Problem.Length == 0 && tail.Gap.Length == 0
-            && !fileBad && look.Replies != ReplyCheck.Missing && facts.Ahead != true
+        bool whole = look.VerifiedLog && look.Replies != ReplyCheck.Missing && facts.Ahead != true
             && book.Latest.GetValueOrDefault(Events.LogNotWritten.Number) is not { Open: true };
         bool atLook = facts.LatestEntry is { } entry && entry <= look.Now && look.Now - entry < TimeSpan.FromSeconds(1);
         if (whole && logVerified && !facts.Interrupted && (elapsed <= Often + Settle || logAtLastLook && atLook))
@@ -364,7 +364,8 @@ public sealed class AlarmWatch : IAsyncDisposable
 
             if (rule.IsOver(look, old))
             {
-                Change(old with { Ended = Max(old.Last, look.Now), Note = rule.RepeatWindow is null ? old.Note : "group" }, Events.AlarmEnded, tell);
+                string note = rule.RepeatWindow is null ? old.Note : "group";
+                Change(old with { Ended = Max(old.Last, look.Now), Note = key == Events.LogNotWritten.Number ? "written" : note }, Events.AlarmEnded, tell);
             }
         }
     }
@@ -493,6 +494,12 @@ public sealed class AlarmWatch : IAsyncDisposable
         look.Sick = state.Healthy || facts.ConfirmedVisit > seen ? null : new(seen);
         look.SwitchesRead = signNew && state.SwitchesRead == true;
         look.LogRoom = signNew && state.LogRoom == true && state.Time > lookedWall && state.Time <= now;
+        if (look.LogRoom && now - state.Time <= Settle && facts.Started >= state.Started
+            && facts.RecordedReply > facts.Started && facts.RecordedReply <= state.Time)
+        {
+            look.RecordedReply = facts.RecordedReply;
+        }
+
         return true;
     }
 
@@ -655,18 +662,19 @@ public sealed class AlarmWatch : IAsyncDisposable
         }
     }
 
-    private void JudgeEvents()
+    private void JudgeEvents(Look look)
     {
-        foreach ((int key, AlarmFacts.Hit? hit, DateTimeOffset at, string mark) in facts.Ends)
+        foreach ((int key, AlarmFacts.Hit? hit, DateTimeOffset at, string mark, long lost) in facts.Ends)
         {
             if (hit is not null)
             {
                 CountEvent(key, hit);
             }
 
-            if (book.Latest.GetValueOrDefault(key) is { Open: true } old)
+            if (book.Latest.GetValueOrDefault(key) is { Open: true } old && AlarmRules.Of(key).AcceptEndLine(look))
             {
-                Change(old with { Ended = Max(old.Last, at), Mark = mark }, Events.AlarmEnded);
+                string note = key == Events.LogNotWritten.Number ? lost.ToString(CultureInfo.InvariantCulture) : old.Note;
+                Change(old with { Ended = Max(old.Last, at), Mark = mark, Note = note }, Events.AlarmEnded);
             }
         }
 

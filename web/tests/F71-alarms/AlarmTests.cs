@@ -104,7 +104,7 @@ internal static class AlarmTests
             await watch.PollAsync(cancellationToken);
             string final = row.Read(cancellationToken).Single(one => one.Contains(kind.Meaning, StringComparison.OrdinalIgnoreCase));
             Check.Contains(end is null ? "Repeat group ended" : "Over since", final);
-            Check.Contains(end is null ? "Last seen at" : "The problem cleared.", final);
+            Check.Contains(end is null ? "Last seen at" : end == Events.LogResumed ? "Recording resumed." : "The problem cleared.", final);
         }
 
         foreach ((EventKind kind, int window, int earned) in new[]
@@ -239,6 +239,85 @@ internal static class AlarmTests
             await restarted.PollAsync(cancellationToken);
             Check.SameItems(["Open", "Over", "Open"], shown.Messages.Select(static message => message.Split(' ')[0]));
             Check.SameItems(["Open", "Over"], row.Read(cancellationToken).Select(static message => message.Split(' ')[0]));
+        }
+
+        foreach (string scenario in new[] { "earlier", "equal", "future", "invalid count", "restart", "no space", "reply", "offline", "unfinished", "again" })
+        {
+            using Place row = new();
+            Screen shown = new();
+            string[] WriterHistory() => row.Read(cancellationToken)
+                .Where(line => line.Contains(Events.LogNotWritten.Meaning, StringComparison.OrdinalIgnoreCase)).ToArray();
+            await using (AlarmWatch watch = row.Watch(shown))
+            {
+                row.Add(Events.Started);
+                row.Clock.Go(3);
+                row.Add(Events.LogNotWritten);
+                await watch.PollAsync(cancellationToken);
+                Check.Contains("cannot confirm that recording has resumed", WriterHistory().Single());
+                row.Clock.Go(2);
+                switch (scenario)
+                {
+                    case "earlier" or "equal" or "future" or "invalid count":
+                        long offset = scenario switch { "earlier" => -3, "equal" => -2, "future" => 45, _ => 0 };
+                        row.Clock.Set(offset);
+                        row.Add(Events.LogResumed, times: scenario == "invalid count" ? -1 : 0);
+                        row.Clock.Set(-offset);
+                        break;
+                    case "unfinished":
+                        row.Add(Events.LogResumed, times: 0);
+                        await File.AppendAllTextAsync(row.Security, "{", cancellationToken);
+                        break;
+                    default:
+                        row.Add(Events.Started);
+                        if (scenario is "reply" or "no space")
+                        {
+                            row.Clock.Go(1);
+                            row.Add(Events.Answered, 200);
+                        }
+
+                        row.Live(logRoom: scenario != "no space");
+                        break;
+                }
+
+                await watch.PollAsync(cancellationToken);
+                string first = WriterHistory().Single();
+                Check.True(first.StartsWith(scenario == "reply" ? "Over since" : "Open since", StringComparison.Ordinal), scenario);
+                if (scenario == "reply")
+                {
+                    Check.Contains("Recording resumed.", first);
+                    continue;
+                }
+
+                if (scenario == "unfinished")
+                {
+                    byte[] bytes = await File.ReadAllBytesAsync(row.Security, cancellationToken);
+                    await File.WriteAllBytesAsync(row.Security, bytes[..^1], cancellationToken);
+                }
+
+                row.Clock.Go(2);
+                row.Add(Events.LogResumed, times: 7);
+                if (scenario == "again")
+                {
+                    row.Clock.Go(2);
+                    row.Add(Events.LogNotWritten);
+                }
+
+                if (scenario != "offline")
+                {
+                    await watch.PollAsync(cancellationToken);
+                }
+            }
+
+            await using AlarmWatch resumed = row.Watch(shown);
+            await resumed.PollAsync(cancellationToken);
+            string[] history = WriterHistory();
+            Check.Equal(scenario == "again" ? 2 : 1, history.Length, scenario);
+            Check.Contains("Recording resumed. The writer reported 7 lost events.", history[^1]);
+            Check.Equal(1, shown.Messages.Count(static message => message.Contains("7 events were lost", StringComparison.Ordinal)), scenario);
+            if (scenario == "again")
+            {
+                Check.Contains("Open since", history[0]);
+            }
         }
 
         foreach (long? lost in new long?[] { null, 17 })

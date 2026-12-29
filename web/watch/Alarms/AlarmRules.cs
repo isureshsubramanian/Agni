@@ -2,6 +2,7 @@ namespace AgniWatch.Alarms;
 
 internal sealed record AlarmRule(Func<Look, Found?> Opens, Func<Look, Alarm, bool> IsOver)
 {
+    public Func<Look, bool> AcceptEndLine { get; init; } = static _ => true;
     public int[] EndLines { get; init; } = [];
     public TimeSpan? RepeatWindow { get; init; }
     public string ClosedAs { get; init; } = "";
@@ -59,7 +60,11 @@ internal static class AlarmRules
             look.TimesFit && look.Now - alarm.Last >= ShortMemory && look.Watched >= ShortMemory),
         [Alarm.Dotnet] = new(static look => look.OldDotnet, static (look, _) => look.SafeDotnet),
         [Events.StartRefused.Number] = new(ByItsLines, ByLinesOnly) { EndLines = [Events.Started.Number] },
-        [Events.LogNotWritten.Number] = new(ByItsLines, ByLinesOnly) { EndLines = [Events.LogResumed.Number, Events.Started.Number] },
+        [Events.LogNotWritten.Number] = new(ByItsLines, static (look, alarm) => look.VerifiedLog && look.RecordedReply > alarm.Last)
+        {
+            EndLines = [Events.LogResumed.Number],
+            AcceptEndLine = static look => look.VerifiedLog,
+        },
         [Events.NotHealthy.Number] = new(static look => look.Sick,
             static (look, alarm) => look.LastSuccessfulCheck > alarm.Last || look.SuccessfulVisitAfter >= alarm.Last)
         { EndLines = [Events.HealthyAgain.Number] },

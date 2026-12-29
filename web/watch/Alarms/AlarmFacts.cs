@@ -22,6 +22,7 @@ internal sealed class AlarmFacts
 
     public bool? Ahead { get; private set; }
     public string AheadMark { get; private set; } = "";
+    public DateTimeOffset? RecordedReply { get; private set; }
     public DateTimeOffset? ConfirmedVisit { get; private set; }
     public DateTimeOffset? Stopped { get; private set; }
     public DateTimeOffset? Crashed { get; private set; }
@@ -29,7 +30,7 @@ internal sealed class AlarmFacts
     public bool Life { get; private set; }
     public Dictionary<int, AlarmSurge> Surges { get; private set; }
     public Dictionary<int, Hit> Hits { get; } = [];
-    public List<(int Key, Hit? Hit, DateTimeOffset At, string Mark)> Ends { get; } = [];
+    public List<(int Key, Hit? Hit, DateTimeOffset At, string Mark, long Lost)> Ends { get; } = [];
     public List<(int Key, AlarmSurge.Episode Episode)> Past { get; } = [];
     public List<long> Lost { get; } = [];
     public Run? Current => current;
@@ -48,7 +49,7 @@ internal sealed class AlarmFacts
         Surges = NewSurges();
         Array.Clear(recorded);
         lostAt = NotAfter(lostAt, now);
-        ConfirmedVisit = null;
+        ConfirmedVisit = RecordedReply = null;
         Stopped = NotAfter(Stopped, now);
         Crashed = NotAfter(Crashed, now);
         Started = NotAfter(Started, now);
@@ -100,20 +101,22 @@ internal sealed class AlarmFacts
         EventKind? kind = Kinds.GetValueOrDefault(name);
         int code = kind?.Number ?? 0;
         LatestEntry = at;
-        bool recovery = code == Events.HealthyAgain.Number;
-        if (recovery && (ahead || at > now || Text(line, "detail") != Events.ConfirmedOwnVisit))
+        bool resumed = code == Events.LogResumed.Number;
+        bool recovery = resumed || code == Events.HealthyAgain.Number;
+        long reported = Number(line, "times", 0);
+        bool validTime = !ahead && at <= now;
+        if (code == Events.HealthyAgain.Number && (!validTime || Text(line, "detail") != Events.ConfirmedOwnVisit))
         {
             return true;
         }
-
-        long reported = Number(line, "times", 0);
         Interrupted |= code is 901 or 902 or 908 || code == 903 && reported > 0;
         long times = Math.Clamp(reported, 1, Alarm.MaxCount);
         long status = Number(line, "status", 0);
         foreach (int end in AlarmRules.EndedBy(code))
         {
             Alarm? old = saved.GetValueOrDefault(end);
-            if (recovery && (at <= Hits.GetValueOrDefault(end)?.Last || at <= old?.Last))
+            if (resumed && (!validTime || at < Started || line.TryGetProperty("times", out _) && Number(line, "times", -1) < 0)
+                || recovery && (at <= Hits.GetValueOrDefault(end)?.Last || at <= old?.Last))
             {
                 continue;
             }
@@ -125,13 +128,14 @@ internal sealed class AlarmFacts
             }
             else if (pending || old is { Open: true } && (fresh || found.Contains(end) || recovery))
             {
-                Ends.Add((end, hit, at, Mark()));
+                Ends.Add((end, hit, at, Mark(), resumed ? reported : 0));
             }
         }
 
         switch (code)
         {
             case 100:
+                RecordedReply = null;
                 Array.Clear(recorded);
                 lostAt = null;
                 Started = at;
@@ -145,6 +149,12 @@ internal sealed class AlarmFacts
             case 105:
                 Crashed = at;
                 Stopped = null;
+                break;
+            case 200 when validTime && status is >= 100 and <= 599:
+                RecordedReply = at;
+                break;
+            case 901:
+                RecordedReply = null;
                 break;
             case 620:
                 ConfirmedVisit = null;

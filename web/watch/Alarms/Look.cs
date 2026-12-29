@@ -9,6 +9,8 @@ internal sealed class Look(DateTimeOffset now)
     public DateTimeOffset Now => now;
     public TimeSpan Watched { get; init; }
     public TimeSpan Covered { get; set; }
+    public bool VerifiedLog { get; init; }
+    public DateTimeOffset? RecordedReply { get; set; }
     public bool LogWhole { get; init; }
     public LogCheck? LogCheck { get; set; }
     public ReplyCheck Replies { get; set; }

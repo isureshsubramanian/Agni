@@ -42,7 +42,7 @@ internal static class EndingTests
         ("the clock of this computer was set back", static async one => { one.Place.Clock.Set(Day); await one.LookAsync(2); one.Place.Clock.Set(-Day); await one.LookAsync(2); }, static one => one.LookAsync(10, 400), []),
         ("The .NET inside the website", static async one => { one.OldDotnet = true; await one.LookAsync(3, 1800); }, static async one => { one.OldDotnet = false; await one.LookAsync(5, 1800); }, []),
         (Say(Events.StartRefused), static one => HappenAsync(one, Events.StartRefused, 1), static one => HappenAsync(one, Events.Started, 1), [SiteStart]),
-        (Say(Events.LogNotWritten), static one => HappenAsync(one, Events.LogNotWritten, 1), static async one => { one.Place.Add(Events.LogResumed, times: null); await one.LookAsync(2); }, [SiteStart]),
+        (Say(Events.LogNotWritten), static one => HappenAsync(one, Events.LogNotWritten, 1), static async one => { one.Place.Add(Events.LogResumed, times: null); await one.LookAsync(2); }, []),
         (Say(Events.NotHealthy), static async one => { one.Healthy = false; await HappenAsync(one, Events.NotHealthy, 1); }, static async one => { one.Healthy = one.Visited = true; await one.LookAsync(2); }, []),
         (Say(Events.LogNearlyFull), static async one =>
         {
