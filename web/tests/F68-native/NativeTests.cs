@@ -130,6 +130,45 @@ internal static class NativeTests
                 Check.True(inventory.SequenceEqual(await PackageInventory.ReadAsync(nested, cancellationToken)), "order independent");
             }
 
+            PackagePart[] locked = [new("Agni.Web.Wire", LibraryVersion.Text, content), new("Other", "1.2.3", content)];
+            const string more = ". If a repaired version exists, 'agni add Other' brings it.";
+            foreach ((string level, string link, string expected) in new[]
+            {
+                ("low", "", "low severity"),
+                ("moderate", ": https://example.invalid/read", "https://example.invalid/read"),
+                ("high", ": https://example.invalid/info?private=1#hidden", "https://example.invalid/info"),
+                ("critical", ": https://private@example.invalid/info", "critical severity"),
+                ("high", ": http://example.invalid/hide", "high severity"),
+                ("unrecognized", "", "could not be read"),
+            })
+            {
+                string advisory = $"the package Other {locked[1].Version} has a known security problem ({level}){link}{more}";
+                var result = JsonSerializer.SerializeToElement(new { securityWarnings = new[] { advisory, advisory } });
+                var messages = PackageWarnings.Read(result, locked, cancellationToken);
+                using StringWriter report = new(System.Globalization.CultureInfo.InvariantCulture);
+                await PackageWarnings.WriteAsync(messages, report, cancellationToken);
+                string line = messages.Single();
+                Check.Equal(line + report.NewLine, report.ToString());
+                Check.Contains(expected, line);
+                Check.DoesNotContain("private", line);
+                Check.DoesNotContain("hidden", line);
+                Check.DoesNotContain("http://", line);
+                Check.DoesNotContain("agni add", line);
+                if (level != "unrecognized")
+                {
+                    Check.Contains("Other " + locked[1].Version, line);
+                    Check.Contains(level, line);
+                }
+            }
+
+            foreach (string value in new[] { "null", "true", "[null]", "[1]", "[\"the package Other 9.0.0 has a known security problem (high)\"]" })
+            {
+                using var malformed = JsonDocument.Parse("{\"securityWarnings\":" + value + "}");
+                Check.Contains("could not be read", PackageWarnings.Read(malformed.RootElement, locked, cancellationToken).Single());
+            }
+
+            using var clear = JsonDocument.Parse("{}");
+            Check.Equal(0, PackageWarnings.Read(clear.RootElement, locked, cancellationToken).Count);
             Check.Contains("No .NET 11 SDK", Refusal<NotBuiltException>(() => DotnetSdk.Find(root)));
             (string Sdk, string Compiler, string Web, string Said)[] rows =
             [

@@ -11,6 +11,7 @@ internal static class Website
         AgniCommand agni = new(AgniCommand.Find(Environment.GetEnvironmentVariable("PATH") ?? ""), ownTemporary);
         await agni.CheckVersionAsync(cancellationToken).ConfigureAwait(false);
         BuiltProgram built = await BuildAsync(source, agni, token => FrontProgram.MakeAsync(sdk, Directory.CreateDirectory(Path.Combine(temporary, "front")).FullName, token), cancellationToken).ConfigureAwait(false);
+        await PackageWarnings.WriteAsync(built.Warnings, Console.Error, cancellationToken).ConfigureAwait(false);
         await TellAsync(source, built, sdk, cancellationToken).ConfigureAwait(false);
         return 0;
     }
@@ -33,9 +34,9 @@ internal static class Website
 
         async Task<BuiltProgram> BuildCheckedAsync(CancellationToken stop)
         {
-            BuiltProgram built = await agni.BuildAsync(source, stop).ConfigureAwait(false);
+            BuiltProgram built = await agni.BuildAsync(source, packages, stop).ConfigureAwait(false);
             await CheckPackagesAsync(folder, packages, stop).ConfigureAwait(false);
-            return built with { Packages = packages };
+            return built;
         }
     }
 

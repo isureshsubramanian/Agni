@@ -397,7 +397,13 @@ internal static class DotnetTests
             await File.WriteAllTextAsync(Path.Combine(project, "agni.toml"), "", cancellationToken);
             await File.WriteAllTextAsync(Path.Combine(project, "agni.lock"), $"# text\nAgni.Web.Wire {LibraryVersion.Text} sha512-{Convert.ToBase64String(new byte[64])}\n", cancellationToken);
             string agni = Path.Combine(buildPlace.Folder, "agni");
-            await File.WriteAllTextAsync(agni, "#!/bin/sh\n[ \"$1\" = check ] && exit 0\nmkdir -p bin\necho new > bin/main\necho '{\"files\":{\"program\":\"bin/main\",\"beside\":[]}}'\n", cancellationToken);
+            string warning = $"the package Agni.Web.Wire {LibraryVersion.Text} has a known security problem (moderate).";
+            string response = JsonSerializer.Serialize(new
+            {
+                files = new { program = "bin/main", beside = Array.Empty<string>() },
+                securityWarnings = new[] { warning },
+            });
+            await File.WriteAllTextAsync(agni, "#!/bin/sh\n[ \"$1\" = check ] && exit 0\nmkdir -p bin\necho new > bin/main\necho '" + response + "'\n", cancellationToken);
             File.SetUnixFileMode(agni, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             string front = Path.Combine(buildPlace.Folder, "front");
             await File.WriteAllTextAsync(front, "new", cancellationToken);
@@ -405,6 +411,7 @@ internal static class DotnetTests
             Check.True(File.Exists(Path.Combine(project, built.File)), "built file exists without network");
             Check.Equal("Agni.Web.Wire", built.Packages.Single().Name);
             Check.Equal(LibraryVersion.Text, built.Packages.Single().Version);
+            Check.Contains("moderate severity", built.Warnings.Single());
         }
     }
 

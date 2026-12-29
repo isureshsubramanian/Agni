@@ -6,6 +6,7 @@ namespace AgniWeb.Tool;
 
 internal sealed record BuiltProgram(string File, IReadOnlyList<string> Beside)
 {
+    internal IReadOnlyList<string> Warnings { get; init; } = [];
     internal IReadOnlyList<PackagePart> Packages { get; init; } = [];
 }
 
@@ -46,7 +47,7 @@ internal sealed class AgniCommand(string file, string temporary)
         }
     }
 
-    public async Task<BuiltProgram> BuildAsync(string source, CancellationToken cancellationToken)
+    public async Task<BuiltProgram> BuildAsync(string source, IReadOnlyList<PackagePart> packages, CancellationToken cancellationToken)
     {
         (int exit, string output) = await RunAsync(["build", Path.GetFileName(source), "--json"], FolderOf(source), cancellationToken).ConfigureAwait(false);
         string? line = output.ReplaceLineEndings("\n").Split('\n').FirstOrDefault(static line => line.StartsWith('{'));
@@ -54,10 +55,14 @@ internal sealed class AgniCommand(string file, string temporary)
         {
             try
             {
-                using JsonDocument result = JsonDocument.Parse(line);
+                using JsonDocument result = JsonDocument.Parse(line, new JsonDocumentOptions { AllowDuplicateProperties = false });
                 if (exit == 0 && result.RootElement.TryGetProperty("files", out JsonElement files) && files.ValueKind == JsonValueKind.Object)
                 {
-                    return new BuiltProgram(Text(files.GetProperty("program")), [.. files.GetProperty("beside").EnumerateArray().Select(Text)]);
+                    return new BuiltProgram(Text(files.GetProperty("program")), [.. files.GetProperty("beside").EnumerateArray().Select(Text)])
+                    {
+                        Packages = packages,
+                        Warnings = PackageWarnings.Read(result.RootElement, packages, cancellationToken),
+                    };
                 }
 
                 output = result.RootElement.TryGetProperty("problems", out JsonElement problems) && problems.GetArrayLength() > 0
