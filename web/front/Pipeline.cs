@@ -421,7 +421,7 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         string detail = "";
         if (refusal is null && reply is not null && address is not null)
         {
-            (refusal, text, detail) = JudgeReply(reply, address.Gives);
+            (refusal, text, detail) = JudgeReply(reply, address);
             proof.Step(Proof.Answer, refused: refusal is not null);
             context.Response.StatusCode = refusal?.Status ?? reply.Status;
         }
@@ -473,8 +473,9 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         return (refusal, detail);
     }
 
-    private (Refusal? Refusal, string Clean, string Detail) JudgeReply(Reply reply, IReadOnlyList<Field> fields)
+    private (Refusal? Refusal, string Clean, string Detail) JudgeReply(Reply reply, SiteAddress address)
     {
+        IReadOnlyList<Field> fields = address.Gives;
         int status = reply.Status;
         if (status is < 200 or > 499 or 206 or 226 or 301 or 302 or 303 or 305 or 306 or 307 or 308
             || ReasonPhrases.GetReasonPhrase(status).Length == 0
@@ -491,6 +492,11 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         if (Encoding.UTF8.GetByteCount(reply.Body) > settings.AnswerBytes)
         {
             return (FailedAnswer("the answer is too large"), "", "");
+        }
+
+        if (reply.Action is { } name && book.Reads?.IsList(address, name) == true)
+        {
+            return (null, reply.Body, "");
         }
 
         (string clean, bool right, string detail) = DataCheck.CheckGiven(reply.Body, fields);

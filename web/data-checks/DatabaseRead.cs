@@ -9,7 +9,7 @@ namespace AgniWeb.Data.Checks;
 
 internal sealed class DatabaseRead(RowProvider provider, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies)
 {
-    internal async Task<string?> FetchAsync(CheckedOperation operation, long? actor, IReadOnlyList<object> values, CancellationToken cancellationToken)
+    internal async Task<string[]> FetchAsync(CheckedOperation operation, long? actor, long limit, IReadOnlyList<object> values, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         await using DbConnection connection = await open(actor, cancellationToken).ConfigureAwait(false);
@@ -20,10 +20,10 @@ internal sealed class DatabaseRead(RowProvider provider, OpenDataConnectionAsync
         }
 
         await using DbCommand command = DatabaseCommands.Prepare(connection, null, provider, operation.Sent, values);
-        return await ReadOneAsync(command, operation, cancellationToken).ConfigureAwait(false);
+        return await ReadAsync(command, operation, limit, cancellationToken).ConfigureAwait(false);
     }
 
-    internal async Task<string?> ReadOneAsync(DbCommand command, CheckedOperation operation, CancellationToken cancellationToken)
+    internal async Task<string[]> ReadAsync(DbCommand command, CheckedOperation operation, long limit, CancellationToken cancellationToken)
     {
         await using DbDataReader reader = await command.ExecuteReaderAsync(CommandBehavior.SequentialAccess, cancellationToken).ConfigureAwait(false);
         if (reader.FieldCount != operation.Output.Length)
@@ -31,34 +31,23 @@ internal sealed class DatabaseRead(RowProvider provider, OpenDataConnectionAsync
             throw new InvalidDataException("Unexpected field count.");
         }
 
-        string? row = null;
-        if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        List<string> rows = [];
+        int remaining = DataEndpoint.RowBudget;
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
         {
-            ArrayBufferWriter<byte> buffer = new();
-            using Utf8JsonWriter writer = new(buffer);
-            writer.WriteStartObject();
-            for (int i = 0; i < operation.Output.Length; i++)
+            if (rows.Count >= limit)
             {
-                Field field = operation.Output[i];
-                if (reader.GetName(i) != field.Name || await reader.IsDBNullAsync(i, cancellationToken).ConfigureAwait(false))
-                {
-                    throw new InvalidDataException("The returned fields did not match the checked projection.");
-                }
-
-                await WriteFieldAsync(reader, i, field, writer, cancellationToken).ConfigureAwait(false);
-                if (writer.BytesCommitted + writer.BytesPending > Frame.Most)
-                {
-                    throw new InvalidDataException("The record is too large.");
-                }
+                throw new InvalidDataException("The database exceeded the approved row limit.");
             }
 
-            writer.WriteEndObject();
-            writer.Flush();
-            row = Encoding.UTF8.GetString(buffer.WrittenSpan);
-            if (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            string row = await ReadRowAsync(reader, operation, cancellationToken).ConfigureAwait(false);
+            remaining -= rows.Count == 0 ? 2 : 3;
+            if (row.Length > remaining || (remaining -= JsonEncodedText.Encode(row).EncodedUtf8Bytes.Length) < 0)
             {
-                throw new InvalidDataException("More than one record.");
+                throw new InvalidDataException("The result is too large.");
             }
+
+            rows.Add(row);
         }
 
         if (await reader.NextResultAsync(cancellationToken).ConfigureAwait(false))
@@ -66,7 +55,35 @@ internal sealed class DatabaseRead(RowProvider provider, OpenDataConnectionAsync
             throw new InvalidDataException("Unexpected result set.");
         }
 
-        return row;
+        cancellationToken.ThrowIfCancellationRequested();
+        return [.. rows];
+    }
+
+    private async Task<string> ReadRowAsync(DbDataReader reader, CheckedOperation operation, CancellationToken cancellationToken)
+    {
+        ArrayBufferWriter<byte> buffer = new();
+        using Utf8JsonWriter writer = new(buffer);
+        writer.WriteStartObject();
+        for (int i = 0; i < operation.Output.Length; i++)
+        {
+            Field field = operation.Output[i];
+            if (reader.GetName(i) != field.Name || await reader.IsDBNullAsync(i, cancellationToken).ConfigureAwait(false))
+            {
+                throw new InvalidDataException("The returned fields did not match the checked projection.");
+            }
+
+            await WriteFieldAsync(reader, i, field, writer, cancellationToken).ConfigureAwait(false);
+            if (writer.BytesCommitted + writer.BytesPending > Frame.Most)
+            {
+                throw new InvalidDataException("The record is too large.");
+            }
+        }
+
+        writer.WriteEndObject();
+        writer.Flush();
+        string row = Encoding.UTF8.GetString(buffer.WrittenSpan);
+        var (clean, valid, detail) = DataCheck.CheckGiven(row, operation.Output);
+        return valid && detail.Length == 0 ? clean : throw new InvalidDataException("Unexpected field value.");
     }
 
     private async Task WriteFieldAsync(DbDataReader reader, int index, Field field, Utf8JsonWriter writer, CancellationToken cancellationToken)

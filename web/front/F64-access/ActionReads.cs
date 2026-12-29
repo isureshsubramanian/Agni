@@ -7,10 +7,27 @@ internal delegate Task<LocalOperations?> OpenReads(ApprovedActions approved, Can
 internal sealed class ActionReads(ApprovedActions approved, IApprovedOperations operations)
 {
     internal static bool Supported(ApprovedActions actions) => actions.Routes.All(static route =>
-        route.Address.Method == "GET" && SiteCheck.HasPathKey(route.Address)
-        && route.Actions.All(action => action.Allow is PublicAccess or Identified
-            && action.Effect is ReadOne read && read.Gives.Length > 0 && read.Gives.Length == route.Address.Gives.Count
-            && read.Gives.All(route.Address.Gives.Contains)));
+        route.Actions.All(action => Supports(route.Address, action)));
+
+    private static bool Supports(SiteAddress address, RowAction action)
+    {
+        Field[] fields = action.Effect.Fields().Gives;
+        if (fields.Length != address.Gives.Count || !fields.All(address.Gives.Contains))
+        {
+            return false;
+        }
+
+        return action.Effect switch
+        {
+            ReadOne => action.Allow is PublicAccess or Identified && fields.Length > 0 && SiteCheck.HasPathKey(address),
+            ReadMany => action.Allow is PublicAccess or Identified && fields.Length > 0 && address.Takes.Count == 0,
+            ChangeOne => action.Allow is Identified && address.Access != SiteAddress.Everybody && address.Method != "GET",
+            _ => false,
+        };
+    }
+
+    internal bool IsList(SiteAddress address, string name) =>
+        approved.Find(address.Name, name)?.Effect is ReadMany;
 
     internal bool Handles(SiteAddress address) => approved.HasRoute(address.Name);
 
@@ -42,6 +59,19 @@ internal sealed class ActionReads(ApprovedActions approved, IApprovedOperations 
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        if (rows is not null && approved.Find(address.Name, name) is { } action)
+        {
+            if (action.Effect is ReadMany)
+            {
+                return (null, new Reply(200, "[" + string.Join(',', rows) + "]") { Action = name });
+            }
+
+            if (action.Effect is ChangeOne { Gives.Length: 0 } && rows.Count == 0)
+            {
+                return (null, new Reply(204, ""));
+            }
+        }
+
         return rows switch
         {
             { Count: 1 } => (null, new Reply(200, rows[0])),

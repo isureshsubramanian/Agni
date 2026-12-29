@@ -58,6 +58,9 @@ internal sealed record DataOperation(string Action, string CommandId, bool Needs
 
 internal sealed class DataEndpoint(IEnumerable<DataOperation> reviewed)
 {
+    internal static int RowBudget { get; } = Frame.Most - TaggedFrame.TagBytes
+        - JsonSerializer.SerializeToUtf8Bytes(new DataReply(true, []), DataJson.Default.DataReply).Length;
+
     private static readonly DataReply Refused = new(false, []);
     private readonly FrozenDictionary<string, DataOperation> operations =
         reviewed.ToDictionary(static item => item.Action, StringComparer.Ordinal).ToFrozenDictionary(StringComparer.Ordinal);

@@ -25,7 +25,7 @@ internal sealed class LocalOperations(RowProvider provider, IReadOnlyDictionary<
         int count = 0;
         foreach (RowAction action in actions.Actions)
         {
-            if (ActionSql.Describe(action, Provider) is not { Changes: false } sql || !IsReviewed(sql.Name, sql.Text, false))
+            if (ActionSql.Describe(action, Provider) is not { } sql || !IsReviewed(sql.Name, sql.Text, sql.Changes))
             {
                 return false;
             }

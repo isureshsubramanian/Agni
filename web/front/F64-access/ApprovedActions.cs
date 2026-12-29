@@ -28,6 +28,9 @@ internal sealed class ApprovedActions
 
     internal bool HasRoute(string address) => routes.ContainsKey(address);
 
+    internal RowAction? Find(string address, string name) =>
+        routes.TryGetValue(address, out ActionRoute? route) ? Array.Find(route.Actions, action => action.Name == name) : null;
+
     internal IEnumerable<RowAction> Actions => routes.Values.SelectMany(static route => route.Actions)
         .DistinctBy(static item => item.Name, StringComparer.Ordinal);
 

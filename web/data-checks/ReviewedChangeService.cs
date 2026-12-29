@@ -16,15 +16,20 @@ public sealed class ReviewedChangeService
     {
         ready = new(rulesId, catalog.Ids);
         DatabaseRead reader = new(catalog.Provider, open, policies);
-        endpoint = new(catalog.Operations.Values.Select(operation => operation.Bind(async (actor, _, values, stop) =>
+        endpoint = new(catalog.Operations.Values.Select(operation => operation.Bind(async (actor, limit, values, stop) =>
         {
-            if (actor is not > 0)
-            {
-                return null;
-            }
-
             try
             {
+                if (!operation.Changes)
+                {
+                    return await reader.FetchAsync(operation, actor, limit, values, stop).ConfigureAwait(false);
+                }
+
+                if (actor is not > 0)
+                {
+                    return null;
+                }
+
                 await using DbConnection connection = await open(actor, stop).ConfigureAwait(false);
                 return await ChangeAsync(connection, catalog.Provider, reader, operation, policies.GetValueOrDefault(operation.Table),
                     actor.Value, values, stop).ConfigureAwait(false);
@@ -37,9 +42,19 @@ public sealed class ReviewedChangeService
         })));
     }
 
-    public static async Task<ReviewedChangeService?> OpenAsync(Site site, string permissionFolder, string savedDatabase,
+    public static Task<ReviewedChangeService?> OpenAsync(Site site, string permissionFolder, string savedDatabase,
         IReadOnlyList<string> reviewedContracts, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts, open, policies, false, cancellationToken);
+
+    public static Task<ReviewedChangeService?> OpenActionsAsync(Site site, string permissionFolder, string savedDatabase,
+        IReadOnlyList<string> reviewedContracts, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies,
+        CancellationToken cancellationToken) =>
+        CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts, open, policies, true, cancellationToken);
+
+    private static async Task<ReviewedChangeService?> CreateAsync(Site site, string permissionFolder, string savedDatabase,
+        IReadOnlyList<string> reviewedContracts, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies,
+        bool mixed, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(site);
         ArgumentException.ThrowIfNullOrWhiteSpace(permissionFolder);
@@ -54,7 +69,8 @@ public sealed class ReviewedChangeService
         var expected = policies.ToFrozenDictionary(StringComparer.Ordinal);
         var (approved, _) = await ApprovedActions.CheckAsync(site, new Settings(), permissionFolder, TextWriter.Null,
             TextWriter.Null, TimeProvider.System, cancellationToken).ConfigureAwait(false);
-        if (approved is null || approved.Actions.Any(static action => action is not { Effect: ChangeOne, Allow: Identified })
+        if (approved is null || (mixed ? !ActionReads.Supported(approved)
+            : approved.Actions.Any(static action => action is not { Effect: ChangeOne, Allow: Identified }))
             || CommandCatalog.Read(approved, savedDatabase, reviewedContracts, cancellationToken) is not { } catalog
             || !DatabaseCommands.Covers(catalog, expected))
         {
@@ -118,13 +134,6 @@ public sealed class ReviewedChangeService
             return await change.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 1 ? [] : null;
         }
 
-        string? row = await reader.ReadOneAsync(change, operation, cancellationToken).ConfigureAwait(false);
-        if (row is null)
-        {
-            return [];
-        }
-
-        var (clean, valid, detail) = DataCheck.CheckGiven(row, operation.Output);
-        return valid && detail.Length == 0 ? [clean] : null;
+        return await reader.ReadAsync(change, operation, 1, cancellationToken).ConfigureAwait(false);
     }
 }

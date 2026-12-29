@@ -12,37 +12,22 @@ public sealed class ReviewedReadService
     private readonly ReadNotice ready;
     private readonly DataEndpoint endpoint;
 
-    private delegate Task<string?> FetchAsync(CheckedOperation operation, long? actor, IReadOnlyList<object> values, CancellationToken cancellationToken);
+    private delegate Task<string[]?> FetchAsync(CheckedOperation operation, long? actor, long limit, IReadOnlyList<object> values, CancellationToken cancellationToken);
 
     private ReviewedReadService(string rulesId, CommandCatalog catalog, FetchAsync read)
     {
         ready = new(rulesId, catalog.Ids);
-        endpoint = new(catalog.Operations.Values.Select(operation => operation.Bind(async (actor, _, values, stop) =>
+        endpoint = new(catalog.Operations.Values.Select(operation => operation.Bind(async (actor, limit, values, stop) =>
         {
-            string? row;
             try
             {
-                row = await read(operation, actor, values, stop).ConfigureAwait(false);
+                return await read(operation, actor, limit, values, stop).ConfigureAwait(false);
             }
             catch (Exception error) when (error is DbException or InvalidDataException or IOException or InvalidCastException)
             {
                 stop.ThrowIfCancellationRequested();
                 return null;
             }
-
-            stop.ThrowIfCancellationRequested();
-            if (row is null)
-            {
-                return [];
-            }
-
-            if (row.Length > Frame.Most)
-            {
-                return null;
-            }
-
-            var (clean, valid, detail) = DataCheck.CheckGiven(row, operation.Output);
-            return valid && detail.Length == 0 ? [clean] : null;
         })));
     }
 
@@ -55,16 +40,35 @@ public sealed class ReviewedReadService
         var expected = policies.ToFrozenDictionary(StringComparer.Ordinal);
         return CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts, catalog =>
             DatabaseCommands.Covers(catalog, expected)
-                ? new DatabaseRead(catalog.Provider, open, expected).FetchAsync : null, cancellationToken);
+                ? Reader(new DatabaseRead(catalog.Provider, open, expected)) : null, cancellationToken);
     }
+
+    private static FetchAsync Reader(DatabaseRead reader) =>
+        async (operation, actor, limit, values, stop) => await reader.FetchAsync(operation, actor, limit, values, stop).ConfigureAwait(false);
 
     public static Task<ReviewedReadService?> OpenAsync(Site site, string permissionFolder, string savedDatabase,
         IReadOnlyList<string> reviewedContracts, ReadRecordAsync read, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(read);
         return CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts,
-            catalog => catalog.Provider == RowProvider.Sqlite
-                ? (operation, _, values, stop) => read(operation.Sent, values, stop) : null, cancellationToken);
+            catalog => catalog.Provider == RowProvider.Sqlite && catalog.Operations.Values.All(static op => op.MostRows == 1)
+                ? async (operation, _, _, values, stop) =>
+                {
+                    string? row = await read(operation.Sent, values, stop).ConfigureAwait(false);
+                    stop.ThrowIfCancellationRequested();
+                    if (row is null)
+                    {
+                        return [];
+                    }
+
+                    if (row.Length > Frame.Most)
+                    {
+                        return null;
+                    }
+
+                    var (clean, valid, detail) = DataCheck.CheckGiven(row, operation.Output);
+                    return valid && detail.Length == 0 ? [clean] : null;
+                } : null, cancellationToken);
     }
 
     private static async Task<ReviewedReadService?> CreateAsync(Site site, string permissionFolder, string savedDatabase,
@@ -79,7 +83,7 @@ public sealed class ReviewedReadService
 
         var (approved, _) = await ApprovedActions.CheckAsync(site, new Settings(), permissionFolder, TextWriter.Null,
             TextWriter.Null, TimeProvider.System, cancellationToken).ConfigureAwait(false);
-        if (approved is null || !ActionReads.Supported(approved)
+        if (approved is null || !ActionReads.Supported(approved) || approved.Actions.Any(static a => a.Effect is not (ReadOne or ReadMany))
             || CommandCatalog.Read(approved, savedDatabase, reviewedContracts, cancellationToken) is not { } catalog)
         {
             return null;

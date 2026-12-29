@@ -385,7 +385,50 @@ internal static class SiteTests
             done.Dispose();
             Check.True(await done.RunAsync("view", busy, null, cancellationToken) is null, "ended request");
 
-            Check.True(!ActionReads.Supported(approved), "mixed actions cannot use the read host");
+            Check.True(!ActionReads.Supported(approved), "an action needing a proof provider cannot start without one");
+            ActionRoute entryRoute = source.Routes[0];
+            ActionRoute changeRoute = source.Routes[1];
+            SiteAddress allAddress = entryRoute.Address with { Path = "/all", Takes = [] };
+            RowAction listAction = entryRoute.Actions[0] with { Effect = new ReadMany([.. entryRoute.Address.Gives], 2) };
+            Declarations combined = source with { Routes = [new(allAddress, [listAction]), changeRoute] };
+            Site mixed = Sample(combined);
+            PermissionReview plan = PermissionReview.Proposed(PermissionRules.From(mixed, combined));
+            PermissionReview signed = plan with
+            {
+                ActionReview = person with { For = plan.RulesId },
+                PublicReview = person with { For = plan.PublicId },
+            };
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(signed, DeclarationJson.Default.PermissionReview), cancellationToken);
+            var (actions, errors) = await ApprovedActions.CheckAsync(mixed, new Settings(), folder, notes, TextWriter.Null,
+                TimeProvider.System, cancellationToken);
+            Check.True(actions is not null && ActionReads.Supported(actions), string.Join(' ', errors));
+            const string item = ActionSamples.Result;
+            foreach ((string[] rows, int status, string? body) in new (string[], int, string?)[]
+            {
+                ([], 200, "[]"),
+                ([item], 200, "[" + item + "]"),
+                ([item, item], 200, "[" + item + "," + item + "]"),
+                ([item, item, item], 500, null),
+                ([item, "{}"], 500, null),
+            })
+            {
+                ActionSamples store = new() { Rows = rows };
+                var result = await new ActionReads(actions!, store).AnswerAsync(allAddress, null, "",
+                    new Reply(200, "") { Action = "view" }, cancellationToken);
+                Check.Equal(status, result.Refusal?.Status ?? result.Reply!.Status);
+                Check.Equal(body, result.Reply?.Body);
+                Check.Equal(2L, store.Last!.Limit);
+            }
+
+            foreach ((string[] rows, int status) in new (string[], int)[] { ([item], 200), ([], 404), ([item, item], 500) })
+            {
+                ActionSamples store = new() { Rows = rows };
+                var result = await new ActionReads(actions!, store).AnswerAsync(changeRoute.Address, mixed.People[0], ActionSamples.Input,
+                    new Reply(200, "") { Action = "rename" }, cancellationToken);
+                Check.Equal(status, result.Refusal?.Status ?? result.Reply!.Status);
+                Check.True(store.Last is { Changes: true, Actor: 41 }, "only the verified actor changes a record");
+            }
+
             Declarations reads = source with { Routes = [source.Routes[0]] };
             Site reading = Sample(reads);
             PermissionReview proposed = PermissionReview.Proposed(PermissionRules.From(reading, reads));
