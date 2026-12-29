@@ -948,10 +948,95 @@ internal static class AlarmTests
             place.Live();
             await watch.PollAsync(cancellationToken);
             Check.Equal(0, screen.Messages.Count(static one => one.StartsWith("Over since", StringComparison.Ordinal)));
-            place.Clock.Go(300);
-            place.Live();
-            await watch.PollAsync(cancellationToken);
+            for (int elapsed = 0; elapsed < 300; elapsed += 10)
+            {
+                place.Clock.Go(10);
+                place.Live();
+                await watch.PollAsync(cancellationToken);
+            }
+
             Check.Equal(alarm ? 3 : 0, screen.Messages.Count(static one => one.StartsWith("Over since", StringComparison.Ordinal)));
+        }
+
+        foreach ((int key, EventKind first, EventKind second, string split, string only) in new[]
+        {
+            (Alarm.Addresses, Events.NoSuchAddress, Events.UnknownSiteName, "7 unknown addresses and 13 unknown site names", "0 unknown addresses and 300 unknown site names"),
+            (Alarm.Unclear, Events.RequestNotClear, Events.WrongData, "7 unreadable requests and 13 submissions with invalid data", "0 unreadable requests and 300 submissions with invalid data"),
+        })
+        {
+            using Place row = new();
+            DateTimeOffset now = row.Clock.GetUtcNow();
+            Alarm legacy = new(key, now, now, 20, 20, null, "") { Trigger = 20 };
+            Check.Contains("Separate opening counts are unavailable", legacy.Text(TimeZoneInfo.Utc));
+            row.Add(second, 400, 3);
+            row.Clock.Go(1);
+            row.Add(second, 400, 13);
+            row.Clock.Go(299);
+            row.Add(first, 400, 7);
+            row.Live();
+            string Message() => row.Read(cancellationToken).Single(line => line.Contains(split, StringComparison.Ordinal));
+            await using (AlarmWatch watch = row.Watch(new()))
+            {
+                await watch.PollAsync(cancellationToken);
+                Check.Contains("Open since", Message());
+                Check.Contains("20 times", Message());
+                row.Clock.Go(2);
+                row.Add(first, 400, 4);
+                row.Live();
+                await watch.PollAsync(cancellationToken);
+                Check.Contains("24 times", Message());
+            }
+
+            row.Clock.Go(301);
+            await using (AlarmWatch watch = row.Watch(new()))
+            {
+                async Task ObserveAsync(int seconds, CancellationToken stop)
+                {
+                    row.Clock.Go(seconds);
+                    row.Live();
+                    await watch.PollAsync(stop);
+                }
+
+                row.Add(Events.Answered, 200);
+                await ObserveAsync(0, cancellationToken);
+                Check.Contains("Open since", Message());
+                row.Clock.Go(300);
+                row.Add(Events.Answered, 200);
+                await ObserveAsync(0, cancellationToken);
+                Check.Contains("Open since", Message());
+                for (int elapsed = 0; elapsed < 290; elapsed += 10)
+                {
+                    await ObserveAsync(10, cancellationToken);
+                }
+
+                string away = row.Security + ".away";
+                File.Move(row.Security, away);
+                await ObserveAsync(10, cancellationToken);
+                Check.Contains("Open since", Message());
+                File.Move(away, row.Security);
+                await ObserveAsync(2, cancellationToken);
+                for (int elapsed = 0; elapsed < 290; elapsed += 10)
+                {
+                    await ObserveAsync(10, cancellationToken);
+                }
+
+                await ObserveAsync(9, cancellationToken);
+                Check.Contains("Open since", Message());
+                await ObserveAsync(1, cancellationToken);
+                Check.Contains("Over since", Message());
+                Check.Contains("stayed low for five minutes", Message());
+                Check.DoesNotContain("problem cleared", Message());
+            }
+
+            using Place history = new();
+            history.Add(second, 400, 300);
+            history.Clock.Go(601);
+            history.Live();
+            await using AlarmWatch replay = history.Watch(new());
+            await replay.PollAsync(cancellationToken);
+            string past = history.Read(cancellationToken).Single();
+            Check.Contains("while nobody was watching", past);
+            Check.Contains(only, past);
         }
 
         foreach ((EventKind kind, int status, int comparable, int failed) in new[]

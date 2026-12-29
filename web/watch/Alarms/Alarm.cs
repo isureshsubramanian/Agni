@@ -29,6 +29,18 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
         LowSince = LowSince is { } low ? ComputerClock.NotAfter(low, now) : null,
     };
 
+    public static bool Combined(int key) => key is Addresses or Unclear;
+
+    public static string OpeningCounts(int key, long total, long secondary, bool past = false)
+    {
+        if (!Combined(key) || total >= MaxCount)
+        {
+            return past ? "past" : "";
+        }
+
+        return (past ? "past/" : "") + secondary.ToString(CultureInfo.InvariantCulture);
+    }
+
     public static bool IsKey(int key) => key is >= Clock and <= Down || IsEventKey(key);
 
     public static bool IsEventKey(int key) => key is > 0 and <= 9999 and not (>= 1010 and <= 1019);
@@ -49,8 +61,8 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
             Damaged => ($"The security log is damaged or cannot be read. {Note}", "Some events may be missing.", "Run agniwatch check, and keep all log files. They may be needed as evidence. " + CloseWith("log")),
             Quiet => ("The website reports replies that did not appear in the security log.", "Some requests may have gone unrecorded.", "Check the log and its disk space. " + CloseWith("answers")),
             Keys => ("Many requests were refused for missing or wrong keys.", "Someone may be guessing keys.", "Run agniwatch refused and check where the requests came from."),
-            Addresses => ("Many requests asked for unknown addresses.", "Someone may be looking for a way in.", "Run agniwatch refused and check where the requests came from."),
-            Unclear => ("Many unclear requests were refused.", "A program may be sending bad requests.", "Run agniwatch refused and check where the requests came from."),
+            Addresses => ("Many requests used unknown addresses or unknown site names.", "", "Check recent changes to site names and links."),
+            Unclear => ("Many unclear requests or submissions with invalid data were refused.", "", "Check recent changes to forms and how requests are sent."),
             Limits => ("Many requests were refused because limits were reached.", "Visitors may have to try again.", "Run agniwatch refused and check the limits."),
             Denied => ("Many signed-in requests were refused because they were not allowed.", "Someone may be trying to access restricted pages.", "Run agniwatch refused and check the access rules."),
             Foreign => ("Many requests may come from another website.", "Another site may be sending unwanted requests.", "Run agniwatch refused and check where the requests came from."),
@@ -73,7 +85,19 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
             return $"Repeat group ended at {ShowTime(grouped, zone)}. {what} Seen {count}. Last seen at {ShowTime(Last, zone)}. {evidence} The cause remains unconfirmed.";
         }
 
-        if (Note == "past" && Ended is { } end)
+        bool past = Note == "past" || Note.StartsWith("past/", StringComparison.Ordinal);
+        if (Combined(Key))
+        {
+            ReadOnlySpan<char> split = past && Note.Length > 4 ? Note.AsSpan(5) : Note.AsSpan();
+            string counts = !long.TryParse(split, NumberStyles.None, CultureInfo.InvariantCulture, out long second) || second > Trigger || Trigger == 0
+                ? "Separate opening counts are unavailable."
+                : Key == Addresses
+                ? FormattableString.Invariant($"The opening five minutes included {Trigger - second} unknown addresses and {second} unknown site names.")
+                : FormattableString.Invariant($"The opening five minutes included {Trigger - second} unreadable requests and {second} submissions with invalid data.");
+            what += " " + counts;
+        }
+
+        if (past && Ended is { } end)
         {
             return $"{what} This happened while nobody was watching, from {ShowTime(Since, zone)} to {ShowTime(end, zone)}. {next}";
         }
@@ -87,6 +111,13 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
 
         bool state = Key is Down or Hung or Damaged or Quiet or Screen or File or Live or Dotnet or Clock;
         string total = state ? "" : Count == 1 ? ", 1 time" : FormattableString.Invariant($", {Count} times");
+        if (!Open && Combined(Key))
+        {
+            string evidence = LowSince is null || Note.Length == 0 ? "The record does not confirm a full low period."
+                : "The combined count stayed low for five minutes. The cause remains unconfirmed.";
+            return $"{when}{total}. {what} {evidence}";
+        }
+
         if (!Open && Key == Version)
         {
             string evidence = Note.EndsWith("/replacement", StringComparison.Ordinal)

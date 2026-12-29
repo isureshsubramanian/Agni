@@ -215,9 +215,10 @@ internal sealed class AlarmFacts
         if (category != 0 && at.ToUnixTimeSeconds() > 0)
         {
             AlarmSurge surge = Surges[category];
+            long secondary = code is 310 or 500 ? times : 0;
             if (!ahead)
             {
-                surge.Add(at, times, away);
+                surge.Add(at, times, secondary, away);
             }
             else if (saved.GetValueOrDefault(category) is { Open: false } over && over.Mark == Mark())
             {
@@ -225,7 +226,7 @@ internal sealed class AlarmFacts
             }
             else
             {
-                surge.Hold(times);
+                surge.Hold(times, secondary);
                 holding = true;
             }
 

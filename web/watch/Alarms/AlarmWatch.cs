@@ -306,10 +306,10 @@ public sealed class AlarmWatch : IAsyncDisposable
             notices.Add(FormattableString.Invariant($"{lost} events were lost while the security log could not be written."));
         }
 
-        JudgeRefusals(look);
         JudgeVersion(look);
         JudgeEvents(look);
         MeasureCoverage(look, elapsed);
+        JudgeRefusals(look);
         lookedWall = now;
         lookedAt = time.GetTimestamp();
         foreach (int key in AlarmRules.Applicable(book))
@@ -609,16 +609,25 @@ public sealed class AlarmWatch : IAsyncDisposable
         DateTimeOffset now = look.Now;
         foreach ((int key, AlarmSurge.Episode episode) in facts.Past)
         {
+            if (Alarm.Combined(key) && (!logVerified || facts.Interrupted))
+            {
+                continue;
+            }
+
             if (!book.Latest.TryGetValue(key, out Alarm? existing) || existing.Last < episode.Since && !existing.Open)
             {
-                Change(new Alarm(key, episode.Since, episode.Last, episode.Count, episode.Count, episode.Last, "") { Note = "past" }, Events.AlarmEnded);
+                Change(new Alarm(key, episode.Since, episode.Last, episode.Count, episode.Count, episode.Last, "")
+                {
+                    Trigger = episode.Count, Note = Alarm.OpeningCounts(key, episode.Count, episode.Secondary, past: true),
+                }, Events.AlarmEnded);
             }
         }
 
         foreach ((int key, AlarmSurge surge) in facts.Surges)
         {
             Alarm? old = book.Latest.GetValueOrDefault(key);
-            if (!look.LogWhole)
+            bool combined = Alarm.Combined(key);
+            if (!look.LogWhole || combined && !look.VerifiedLog)
             {
                 if (old is { Open: true, LowSince: not null })
                 {
@@ -636,7 +645,8 @@ public sealed class AlarmWatch : IAsyncDisposable
                 {
                     Update(old, new Alarm(key, pending.Since, pending.Last, Math.Max(pending.Count, hit?.Count ?? 0), 0, null, hit?.Mark ?? "")
                     {
-                        Trigger = pending.Count, Baseline = pending.Baseline, LowSince = surge.LowSince,
+                        Trigger = pending.Count, Baseline = pending.Baseline, LowSince = combined ? null : surge.LowSince,
+                        Note = Alarm.OpeningCounts(key, pending.Count, pending.Secondary),
                     });
                 }
                 else if (surge.Loud && (old is null || hit is not null))
@@ -644,7 +654,7 @@ public sealed class AlarmWatch : IAsyncDisposable
                     long count = Math.Min(Alarm.MaxCount, surge.Recent);
                     Update(old, new Alarm(key, now, now, count, 0, null, hit?.Mark ?? "")
                     {
-                        Trigger = count, Baseline = surge.Before,
+                        Trigger = count, Baseline = surge.Before, Note = Alarm.OpeningCounts(key, count, surge.Secondary),
                     });
                 }
 
@@ -654,7 +664,9 @@ public sealed class AlarmWatch : IAsyncDisposable
             long trigger = old.Trigger > 0 ? old.Trigger : old.Told;
             bool calm = surge.Recent < AlarmSurge.Always && (surge.Recent * 2 < trigger
                 || now - old.Since >= TimeSpan.FromHours(1) && !AlarmSurge.Opens(surge.Recent, (long)old.Baseline));
-            DateTimeOffset? low = !calm ? null : old.LowSince is { } since && since >= jumpedAt ? since : now;
+            bool continuous = !combined || now == lookedWall || look.Covered > TimeSpan.Zero && look.Covered <= Often + Settle;
+            DateTimeOffset? low = !calm || combined && (!logVerified || facts.Interrupted) ? null
+                : continuous && old.LowSince is { } since && since >= jumpedAt ? since : now;
             if (hit is not null || old.LowSince != low)
             {
                 Update(old, old with

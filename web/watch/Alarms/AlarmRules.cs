@@ -14,7 +14,8 @@ internal static class AlarmRules
     public static readonly TimeSpan ShortMemory = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan LongMemory = TimeSpan.FromDays(7);
     private static readonly AlarmRule Calm = new(ByItsLines, static (look, alarm) =>
-        look.LogWhole && look.Now - alarm.LowSince >= TimeSpan.FromSeconds(AlarmSurge.Window));
+        look.LogWhole && (!Alarm.Combined(alarm.Key) || look.Covered > TimeSpan.Zero)
+            && look.Now - alarm.LowSince >= TimeSpan.FromSeconds(AlarmSurge.Window));
     private static readonly AlarmRule Short = Unseen(ShortMemory);
     private static readonly AlarmRule Long = Unseen(LongMemory);
 

@@ -6,6 +6,8 @@ internal sealed class AlarmSurge(Action<AlarmSurge.Episode> ended)
     public const int Always = 300;
     private const int Size = 3600 + Window;
     private long[]? counts;
+    private long[]? secondary;
+    private long heldSecondary;
     private long second;
     private long recent;
     private long before;
@@ -13,6 +15,7 @@ internal sealed class AlarmSurge(Action<AlarmSurge.Episode> ended)
     private long low;
     private long held;
 
+    public long Secondary => secondary?.Sum() ?? 0;
     public long Recent => recent;
     public long Before => before;
     public bool Loud => Opens(recent, before);
@@ -22,7 +25,7 @@ internal sealed class AlarmSurge(Action<AlarmSurge.Episode> ended)
     public static bool Opens(long count, long baseline) =>
         count >= Always || count >= 20 && count >= 4.0 * baseline / 12 + 10;
 
-    public void Add(DateTimeOffset at, long count, DateTimeOffset? away)
+    public void Add(DateTimeOffset at, long count, long other, DateTimeOffset? away)
     {
         long then = at.ToUnixTimeSeconds();
         Advance(then, away);
@@ -36,6 +39,12 @@ internal sealed class AlarmSurge(Action<AlarmSurge.Episode> ended)
         int slot = Slot(then);
         long added = Math.Min(count, Alarm.MaxCount - counts[slot]);
         counts[slot] += added;
+        if (other > 0 && age < Window)
+        {
+            secondary ??= new long[Window];
+            secondary[slot % Window] += Math.Min(added, other);
+        }
+
         if (past is not null && at > past.Last)
         {
             past = past with { Last = at };
@@ -45,16 +54,20 @@ internal sealed class AlarmSurge(Action<AlarmSurge.Episode> ended)
         before += age >= Window ? added : 0;
     }
 
-    public void Hold(long count) => held = Alarm.Add(held, count);
+    public void Hold(long count, long other)
+    {
+        held = Alarm.Add(held, count);
+        heldSecondary = Alarm.Add(heldSecondary, other);
+    }
 
-    public void Drop() => held = 0;
+    public void Drop() => held = heldSecondary = 0;
 
     public void Release(DateTimeOffset at, DateTimeOffset? away)
     {
         if (held > 0)
         {
-            Add(at, held, away);
-            held = 0;
+            Add(at, held, heldSecondary, away);
+            Drop();
         }
     }
 
@@ -81,6 +94,7 @@ internal sealed class AlarmSurge(Action<AlarmSurge.Episode> ended)
         if (counts is null || second == 0 || now - second >= Size && away is null)
         {
             counts.AsSpan().Clear();
+            secondary.AsSpan().Clear();
             second = now;
             recent = before = 0;
             return;
@@ -101,6 +115,10 @@ internal sealed class AlarmSurge(Action<AlarmSurge.Episode> ended)
             recent -= leaving;
             before += leaving - counts[slot];
             counts[slot] = 0;
+            if (secondary is not null)
+            {
+                secondary[slot % Window] = 0;
+            }
         }
 
         second = now;
@@ -113,7 +131,7 @@ internal sealed class AlarmSurge(Action<AlarmSurge.Episode> ended)
             if (recent >= Always)
             {
                 DateTimeOffset at = DateTimeOffset.FromUnixTimeSeconds(now);
-                past = new(at, at, Math.Min(recent, Alarm.MaxCount), before);
+                past = new(at, at, Math.Min(recent, Alarm.MaxCount), before, Secondary);
                 low = 0;
             }
         }
@@ -138,5 +156,5 @@ internal sealed class AlarmSurge(Action<AlarmSurge.Episode> ended)
 
     private static int Slot(long second) => (int)((second % Size + Size) % Size);
 
-    internal sealed record Episode(DateTimeOffset Since, DateTimeOffset Last, long Count, long Baseline);
+    internal sealed record Episode(DateTimeOffset Since, DateTimeOffset Last, long Count, long Baseline, long Secondary);
 }
