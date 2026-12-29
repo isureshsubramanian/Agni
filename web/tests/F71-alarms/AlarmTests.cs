@@ -954,7 +954,77 @@ internal static class AlarmTests
             Check.Equal(alarm ? 3 : 0, screen.Messages.Count(static one => one.StartsWith("Over since", StringComparison.Ordinal)));
         }
 
-        foreach ((int sample, int before, int after, bool alarm) in new[] { (20, 0, 15, false), (100, 0, 9, false), (100, 10, 20, false), (100, 1, 20, true) })
+        foreach ((EventKind kind, int status, int comparable, int failed) in new[]
+        {
+            (Events.CopyEnded, 0, 40, 0), (Events.CopyEnded, 503, 50, 10),
+            (Events.CopyEnded, 200, 40, 0), (Events.ProgramFailed, 0, 40, 0),
+            (Events.ProgramFailed, 500, 50, 10), (Events.ProgramFailed, 600, 40, 0),
+            (Events.Answered, 101, 40, 0), (Events.Answered, 200, 50, 0),
+            (Events.Answered, 503, 50, 10), (Events.NotAllowed, 403, 40, 0),
+            (Events.VisitorLeft, 499, 40, 0), (Events.LogNotWritten, 503, 40, 0),
+        })
+        {
+            using Place row = new();
+            row.Add(Events.Answered, 200, 50);
+            row.Version = "two";
+            row.Clock.Go(1);
+            row.Add(Events.Started);
+            row.Add(Events.Answered, 200, 40);
+            row.Add(kind, status, 10);
+            await using AlarmWatch watch = row.Watch(new());
+            await watch.PollAsync(cancellationToken);
+            Check.Equal(failed == 10, row.Read(cancellationToken).Any(static line => line.Contains("new version", StringComparison.Ordinal)), kind.Meaning);
+            var reader = new AgniWatch.Reader.LogReader(row.Folder, "test", row.Clock, true);
+            var report = await reader.CompareAsync("one", "two", cancellationToken);
+            string Value(string name) => report.Parts[0].Rows.Single(cells => cells[0].Text == name)[2].Text;
+            Check.Equal(comparable.ToString(System.Globalization.CultureInfo.InvariantCulture), Value("comparable requests"));
+            Check.Equal(failed.ToString(System.Globalization.CultureInfo.InvariantCulture), Value("failed comparable requests"));
+            Check.Equal(comparable < 50, report.Notes.Any(static text => text.Contains("too few comparable", StringComparison.Ordinal)));
+            if (kind == Events.CopyEnded)
+            {
+                Check.Equal(failed == 0 ? "10" : "0", Value("other copy endings"));
+            }
+        }
+
+        foreach ((string later, int needed) in new[] { ("two", 200), ("three", 50) })
+        {
+            using Place row = new();
+            row.Add(Events.Answered, 200, 50);
+            row.Version = "two";
+            row.Clock.Go(1);
+            row.Add(Events.Answered, 200, 40);
+            row.Add(Events.ProgramFailed, 500, 10);
+            string Warning() => row.Read(cancellationToken).Single(static line => line.Contains("new version", StringComparison.Ordinal));
+            await using (AlarmWatch watch = row.Watch(new()))
+            {
+                await watch.PollAsync(cancellationToken);
+                Check.Contains("Open since", Warning());
+            }
+
+            row.Version = later;
+            row.Add(Events.Answered, 200, needed);
+            row.Clock.Go(1);
+            row.Add(Events.CopyEnded, times: 12);
+            row.Add(Events.Answered, 200, needed - 1);
+            await using AlarmWatch resumed = row.Watch(new());
+            await resumed.PollAsync(cancellationToken);
+            Check.Contains("Open since", Warning());
+            await resumed.PollAsync(cancellationToken);
+            Check.Contains("Open since", Warning());
+            row.Clock.Go(2);
+            row.Add(Events.Answered, 200);
+            await resumed.PollAsync(cancellationToken);
+            Check.Contains("Over since", Warning());
+            Check.Contains(later == "two" ? "last 200 comparable requests" : "A different version", Warning());
+            Check.DoesNotContain("problem cleared", Warning());
+        }
+
+        foreach ((int sample, int before, int after, bool alarm) in new[]
+        {
+            (20, 0, 15, false), (100, 0, 9, false), (100, 10, 20, false), (100, 1, 20, true),
+            (49, 0, 10, false), (50, 0, 10, true), (200, 5, 15, true), (201, 0, 10, false),
+            (200, 5, 14, false), (120, 4, 12, true), (120, 4, 11, false),
+        })
         {
             using Place place = new();
             Screen screen = new();
@@ -1077,6 +1147,7 @@ internal static class AlarmTests
                 continue;
             }
 
+            row.Clock.Go(1);
             row.Version = "next";
             row.Add(Events.Started);
             row.Add(Events.Answered, 200, 49);
@@ -1092,6 +1163,7 @@ internal static class AlarmTests
             row.Add(Events.Answered, 200, 189);
             await watch.PollAsync(cancellationToken);
             Check.Contains("Open since", row.Read(cancellationToken).First(static one => one.Contains("new version", StringComparison.Ordinal)));
+            row.Clock.Go(1);
             row.Add(Events.Answered, 200, 200);
             await watch.PollAsync(cancellationToken);
             Check.Equal(false, row.Read(cancellationToken).Any(static one => one.StartsWith("Open since", StringComparison.Ordinal) && one.Contains("new version", StringComparison.Ordinal)));

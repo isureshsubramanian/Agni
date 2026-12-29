@@ -10,8 +10,17 @@ public enum Weight
 
 public sealed record EventKind(int Number, string Meaning, Weight Weight);
 
+internal enum ReleaseOutcome { Excluded, Answered, Failed }
+
 public static class Events
 {
+    internal static ReleaseOutcome ForRelease(int code, long status) => (code, status) switch
+    {
+        (200, >= 200 and < 500) => ReleaseOutcome.Answered,
+        (200 or 801 or 900, >= 500 and <= 599) => ReleaseOutcome.Failed,
+        _ => ReleaseOutcome.Excluded,
+    };
+
     internal const string ConfirmedOwnVisit = "the website answered its own check";
 
     public static EventKind Started { get; } = new(100, "the program started", Weight.Info);

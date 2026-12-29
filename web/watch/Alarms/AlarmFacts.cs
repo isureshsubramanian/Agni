@@ -197,11 +197,13 @@ internal sealed class AlarmFacts
             }
         }
 
-        bool failed = code == 801 || code == 900 && status >= 500;
-        if (failed || code == 200 && status is >= 100 and <= 599)
+        ReleaseOutcome outcome = Events.ForRelease(code, status);
+        if (outcome != ReleaseOutcome.Excluded)
         {
             Start(line);
-            current?.Add(times, failed);
+            Alarm? warning = saved.GetValueOrDefault(Alarm.Version);
+            current?.Add(times, outcome == ReleaseOutcome.Failed, warning is { Open: true } ? warning.Since : null,
+                validTime ? at : null);
         }
 
         int category = code switch
@@ -293,9 +295,14 @@ internal sealed class AlarmFacts
     private static DateTimeOffset? NotAfter(DateTimeOffset? at, DateTimeOffset now) => at > now ? now : at;
 
     public long MoreFailures() => current is { Requests: >= 50, Failures: >= 10 } after && previous is not null
-        && Worse(after.Rate, previous.Rate) ? after.Failures : 0;
+        && Worse(after.Failures, after.Requests, previous.Rate) ? after.Failures : 0;
 
-    public static bool Worse(double rate, double baseline) => rate >= 3 * baseline && rate - baseline >= 0.05;
+    private static bool Worse(long failures, long requests, double baseline)
+    {
+        double tripleLimit = failures / (3d * requests);
+        double fivePointLimit = (20d * failures - requests) / (20d * requests);
+        return baseline <= tripleLimit && baseline <= fivePointLimit;
+    }
 
     private static int UnknownKey(string code) =>
         code.Length == 8 && code.StartsWith("WEB-", StringComparison.Ordinal) && code.AsSpan(4).IndexOfAnyExceptInRange('0', '9') < 0
@@ -354,6 +361,8 @@ internal sealed class AlarmFacts
     internal sealed class Run(string version)
     {
         private const int Window = 200;
+        private DateTimeOffset? warningSince;
+        private long laterFailures;
         private readonly bool[] recent = new bool[Window];
         private int next;
 
@@ -362,12 +371,35 @@ internal sealed class AlarmFacts
         public long Requests { get; private set; }
         public long Failures { get; private set; }
         public double Rate => (double)Failures / Requests;
-        public double RecentRate => (double)recent.AsSpan().Count(true) / Window;
+        private long LaterRequests { get; set; }
 
-        public void Add(long count, bool failed)
+        public bool RecentWorse(double baseline) => Worse(recent.AsSpan().Count(true), Window, baseline);
+
+        public bool Improved(bool same, double baseline) => same
+            ? LaterRequests >= Window && !RecentWorse(baseline)
+            : LaterRequests >= 50 && !Worse(laterFailures, LaterRequests, baseline);
+
+        public void Add(long count, bool failed, DateTimeOffset? since, DateTimeOffset? at)
         {
             Requests += count;
             Failures += failed ? count : 0;
+            if (since != warningSince)
+            {
+                warningSince = since;
+                LaterRequests = laterFailures = 0;
+            }
+
+            if (since.HasValue)
+            {
+                if (!(at > since))
+                {
+                    return;
+                }
+
+                LaterRequests += count;
+                laterFailures += failed ? count : 0;
+            }
+
             int length = (int)Math.Min(count, Window);
             int first = Math.Min(Window - next, length);
             recent.AsSpan(next, first).Fill(failed);

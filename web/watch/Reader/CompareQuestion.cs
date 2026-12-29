@@ -34,7 +34,26 @@ internal sealed class CompareQuestion(string? older, string? newer, Wording word
 
         numbers.Last = record.Time;
         numbers.Requests += record.IsRequest ? record.Times : 0;
-        numbers.Kinds.Add(record.Kind, record.Times);
+        ReleaseOutcome outcome = Events.ForRelease(record.Kind.Number, record.Status);
+        if (outcome != ReleaseOutcome.Excluded && record.Proven)
+        {
+            numbers.Comparable += record.Times;
+            numbers.Failed += outcome == ReleaseOutcome.Failed ? record.Times : 0;
+        }
+
+        if (record.Kind == Events.CopyEnded && outcome == ReleaseOutcome.Excluded)
+        {
+            numbers.OtherCopies += record.Times;
+        }
+        else if (record.Kind == Events.ProgramFailed && outcome == ReleaseOutcome.Excluded)
+        {
+            numbers.OtherErrors += record.Times;
+        }
+        else
+        {
+            numbers.Kinds.Add(record.Kind, record.Times);
+        }
+
         if (record.IsRequest && !record.IsGroup)
         {
             numbers.Timed++;
@@ -56,6 +75,12 @@ internal sealed class CompareQuestion(string? older, string? newer, Wording word
                 notes);
         }
 
+        if (old.Comparable < 50 || now.Comparable < 50)
+        {
+            notes.Add("There are too few comparable requests to judge this release.");
+        }
+
+        notes.Add("The release warning uses comparable requests. These are recorded answers and requests with a server failure. Refusals and visitor departures are excluded.");
         if (old.Requests < Few || now.Requests < Few)
         {
             notes.Add($"One version has fewer than {Few} requests. That is too little for a good comparison.");
@@ -76,6 +101,10 @@ internal sealed class CompareQuestion(string? older, string? newer, Wording word
                         [new("last seen"), new(wording.Time(old.Last)), new(wording.Time(now.Last))],
                         [new("requests"), Wording.Cell(old.Requests), Wording.Cell(now.Requests)],
                         [new("average time"), new(old.Average), new(now.Average)],
+                        [new("comparable requests"), Wording.Cell(old.Comparable), Wording.Cell(now.Comparable)],
+                        [new("failed comparable requests"), Wording.Cell(old.Failed), Wording.Cell(now.Failed)],
+                        [new("other copy endings"), Wording.Cell(old.OtherCopies), Wording.Cell(now.OtherCopies)],
+                        [new("other program errors"), Wording.Cell(old.OtherErrors), Wording.Cell(now.OtherErrors)],
                     ]),
                 new AnswerPart("How often, for each 1,000 requests", ["before", "after", "change", "what"],
                     [.. old.Kinds.Largest().Concat(now.Kinds.Largest()).Select(static one => one.Key).Distinct()
@@ -115,6 +144,10 @@ internal sealed class CompareQuestion(string? older, string? newer, Wording word
         public DateTimeOffset Last { get; set; }
         public int Runs { get; set; }
         public long Requests { get; set; }
+        public long Comparable { get; set; }
+        public long Failed { get; set; }
+        public long OtherCopies { get; set; }
+        public long OtherErrors { get; set; }
         public long Timed { get; set; }
         public long Milliseconds { get; set; }
         public Tally<EventKind> Kinds { get; } = new();

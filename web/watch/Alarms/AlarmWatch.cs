@@ -36,8 +36,6 @@ public sealed class AlarmWatch : IAsyncDisposable
     private long? lifeAt;
     private DateTimeOffset lifeSeen;
     private bool lifeOnlyInLog;
-    private AlarmFacts.Run? wellRun;
-    private long wellFrom;
     private DateTimeOffset? liveStop;
     private DateTimeOffset? seenStop;
     private long stopSeenAt;
@@ -367,6 +365,7 @@ public sealed class AlarmWatch : IAsyncDisposable
             {
                 string note = key switch
                 {
+                    Alarm.Version => old.Note + look.VersionRecovery,
                     Alarm.Hung when look.Ended => "stopped",
                     Alarm.Hung or Alarm.Down => "activity",
                     _ when key == Events.LogNotWritten.Number => "written",
@@ -669,7 +668,7 @@ public sealed class AlarmWatch : IAsyncDisposable
 
     private void JudgeVersion(Look look)
     {
-        if (!look.LogWhole || facts.Current is not { } run)
+        if (!look.VerifiedLog || facts.Current is not { } run)
         {
             return;
         }
@@ -678,9 +677,8 @@ public sealed class AlarmWatch : IAsyncDisposable
         long failures = facts.MoreFailures();
         if (old is not { Open: true })
         {
-            (wellRun, wellFrom) = (run, run.Requests);
-            if (failures > 0 && (old is null || old.Note != run.Id
-                || failures > old.Count && AlarmFacts.Worse(run.RecentRate, old.Baseline)))
+            if (failures > 0 && (old is null || !old.Note.StartsWith(run.Id, StringComparison.Ordinal)
+                || failures > old.Count && run.RecentWorse(old.Baseline)))
             {
                 Update(old, new Alarm(Alarm.Version, look.Now, look.Now, Math.Min(failures, Alarm.MaxCount), 0, null, "")
                 {
@@ -692,14 +690,11 @@ public sealed class AlarmWatch : IAsyncDisposable
         }
 
         bool same = old.Note == run.Id;
-        if (same && wellRun != run)
+        if (run.Improved(same, old.Baseline))
         {
-            (wellRun, wellFrom) = (run, run.Requests);
+            look.VersionRecovery = same ? "/same" : "/replacement";
         }
-
-        look.VersionWell = same ? run.Requests - wellFrom >= 200 && !AlarmFacts.Worse(run.RecentRate, old.Baseline)
-            : run.Requests >= 50 && !AlarmFacts.Worse(run.Rate, old.Baseline);
-        if (same && !look.VersionWell && failures > old.Count)
+        else if (same && failures > old.Count)
         {
             Update(old, old with { Count = Math.Min(failures, Alarm.MaxCount), Last = Max(old.Last, look.Now) });
         }

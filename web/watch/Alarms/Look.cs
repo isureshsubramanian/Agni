@@ -35,7 +35,7 @@ internal sealed class Look(DateTimeOffset now)
     public bool SwitchesRead { get; set; }
     public bool LogRoom { get; set; }
     public bool SafeDotnet { get; set; }
-    public bool VersionWell { get; set; }
+    public string? VersionRecovery { get; set; }
     public bool Saved { get; set; }
     public bool Shown { get; set; }
 }

@@ -52,7 +52,7 @@ internal static class AlarmRules
         [Alarm.Denied] = Calm,
         [Alarm.Foreign] = Calm,
         [Alarm.Copies] = Calm,
-        [Alarm.Version] = new(ByItsLines, static (look, _) => look.VersionWell),
+        [Alarm.Version] = new(ByItsLines, static (look, _) => look.VersionRecovery is not null),
         [Alarm.Screen] = new(static look => look.NotShown, static (look, _) => look.Shown),
         [Alarm.File] = new(static look => look.NotSaved, static (look, _) => look.Saved),
         [Alarm.Live] = new(static look => look.LiveTrouble, static (look, _) => look.LiveRead),

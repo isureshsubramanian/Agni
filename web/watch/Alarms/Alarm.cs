@@ -87,6 +87,16 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
 
         bool state = Key is Down or Hung or Damaged or Quiet or Screen or File or Live or Dotnet or Clock;
         string total = state ? "" : Count == 1 ? ", 1 time" : FormattableString.Invariant($", {Count} times");
+        if (!Open && Key == Version)
+        {
+            string evidence = Note.EndsWith("/replacement", StringComparison.Ordinal)
+                ? "A different version has a lower failure rate than the warning threshold. The earlier version may still have a problem."
+                : Note.EndsWith("/same", StringComparison.Ordinal)
+                ? "The last 200 comparable requests on that version were below the warning threshold."
+                : "The older watcher did not record which version provided the later evidence.";
+            return $"{when}. Earlier warning — {what} {evidence}";
+        }
+
         if (!Open && Key is Down or Hung)
         {
             string reason = Note switch
