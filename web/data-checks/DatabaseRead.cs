@@ -3,11 +3,13 @@ using System.Data;
 using System.Data.Common;
 using System.Text;
 using System.Text.Json;
+using AgniWatch;
 using AgniWeb.Front;
 
 namespace AgniWeb.Data.Checks;
 
-internal sealed class DatabaseRead(RowProvider provider, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies)
+internal sealed class DatabaseRead(RowProvider provider, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies,
+    FieldProtection.Operation? protection = null)
 {
     internal async Task<string[]> FetchAsync(CheckedOperation operation, long? actor, long limit, IReadOnlyList<object> values, CancellationToken cancellationToken)
     {
@@ -77,7 +79,7 @@ internal sealed class DatabaseRead(RowProvider provider, OpenDataConnectionAsync
                 throw new InvalidDataException("The returned fields did not match the checked projection.");
             }
 
-            await WriteFieldAsync(reader, i, field, writer, cancellationToken).ConfigureAwait(false);
+            await WriteFieldAsync(reader, i, operation.Table, field, writer, cancellationToken).ConfigureAwait(false);
             if (writer.BytesCommitted + writer.BytesPending > Frame.Most)
             {
                 throw new InvalidDataException("The record is too large.");
@@ -91,13 +93,21 @@ internal sealed class DatabaseRead(RowProvider provider, OpenDataConnectionAsync
         return valid && detail.Length == 0 ? clean : throw new InvalidDataException("Unexpected field value.");
     }
 
-    private async Task WriteFieldAsync(DbDataReader reader, int index, Field field, Utf8JsonWriter writer, CancellationToken cancellationToken)
+    private async Task WriteFieldAsync(DbDataReader reader, int index, string table, Field field, Utf8JsonWriter writer, CancellationToken cancellationToken)
     {
         if (field.Kind == Field.TextKind && reader.GetFieldType(index) == typeof(string))
         {
             int limit = (int)Math.Min(field.Most, Frame.Most);
-            string text = await ColumnReader.ReadTextAsync(reader, index, limit, Frame.Most, cancellationToken).ConfigureAwait(false);
-            writer.WriteString(field.Name, text);
+            if (protection is not null && protection.Includes(table, field))
+            {
+                int stored = FieldCipher.StoredLimit(Math.Max(1, 4 * limit));
+                string text = await ColumnReader.ReadTextAsync(reader, index, stored, stored, cancellationToken).ConfigureAwait(false);
+                writer.WriteString(field.Name, protection.Open(table, field, text));
+            }
+            else
+            {
+                writer.WriteString(field.Name, await ColumnReader.ReadTextAsync(reader, index, limit, Frame.Most, cancellationToken).ConfigureAwait(false));
+            }
             return;
         }
 

@@ -16,14 +16,15 @@ public sealed class ReviewedChangeService
     private readonly DataEndpoint endpoint;
 
     private ReviewedChangeService(string rulesId, CommandCatalog catalog, OpenDataConnectionAsync open,
-        IReadOnlyDictionary<string, string> policies, VerifyGuestAsync? verify)
+        IReadOnlyDictionary<string, string> policies, VerifyGuestAsync? verify, FieldProtection? protection)
     {
         ready = new(rulesId, catalog.Ids) { CanStop = true };
-        DatabaseRead reader = new(catalog.Provider, open, policies);
         endpoint = new(catalog.Operations.Values.Select(operation => operation.Bind(verify, async (actor, limit, values, reference, stop) =>
         {
             try
             {
+                using FieldProtection.Operation? fields = protection?.Begin();
+                DatabaseRead reader = new(catalog.Provider, open, policies, fields);
                 if (!operation.Changes)
                 {
                     return await reader.FetchAsync(operation, actor, limit, values, stop).ConfigureAwait(false);
@@ -34,6 +35,7 @@ public sealed class ReviewedChangeService
                     return null;
                 }
 
+                values = fields?.Prepare(operation, values) ?? values;
                 await using DbConnection connection = await open(actor, stop).ConfigureAwait(false);
                 return await ChangeAsync(connection, catalog.Provider, reader, operation, policies.GetValueOrDefault(operation.Table),
                     reference ?? actor!.Value.ToString(CultureInfo.InvariantCulture), values, stop).ConfigureAwait(false);
@@ -49,21 +51,29 @@ public sealed class ReviewedChangeService
     public static Task<ReviewedChangeService?> OpenAsync(Site site, string permissionFolder, string savedDatabase,
         IReadOnlyList<string> reviewedContracts, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies,
         CancellationToken cancellationToken) =>
-        CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts, open, policies, false, null, cancellationToken);
+        CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts, open, policies, false, null, null, cancellationToken);
 
     public static Task<ReviewedChangeService?> OpenActionsAsync(Site site, string permissionFolder, string savedDatabase,
         IReadOnlyList<string> reviewedContracts, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies,
         CancellationToken cancellationToken) =>
-        CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts, open, policies, true, null, cancellationToken);
+        CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts, open, policies, true, null, null, cancellationToken);
 
     public static Task<ReviewedChangeService?> OpenActionsAsync(Site site, string permissionFolder, string savedDatabase,
         IReadOnlyList<string> reviewedContracts, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies,
         VerifyGuestAsync verify, CancellationToken cancellationToken) =>
-        CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts, open, policies, true, verify, cancellationToken);
+        CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts, open, policies, true, verify, null, cancellationToken);
+
+    public static Task<ReviewedChangeService?> OpenProtectedActionsAsync(Site site, string permissionFolder, string savedDatabase,
+        IReadOnlyList<string> reviewedContracts, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies,
+        FieldProtection protection, VerifyGuestAsync? verify, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(protection);
+        return CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts, open, policies, true, verify, protection, cancellationToken);
+    }
 
     private static async Task<ReviewedChangeService?> CreateAsync(Site site, string permissionFolder, string savedDatabase,
         IReadOnlyList<string> reviewedContracts, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies,
-        bool mixed, VerifyGuestAsync? verify, CancellationToken cancellationToken)
+        bool mixed, VerifyGuestAsync? verify, FieldProtection? protection, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(site);
         ArgumentException.ThrowIfNullOrWhiteSpace(permissionFolder);
@@ -81,12 +91,12 @@ public sealed class ReviewedChangeService
         if (approved is null || (mixed ? !ActionReads.Supported(approved, verify is not null)
             : approved.Actions.Any(static action => action is not { Effect: ChangeOne, Allow: Identified }))
             || CommandCatalog.Read(approved, savedDatabase, reviewedContracts, cancellationToken) is not { } catalog
-            || !DatabaseCommands.Covers(catalog, expected))
+            || !DatabaseCommands.Covers(catalog, expected) || protection?.Fits(approved) == false)
         {
             return null;
         }
 
-        return new ReviewedChangeService(approved.RulesId, catalog, open, expected, verify);
+        return new ReviewedChangeService(approved.RulesId, catalog, open, expected, verify, protection);
     }
 
     public Task WriteReadyAsync(Stream output, CancellationToken cancellationToken)

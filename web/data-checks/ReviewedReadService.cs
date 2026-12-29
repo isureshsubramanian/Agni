@@ -38,25 +38,40 @@ public sealed class ReviewedReadService
 
     public static Task<ReviewedReadService?> OpenDatabaseAsync(Site site, string permissionFolder, string savedDatabase,
         IReadOnlyList<string> reviewedContracts, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies,
-        VerifyGuestAsync? verify, CancellationToken cancellationToken)
+        VerifyGuestAsync? verify, CancellationToken cancellationToken) =>
+        DatabaseAsync(site, permissionFolder, savedDatabase, reviewedContracts, open, policies, null, verify, cancellationToken);
+
+    public static Task<ReviewedReadService?> OpenProtectedDatabaseAsync(Site site, string permissionFolder, string savedDatabase,
+        IReadOnlyList<string> reviewedContracts, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies,
+        FieldProtection protection, VerifyGuestAsync? verify, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(protection);
+        return DatabaseAsync(site, permissionFolder, savedDatabase, reviewedContracts, open, policies, protection, verify, cancellationToken);
+    }
+
+    private static Task<ReviewedReadService?> DatabaseAsync(Site site, string permissionFolder, string savedDatabase,
+        IReadOnlyList<string> reviewedContracts, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies,
+        FieldProtection? protection, VerifyGuestAsync? verify, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(open);
         ArgumentNullException.ThrowIfNull(policies);
         var expected = policies.ToFrozenDictionary(StringComparer.Ordinal);
-        return CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts, catalog =>
-            DatabaseCommands.Covers(catalog, expected)
-                ? Reader(new DatabaseRead(catalog.Provider, open, expected)) : null, verify, cancellationToken);
+        return CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts, (catalog, approved) =>
+            DatabaseCommands.Covers(catalog, expected) && protection?.Fits(approved) != false
+                ? async (operation, actor, limit, values, stop) =>
+                {
+                    using FieldProtection.Operation? fields = protection?.Begin();
+                    DatabaseRead reader = new(catalog.Provider, open, expected, fields);
+                    return await reader.FetchAsync(operation, actor, limit, values, stop).ConfigureAwait(false);
+                } : null, verify, cancellationToken);
     }
-
-    private static FetchAsync Reader(DatabaseRead reader) =>
-        async (operation, actor, limit, values, stop) => await reader.FetchAsync(operation, actor, limit, values, stop).ConfigureAwait(false);
 
     public static Task<ReviewedReadService?> OpenAsync(Site site, string permissionFolder, string savedDatabase,
         IReadOnlyList<string> reviewedContracts, ReadRecordAsync read, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(read);
         return CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts,
-            catalog => catalog.Provider == RowProvider.Sqlite && catalog.Operations.Values.All(static op => op.MostRows == 1)
+            (catalog, _) => catalog.Provider == RowProvider.Sqlite && catalog.Operations.Values.All(static op => op.MostRows == 1)
                 ? async (operation, _, _, values, stop) =>
                 {
                     string? row = await read(operation.Sent, values, stop).ConfigureAwait(false);
@@ -77,7 +92,7 @@ public sealed class ReviewedReadService
     }
 
     private static async Task<ReviewedReadService?> CreateAsync(Site site, string permissionFolder, string savedDatabase,
-        IReadOnlyList<string> reviewedContracts, Func<CommandCatalog, FetchAsync?> bind, VerifyGuestAsync? verify, CancellationToken cancellationToken)
+        IReadOnlyList<string> reviewedContracts, Func<CommandCatalog, ApprovedActions, FetchAsync?> bind, VerifyGuestAsync? verify, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(site);
         ArgumentException.ThrowIfNullOrWhiteSpace(permissionFolder);
@@ -94,7 +109,7 @@ public sealed class ReviewedReadService
             return null;
         }
 
-        return bind(catalog) is { } fetch ? new ReviewedReadService(approved.RulesId, catalog, fetch, verify) : null;
+        return bind(catalog, approved) is { } fetch ? new ReviewedReadService(approved.RulesId, catalog, fetch, verify) : null;
     }
 
     public Task WriteReadyAsync(Stream output, CancellationToken cancellationToken)

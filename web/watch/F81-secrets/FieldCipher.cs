@@ -17,6 +17,7 @@ internal sealed class FieldCipher
     private const int TagBytes = 16;
     private const int HeaderBytes = NumberBytes + NonceBytes + TagBytes;
     private const int KeyBytes = 32;
+    internal const int KeyTextLength = (KeyBytes + 2) / 3 * 4;
     private const int MostFieldBytes = 1024 * 1024;
     private const int MostText = 1 + ((MostFieldBytes + HeaderBytes + 2) / 3 * 4);
     private const string Refused = "The encrypted field could not be opened. Check its purpose and which keys are available.";
@@ -25,6 +26,12 @@ internal sealed class FieldCipher
 
     [DebuggerBrowsable(DebuggerBrowsableState.Never)]
     private readonly Dictionary<int, byte[]> keys = [];
+
+    internal static int StoredLimit(int bytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bytes);
+        return 1 + ((Math.Min(bytes, MostFieldBytes) + HeaderBytes + 2) / 3 * 4);
+    }
 
     public FieldCipher(int number, SecretEntry current, IReadOnlyList<FieldReadKey> old)
     {
@@ -39,12 +46,32 @@ internal sealed class FieldCipher
         }
         catch
         {
-            foreach (byte[] key in keys.Values)
-            {
-                CryptographicOperations.ZeroMemory(key);
-            }
-
+            Clear();
             throw;
+        }
+    }
+
+    internal void Clear()
+    {
+        foreach (byte[] key in keys.Values)
+        {
+            CryptographicOperations.ZeroMemory(key);
+        }
+
+        keys.Clear();
+    }
+
+    internal void CheckReplacement(FieldCipher replacement)
+    {
+        foreach ((int number, byte[] key) in keys)
+        {
+            foreach ((int nextNumber, byte[] nextKey) in replacement.keys)
+            {
+                if ((number == nextNumber) != CryptographicOperations.FixedTimeEquals(key, nextKey))
+                {
+                    throw new SecretProblem("Keep each live field key with its original number. Give a new key a new number.");
+                }
+            }
         }
     }
 
@@ -134,7 +161,7 @@ internal sealed class FieldCipher
     {
         byte[] key = new byte[KeyBytes];
         string? text = entry?.Current.Reveal();
-        if (number > 0 && text is { Length: 44 } && Convert.TryFromBase64String(text, key, out int count)
+        if (number > 0 && text is { Length: KeyTextLength } && Convert.TryFromBase64String(text, key, out int count)
             && count == KeyBytes && Convert.ToBase64String(key) == text
             && !keys.Values.Any(prior => CryptographicOperations.FixedTimeEquals(prior, key))
             && keys.TryAdd(number, key))

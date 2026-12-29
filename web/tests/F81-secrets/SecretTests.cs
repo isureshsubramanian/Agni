@@ -165,6 +165,7 @@ internal static class SecretTests
             ("duplicate sources", Variable + "=" + Old, false, Name),
             ("missing declared name", null, false, Name),
             ("cancelled startup", null, true, null),
+            ("cancelled field keys", null, true, null),
         ];
 
         foreach ((string attack, string? file, bool cancel, string? message) in rows)
@@ -184,7 +185,15 @@ internal static class SecretTests
                     using CancellationTokenSource stop = Cancelled(cancellationToken);
                     try
                     {
-                        await LoadAsync(folder.Folder, stop.Token);
+                        if (attack == "cancelled field keys")
+                        {
+                            using FieldKeySet unused = await FieldKeySet.LoadAsync(folder.Folder, new(1, Name), [], stop.Token);
+                        }
+                        else
+                        {
+                            await LoadAsync(folder.Folder, stop.Token);
+                        }
+
                         throw new InvalidOperationException("Cancelled loading succeeded.");
                     }
                     catch (OperationCanceledException) when (stop.IsCancellationRequested)
@@ -310,6 +319,90 @@ internal static class SecretTests
                 Check.True(loaded.Ask(Name, Place).Current.Reveal() == Marker, "new work uses the replacement");
             }
         }
+
+        FieldKey first = new(1, Name);
+        FieldKey second = new(2, otherName);
+        const string initial = Variable + "=" + Key;
+        string pending = folder.Path + ".next";
+        await SecretTestFolder.WriteAsync(pending, Encoding.UTF8.GetBytes(initial), cancellationToken);
+        File.Move(pending, folder.Path, overwrite: true);
+        Environment.SetEnvironmentVariable(otherVariable, OtherKey);
+        try
+        {
+            using FieldKeySet keys = await FieldKeySet.LoadAsync(folder.Folder, first, [], cancellationToken);
+            Check.True(Environment.GetEnvironmentVariable(otherVariable) is null, "a future key was captured at startup");
+            string original = keys.Seal(Purpose, Marker);
+            using FieldKeySet.Lease started = keys.Acquire();
+            FieldKey[] retained = [first];
+            await keys.ReloadAsync(second, retained, cancellationToken);
+            retained[0] = second;
+            FieldKeyInfo[] expected = [new(2, otherName, true), new(1, Name, false)];
+            Check.SameItems(expected, keys.Overview());
+            string replacement = keys.Seal(Purpose, Old);
+            Check.True(keys.Open(Purpose, original) == Marker, "the former key is still readable");
+            Check.True(keys.Open(Purpose, replacement) == Old, "new writes use the active key");
+
+            using CancellationTokenSource cancelled = Cancelled(cancellationToken);
+            string fallback = Variable + "=" + Marker + "\n" + Variable + "__OLD=" + Key
+                + "\n" + Variable + "__SINCE=" + DateTimeOffset.UtcNow.AddMinutes(-1).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+            (string Attack, FieldKey Active, FieldKey[] Older, string File)[] rotations =
+            [
+                ("missing name", second, [first, new(3, "F81_MISSING")], initial),
+                ("bad name", new(3, "bad"), [], initial),
+                ("bad number", new(0, Name), [], initial),
+                ("duplicate name", second, [new(3, otherName)], initial),
+                ("duplicate number", second, [new(2, Name)], initial),
+                ("duplicate material", second, [first], Variable + "=" + OtherKey),
+                ("changed material", second, [first], Variable + "=" + NewKey),
+                ("renumbered key", second, [new(3, Name)], initial),
+                ("old value is no fallback", second, [first], fallback),
+                ("cancelled replacement", second, [], initial),
+            ];
+            foreach ((string attack, FieldKey active, FieldKey[] older, string file) in rotations)
+            {
+                await SecretTestFolder.WriteAsync(pending, Encoding.UTF8.GetBytes(file), cancellationToken);
+                File.Move(pending, folder.Path, overwrite: true);
+                bool cancel = attack == "cancelled replacement";
+                try
+                {
+                    await keys.ReloadAsync(active, older, cancel ? cancelled.Token : cancellationToken);
+                    throw new InvalidOperationException("Accepted " + attack);
+                }
+                catch (InvalidDataException error) when (!cancel)
+                {
+                    Check.True(!error.ToString().Contains(Marker, StringComparison.Ordinal)
+                        && !error.ToString().Contains(NewKey, StringComparison.Ordinal), attack);
+                }
+                catch (OperationCanceledException) when (cancel)
+                {
+                }
+
+                Check.SameItems(expected, keys.Overview());
+                Check.True(keys.Open(Purpose, original) == Marker && keys.Open(Purpose, replacement) == Old, attack);
+            }
+
+            await Task.WhenAll(keys.ReloadAsync(first, [second], cancellationToken),
+                keys.ReloadAsync(second, [first], cancellationToken));
+            await keys.ReloadAsync(second, [], cancellationToken);
+            Check.True(keys.Open(Purpose, replacement) == Old, "the replacement wrote with the new key");
+            string inFlight = started.Seal(Purpose, Marker);
+            foreach (string olderText in new[] { original, inFlight })
+            {
+                Check.True(started.Open(Purpose, olderText) == Marker, "an operation retains one snapshot");
+                try
+                {
+                    keys.Open(Purpose, olderText);
+                    throw new InvalidOperationException("A retired key was available to new operations.");
+                }
+                catch (InvalidDataException)
+                {
+                }
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(otherVariable, null);
+        }
     }
 
     [Test]
@@ -324,6 +417,7 @@ internal static class SecretTests
         SecretEntry next = store.Ask("F81_NEW", Place);
         FieldCipher original = new(1, first, []);
         string sealedText = original.Seal(Purpose, new SecretValue(Marker));
+        Check.Equal(sealedText.Length, FieldCipher.StoredLimit(Encoding.UTF8.GetByteCount(Marker)));
         string otherText = original.Seal("contact:2", new SecretValue(Marker));
         FieldCipher rotated = new(2, next, [new(1, first)]);
         FieldCipher wrong = new(1, other, []);
@@ -426,6 +520,8 @@ internal static class SecretTests
             ("debugger entry", DebuggerText(typeof(SecretEntry))),
             ("debugger store", DebuggerText(typeof(SecretStore))),
             ("debugger cipher", DebuggerText(typeof(FieldCipher))),
+            ("debugger field keys", DebuggerText(typeof(FieldKeySet))),
+            ("debugger field key lease", DebuggerText(typeof(FieldKeySet.Lease))),
         })
         {
             Check.True(output?.Contains(Marker, StringComparison.Ordinal) != true, place + " exposed the current value");

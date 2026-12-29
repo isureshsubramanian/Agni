@@ -711,6 +711,21 @@ internal static class SiteTests
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(saved, DeclarationJson.Default.PermissionReview), cancellationToken);
             ApprovedActions allowed = (await ApprovedActions.CheckAsync(reading, new Settings(), folder, notes,
                 TextWriter.Null, TimeProvider.System, cancellationToken)).Approved!;
+            foreach ((StoredField[] selected, bool matches) in new (StoredField[], bool)[]
+            {
+                ([new("entry", "label")], true),
+                ([new("entry", "LABEL")], false),
+                ([new("entry", "id")], false),
+                ([new("entry", "published")], false),
+                ([new("entry", "label"), new("entry", "missing")], false),
+                ([new("entry", "label"), new("entry", "LABEL")], false),
+                ([new("entry.label", "label")], false),
+                ([], false),
+            })
+            {
+                Check.Equal(matches, FieldProtection.Select(selected) is { } names && FieldProtection.Fits(names, allowed.Actions));
+            }
+
             StartOrder order = start with { Site = reading };
             Check.True((await AddressBook.StartAsync(order, new Settings(), cancellationToken)).Book.Reads is null, "no data channel");
             await foreach ((ReviewedReadHost host, bool starts) in CommandSamples.HostsAsync(allowed, reading, folder, cancellationToken))

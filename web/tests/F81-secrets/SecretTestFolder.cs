@@ -6,6 +6,8 @@ namespace AgniWeb.Tests.Secrets;
 
 internal sealed class SecretTestFolder : IDisposable
 {
+    private bool repository;
+
     public SecretTestFolder(string? folder = null)
     {
         Folder = folder ?? System.IO.Path.Combine(System.IO.Path.GetTempPath(), "agni-f81-" + Guid.NewGuid().ToString("N"));
@@ -15,7 +17,27 @@ internal sealed class SecretTestFolder : IDisposable
     public string Folder { get; }
     public string Path => System.IO.Path.Combine(Folder, "web.secrets");
 
-    public void Dispose() => Directory.Delete(Folder, recursive: true);
+    public void Dispose()
+    {
+        if (OperatingSystem.IsWindows() && repository)
+        {
+            EnumerationOptions options = new()
+            {
+                RecurseSubdirectories = true,
+                AttributesToSkip = FileAttributes.ReparsePoint,
+                IgnoreInaccessible = false,
+            };
+            foreach (FileInfo file in new DirectoryInfo(Folder).EnumerateFiles("*", options))
+            {
+                if (file.IsReadOnly)
+                {
+                    file.IsReadOnly = false;
+                }
+            }
+        }
+
+        Directory.Delete(Folder, recursive: true);
+    }
 
     public Task WriteAsync(string text, CancellationToken cancellationToken) =>
         WriteAsync(Path, Encoding.UTF8.GetBytes(text), cancellationToken);
@@ -41,18 +63,20 @@ internal sealed class SecretTestFolder : IDisposable
         start.Environment["GIT_CONFIG_GLOBAL"] = System.IO.Path.Combine(Folder, "no-global-config");
         using Process process = Process.Start(start) ?? throw new InvalidOperationException("Git could not start.");
         await process.WaitForExitAsync(cancellationToken);
+        repository |= process.ExitCode == 0 && args is ["init", ..];
         return process.ExitCode;
     }
 
     public static async Task<int> RunAsync(string command, string[] args, CancellationToken cancellationToken)
     {
-        ProcessStartInfo start = new(command) { UseShellExecute = false };
+        ProcessStartInfo start = new(command) { UseShellExecute = false, RedirectStandardOutput = true };
         foreach (string arg in args)
         {
             start.ArgumentList.Add(arg);
         }
 
         using Process child = Process.Start(start) ?? throw new InvalidOperationException("The test command could not start.");
+        await child.StandardOutput.BaseStream.CopyToAsync(Stream.Null, cancellationToken);
         await child.WaitForExitAsync(cancellationToken);
         return child.ExitCode;
     }

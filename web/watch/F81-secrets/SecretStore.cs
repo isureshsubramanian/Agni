@@ -43,24 +43,15 @@ internal sealed class SecretStore
     }
 
     public static Task<SecretStore> LoadAsync(string folder, IReadOnlyList<SecretNeed> needs, TimeProvider clock,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        LoadAsync(folder, needs, clock, SecretSource.TakeEnvironment(), cancellationToken);
+
+    internal static Task<SecretStore> LoadAsync(string folder, IReadOnlyList<SecretNeed> needs, TimeProvider clock,
+        Dictionary<string, SecretValue> environment, CancellationToken cancellationToken)
     {
-        Dictionary<string, SecretValue> environment = SecretSource.TakeEnvironment();
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(clock);
-        ArgumentNullException.ThrowIfNull(needs);
-
-        HashSet<SecretNeed> declared = [];
-        foreach (SecretNeed need in needs)
-        {
-            if (need is null || !SecretSource.IsName(need.Name) || !IsPlace(need.Place))
-            {
-                throw new SecretProblem("A secret declaration has a name or place in the wrong form. Check the website's secret declarations.");
-            }
-
-            declared.Add(need);
-        }
-
+        HashSet<SecretNeed> declared = Declare(needs);
         string startFolder;
         try
         {
@@ -76,6 +67,27 @@ internal sealed class SecretStore
 
     public Task<SecretStore> ReloadAsync(CancellationToken cancellationToken) =>
         BuildAsync(folder, needs, clock, environment, asked, cancellationToken);
+
+    internal Task<SecretStore> ReloadAsync(IReadOnlyList<SecretNeed> replacement, CancellationToken cancellationToken) =>
+        BuildAsync(folder, Declare(replacement), clock, environment, new(), cancellationToken);
+
+    private static HashSet<SecretNeed> Declare(IReadOnlyList<SecretNeed> needs)
+    {
+        ArgumentNullException.ThrowIfNull(needs);
+
+        HashSet<SecretNeed> declared = [];
+        foreach (SecretNeed need in needs)
+        {
+            if (need is null || !SecretSource.IsName(need.Name) || !IsPlace(need.Place))
+            {
+                throw new SecretProblem("A secret declaration has a name or place in the wrong form. Check the website's secret declarations.");
+            }
+
+            declared.Add(need);
+        }
+
+        return declared;
+    }
 
     private static async Task<SecretStore> BuildAsync(string folder, HashSet<SecretNeed> needs, TimeProvider clock,
         Dictionary<string, SecretValue> environment, ConcurrentDictionary<SecretNeed, byte> asked, CancellationToken cancellationToken)

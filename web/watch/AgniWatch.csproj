@@ -10,5 +10,6 @@
     <InternalsVisibleTo Include="agniweb" />
     <InternalsVisibleTo Include="agniwatch" />
     <InternalsVisibleTo Include="AgniWeb.Tests" />
+    <InternalsVisibleTo Include="AgniWeb.Data.Checks" />
   </ItemGroup>
 </Project>
