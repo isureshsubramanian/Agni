@@ -93,7 +93,7 @@ public sealed class ReviewedChangeService
         CheckedOperation operation, string? policy, long actor, IReadOnlyList<object> values, CancellationToken cancellationToken)
     {
         await using DbTransaction transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        if (!await DatabaseCommands.HasRuleAsync(connection, transaction, provider, operation.Table, policy, true, cancellationToken).ConfigureAwait(false))
+        if (!await DatabaseCommands.HasRuleAsync(connection, transaction, provider, operation.Table, policy, operation.Effect, cancellationToken).ConfigureAwait(false))
         {
             return null;
         }

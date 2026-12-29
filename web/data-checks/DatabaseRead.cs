@@ -14,7 +14,7 @@ internal sealed class DatabaseRead(RowProvider provider, OpenDataConnectionAsync
         cancellationToken.ThrowIfCancellationRequested();
         await using DbConnection connection = await open(actor, cancellationToken).ConfigureAwait(false);
         if (!await DatabaseCommands.HasRuleAsync(connection, null, provider, operation.Table, policies.GetValueOrDefault(operation.Table),
-            false, cancellationToken).ConfigureAwait(false))
+            operation.Effect, cancellationToken).ConfigureAwait(false))
         {
             throw new InvalidDataException("The independent record policy could not be verified.");
         }

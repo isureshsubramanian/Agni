@@ -390,7 +390,14 @@ internal static class SiteTests
             ActionRoute changeRoute = source.Routes[1];
             SiteAddress allAddress = entryRoute.Address with { Path = "/all", Takes = [] };
             RowAction listAction = entryRoute.Actions[0] with { Effect = new ReadMany([.. entryRoute.Address.Gives], 2) };
-            Declarations combined = source with { Routes = [new(allAddress, [listAction]), changeRoute] };
+            RowAction owner = changeRoute.Actions[0] with { RequireAll = [], Allow = new Identified([new Owner()]) };
+            Field id = changeRoute.Address.Takes[0];
+            Field label = changeRoute.Address.Takes[1];
+            ActionRoute add = new(changeRoute.Address with { Path = "/add", Takes = [label] },
+                [owner with { Name = "add", Effect = new Create([label], [label]) }]);
+            ActionRoute remove = new(changeRoute.Address with { Path = "/remove", Takes = [id], Gives = [] },
+                [owner with { Name = "remove", Effect = new RemoveOne(id) }]);
+            Declarations combined = source with { Routes = [new(allAddress, [listAction]), changeRoute, add, remove] };
             Site mixed = Sample(combined);
             PermissionReview plan = PermissionReview.Proposed(PermissionRules.From(mixed, combined));
             PermissionReview signed = plan with
@@ -427,6 +434,21 @@ internal static class SiteTests
                     new Reply(200, "") { Action = "rename" }, cancellationToken);
                 Check.Equal(status, result.Refusal?.Status ?? result.Reply!.Status);
                 Check.True(store.Last is { Changes: true, Actor: 41 }, "only the verified actor changes a record");
+            }
+
+            foreach ((ActionRoute changing, string input, string[] rows, int status) in new (ActionRoute, string, string[], int)[]
+            {
+                (add, item, [item], 200),
+                (remove, """{"id":12}""", [], 204),
+                (remove, """{"id":12}""", [item], 500),
+            })
+            {
+                ActionSamples sample = new() { Rows = rows };
+                var result = await new ActionReads(actions!, sample).AnswerAsync(changing.Address, mixed.People[0], input,
+                    new Reply(200, "") { Action = changing.Actions[0].Name }, cancellationToken);
+                Check.Equal(status, result.Refusal?.Status ?? result.Reply!.Status);
+                Check.True(sample.Last is { Changes: true, Actor: 41 }, "verified caller only");
+                Check.True(sample.Last!.Values[^1] is 41L, "actor is supplied by the front");
             }
 
             Declarations reads = source with { Routes = [source.Routes[0]] };

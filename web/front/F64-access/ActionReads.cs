@@ -20,8 +20,9 @@ internal sealed class ActionReads(ApprovedActions approved, IApprovedOperations 
         return action.Effect switch
         {
             ReadOne => action.Allow is PublicAccess or Identified && fields.Length > 0 && SiteCheck.HasPathKey(address),
-            ReadMany => action.Allow is PublicAccess or Identified && fields.Length > 0 && address.Takes.Count == 0,
-            ChangeOne => action.Allow is Identified && address.Access != SiteAddress.Everybody && address.Method != "GET",
+            ReadMany => action.Allow is PublicAccess or Identified && fields.Length > 0 && address.Method == "GET" && address.Takes.Count == 0,
+            Create when action.RequireAll.Length != 0 => false,
+            Create or ChangeOne or RemoveOne => action.Allow is Identified && address.Access != SiteAddress.Everybody && address.Method != "GET",
             _ => false,
         };
     }
@@ -66,7 +67,7 @@ internal sealed class ActionReads(ApprovedActions approved, IApprovedOperations 
                 return (null, new Reply(200, "[" + string.Join(',', rows) + "]") { Action = name });
             }
 
-            if (action.Effect is ChangeOne { Gives.Length: 0 } && rows.Count == 0)
+            if (action.Effect is ChangeOne { Gives.Length: 0 } or Create { Gives.Length: 0 } or RemoveOne && rows.Count == 0)
             {
                 return (null, new Reply(204, ""));
             }

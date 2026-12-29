@@ -18,7 +18,8 @@ internal sealed class ActionSamples : IApprovedOperations, ICurrentProof
         Current && action == "preview" && table == "entry" && key.GetInt64() == 12;
 
     public bool IsReviewed(string action, string text, bool changes) =>
-        Reviewed && action is "preview" or "rename" or "view" && text.Length > 0 && changes == (action == "rename");
+        Reviewed && action is "preview" or "rename" or "view" or "add" or "remove"
+            && text.Length > 0 && changes == (action is "rename" or "add" or "remove");
 
     public async Task<IReadOnlyList<string>?> ExecuteAsync(ActionSql command, CancellationToken cancellationToken)
     {

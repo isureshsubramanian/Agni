@@ -57,7 +57,7 @@ internal static class DatabaseCommands
     }
 
     internal static async Task<bool> HasRuleAsync(DbConnection connection, DbTransaction? transaction, RowProvider provider,
-        string table, string? expectedRule, bool change, CancellationToken cancellationToken)
+        string table, string? expectedRule, Effect effect, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (provider == RowProvider.Sqlite)
@@ -74,7 +74,8 @@ internal static class DatabaseCommands
             select 1 from pg_catalog.pg_policy as p
             where p.polrelid = pg_catalog.to_regclass(pg_catalog.quote_ident($1))
               and pg_catalog.row_security_active(p.polrelid) and p.polname = $2
-              and p.polcmd in ('*', cast($3 as "char")) and p.polqual is not null
+              and p.polcmd in ('*', cast($3 as "char"))
+              and (p.polqual is not null or (p.polcmd = 'a' and p.polwithcheck is not null))
               and (0 = any(p.polroles) or exists
                 (select 1 from pg_catalog.unnest(p.polroles) as role_id
                  where pg_catalog.pg_has_role(role_id, 'usage')))
@@ -83,7 +84,8 @@ internal static class DatabaseCommands
             select top (1) 1 from sys.security_policies as p
             join sys.security_predicates as f on f.object_id = p.object_id
             where p.is_enabled = 1 and f.target_object_id = object_id(@p1, N'U')
-              and p.name = @p2 and f.predicate_type = 0
+              and p.name = @p2 and ((@p3 = 'a' and f.predicate_type = 1 and f.operation_desc = 'AFTER INSERT')
+                or (@p3 <> 'a' and f.predicate_type = 0))
             """;
         string sql = provider switch
         {
@@ -91,7 +93,15 @@ internal static class DatabaseCommands
             RowProvider.SqlServer => sqlServer,
             _ => throw new InvalidDataException("Unsupported database."),
         };
-        object[] values = provider == RowProvider.Postgres ? [table, expectedRule, change ? "w" : "r"] : [table, expectedRule];
+        string operation = effect switch
+        {
+            ReadOne or ReadMany => "r",
+            Create => "a",
+            ChangeOne => "w",
+            RemoveOne => "d",
+            _ => throw new InvalidDataException("Unsupported database action."),
+        };
+        object[] values = [table, expectedRule, operation];
         await using DbCommand check = Prepare(connection, transaction, provider, sql, values);
         return await check.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is 1;
     }
