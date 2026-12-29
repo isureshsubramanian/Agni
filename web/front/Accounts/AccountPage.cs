@@ -97,6 +97,12 @@ internal static class AccountPage
               <button type="button" class="danger needs-key"><svg aria-hidden="true"><use href="#trash"/></svg>Remove</button>
             </li>
           </template>
+          <template id="session-row">
+            <li>
+              <time></time>
+              <button type="button"><svg aria-hidden="true"><use href="#exit"/></svg>Sign out</button>
+            </li>
+          </template>
           <dialog id="confirm" aria-labelledby="question" aria-describedby="consequence">
             <h2 id="question"></h2>
             <p id="consequence"></p>
@@ -161,8 +167,12 @@ internal static class AccountPage
               !Array.isArray(state.devices) || !state.devices.every(id =>
                 (Number.isSafeInteger(id) && id > 0) ||
                 (typeof id === 'bigint' && id > 0n && id <= 9223372036854775807n)) ||
-              !Array.isArray(state.sessions) || !state.sessions.every(ms =>
-                Number.isSafeInteger(ms) && ms >= 0 && ms <= 8640000000000000)) throw new Error();
+              !Array.isArray(state.sessions) || state.sessions.length > 10 ||
+              state.sessions.filter(row => row.current === true).length !== Number(state.signedIn) ||
+              !state.sessions.every(row => Number.isSafeInteger(row.started) && row.started >= 0 &&
+                row.started <= 8640000000000000 && typeof row.current === 'boolean' &&
+                (row.current ? row.selection == null :
+                  typeof row.selection === 'string' && /^[a-zA-Z0-9_-]{43}$/.test(row.selection)))) throw new Error();
           byId('invite').open = false;
           byId('account').hidden = !state.signedIn;
           byId('welcome').hidden = state.signedIn;
@@ -175,15 +185,23 @@ internal static class AccountPage
               const button = row.querySelector('button');
               button.setAttribute('aria-label', 'Remove device ' + device);
               button.addEventListener('click', () => confirmAction(device));
+              if (state.devices.length === 1) button.remove();
               byId('devices').append(row);
             }
             const local = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-            for (const ms of state.sessions) {
-              const time = document.createElement('time');
-              time.dateTime = new Date(ms).toISOString();
-              time.textContent = local.format(ms);
-              const row = document.createElement('li');
-              row.append(time);
+            for (const { started, current, selection } of state.sessions) {
+              const row = byId('session-row').content.cloneNode(true);
+              const time = row.querySelector('time');
+              time.dateTime = new Date(started).toISOString();
+              time.textContent = local.format(started);
+              const button = row.querySelector('button');
+              if (current) {
+                time.textContent += ' · This browser';
+                button.remove();
+              } else {
+                button.setAttribute('aria-label', 'Sign out session started ' + time.textContent);
+                button.addEventListener('click', () => confirmAction(undefined, selection, time.textContent));
+              }
               byId('sessions').append(row);
             }
           }
@@ -223,14 +241,17 @@ internal static class AccountPage
           }
         }
 
-        function confirmAction(device) {
+        function confirmAction(device, selection, started) {
           const remove = device !== undefined;
-          byId('question').textContent = remove ? 'Remove device ' + device + '?' : 'Sign out everywhere?';
+          const other = selection !== undefined;
+          byId('question').textContent = remove ? 'Remove device ' + device + '?' :
+            other ? 'Sign out this session?' : 'Sign out everywhere?';
           byId('consequence').textContent = remove
             ? 'This passkey will no longer work here. Use a passkey to confirm the removal.'
+            : other ? 'The session started ' + started + ' will end. This browser will stay signed in.'
             : 'All sessions will end, including this one. You’ll need a passkey to sign in again.';
           byId('proceed').querySelector('use').setAttribute('href', remove ? '#trash' : '#exit');
-          byId('proceed').querySelector('span').textContent = remove ? 'Remove device' : 'Sign out everywhere';
+          byId('proceed').querySelector('span').textContent = remove ? 'Remove device' : other ? 'Sign out' : 'Sign out everywhere';
           byId('proceed').onclick = () => {
             dialog.close();
             if (remove) {
@@ -238,6 +259,8 @@ internal static class AccountPage
                 const proof = await verify(await post('fresh-options', { device }, true));
                 await post('fresh', proof);
               }, 'Device removed.', 'We couldn’t remove this device. Check your passkeys and try again.');
+            } else if (other) {
+              run(() => post('end-other', { selection }), 'Session ended.', 'We couldn’t end this session. Check your sessions and try again.');
             } else {
               run(() => post('end-all'), 'Signed out everywhere.', 'We couldn’t sign you out everywhere. Try again.');
             }

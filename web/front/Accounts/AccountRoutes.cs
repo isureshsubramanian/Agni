@@ -15,7 +15,7 @@ internal sealed class AccountRoutes
     [
         Page(Root), Page(Root + "/script"), Page(Root + "/style"),
         Post("status"), Post("enroll-options"), Post("enroll"), Post("options"), Post("sign-in"),
-        Post("sign-out"), Post("fresh-options"), Post("fresh"), Post("add"), Post("end-all"),
+        Post("sign-out"), Post("fresh-options"), Post("fresh"), Post("add"), Post("end-all"), Post("end-other"),
     ];
 
     private readonly Passkeys passkeys;
@@ -124,7 +124,9 @@ internal sealed class AccountRoutes
         {
             question = questions.Take(Cookie(context, Pending), operation);
             CookieMaker.Delete(context.Response, Pending, CookieSameSite.Strict);
-            if (question is null)
+            if (question is null || (operation is "fresh" or "add"
+                && (person is null || token is null || question.Session is null
+                    || !CryptographicOperations.FixedTimeEquals(question.Session, SHA256.HashData(Encoding.ASCII.GetBytes(token))))))
             {
                 return null;
             }
@@ -153,7 +155,7 @@ internal sealed class AccountRoutes
 
                 PasskeyOptions register = await passkeys.BeginRegistrationAsync(context, target.Person, invited.Name, cancellationToken).ConfigureAwait(false);
                 return Options(context, register, new("enroll", register.State, target.Person, digest));
-            case "fresh-options" when person is not null && input.GetPropertyCount() == 1 && input.TryGetProperty("device", out var device)
+            case "fresh-options" when person is not null && token is not null && input.GetPropertyCount() == 1 && input.TryGetProperty("device", out var device)
                 && device.ValueKind == JsonValueKind.Number && device.TryGetInt64(out long number) && number >= 0:
                 AccountResult current = await service.AskAsync(new(AccountOperation.Find) { Token = token }, cancellationToken).ConfigureAwait(false);
                 if (!ReferenceEquals(Known(current), person))
@@ -162,7 +164,8 @@ internal sealed class AccountRoutes
                 }
 
                 PasskeyOptions fresh = await passkeys.BeginSignInAsync(context, cancellationToken).ConfigureAwait(false);
-                return Options(context, fresh, new("fresh", fresh.State, current.Person, null, Device: number));
+                return Options(context, fresh, new("fresh", fresh.State, current.Person, null, Device: number,
+                    Session: SHA256.HashData(Encoding.ASCII.GetBytes(token))));
             case "enroll" or "add" when question is not null:
                 StoredPasskey? created = await passkeys.CompleteRegistrationAsync(context, question.Person, question.State,
                     input.GetRawText(), cancellationToken).ConfigureAwait(false);
@@ -173,11 +176,16 @@ internal sealed class AccountRoutes
 
                 AccountCall save = new(operation == "enroll" ? AccountOperation.Enroll : AccountOperation.AddDevice)
                 {
-                    Token = token, Invitation = question.Invitation, Verified = created, Previous = question.Proof,
+                    Token = token, Invitation = question.Invitation, Verified = created, Previous = question.Proof, Confirmation = question.Confirmation,
                 };
                 return (await service.AskAsync(save, cancellationToken).ConfigureAwait(false)).Success ? new(204, "") : null;
             case "sign-in" or "fresh" when question is not null:
                 return await ConfirmAsync(context, input.GetRawText(), question, person, permitted, cancellationToken).ConfigureAwait(false);
+            case "end-other" when person is not null && input.GetPropertyCount() == 1 && input.TryGetProperty("selection", out var selected)
+                && selected.ValueKind == JsonValueKind.String && selected.GetString() is { Length: 43 } selection:
+                AccountResult other = await service.AskAsync(new(AccountOperation.EndOther)
+                    { Token = token, Selection = selection }, cancellationToken).ConfigureAwait(false);
+                return other.Success ? new(204, "") : null;
             case "sign-out" or "end-all" when Empty(input):
                 AccountResult ended = await service.AskAsync(new(operation == "end-all" ? AccountOperation.EndAll : AccountOperation.SignOut)
                     { Token = token }, cancellationToken).ConfigureAwait(false);
@@ -191,9 +199,9 @@ internal sealed class AccountRoutes
 
                 var devices = await service.AskAsync(new(AccountOperation.Devices) { Token = token }, cancellationToken).ConfigureAwait(false);
                 var sessions = await service.AskAsync(new(AccountOperation.Sessions) { Token = token }, cancellationToken).ConfigureAwait(false);
-                return devices.Numbers is { } list && sessions.Numbers is { } times
+                return devices.Numbers is { } list && sessions.Sessions is { } times
                     ? new(200, "{\"signedIn\":true,\"devices\":" + JsonSerializer.Serialize(list, AccountJson.Default.Int64Array)
-                        + ",\"sessions\":" + JsonSerializer.Serialize(times, AccountJson.Default.Int64Array) + "}") : null;
+                        + ",\"sessions\":" + JsonSerializer.Serialize(times, AccountJson.Default.SessionViewArray) + "}") : null;
             default:
                 return null;
         }
@@ -223,7 +231,8 @@ internal sealed class AccountRoutes
         if (question.Purpose == "fresh" && question.Device == 0)
         {
             var register = await passkeys.BeginRegistrationAsync(context, key.Person, known.Name, [key], cancellationToken).ConfigureAwait(false);
-            return Options(context, register, new("add", register.State, key.Person, null, key));
+            return Options(context, register, new("add", register.State, key.Person, null, key,
+                Confirmation: updated, Session: question.Session));
         }
 
         bool remove = question.Purpose == "fresh";

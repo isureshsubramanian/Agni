@@ -5,7 +5,7 @@ namespace AgniWeb.Front;
 
 internal enum AccountOperation
 {
-    Ready = 1, Invitation, Enroll, Credential, SignIn, Find, SignOut, Devices, AddDevice, RemoveDevice, Sessions, EndAll,
+    Ready = 1, Invitation, Enroll, Credential, SignIn, Find, SignOut, Devices, AddDevice, RemoveDevice, Sessions, EndAll, EndOther,
 }
 
 internal sealed record AccountCall(AccountOperation Operation)
@@ -14,11 +14,18 @@ internal sealed record AccountCall(AccountOperation Operation)
     public byte[]? Invitation { get; init; }
     public string? Credential { get; init; }
     public StoredPasskey? Previous { get; init; }
+    public StoredPasskey? Confirmation { get; init; }
+    public string? Selection { get; init; }
     public StoredPasskey? Verified { get; init; }
     public string? Token { get; init; }
     public long Device { get; init; }
     public override string ToString() => Operation.ToString();
 }
+
+internal sealed record SessionView(
+    [property: JsonPropertyName("started")] long Started,
+    [property: JsonPropertyName("current")] bool Current,
+    [property: JsonPropertyName("selection")] string? Selection = null);
 
 internal sealed record AccountResult(bool Success)
 {
@@ -26,6 +33,7 @@ internal sealed record AccountResult(bool Success)
     public string? Name { get; init; }
     public string? Token { get; init; }
     public StoredPasskey? Key { get; init; }
+    public SessionView[]? Sessions { get; init; }
     public long[]? Numbers { get; init; }
     public override string ToString() => nameof(AccountResult);
 }
@@ -36,6 +44,7 @@ internal sealed record AccountResult(bool Success)
 [JsonSerializable(typeof(AccountCall))]
 [JsonSerializable(typeof(AccountResult))]
 [JsonSerializable(typeof(long[]))]
+[JsonSerializable(typeof(SessionView[]))]
 internal sealed partial class AccountJson : JsonSerializerContext;
 
 internal sealed class AccountPort(DataChannel channel)

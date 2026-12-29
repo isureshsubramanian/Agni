@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Collections.Frozen;
 using System.Data.Common;
 using System.Globalization;
@@ -90,6 +91,7 @@ public sealed partial class ReviewedAccountService
             case AccountOperation.EndAll:
             case AccountOperation.Devices:
             case AccountOperation.Sessions:
+            case AccountOperation.EndOther when call.Selection is { Length: 43 }:
                 return await CurrentAsync(call, cancellationToken).ConfigureAwait(false);
             default:
                 return Denied;
@@ -110,10 +112,30 @@ public sealed partial class ReviewedAccountService
             return new(true);
         }
 
-        if (call.Operation == AccountOperation.Sessions)
+        if (call.Operation is AccountOperation.Sessions or AccountOperation.EndOther)
         {
             var rows = await sessions.ListOfPersonAsync(info.Person, cancellationToken).ConfigureAwait(false);
-            return new(true) { Numbers = [.. rows.Select(static row => row.CreatedAt.ToUnixTimeMilliseconds())] };
+            string? Selection(SessionInfo row) => row.Fingerprint.AsSpan().SequenceEqual(info.Fingerprint)
+                ? null : Base64Url.EncodeToString(HMACSHA256.HashData(info.Fingerprint, row.Fingerprint));
+            if (call.Operation == AccountOperation.Sessions)
+            {
+                SessionView[] views = [.. rows.Select(row =>
+                {
+                    string? handle = Selection(row);
+                    return new SessionView(row.CreatedAt.ToUnixTimeMilliseconds(), handle is null, handle);
+                })];
+                return views.Count(static row => row.Current) == 1 ? new(true) { Sessions = views } : Denied;
+            }
+
+            if (rows.SingleOrDefault(row => Selection(row) == call.Selection) is not { } target)
+            {
+                return Denied;
+            }
+
+            await using DbConnection connection = await open(null, cancellationToken).ConfigureAwait(false);
+            await using DbCommand end = Prepare(connection, null, "end-other", person, target.Fingerprint,
+                info.Fingerprint, time.GetUtcNow().ToUnixTimeMilliseconds());
+            return new(await end.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 1);
         }
 
         await using DbConnection db = await open(null, cancellationToken).ConfigureAwait(false);
@@ -166,19 +188,20 @@ public sealed partial class ReviewedAccountService
         long person = key.Person;
         bool enroll = call.Operation == AccountOperation.Enroll;
         bool signIn = call.Operation == AccountOperation.SignIn;
-        if (!enroll && (call.Previous is not { } previous || previous.Person != person
-            || (signIn && previous.CredentialId != key.CredentialId) || previous.Restore() is null))
+        StoredPasskey? confirmation = call.Operation == AccountOperation.AddDevice ? call.Confirmation : key;
+        if (!enroll && (call.Previous is not { } previous || previous.Person != person || previous.Restore() is null
+            || confirmation is null || confirmation.Person != person || confirmation.CredentialId != previous.CredentialId
+            || confirmation.Restore() is null))
         {
             return Denied;
         }
 
-        if (!enroll && !signIn && (await sessions.FindAsync(call.Token, cancellationToken).ConfigureAwait(false))?.Person
-            != person.ToString(CultureInfo.InvariantCulture))
+        if (!enroll && !signIn && call.Token is not { Length: 43 })
         {
             return Denied;
         }
 
-        if (!await CommitAsync(call, key, cancellationToken).ConfigureAwait(false))
+        if (!await CommitAsync(call, key, confirmation, cancellationToken).ConfigureAwait(false))
         {
             return Denied;
         }
@@ -192,11 +215,10 @@ public sealed partial class ReviewedAccountService
         return new(true) { Person = person, Token = created.Token };
     }
 
-    private async Task<bool> CommitAsync(AccountCall call, StoredPasskey key, CancellationToken cancellationToken)
+    private async Task<bool> CommitAsync(AccountCall call, StoredPasskey key, StoredPasskey? confirmation, CancellationToken cancellationToken)
     {
         await using DbConnection db = await open(null, cancellationToken).ConfigureAwait(false);
         await using DbTransaction tx = await db.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-        long now = time.GetUtcNow().ToUnixTimeMilliseconds();
         long person = key.Person;
         async Task<bool> ApplyAsync(string command, object[] values, CancellationToken stop)
         {
@@ -212,31 +234,31 @@ public sealed partial class ReviewedAccountService
             }
         }
 
-        if (call.Operation == AccountOperation.SignIn)
+        long now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        if (call.Operation is AccountOperation.AddDevice or AccountOperation.RemoveDevice)
         {
-            if (!await ApplyAsync("verify", [key.Data, Digest(key.Data), person, Digest(key.CredentialId), Digest(call.Previous!.Data)], cancellationToken).ConfigureAwait(false))
+            await using DbCommand current = Prepare(db, tx, "active", person, Digest(call.Token!), now);
+            if (await current.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not long)
             {
                 return false;
             }
         }
-        else
-        {
-            if (call.Operation == AccountOperation.Enroll)
-            {
-                if (!await ApplyAsync("consume", [person, call.Invitation!, now - 900000, now], cancellationToken).ConfigureAwait(false))
-                {
-                    return false;
-                }
-            }
-            else
-            {
-                await using DbCommand proof = Prepare(db, tx, "confirmed", person, Digest(call.Previous!.CredentialId), Digest(call.Previous.Data));
-                if (await proof.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not long)
-                {
-                    return false;
-                }
-            }
 
+        if (call.Operation == AccountOperation.Enroll)
+        {
+            if (!await ApplyAsync("consume", [person, call.Invitation!, now - 900000, now], cancellationToken).ConfigureAwait(false))
+            {
+                return false;
+            }
+        }
+        else if (confirmation is null || !await ApplyAsync("verify", [confirmation.Data, Digest(confirmation.Data), person,
+            Digest(confirmation.CredentialId), Digest(call.Previous!.Data)], cancellationToken).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        if (call.Operation != AccountOperation.SignIn)
+        {
             bool remove = call.Operation == AccountOperation.RemoveDevice;
             if (remove ? !await ApplyAsync("remove", [person, call.Device], cancellationToken).ConfigureAwait(false)
                 : !await ApplyAsync("register", [person, Digest(key.CredentialId), key.Data, Digest(key.Data)], cancellationToken).ConfigureAwait(false))

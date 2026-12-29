@@ -21,7 +21,14 @@ public sealed partial class ReviewedAccountService
             ["register"] = "insert into agni_devices (account_id, credential_hash, data_json, version_hash) values (@p1, @p2, @p3, @p4)",
             ["verify"] = "update agni_devices set data_json = @p1, version_hash = @p2"
                 + " where account_id = @p3 and credential_hash = @p4 and version_hash = @p5",
-            ["confirmed"] = "select device_id from agni_devices where account_id = @p1 and credential_hash = @p2 and version_hash = @p3",
+            ["end-other"] = "delete from agni_sessions where account_id = @p1 and fingerprint = @p2 and fingerprint <> @p3"
+                + " and idle_until_ms > @p4 and expires_ms > @p4 and exists (select 1 from agni_sessions s"
+                + " where s.account_id = @p1 and s.fingerprint = @p3 and s.idle_until_ms > @p4 and s.expires_ms > @p4)"
+                + " and exists (select 1 from agni_accounts a where a.account_id = @p1 and a.enabled = 1)",
+            ["active"] = "select session_id from agni_sessions"
+                + (provider == RowProvider.SqlServer ? " with (updlock, holdlock)" : "")
+                + " where account_id = @p1 and fingerprint = @p2 and idle_until_ms > @p3 and expires_ms > @p3"
+                + (provider == RowProvider.Postgres ? " for update" : ""),
             ["devices"] = provider == RowProvider.SqlServer
                 ? "select top (32) device_id from agni_devices where account_id = @p1 order by device_id"
                 : "select device_id from agni_devices where account_id = @p1 order by device_id limit 32",

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using Agni.TestRunner;
 using AgniWeb.Data.Checks;
 using AgniWeb.Front;
@@ -416,6 +417,11 @@ internal static class CookieTests
         TestClock clock = new(new DateTimeOffset(2026, 12, 28, 12, 0, 0, TimeSpan.Zero));
         InMemorySessionStore store = new(clock);
         SessionTokens sessions = new(store, TimeSpan.FromMinutes(30), TimeSpan.FromHours(2), clock);
+
+        SessionView[] page = [new(1, true), new(2, false, "another")];
+        byte[] message = JsonSerializer.SerializeToUtf8Bytes(new AccountResult(true) { Sessions = page }, AccountJson.Default.AccountResult);
+        AccountResult? received = JsonSerializer.Deserialize(message, AccountJson.Default.AccountResult);
+        Check.True(received?.Sessions?.SequenceEqual(page) == true, "both current and other sessions survive the private channel");
 
         NewSession first = await sessions.CreateAsync("ann", cancellationToken);
         Check.True(CookieAlphabet.IsSafeValue(first.Token), "session token uses safe alphabet");

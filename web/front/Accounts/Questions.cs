@@ -3,7 +3,8 @@ using System.Security.Cryptography;
 
 namespace AgniWeb.Front;
 
-internal sealed record QuestionState(string Purpose, string State, long Person, byte[]? Invitation, StoredPasskey? Proof = null, long Device = 0)
+internal sealed record QuestionState(string Purpose, string State, long Person, byte[]? Invitation, StoredPasskey? Proof = null,
+    long Device = 0, StoredPasskey? Confirmation = null, byte[]? Session = null)
 {
     public override string ToString() => nameof(QuestionState);
 }
