@@ -93,10 +93,15 @@ internal static class EndingTests
     [Test(TimeoutSeconds = 300)]
     private static async Task Every_alarm_ends_only_by_its_own_end(CancellationToken cancellationToken)
     {
-        string?[] found = await Task.WhenAll(Alarms.SelectMany(static _ => WrongEnds, static (alarm, wrong) => (Alarm: alarm, Wrong: wrong))
+        var rows = Alarms.SelectMany(static _ => WrongEnds, static (alarm, wrong) => (Alarm: alarm, Wrong: wrong))
             .Where(static row => !row.Alarm.Skip.Any(skip => row.Wrong.Name.StartsWith(skip, StringComparison.Ordinal)))
             .Where(static row => !OperatingSystem.IsWindows() || !row.Wrong.Name.Contains("unreadable", StringComparison.Ordinal) && !row.Alarm.Text.Contains("could not save", StringComparison.Ordinal))
-            .Select(row => Task.Run(() => TryAsync(row.Alarm, row.Wrong, cancellationToken), cancellationToken)));
+            .ToArray();
+        string?[] found = new string?[rows.Length];
+        await Parallel.ForAsync(0, rows.Length, cancellationToken, async (index, stop) =>
+        {
+            found[index] = await TryAsync(rows[index].Alarm, rows[index].Wrong, stop);
+        });
         string[] wrong = [.. found.OfType<string>(), .. await Stories.TryAllAsync(cancellationToken)];
         Check.True(wrong.Length == 0, $"{wrong.Length} rows wrong\n" + string.Join('\n', wrong));
     }
