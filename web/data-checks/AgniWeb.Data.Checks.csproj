@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>AgniWeb.Data.Checks</RootNamespace>
+    <LibraryOutput>$(ArtifactsPath)/bin</LibraryOutput>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../front/AgniWeb.Front.csproj" />
+    <ProjectReference Include="../data/AgniWeb.Data.csproj" />
+    <ProjectReference Include="../../src/Agni.Lock/Agni.Lock.csproj" />
+    <ProjectReference Include="../../libraries/Agni.Sql.Checks/Agni.Sql.Checks.csproj" />
+    <InternalsVisibleTo Include="AgniWeb.Tests" />
+    <Provider Include="Agni.Sqlite;Agni.Postgres;Agni.SqlServer" />
+    <ProjectReference Include="@(Provider->'../../libraries/%(Identity).Checks/%(Identity).Checks.csproj')" ReferenceOutputAssembly="false" />
+    <Library Include="Agni.Sql.Checks;@(Provider);@(Provider->'%(Identity).Checks')" />
+    <None Include="@(Library->'$(LibraryOutput)/%(Identity)/$(Configuration.ToLowerInvariant())/%(Identity).dll')" Link="libraries/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

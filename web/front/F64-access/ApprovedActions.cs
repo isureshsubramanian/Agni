@@ -21,6 +21,9 @@ internal sealed class ApprovedActions
         }
     }
 
+    internal IEnumerable<RowAction> Actions => routes.Values.SelectMany(static route => route.Actions)
+        .DistinctBy(static item => item.Name, StringComparer.Ordinal);
+
     internal static async Task<(ApprovedActions? Approved, IReadOnlyList<string> Problems)> CheckAsync(
         Site site, Settings settings, string folder, TextWriter explanation, TextWriter proposal, TimeProvider clock, CancellationToken cancellationToken)
     {

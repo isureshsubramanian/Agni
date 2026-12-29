@@ -1,7 +1,10 @@
 using System.Globalization;
 using System.Text.Json;
 using Agni.TestRunner;
+using Agni.Lock;
+using Agni.Sql.Checks;
 using AgniWeb.Data;
+using AgniWeb.Data.Checks;
 using AgniWeb.Front;
 
 namespace AgniWeb.Tests.Access;
@@ -231,6 +234,63 @@ internal static class SiteTests
             Check.True(approved.Begin("POST /rename", verified, """{"id":12,"label":"new","owner_id":2}""") is null, "undeclared input");
             foreach (RowProvider provider in Enum.GetValues<RowProvider>())
             {
+                var (database, baseline) = CommandSamples.CatalogInputs(approved, provider);
+                string savedCheck = database.ToText();
+                var setup = CommandCatalog.Check(approved, provider, savedCheck, [baseline], cancellationToken);
+                CommandCatalog catalog = setup.Catalog ?? throw new InvalidDataException(setup.Problem);
+                Check.Equal(3, catalog.Operations.Count);
+                Check.Equal(2, database.Commands.Count);
+                Check.True(catalog.Ids["view"] != catalog.Ids["preview"], "one statement still has two distinct action identities");
+                CheckedOperation entry = catalog.Operations["view"];
+                Check.True(!entry.NeedsActor && !entry.Changes && entry.MostRows == 1, "public read metadata");
+                Check.SameItems<Source>(provider == RowProvider.SqlServer ? [Source.Limit, Source.Input] : [Source.Input, Source.Limit],
+                    entry.Slots.Select(static a => a.From));
+                CheckedOperation write = catalog.Operations["rename"];
+                Check.True(write.NeedsActor && write.Changes && write.MostRows == 1, "identified change metadata");
+                Check.SameItems<Source>([Source.Input, Source.Input, Source.Actor, Source.Actor, Source.Actor],
+                    write.Slots.Select(static a => a.From));
+                Check.Equal("label", write.Slots[0].Input!.Name);
+                Check.Equal("id", write.Slots[1].Input!.Name);
+                BaselineLibraryText last = baseline.LibraryTexts[^1];
+                foreach (Baseline incomplete in new[]
+                {
+                    baseline with { ExamplesOnly = true },
+                    baseline with { LibraryTexts = [.. baseline.LibraryTexts.SkipLast(1)] },
+                    baseline with { LibraryTexts = [.. baseline.LibraryTexts.SkipLast(1), last with { Changes = !last.Changes }] },
+                    baseline with { LibraryTexts = [.. baseline.LibraryTexts.SkipLast(1), last with { Written = last.Written + " " }] },
+                    baseline with { LibraryTexts = [.. baseline.LibraryTexts.SkipLast(1), last with { Package = "Other" }] },
+                })
+                {
+                    var denied = CommandCatalog.Check(approved, provider, savedCheck, [incomplete], cancellationToken);
+                    Check.True(denied.Catalog is null, "an incomplete review cannot activate a subset");
+                    Check.Contains("human approval", denied.Problem!);
+                }
+
+                DescribedCommand update = database.Commands.Single(static c => c.Use == SqlUse.Change);
+                DatabaseDescription Replace(DescribedCommand revised) => database with
+                {
+                    Commands = [.. database.Commands.Where(static c => c.Use == SqlUse.Read), revised],
+                };
+                foreach (string mismatch in new[]
+                {
+                    "{}",
+                    (database with { HasChangeRecord = false }).ToText(),
+                    (database with { Commands = [.. database.Commands.Skip(1)] }).ToText(),
+                    (database with { Commands = [.. database.Commands, update] }).ToText(),
+                    Replace(update with { Values = [.. update.Values.Skip(1)] }).ToText(),
+                    Replace(update with { Values = [.. update.Values.Reverse()] }).ToText(),
+                    Replace(update with { Sent = update.Sent + " " }).ToText(),
+                    Replace(update with { Columns = [update.Columns[0] with { Name = "other" }] }).ToText(),
+                    Replace(update with { Columns = [update.Columns[0] with { MayBeEmpty = true }] }).ToText(),
+                    Replace(update with { Columns = [update.Columns[0] with { Type = "bigint" }] }).ToText(),
+                })
+                {
+                    var denied = CommandCatalog.Check(approved, provider, mismatch, [baseline], cancellationToken);
+                    Check.True(denied.Catalog is null && denied.Problem is not null, "incompatible saved check");
+                }
+
+                RowProvider different = provider == RowProvider.Sqlite ? RowProvider.Postgres : RowProvider.Sqlite;
+                Check.True(CommandCatalog.Check(approved, different, savedCheck, [baseline], cancellationToken).Catalog is null, "provider identity");
                 ActionSamples store = new() { Provider = provider };
                 using ActionVisit visit = approved.Begin("POST /rename", verified, ActionSamples.Input)!;
                 Check.True(await visit.RunAsync("view", store, null, cancellationToken) is null, "wrong route");
@@ -240,6 +300,7 @@ internal static class SiteTests
                 Check.SameItems([ActionSamples.Result], (await visit.RunAsync("rename", store, null, cancellationToken))!);
                 ActionSql sql = store.Last!;
                 Check.Equal(41L, sql.Actor);
+                Check.Equal(catalog.Ids["rename"], LocalOperations.CommandId(provider, "rename", sql.Text, sql.Changes));
                 Check.Contains("membership", sql.Text);
                 Check.Contains("editable", sql.Text);
                 Check.Contains("owner_id", sql.Text);
