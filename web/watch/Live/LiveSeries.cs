@@ -5,11 +5,12 @@ internal sealed class LiveSeries
     private const int Slots = 60;
     private const int SlotSeconds = 5;
     private const int SlotsInMinute = 60 / SlotSeconds;
+    private static readonly LiveCount Empty = LiveCount.None with { Replies = 0 };
     private readonly Lock gate = new();
     private readonly LiveCount?[] slots = new LiveCount?[Slots];
     private readonly long[] stamps = new long[Slots];
 
-    public LiveCount All { get; private set; } = LiveCount.None;
+    public LiveCount All { get; private set; } = Empty;
 
     public LiveCount Minute(long now) => Sum(now, SlotsInMinute);
 
@@ -32,7 +33,7 @@ internal sealed class LiveSeries
     {
         lock (gate)
         {
-            LiveCount sum = LiveCount.None;
+            LiveCount sum = Empty;
             for (int at = 0; at < Slots; at++)
             {
                 sum = slots[at] is { } slot && stamps[at] > now - newest && stamps[at] <= now ? sum.With(slot) : sum;

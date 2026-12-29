@@ -21,16 +21,12 @@ public sealed class AlarmWatch : IAsyncDisposable
     private readonly LiveFolder live;
     private readonly AlarmFacts facts = new();
     private readonly AlarmBook book = new();
-    private readonly Dictionary<int, (Alarm Alarm, EventKind Kind)> dirty = [];
     private readonly List<string> notices = [];
-    private readonly Queue<Alarm> ended = [];
     private FileEventLog? file;
     private FileStream? only;
-    private LiveState? lastLive;
-    private DateTimeOffset? waitingForAnswers;
-    private DateTimeOffset? waitingForFailures;
-    private long lastAnswerLines;
-    private long lastFailedReplies;
+    private LiveState? waitingForReplies;
+    private (DateTimeOffset Run, DateTimeOffset At, long Passed, long Refused)? ownVisits;
+    private long waitingSince;
     private DateTimeOffset? checkpoint;
     private DateTimeOffset? sign;
     private long signAt;
@@ -39,8 +35,6 @@ public sealed class AlarmWatch : IAsyncDisposable
     private long? lifeAt;
     private DateTimeOffset lifeSeen;
     private bool lifeOnlyInLog;
-    private readonly HashSet<int> fresh = [];
-    private bool? needsDotnet;
     private AlarmFacts.Run? wellRun;
     private long wellFrom;
     private DateTimeOffset? liveStop;
@@ -58,7 +52,6 @@ public sealed class AlarmWatch : IAsyncDisposable
     private bool loaded;
     private bool fileBad;
     private bool firstRead = true;
-    private DateOnly copied;
     private readonly Func<CancellationToken, Task<bool?>>? dotnet;
     private Task<bool?>? asking;
     private long? askedAt;
@@ -74,6 +67,8 @@ public sealed class AlarmWatch : IAsyncDisposable
         this.version = version;
         this.screen = screen;
         this.time = time;
+        Alarms = Path.Combine(this.folder, AlarmBook.Folder);
+        CheckpointPath = Path.Combine(Alarms, "watch.state");
         tail = new(this.folder, time);
         live = new(this.folder);
         started = time.GetTimestamp();
@@ -116,43 +111,19 @@ public sealed class AlarmWatch : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        try
+        await using FileStream? heldLock = only;
+        if (file is not null)
         {
-            if (file is not null)
-            {
-                await file.DisposeAsync().ConfigureAwait(false);
-            }
-        }
-        finally
-        {
-            if (only is not null)
-            {
-                await only.DisposeAsync().ConfigureAwait(false);
-            }
+            await file.DisposeAsync().ConfigureAwait(false);
         }
     }
 
     internal async Task PollAsync(CancellationToken cancellationToken)
     {
-        await AskDotnetAsync(cancellationToken).ConfigureAwait(false);
-        (bool root, Look look) = await Task.Run(() => Sample(cancellationToken), cancellationToken).ConfigureAwait(false);
-        DateTimeOffset now = look.Now;
-        (Guid Id, CloseReply Reply)[] replies = root ? await Task.Run(() => CloseAsked(look), cancellationToken).ConfigureAwait(false) : [];
-        bool written = root && !fileBad && await Task.Run(() => Save(cancellationToken), cancellationToken).ConfigureAwait(false);
-        if (written || Directory.Exists(folder) || dirty.Count + ended.Count > 0)
-        {
-            Judge(Alarm.File, new Look(now) { Saved = written, NotSaved = written ? null : new(now, fileBad ? "damaged" : "") });
-        }
+        bool? needsDotnet = await AskDotnetAsync(cancellationToken).ConfigureAwait(false);
+        var (now, replies, written) = await Task.Run(() => SampleAndSave(needsDotnet, cancellationToken), cancellationToken).ConfigureAwait(false);
 
-        bool shown = true;
-        if (startup is not null)
-        {
-            shown = await ShowAsync(startup, cancellationToken).ConfigureAwait(false);
-            startup = null;
-        }
-
-        shown &= await ShowAsync(notices, cancellationToken).ConfigureAwait(false);
-        notices.Clear();
+        bool shown = await ShowNoticesAsync(cancellationToken).ConfigureAwait(false);
         if (shown && book.Latest.GetValueOrDefault(Alarm.Screen) is { Open: true } screenAlarm)
         {
             Alarm over = screenAlarm with { Ended = Max(screenAlarm.Last, now) };
@@ -162,16 +133,18 @@ public sealed class AlarmWatch : IAsyncDisposable
 
         Judge(Alarm.Screen, new Look(now) { Shown = shown, NotShown = shown ? null : new(now) }, tell: false);
 
-        if (written && dirty.Count + ended.Count > 0 && !await Task.Run(() => Save(cancellationToken), cancellationToken).ConfigureAwait(false))
+        if (written && book.HasPending && !await Task.Run(() => Save(cancellationToken), cancellationToken).ConfigureAwait(false))
         {
             written = false;
             Judge(Alarm.File, new Look(now) { NotSaved = new(now) });
-            bool seen = await ShowAsync(notices, cancellationToken).ConfigureAwait(false);
+            bool seen = await ShowNoticesAsync(cancellationToken).ConfigureAwait(false);
             Judge(Alarm.Screen, new Look(now) { NotShown = seen ? null : new(now) }, tell: false);
-            notices.Clear();
         }
 
-        await Task.Run(() => TellClosed(replies, written), cancellationToken).ConfigureAwait(false);
+        if (replies.Length > 0)
+        {
+            await Task.Run(() => TellClosed(replies, written), cancellationToken).ConfigureAwait(false);
+        }
 
         DateTimeOffset wall = time.GetUtcNow();
         if (written && shown && (checkpoint != wall || savedGap != gap))
@@ -180,7 +153,16 @@ public sealed class AlarmWatch : IAsyncDisposable
         }
     }
 
-    private async Task<bool> ShowAsync(IEnumerable<string> messages, CancellationToken cancellationToken)
+    private async ValueTask<bool> ShowNoticesAsync(CancellationToken cancellationToken)
+    {
+        bool shown = startup is null || await ShowAsync(startup, cancellationToken).ConfigureAwait(false);
+        startup = null;
+        shown &= await ShowAsync(notices, cancellationToken).ConfigureAwait(false);
+        notices.Clear();
+        return shown;
+    }
+
+    private async ValueTask<bool> ShowAsync(IEnumerable<string> messages, CancellationToken cancellationToken)
     {
         bool shown = true;
         foreach (string message in messages)
@@ -198,13 +180,13 @@ public sealed class AlarmWatch : IAsyncDisposable
         return open.Length == 0 ? ["No alarms are open."] : open;
     }
 
-    private async Task AskDotnetAsync(CancellationToken cancellationToken)
+    private async ValueTask<bool?> AskDotnetAsync(CancellationToken cancellationToken)
     {
-        needsDotnet = null;
+        bool? result = null;
         if (asking is { IsCompleted: true } answered)
         {
             asking = null;
-            needsDotnet = answered.IsCompletedSuccessfully ? await answered.ConfigureAwait(false) : null;
+            result = answered.IsCompletedSuccessfully ? await answered.ConfigureAwait(false) : null;
             _ = answered.Exception;
         }
 
@@ -213,13 +195,31 @@ public sealed class AlarmWatch : IAsyncDisposable
             askedAt = time.GetTimestamp();
             asking = dotnet(cancellationToken);
         }
+
+        return result;
     }
 
-    private (bool Root, Look Look) Sample(CancellationToken cancellationToken)
+    private (DateTimeOffset Now, (Guid Id, CloseReply Reply)[] Replies, bool Written) SampleAndSave(
+        bool? needsDotnet, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         bool root = IsPrivate(folder);
         DateTimeOffset now = time.GetUtcNow();
+        Look look = Sample(root, now, needsDotnet, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        var replies = root ? CloseAsked(look, cancellationToken) : [];
+        cancellationToken.ThrowIfCancellationRequested();
+        bool written = root && !fileBad && Save(cancellationToken);
+        if (written || Directory.Exists(folder) || book.HasPending)
+        {
+            Judge(Alarm.File, new Look(now) { Saved = written, NotSaved = written ? null : new(now, fileBad ? "damaged" : "") });
+        }
+
+        return (now, replies, written);
+    }
+
+    private Look Sample(bool root, DateTimeOffset now, bool? needsDotnet, CancellationToken cancellationToken)
+    {
         bool setBack = false;
         if (lookedAt is { } previous)
         {
@@ -265,13 +265,14 @@ public sealed class AlarmWatch : IAsyncDisposable
 
         string problem = tail.Problem;
         signNew = false;
-        fresh.Clear();
+        book.Fresh.Clear();
         Look look = new(now)
         {
             LogWhole = log == TailResult.Whole, Watched = now - jumpedAt,
             OldDotnet = needsDotnet == true ? new(now) : null, SafeDotnet = needsDotnet == false,
         };
         bool lives = root && JudgeLive(state, look);
+        JudgeSilence(lives ? state : null, look);
         JudgeClock(state, setBack, look);
         lookedWall = now;
         lookedAt = time.GetTimestamp();
@@ -281,7 +282,11 @@ public sealed class AlarmWatch : IAsyncDisposable
             problem = $"{LogFile.Name} is missing.";
         }
 
-        look.LogProblem = log == TailResult.Missing ? $"{LogFile.Name} is missing." : problem;
+        if (log != TailResult.Whole || problem.Length > 0)
+        {
+            look.LogCheck = new(log, problem);
+        }
+
         look.LogTrouble = problem.Length > 0 && (log != TailResult.Moving || moving == problem) ? new(now, problem) : null;
         moving = log == TailResult.Moving ? problem : "";
         if (tail.Gap.Length > 0 && tail.Gap != gap)
@@ -298,12 +303,12 @@ public sealed class AlarmWatch : IAsyncDisposable
         JudgeRefusals(look);
         JudgeVersion(look);
         JudgeEvents(now);
-        foreach (int key in AlarmRules.Keys.Union(book.Latest.Values.Where(static one => one.Open).Select(static one => one.Key)).ToArray())
+        foreach (int key in AlarmRules.Applicable(book))
         {
             Judge(key, look);
         }
 
-        return (root, look);
+        return look;
     }
 
     private void Judge(int key, Look look, bool tell = true)
@@ -325,7 +330,7 @@ public sealed class AlarmWatch : IAsyncDisposable
                 Change(old with { Last = found.At }, Events.AlarmCounted, tell: false);
             }
         }
-        else if (old is { Open: true } && !fresh.Contains(key) && rule.IsOver(look, old))
+        else if (old is { Open: true } && !book.Fresh.Contains(key) && rule.IsOver(look, old))
         {
             Change(old with { Ended = Max(old.Last, look.Now) }, Events.AlarmEnded, tell);
         }
@@ -353,7 +358,9 @@ public sealed class AlarmWatch : IAsyncDisposable
     {
         facts.StartAnew(now);
         book.PullBack(now);
-        waitingForAnswers = waitingForFailures = liveStop = seenStop = null;
+        waitingForReplies = null;
+        ownVisits = null;
+        liveStop = seenStop = null;
         started = signAt = time.GetTimestamp();
         lifeAt = lifeAt is null ? null : started;
         lifeSeen = ComputerClock.NotAfter(lifeSeen, now);
@@ -370,30 +377,18 @@ public sealed class AlarmWatch : IAsyncDisposable
         look.TimesFit = facts.Ahead == false || signNew;
     }
 
-    private void LookForSign(LiveState state, DateTimeOffset now)
-    {
-        if (state.Time == sign)
-        {
-            return;
-        }
-
-        bool near = (now - state.Time).Duration() <= Settle;
-        signSeen = lookedAt is not null && (near || state.Time > sign);
-        signNew = signSeen;
-        sign = state.Time;
-        signAt = time.GetTimestamp();
-    }
-
     private bool JudgeLive(LiveState? state, Look look)
     {
         DateTimeOffset now = look.Now;
         bool bad = live.Problem.Length > 0;
         look.LiveTrouble = bad ? new(now) : null;
         look.LiveRead = state is not null;
-        if (state is not null)
+        if (state is not null && state.Time != sign)
         {
-            LookForSign(state, now);
-            look.StillUnlogged = StillUnlogged(state, now);
+            bool near = (now - state.Time).Duration() <= Settle;
+            signNew = signSeen = lookedAt is not null && (near || state.Time > sign);
+            sign = state.Time;
+            signAt = time.GetTimestamp();
         }
 
         DateTimeOffset seen = state is null ? now : ComputerClock.NotAfter(state.Time, now);
@@ -414,6 +409,11 @@ public sealed class AlarmWatch : IAsyncDisposable
         }
 
         bool running = state is { Stopped: false } && !(stopped >= seen) && !(facts.Crashed >= seen);
+        if (running && state is not null && state.Time <= now && now - state.Time <= Settle)
+        {
+            ObserveVisits(state, look);
+        }
+
         look.Life = facts.Life || running && signNew;
         if (look.Life)
         {
@@ -457,55 +457,70 @@ public sealed class AlarmWatch : IAsyncDisposable
             return false;
         }
 
-        look.Sick = state.Healthy || facts.Healthy >= seen ? null : new(seen);
-        look.Healthy = signNew && state.Healthy && state.Steps.Any(static step => step.Name == LiveStep.OwnVisit && step.Times > step.Refused);
+        look.Sick = state.Healthy || facts.ConfirmedVisit > seen ? null : new(seen);
         look.SwitchesRead = signNew && state.SwitchesRead == true;
-        look.LogRoom = signNew && state.LogRoom == true;
-        JudgeSilence(state, look);
+        look.LogRoom = signNew && state.LogRoom == true && state.Time > lookedWall && state.Time <= now;
         return true;
     }
 
-    private void JudgeSilence(LiveState state, Look look)
+    private void ObserveVisits(LiveState state, Look look)
     {
-        DateTimeOffset now = look.Now;
-        bool newRun = lastLive?.Started != state.Started;
-        if (newRun)
+        if (state.Steps.FirstOrDefault(static step => step.Name == LiveStep.OwnVisit) is not { } visit || visit.Refused > visit.Times)
         {
-            waitingForAnswers = Answers(state.Minute) > 0 && !(facts.Answer >= now.AddMinutes(-1)) ? now : null;
-            waitingForFailures = lastLive is not null && state.Minute.Failed > facts.RecentFailures(now) ? now : null;
+            return;
         }
-        else if (lastLive is not null)
+
+        long passed = visit.Times - visit.Refused;
+        if (state.LastSuccessfulCheck is { } check)
         {
-            if (facts.AnswerLines != lastAnswerLines)
+            ownVisits = null;
+            if (state.Healthy && passed > 0 && state.Started <= check && check <= state.Time && !(facts.Started > check))
             {
-                waitingForAnswers = null;
-            }
-            else if (Answers(state.All) > Answers(lastLive.All))
-            {
-                waitingForAnswers ??= ComputerClock.NotAfter(lastLive.Time, now);
+                look.LastSuccessfulCheck = check;
             }
 
-            waitingForFailures = facts.FailedReplies != lastFailedReplies ? null
-                : state.All.Failed > lastLive.All.Failed ? waitingForFailures ?? ComputerClock.NotAfter(lastLive.Time, now)
-                : waitingForFailures;
+            return;
         }
 
-        if (facts.Lost.Count > 0)
+        if (ownVisits is { } last && last.Run == state.Started)
         {
-            waitingForAnswers = waitingForFailures = null;
+            if (state.Time <= last.At || passed < last.Passed || visit.Refused < last.Refused)
+            {
+                return;
+            }
+
+            look.SuccessfulVisitAfter = state.Healthy && passed > last.Passed ? last.At : null;
         }
 
-        look.Unlogged = now - waitingForAnswers >= AlarmFacts.QuietTime || now - waitingForFailures >= AlarmFacts.QuietTime ? new(now) : null;
-        lastAnswerLines = facts.AnswerLines;
-        lastFailedReplies = facts.FailedReplies;
-        lastLive = state;
+        ownVisits = (state.Started, state.Time, passed, visit.Refused);
     }
 
-    private string StillUnlogged(LiveState state, DateTimeOffset now) =>
-        !state.Stopped && (Answers(state.Minute) > 0 && !(facts.Answer >= now.AddSeconds(-70)) || state.Minute.Failed > 0 && facts.RecentFailures(now) == 0)
-            ? "The website reported replies in the last minute, and the security log still does not show them." : "";
+    private ReplyCheck CheckReplies(LiveState? state, DateTimeOffset now, bool whole) =>
+        whole && tail.Problem.Length == 0 && state is { Stopped: false }
+            && state.Time <= now && now - state.Time <= Settle
+            && !(facts.Stopped >= state.Time || facts.Crashed >= state.Time || facts.Started > state.Time)
+            ? facts.CompareReplies(state) : ReplyCheck.Unknown;
 
-    private static long Answers(LiveCount count) => count.Requests - count.Refused - count.Failed;
+    private void JudgeSilence(LiveState? state, Look look)
+    {
+        look.Replies = CheckReplies(state, look.Now, look.LogWhole);
+        if (state is null || look.Replies != ReplyCheck.Missing)
+        {
+            waitingForReplies = null;
+            return;
+        }
+
+        if (waitingForReplies is null || waitingForReplies.Started != state.Started
+            || facts.CompareReplies(waitingForReplies) != ReplyCheck.Missing)
+        {
+            waitingForReplies = state;
+            waitingSince = time.GetTimestamp();
+        }
+        else if (time.GetElapsedTime(waitingSince) >= AlarmFacts.QuietTime)
+        {
+            look.Unlogged = new(look.Now);
+        }
+    }
 
     private void JudgeRefusals(Look look)
     {
@@ -518,10 +533,8 @@ public sealed class AlarmWatch : IAsyncDisposable
             }
         }
 
-        for (int kind = 0; kind < facts.Surges.Length; kind++)
+        foreach ((int key, AlarmSurge surge) in facts.Surges)
         {
-            int key = Alarm.SurgeKeys[kind];
-            AlarmSurge surge = facts.Surges[kind];
             Alarm? old = book.Latest.GetValueOrDefault(key);
             if (!look.LogWhole)
             {
@@ -666,18 +679,7 @@ public sealed class AlarmWatch : IAsyncDisposable
 
     private void Change(Alarm alarm, EventKind kind, bool tell = true)
     {
-        book.Keep(alarm);
-        if (kind == Events.AlarmEnded)
-        {
-            dirty.Remove(alarm.Key);
-            ended.Enqueue(alarm);
-        }
-        else
-        {
-            fresh.Add(alarm.Key);
-            dirty[alarm.Key] = (alarm, kind);
-        }
-
+        book.Stage(alarm, kind);
         if (tell)
         {
             string prefix = kind == Events.AlarmWorse ? "The problem became worse. " : "";
@@ -688,53 +690,21 @@ public sealed class AlarmWatch : IAsyncDisposable
     private bool Save(CancellationToken cancellationToken)
     {
         file ??= new FileEventLog(Alarms, version, time, null, static _ => { }, AlarmBook.Name);
-        if (!file.CheckNow())
-        {
-            return false;
-        }
-
-        DateOnly today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
-        if (today != copied)
-        {
-            foreach (Alarm alarm in book.Latest.Values.Where(static one => one.Open))
-            {
-                dirty.TryAdd(alarm.Key, (alarm, Events.AlarmCounted));
-            }
-        }
-
-        while (ended.TryPeek(out Alarm? alarm))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!file.WriteAlarm(AlarmBook.Entry(Events.AlarmEnded, alarm)))
-            {
-                return false;
-            }
-
-            ended.Dequeue();
-        }
-
-        foreach ((Alarm alarm, EventKind kind) in dirty.Values.ToArray())
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!file.WriteAlarm(AlarmBook.Entry(kind, alarm)))
-            {
-                return false;
-            }
-
-            dirty.Remove(alarm.Key);
-        }
-
-        copied = today;
-        return true;
+        return file.CheckNow() && book.Save(file, DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime), cancellationToken);
     }
 
-    private (Guid Id, CloseReply Reply)[] CloseAsked(Look look) =>
-        [.. AlarmClosing.TakeAll(Alarms).Select(request => (request.Id, Close(request, look)))];
+    private (Guid Id, CloseReply Reply)[] CloseAsked(Look look, CancellationToken cancellationToken) =>
+        [.. AlarmClosing.TakeAll(Alarms).Select(request => (request.Id, Close(request, look, cancellationToken)))];
 
-    private CloseReply Close(CloseRequest request, Look look)
+    private CloseReply Close(CloseRequest request, Look look, CancellationToken cancellationToken)
     {
         AlarmRule rule = AlarmRules.Of(request.Key);
         Alarm? old = book.Latest.GetValueOrDefault(request.Key);
+        if (request.Key == Alarm.Damaged && old is { Open: true } && !fileBad)
+        {
+            look.LogCheck ??= AlarmTail.VerifyForClose(folder, time, cancellationToken);
+        }
+
         string refused = fileBad ? "The saved alarms cannot be read. Run agniwatch alarms."
             : rule.ClosedAs.Length == 0 ? "This alarm cannot be closed by hand. It ends when the records show that the problem is over."
             : old is not { Open: true } ? "No such alarm is open."
@@ -746,7 +716,7 @@ public sealed class AlarmWatch : IAsyncDisposable
 
         if (request.Key == Alarm.Quiet)
         {
-            waitingForAnswers = waitingForFailures = null;
+            waitingForReplies = null;
         }
 
         Alarm closed = old with { Ended = Max(old.Last, look.Now), ClosedBy = request.Who, Reason = request.Why };
@@ -802,20 +772,20 @@ public sealed class AlarmWatch : IAsyncDisposable
     {
         DateTimeOffset now = time.GetUtcNow();
         Load(cancellationToken);
-        TailResult log = tail.Read((line, isNew) => facts.Take(line, isNew, now, now, book.Latest), cancellationToken);
-        LiveState? state = live.ReadState();
-        Look look = new(now)
+        Look look = new(now);
+        if (request.Key == Alarm.Quiet)
         {
-            LogProblem = log == TailResult.Missing ? $"{LogFile.Name} is missing." : tail.Problem,
-            StillUnlogged = state is null ? "" : StillUnlogged(state, now),
-        };
-        CloseReply reply = Close(request, look);
+            TailResult log = tail.Read((line, isNew) => facts.Take(line, isNew, now, now, book.Latest), cancellationToken);
+            look.Replies = CheckReplies(live.ReadState(), now, log == TailResult.Whole);
+        }
+
+        CloseReply reply = Close(request, look, cancellationToken);
         return !reply.Done || Save(cancellationToken) ? reply : new(false, "Nothing was closed. The watcher's file, alarms/alarms.log, could not be written.");
     }
 
-    private string Alarms => Path.Combine(folder, AlarmBook.Folder);
+    private string Alarms { get; }
 
-    private string CheckpointPath => Path.Combine(Alarms, "watch.state");
+    private string CheckpointPath { get; }
 
     private bool ReadCheckpoint(DateTimeOffset now)
     {
@@ -849,18 +819,10 @@ public sealed class AlarmWatch : IAsyncDisposable
 
     private void SaveCheckpoint(DateTimeOffset now)
     {
-        string path = CheckpointPath, next = path + ".next";
         try
         {
-            File.Delete(next);
-            using (FileStream source = LogFile.CreatePrivate(next, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write }))
-            using (StreamWriter writer = new(source))
-            {
-                writer.WriteLine(now.UtcTicks.ToString(CultureInfo.InvariantCulture));
-                writer.WriteLine(gap);
-            }
-
-            File.Move(next, path, overwrite: true);
+            string text = string.Create(CultureInfo.InvariantCulture, $"{now.UtcTicks}{Environment.NewLine}{gap}{Environment.NewLine}");
+            AlarmBook.WritePrivate(CheckpointPath, System.Text.Encoding.UTF8.GetBytes(text), replace: true);
             checkpoint = now;
             savedGap = gap;
         }

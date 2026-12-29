@@ -58,7 +58,8 @@ public sealed class LiveFolder(string logFolder)
         && IsWhole(state.Minute) && IsWhole(state.FiveMinutes) && IsWhole(state.All) && IsWhole(state.Target.Milliseconds, state.Target.Percent);
 
     private static bool IsWhole(LiveCount count) =>
-        IsWhole(count.Requests, count.Refused, count.Failed, count.Judged, count.Late, count.Milliseconds, count.Slowest) && count.Late <= count.Judged;
+        IsWhole(count.Requests, count.Refused, count.Failed, count.Judged, count.Late, count.Milliseconds, count.Slowest) && count.Late <= count.Judged
+        && (count.Replies is not { } due || due >= count.Judged && due <= count.Requests - count.Refused - count.Failed);
 
     private static bool IsWhole(LiveTrace trace) =>
         trace is { Request: not null, Address: not null, Parts: not null } && IsWhole(trace.Status, trace.Milliseconds)

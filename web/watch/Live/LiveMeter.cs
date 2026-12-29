@@ -21,6 +21,7 @@ public sealed class LiveMeter
     private readonly string version;
     private readonly DateTimeOffset started;
     private readonly long begin;
+    private long lastSuccessfulCheck;
 
     public LiveMeter(IEnumerable<string> names, LiveTarget target, string version, TimeProvider time)
     {
@@ -47,12 +48,15 @@ public sealed class LiveMeter
 
     public void AddGauge(string name, string unit, Func<long> now, Func<long> most) => gauges.Add((name, unit, now, most));
 
-    public void Count(string address, LiveResult result, TimeSpan own)
+    public void Count(string address, LiveResult result, TimeSpan own) =>
+        Count(address, result, own, replyDue: result == LiveResult.Answered);
+
+    internal void Count(string address, LiveResult result, TimeSpan own, bool replyDue)
     {
         bool judged = result == LiveResult.Answered;
         double milliseconds = judged ? own.TotalMilliseconds : 0;
         LiveCount one = new(1, result == LiveResult.Refused ? 1 : 0, result == LiveResult.Failed ? 1 : 0, judged ? 1 : 0,
-            judged && milliseconds > target.Milliseconds ? 1 : 0, milliseconds, milliseconds);
+            judged && milliseconds > target.Milliseconds ? 1 : 0, milliseconds, milliseconds) { Replies = replyDue ? 1 : 0 };
         long now = Slot;
         all.Add(one, now);
         (addresses.GetValueOrDefault(address) ?? addresses[Other]).Add(one, now);
@@ -66,6 +70,10 @@ public sealed class LiveMeter
         }
 
         sum.Add(taken.TotalMilliseconds, refused);
+        if (!refused && name == LiveStep.OwnVisit)
+        {
+            Interlocked.Exchange(ref lastSuccessfulCheck, time.GetUtcNow().UtcTicks);
+        }
     }
 
     public void Keep(LiveTrace trace)
@@ -97,12 +105,14 @@ public sealed class LiveMeter
     public LiveState Now(bool healthy, bool stopped)
     {
         long now = Slot;
+        long check = Interlocked.Read(ref lastSuccessfulCheck);
         return new LiveState(time.GetUtcNow(), started, version, stopped, healthy, target, all.Minute(now), all.FiveMinutes(now), all.All,
             [.. addresses.Select(one => new LiveAddress(one.Key, one.Value.Minute(now), one.Value.All)).Where(static one => one.All.Requests > 0)
                 .OrderByDescending(static one => one.Minute.Requests).ThenByDescending(static one => one.All.Requests).Take(MostShown)],
             [.. steps.ToArray().OrderBy(static one => one.Value.Place).Select(static one => one.Value.Tell(one.Key))],
             [.. gauges.Select(static one => new LiveGauge(one.Name, one.Now(), one.Most(), one.Unit))],
-            Dotnet.DotnetCheck.VersionInside, Switch(), SwitchesRead(), LogRoom());
+            Dotnet.DotnetCheck.VersionInside, Switch(), SwitchesRead(), LogRoom())
+        { LastSuccessfulCheck = check == 0 ? null : new DateTimeOffset(check, TimeSpan.Zero) };
     }
 
     private long Slot => LiveSeries.SlotOf(time.GetElapsedTime(begin));

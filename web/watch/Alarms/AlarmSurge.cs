@@ -1,11 +1,11 @@
 namespace AgniWatch.Alarms;
 
-internal sealed class AlarmSurge
+internal sealed class AlarmSurge(Action<AlarmSurge.Episode> ended)
 {
     public const int Window = 300;
     public const int Always = 300;
     private const int Size = 3600 + Window;
-    private readonly long[] counts = new long[Size];
+    private long[]? counts;
     private long second;
     private long recent;
     private long before;
@@ -22,16 +22,17 @@ internal sealed class AlarmSurge
     public static bool Opens(long count, long baseline) =>
         count >= Always || count >= 20 && count >= 4.0 * baseline / 12 + 10;
 
-    public void Add(DateTimeOffset at, long count, DateTimeOffset? away, Action<Episode> ended)
+    public void Add(DateTimeOffset at, long count, DateTimeOffset? away)
     {
         long then = at.ToUnixTimeSeconds();
-        Advance(then, away, ended);
+        Advance(then, away);
         long age = second - then;
         if (age >= Size)
         {
             return;
         }
 
+        counts ??= new long[Size];
         int slot = Slot(then);
         long added = Math.Min(count, Alarm.MaxCount - counts[slot]);
         counts[slot] += added;
@@ -40,85 +41,79 @@ internal sealed class AlarmSurge
             past = past with { Last = at };
         }
 
-        if (age < Window)
-        {
-            recent += added;
-        }
-        else
-        {
-            before += added;
-        }
+        recent += age < Window ? added : 0;
+        before += age >= Window ? added : 0;
     }
 
     public void Hold(long count) => held = Alarm.Add(held, count);
 
     public void Drop() => held = 0;
 
-    public void Release(DateTimeOffset at, DateTimeOffset? away, Action<Episode> ended)
+    public void Release(DateTimeOffset at, DateTimeOffset? away)
     {
         if (held > 0)
         {
-            Add(at, held, away, ended);
+            Add(at, held, away);
             held = 0;
         }
     }
 
-    public void Finish(DateTimeOffset now, DateTimeOffset? away, Action<Episode> ended)
+    public void Finish(DateTimeOffset now, DateTimeOffset? away)
     {
-        Release(now, away, ended);
-        Advance(now.ToUnixTimeSeconds(), away, ended);
-        Unfinished = null;
+        Release(now, away);
+        long current = now.ToUnixTimeSeconds();
+        Advance(current, away);
         if (away is { } since)
         {
-            Observe(now.ToUnixTimeSeconds(), since.ToUnixTimeSeconds(), ended);
-            if (past is not null && past.Since > since)
-            {
-                Unfinished = past;
-            }
+            Observe(current, since.ToUnixTimeSeconds());
         }
+
+        Unfinished = past?.Since > away ? past : null;
     }
 
-    private void Advance(long now, DateTimeOffset? away, Action<Episode> ended)
+    private void Advance(long now, DateTimeOffset? away)
     {
         if (now <= second)
         {
             return;
         }
 
-        if (second == 0 || now - second >= Size && away is null)
+        if (counts is null || second == 0 || now - second >= Size && away is null)
         {
-            Array.Clear(counts);
+            counts.AsSpan().Clear();
             second = now;
             recent = before = 0;
             return;
         }
 
+        long? since = away?.ToUnixTimeSeconds();
         long last = Math.Min(now, second + Size + Window);
         while (second < last)
         {
-            if (away is { } since)
+            if (since is { } start)
             {
-                Observe(second, since.ToUnixTimeSeconds(), ended);
+                Observe(second, start);
             }
 
             second++;
+            int slot = Slot(second);
             long leaving = counts[Slot(second - Window)];
-            long forgotten = counts[Slot(second - Size)];
             recent -= leaving;
-            before += leaving - forgotten;
-            counts[Slot(second)] = 0;
+            before += leaving - counts[slot];
+            counts[slot] = 0;
         }
 
         second = now;
     }
 
-    private void Observe(long now, long away, Action<Episode> ended)
+    private void Observe(long now, long away)
     {
         if (past is null)
         {
             if (recent >= Always)
             {
-                past = new(DateTimeOffset.FromUnixTimeSeconds(now), DateTimeOffset.FromUnixTimeSeconds(now), Math.Min(recent, Alarm.MaxCount), before);
+                DateTimeOffset at = DateTimeOffset.FromUnixTimeSeconds(now);
+                past = new(at, at, Math.Min(recent, Alarm.MaxCount), before);
                 low = 0;
             }
         }
@@ -132,7 +127,7 @@ internal sealed class AlarmSurge
         }
         else if (now - low >= Window)
         {
-            if (past.Since.ToUnixTimeSeconds() > away && past.Count >= 300)
+            if (past.Since.ToUnixTimeSeconds() > away && past.Count >= Always)
             {
                 ended(past);
             }

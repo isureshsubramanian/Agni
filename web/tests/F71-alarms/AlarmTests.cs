@@ -59,7 +59,6 @@ internal static class AlarmTests
         {
             (Events.SwitchFileUnsafe, Events.SwitchFileRestored, 0), (Events.LogNotWritten, Events.LogResumed, 0),
             (Events.NotHealthy, Events.HealthyAgain, 0), (Events.StartRefused, Events.Started, 0),
-            (Events.LogNearlyFull, Events.LogDeleted, 0),
             (Events.Crashed, null, 604800), (Events.TrapUsed, null, 604800),
             (Events.CopyRefused, null, 604800), (Events.LogFileMissing, null, 604800),
             (Events.ProgramFailed, null, 1800),
@@ -81,6 +80,14 @@ internal static class AlarmTests
             {
                 row.Add(end, times: end == Events.LogResumed ? null : 1);
                 await watch.PollAsync(cancellationToken);
+                if (end == Events.HealthyAgain)
+                {
+                    Check.Contains("Open since", row.Read(cancellationToken).Single(one => one.Contains(kind.Meaning, StringComparison.OrdinalIgnoreCase)));
+                    row.Live(healthy: false);
+                    await watch.PollAsync(cancellationToken);
+                    row.Clock.Go(2);
+                    row.Live();
+                }
             }
             else
             {
@@ -90,6 +97,51 @@ internal static class AlarmTests
             await watch.PollAsync(cancellationToken);
             Check.Contains("Over since", row.Read(cancellationToken).Single(one => one.Contains(kind.Meaning, StringComparison.OrdinalIgnoreCase)));
             Check.Contains(end is null ? "Not seen again since" : "The problem cleared.", row.Read(cancellationToken).Single(one => one.Contains(kind.Meaning, StringComparison.OrdinalIgnoreCase)));
+        }
+
+        foreach ((bool? room, bool repeat) in new (bool?, bool)[] { (null, false), (false, true), (true, true) })
+        {
+            using Place row = new();
+            Screen shown = new();
+            await using (AlarmWatch watch = row.Watch(shown))
+            {
+                row.Clock.Go(2);
+                row.Add(Events.LogNearlyFull);
+                await watch.PollAsync(cancellationToken);
+                row.Clock.Go(2);
+                row.Add(Events.LogDeleted);
+                row.Live(logRoom: room);
+                if (repeat)
+                {
+                    row.Add(Events.LogNearlyFull);
+                }
+
+                await watch.PollAsync(cancellationToken);
+                Check.Contains("Open since", shown.Messages.Single());
+                Check.Contains(repeat ? "2 times." : "1 time.", row.Read(cancellationToken).Single());
+            }
+
+            shown.Startup.Clear();
+            await using AlarmWatch restarted = row.Watch(shown);
+            await restarted.PollAsync(cancellationToken);
+            Check.Contains("Still open.", shown.Startup.Single());
+            row.Clock.Set(-3);
+            row.Live(logRoom: true);
+            row.Clock.Set(3);
+            row.Clock.Go(2);
+            await restarted.PollAsync(cancellationToken);
+            Check.Contains("Open since", row.Read(cancellationToken).Single());
+            Check.Equal(1, shown.Messages.Count);
+
+            row.Clock.Go(2);
+            row.Live(logRoom: true);
+            await restarted.PollAsync(cancellationToken);
+            Check.Contains("The problem cleared.", row.Read(cancellationToken).Single());
+            row.Clock.Go(2);
+            row.Add(Events.LogNearlyFull);
+            await restarted.PollAsync(cancellationToken);
+            Check.SameItems(["Open", "Over", "Open"], shown.Messages.Select(static message => message.Split(' ')[0]));
+            Check.SameItems(["Open", "Over"], row.Read(cancellationToken).Select(static message => message.Split(' ')[0]));
         }
 
         foreach (long? lost in new long?[] { null, 17 })
@@ -193,6 +245,144 @@ internal static class AlarmTests
             place.Add(Events.Started);
             await watch.PollAsync(cancellationToken);
             Check.True(screen.Messages.Last().StartsWith("Over since", StringComparison.Ordinal), trouble);
+        }
+
+        foreach (string activity in new[] { "visitor", "failed visit", "site restart", "old recovery message" })
+        {
+            using Place row = new();
+            Screen shown = new();
+            DateTimeOffset run = row.Clock.GetUtcNow();
+            long previous = activity == "site restart" ? 2 : 1;
+            LiveFolder live = new(row.Folder);
+            void Report(bool healthy, long successes, long refusals)
+            {
+                LiveStep visit = new(LiveStep.OwnVisit, successes + refusals, refusals, 5, 1);
+                Check.True(live.Write(new LiveState(row.Clock.GetUtcNow(), run, "one", false, healthy, new(100, 99),
+                    LiveCount.None, LiveCount.None, LiveCount.None, [], [visit], [])), activity);
+            }
+
+            row.Add(Events.Started);
+            await using (AlarmWatch watch = row.Watch(shown))
+            {
+                Report(true, 1, 0);
+                await watch.PollAsync(cancellationToken);
+                row.Clock.Go(2);
+                row.Add(Events.NotHealthy);
+                Report(false, 1, 3);
+                await watch.PollAsync(cancellationToken);
+                Check.Contains("Open since", row.Read(cancellationToken).Single());
+                row.Clock.Go(2);
+                if (activity == "site restart")
+                {
+                    run = row.Clock.GetUtcNow();
+                    row.Add(Events.Started);
+                }
+                else if (activity == "old recovery message")
+                {
+                    row.Add(Events.HealthyAgain, detail: "");
+                }
+                else
+                {
+                    row.Add(Events.Answered, 200);
+                }
+
+                Report(true, previous, activity == "failed visit" ? 4 : 3);
+                await watch.PollAsync(cancellationToken);
+                Check.Equal(1, shown.Messages.Count, activity);
+            }
+
+            await using AlarmWatch restarted = row.Watch(shown);
+            await restarted.PollAsync(cancellationToken);
+            row.Clock.Go(2);
+            Report(true, previous, 4);
+            await restarted.PollAsync(cancellationToken);
+            Check.Contains("Open since", row.Read(cancellationToken).Single());
+            row.Clock.Go(2);
+            Report(true, previous + 1, 4);
+            await restarted.PollAsync(cancellationToken);
+            Check.Contains("Over since", row.Read(cancellationToken).Single());
+            Check.Equal(2, shown.Messages.Count, activity);
+        }
+
+        foreach (string evidence in new[] { "live", "log", "both", "live failure then log", "recurrence", "earlier", "same time", "future", "previous run", "stale", "delayed log" })
+        {
+            using Place row = new();
+            Screen shown = new();
+            LiveMeter meter = new([], new(100, 99), "one", row.Clock);
+            LiveFolder live = new(row.Folder);
+            row.Add(Events.Started);
+            meter.Step(LiveStep.OwnVisit, TimeSpan.Zero, refused: false);
+            await using (AlarmWatch watch = row.Watch(shown))
+            {
+                await watch.PollAsync(cancellationToken);
+                row.Clock.Go(2);
+                if (evidence != "live failure then log")
+                {
+                    row.Add(Events.NotHealthy);
+                }
+
+                meter.Step(LiveStep.OwnVisit, TimeSpan.Zero, refused: true);
+                Check.True(live.Write(meter.Now(false, false)), evidence);
+                await watch.PollAsync(cancellationToken);
+                Check.Contains("Open since", row.Read(cancellationToken).Single());
+            }
+
+            DateTimeOffset failure = row.Clock.GetUtcNow();
+            row.Clock.Go(2);
+            if (evidence is "log" or "both" or "live failure then log" or "recurrence" or "delayed log")
+            {
+                if (evidence == "delayed log")
+                {
+                    row.Clock.Set(-3);
+                }
+
+                row.Add(Events.HealthyAgain, detail: Events.ConfirmedOwnVisit);
+                if (evidence == "delayed log")
+                {
+                    row.Clock.Set(3);
+                }
+            }
+
+            if (evidence is "log" or "live failure then log" or "delayed log")
+            {
+                File.Delete(row.LiveFile);
+            }
+            else
+            {
+                if (evidence != "earlier")
+                {
+                    meter.Step(LiveStep.OwnVisit, TimeSpan.Zero, refused: false);
+                }
+
+                LiveState report = meter.Now(true, false);
+                Check.True(live.Write(evidence switch
+                {
+                    "same time" => report with { LastSuccessfulCheck = failure },
+                    "future" => report with { LastSuccessfulCheck = report.Time.AddSeconds(1) },
+                    "previous run" => report with { Started = report.Time, LastSuccessfulCheck = report.Time.AddSeconds(-1) },
+                    _ => report,
+                }), evidence);
+            }
+
+            if (evidence == "recurrence")
+            {
+                row.Clock.Go(2);
+                row.Add(Events.NotHealthy);
+            }
+            else if (evidence == "stale")
+            {
+                row.Clock.Go(11);
+            }
+
+            bool recovered = evidence is "live" or "log" or "both" or "live failure then log" or "recurrence";
+            string[] expected = evidence == "recurrence" ? ["Open", "Over"] : [recovered ? "Over" : "Open"];
+            for (int restart = 0; restart < 2; restart++)
+            {
+                await using AlarmWatch replay = row.Watch(shown);
+                await replay.PollAsync(cancellationToken);
+                Check.SameItems(expected, row.Read(cancellationToken).Select(static entry => entry.Split(' ')[0]));
+                Check.Equal(recovered ? 1 : 0, shown.Messages.Count(static entry => entry.StartsWith("Over since", StringComparison.Ordinal)), evidence);
+            }
         }
 
         foreach (bool unreadable in new[] { false, true })
@@ -304,6 +494,53 @@ internal static class AlarmTests
     [Test]
     private static async Task A_quiet_log_needs_evidence_of_replies(CancellationToken cancellationToken)
     {
+        const string quiet = "did not appear in the security log";
+        foreach ((string name, int due, int logged, bool health, bool legacy, bool alarm) in new[]
+        {
+            ("departure only", 0, 0, false, false, false),
+            ("reply and departure", 1, 1, false, false, false),
+            ("older report and departure", 0, 0, false, true, false),
+            ("older report missing a timed reply", 1, 0, false, true, true),
+            ("missing visitor reply", 1, 0, false, false, true),
+            ("public health reply", 1, 1, true, false, false),
+            ("missing public health reply", 1, 0, true, false, true),
+            ("delayed group", 12, 12, false, false, false),
+            ("one missing from a group", 12, 11, false, false, true),
+        })
+        {
+            using Place row = new();
+            Screen shown = new();
+            LiveFolder folder = new(row.Folder);
+            LiveMeter meter = new([], new LiveTarget(100, 99), "one", row.Clock);
+            row.Add(Events.Started);
+            await using AlarmWatch watch = row.Watch(shown);
+            await watch.PollAsync(cancellationToken);
+            meter.Count("/slow", LiveResult.NotJudged, TimeSpan.Zero);
+            row.Add(Events.VisitorLeft, 499);
+            for (int i = 0; i < due; i++)
+            {
+                meter.Count("/reply", health ? LiveResult.NotJudged : LiveResult.Answered, TimeSpan.Zero, replyDue: true);
+            }
+
+            for (int second = 2; second <= 22; second += 2)
+            {
+                row.Clock.Go(2);
+                if (logged > 0 && second == (due > 1 ? 10 : 2))
+                {
+                    row.Add(Events.Answered, 200, logged);
+                }
+
+                LiveState live = meter.Now(true, false);
+                Check.Equal((long)due, live.Minute.Replies, name);
+                LiveCount old = live.Minute with { Replies = null };
+                Check.True(folder.Write(legacy ? live with { Minute = old, FiveMinutes = old, All = old } : live), folder.Problem);
+                await watch.PollAsync(cancellationToken);
+                Check.Equal(alarm && second >= 18 ? 1 : 0, shown.Messages.Count(static s => s.Contains(quiet, StringComparison.Ordinal)), name);
+            }
+
+            Check.Equal(alarm, row.Read(cancellationToken).Any(static s => s.Contains(quiet, StringComparison.Ordinal)), name);
+        }
+
         foreach ((bool serving, bool alreadyServing, bool failed) in new[] { (false, false, false), (true, false, false), (true, true, false), (true, false, true) })
         {
             using Place place = new();
@@ -929,8 +1166,86 @@ internal static class AlarmTests
             Check.Equal(false, scene.Place.Read(cancellationToken).Any(static one => one.StartsWith("Open since", StringComparison.Ordinal)));
         }
 
+        foreach (bool watched in new[] { true, false })
+        {
+            await using Scene row = new(cancellationToken);
+            string active = row.Place.Security;
+            row.Place.Add(Events.Started);
+            await row.LookAsync(3);
+            await row.BreakAsync(active, static path => File.AppendAllText(path, "{"));
+            await row.LookAsync(3);
+            if (!watched)
+            {
+                await row.StopAsync();
+            }
+
+            async Task RefusedAsync(string reason, CancellationToken stop)
+            {
+                (int code, string text) = await row.CommandAsync(log);
+                Check.Equal(1, code, text);
+                Check.Contains(reason, text);
+                Check.Contains("Open since", row.Place.Read(stop).Single(static s => s.Contains("security log is damaged", StringComparison.Ordinal)));
+                Check.Equal(false, row.Screen.Messages.Any(static s => s.StartsWith("Closed at", StringComparison.Ordinal)));
+            }
+
+            string aside = active + ".aside";
+            File.Move(active, aside);
+            await RefusedAsync("security.log is missing", cancellationToken);
+            await using (FileStream empty = row.Place.Open())
+            {
+            }
+
+            await row.LookAsync(3);
+            await RefusedAsync("log is empty", cancellationToken);
+            File.Move(aside, active, overwrite: true);
+            await row.LookAsync(3);
+
+            string link = row.Place.Rotate();
+            string archive = Directory.GetFiles(row.Place.Folder, "security-*.log").Single();
+            row.Place.Add(Events.LogContinues, detail: link);
+            File.Move(archive, aside);
+            await row.LookAsync(3);
+            await RefusedAsync("deletion is not recorded", cancellationToken);
+            if (watched)
+            {
+                File.Move(aside, archive);
+            }
+            else
+            {
+                string name = Path.GetFileName(archive);
+                row.Place.Add(Events.LogDeleted, detail: $"1 file(s), from {name} to {name}");
+            }
+
+            await row.LookAsync(3);
+            Check.Contains("Open since", row.Place.Read(cancellationToken).Single(static s => s.Contains("security log is damaged", StringComparison.Ordinal)));
+            (int done, string message) = await row.CommandAsync(log);
+            Check.Equal(0, done, message);
+            await row.RestartAsync();
+            await row.LookAsync(3);
+            string closed = row.Place.Read(cancellationToken).Single(static s => s.Contains("security log is damaged", StringComparison.Ordinal));
+            Check.Contains("Closed at", closed);
+            Check.Contains("by " + LogText.Clean(Environment.UserName), closed);
+            Check.Contains("Reason: a disk was replaced", closed);
+        }
+
         await scene.SilentAsync(14);
         await ExpectAsync(answers, 1, "still does not show them");
+        scene.Place.Add(Events.Answered, 200);
+        await scene.StopAsync();
+        await ExpectAsync(answers, 1, "still does not show them");
+        foreach (bool running in new[] { false, true })
+        {
+            if (running)
+            {
+                await scene.RestartAsync();
+            }
+
+            scene.Broken = true;
+            File.Delete(scene.Place.LiveFile);
+            await ExpectAsync(answers, 1, "cannot be checked");
+        }
+
+        scene.Broken = false;
         await scene.LookAsync(40);
         await ExpectAsync(answers, 0, "Reason: we tested it");
         await scene.SilentAsync(14);
@@ -1045,11 +1360,11 @@ internal static class AlarmTests
             number = 0;
         }
 
-        public void Live(bool stopped = false, bool healthy = true, long requests = 0, long failed = 0)
+        public void Live(bool stopped = false, bool healthy = true, long requests = 0, long failed = 0, bool? logRoom = null)
         {
-            LiveCount count = LiveCount.None with { Requests = requests, Judged = requests, Failed = failed };
+            LiveCount count = LiveCount.None with { Requests = requests, Judged = Math.Max(0, requests - failed), Failed = failed };
             Check.True(new LiveFolder(Folder).Write(new LiveState(Clock.GetUtcNow(), started, Version, stopped, healthy,
-                new LiveTarget(100, 99), count, count, count, [], [new LiveStep(LiveStep.OwnVisit, 1, 0, 1, 1)], [])), "the live file was written");
+                new LiveTarget(100, 99), count, count, count, [], [new LiveStep(LiveStep.OwnVisit, healthy ? 2 : 1, 1, 1, 1)], [], LogRoom: logRoom)), "the live file was written");
         }
     }
 

@@ -48,7 +48,7 @@ internal sealed class Scene : IAsyncDisposable
         told.Add((now, Requests));
         long before = told.Where(one => one.At <= now - 60).Select(static one => one.Requests).LastOrDefault();
         LiveCount minute = LiveCount.None with { Requests = Requests - before, Judged = Requests - before };
-        LiveStep[] steps = Visited ? [new("own visit", 1, 0, 1, 1)] : [];
+        LiveStep[] steps = [new(LiveStep.OwnVisit, Visited ? 2 : 1, 1, 1, 1)];
         new LiveFolder(Place.Folder).Write(new LiveState(Place.Clock.GetUtcNow(), Started, "one", stopped, Healthy, new LiveTarget(100, 99),
             minute, count, count, [], steps, [], SwitchesRead: Fine ? true : null, LogRoom: Fine ? true : null));
     }

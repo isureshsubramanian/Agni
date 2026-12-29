@@ -17,6 +17,13 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
     public string Problem { get; private set; } = "";
     public string Gap { get; private set; } = "";
 
+    public static LogCheck VerifyForClose(string folder, TimeProvider time, CancellationToken cancellationToken)
+    {
+        AlarmTail check = new(folder, time);
+        TailResult result = check.Read(static (line, fresh) => AlarmBook.TimeOf(line, out _), cancellationToken);
+        return new(result, check.Problem, check.parts.GetValueOrDefault(LogFile.Name)?.Scan.Number > 0, check.Gap.Length > 0);
+    }
+
     public TailResult Read(Func<JsonElement, bool, bool> take, CancellationToken cancellationToken)
     {
         Problem = "";
@@ -50,7 +57,7 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
                     kept = Known(file) ?? kept;
                 }
 
-                if (kept is not null && !Starts(file, kept))
+                if (kept is not null && (file.Length < kept.First.Length || !Matches(file, 0, kept.First)))
                 {
                     former.Enqueue(kept);
                     if (former.Count > MostFormer)
@@ -104,7 +111,7 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
                     }, append ? kept?.Scan : null, readUnproven: false, cancellationToken);
                     if (kept is not null && !fits)
                     {
-                        return Fail($"{name}: a line was changed, removed or added by hand.");
+                        return Report(TailResult.Broken, $"{name}: a line was changed, removed or added by hand.");
                     }
 
                     kept = new(scan, changed, length, Anchor(file, 0, scan.End), Anchor(file, Math.Max(0, scan.End - 128), scan.End), taken, bad);
@@ -121,7 +128,7 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
                 {
                     if (name == active)
                     {
-                        return Fail(wrong);
+                        return Report(TailResult.Broken, wrong);
                     }
 
                     trouble = trouble.Length > 0 ? trouble : wrong;
@@ -135,7 +142,7 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
                     partial = $"{name}: the last line was cut off.";
                     if (name != active || !found.NeedsEnd)
                     {
-                        return Fail(partial);
+                        return Report(TailResult.Broken, partial);
                     }
                 }
 
@@ -143,10 +150,10 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
                 {
                     if (name == active && found.Number == 0)
                     {
-                        return Moving(partial.Length > 0 ? partial : $"{name} does not yet continue {before}.");
+                        return Report(TailResult.Moving, partial.Length > 0 ? partial : $"{name} does not yet continue {before}.");
                     }
 
-                    return Fail($"{name} does not continue {before}. A file between them was changed or removed.");
+                    return Report(TailResult.Broken, $"{name} does not continue {before}. A file between them was changed or removed.");
                 }
 
                 before = name;
@@ -155,13 +162,13 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
 
             if (!names.SequenceEqual(Names()))
             {
-                return Moving($"The files around {active} are changing.");
+                return Report(TailResult.Moving, $"The files around {active} are changing.");
             }
 
             bool hasActive = names.Contains(active, StringComparer.Ordinal);
             if (!hasActive && (sawActive || names.Length > 0))
             {
-                return Moving($"{active} is missing.");
+                return Report(TailResult.Moving, $"{active} is missing.");
             }
 
             foreach (string gone in parts.Keys.Except(names, StringComparer.Ordinal).ToArray())
@@ -183,28 +190,22 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
             }
 
             Problem = trouble;
-            return partial.Length > 0 ? Moving(partial) : hasActive ? TailResult.Whole : TailResult.Missing;
+            return partial.Length > 0 ? Report(TailResult.Moving, partial) : hasActive ? TailResult.Whole : TailResult.Missing;
         }
         catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
         {
-            return sawActive ? Moving($"{active} is missing.") : TailResult.Missing;
+            return sawActive ? Report(TailResult.Moving, $"{active} is missing.") : TailResult.Missing;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return Fail(error.Message.Replace(folder, ".", StringComparison.Ordinal));
+            return Report(TailResult.Broken, error.Message.Replace(folder, ".", StringComparison.Ordinal));
         }
     }
 
-    private TailResult Fail(string reason)
+    private TailResult Report(TailResult result, string reason)
     {
         Problem = reason;
-        return TailResult.Broken;
-    }
-
-    private TailResult Moving(string reason)
-    {
-        Problem = reason;
-        return TailResult.Moving;
+        return result;
     }
 
     private string[] Names() =>
@@ -213,12 +214,16 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
 
     private Part? Known(FileStream file) => former.FirstOrDefault(part => part.Scan.Number > 0 && Fits(file, part));
 
-    private static bool Starts(FileStream file, Part part) =>
-        file.Length >= part.First.Length && Anchor(file, 0, part.Scan.End).AsSpan().SequenceEqual(part.First);
-
     private static bool Fits(FileStream file, Part part) =>
-        file.Length >= part.Scan.End && Anchor(file, 0, part.Scan.End).AsSpan().SequenceEqual(part.First)
-        && Anchor(file, Math.Max(0, part.Scan.End - 128), part.Scan.End).AsSpan().SequenceEqual(part.Last);
+        file.Length >= part.Scan.End && Matches(file, 0, part.First) && Matches(file, part.Scan.End - part.Last.Length, part.Last);
+
+    private static bool Matches(FileStream file, long start, byte[] anchor)
+    {
+        Span<byte> buffer = stackalloc byte[anchor.Length];
+        file.Position = start;
+        file.ReadExactly(buffer);
+        return buffer.SequenceEqual(anchor);
+    }
 
     private static byte[] Anchor(FileStream file, long start, long end)
     {
@@ -230,6 +235,8 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
 
     private sealed record Part(LogChain.ScanResult Scan, DateTime Changed, long Length, byte[] First, byte[] Last, long Taken, bool Bad);
 }
+
+internal readonly record struct LogCheck(TailResult Result, string Problem, bool HasEntries = false, bool MissingBeginning = false);
 
 internal enum TailResult
 {

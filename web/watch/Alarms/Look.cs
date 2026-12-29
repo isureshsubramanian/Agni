@@ -2,13 +2,15 @@ namespace AgniWatch.Alarms;
 
 internal sealed record Found(DateTimeOffset At, string Note = "", string Mark = "");
 
+internal enum ReplyCheck { Unknown, Matched, Missing }
+
 internal sealed class Look(DateTimeOffset now)
 {
     public DateTimeOffset Now => now;
     public TimeSpan Watched { get; init; }
     public bool LogWhole { get; init; }
-    public string LogProblem { get; set; } = "";
-    public string StillUnlogged { get; set; } = "";
+    public LogCheck? LogCheck { get; set; }
+    public ReplyCheck Replies { get; set; }
 
     public Found? Gone { get; set; }
     public Found? Silent { get; set; }
@@ -25,7 +27,8 @@ internal sealed class Look(DateTimeOffset now)
     public bool Life { get; set; }
     public bool LiveRead { get; set; }
     public bool TimesFit { get; set; }
-    public bool Healthy { get; set; }
+    public DateTimeOffset? LastSuccessfulCheck { get; set; }
+    public DateTimeOffset? SuccessfulVisitAfter { get; set; }
     public bool SwitchesRead { get; set; }
     public bool LogRoom { get; set; }
     public bool SafeDotnet { get; set; }

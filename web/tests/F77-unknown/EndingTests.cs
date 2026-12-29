@@ -43,7 +43,12 @@ internal static class EndingTests
         (Say(Events.StartRefused), static one => HappenAsync(one, Events.StartRefused, 1), static one => HappenAsync(one, Events.Started, 1), [SiteStart]),
         (Say(Events.LogNotWritten), static one => HappenAsync(one, Events.LogNotWritten, 1), static async one => { one.Place.Add(Events.LogResumed, times: null); await one.LookAsync(2); }, [SiteStart]),
         (Say(Events.NotHealthy), static async one => { one.Healthy = false; await HappenAsync(one, Events.NotHealthy, 1); }, static async one => { one.Healthy = one.Visited = true; await one.LookAsync(2); }, []),
-        (Say(Events.LogNearlyFull), static async one => { await HappenAsync(one, Events.LogNearlyFull, 1); await one.LookAsync(40); }, static one => HappenAsync(one, Events.LogDeleted, 1), []),
+        (Say(Events.LogNearlyFull), static async one =>
+        {
+            await HappenAsync(one, Events.LogNearlyFull, 1);
+            await one.LookAsync(40);
+            await HappenAsync(one, Events.LogDeleted, 1);
+        }, static async one => { one.Fine = true; await one.LookAsync(2); }, []),
         (Say(Events.LogNearlyFull), static async one => { await HappenAsync(one, Events.LogNearlyFull, 1); await one.LookAsync(40); }, static async one => { one.Fine = true; await one.LookAsync(2); }, []),
         (Say(Events.SwitchFileUnsafe), static async one => { await HappenAsync(one, Events.SwitchFileUnsafe, 1); await one.LookAsync(40); }, static one => HappenAsync(one, Events.SwitchFileRestored, 1), []),
         (Say(Events.SwitchFileUnsafe), static async one => { await HappenAsync(one, Events.SwitchFileUnsafe, 1); await one.LookAsync(40); }, static async one => { one.Fine = true; await one.LookAsync(2); }, []),
@@ -100,11 +105,26 @@ internal static class EndingTests
             return $"{row}: DOES NOT OPEN: {string.Join(" / ", scene.Screen.Messages)}";
         }
 
+        byte[]? original = alarm.Text == "security log is damaged" && wrong.Name == "log replaced"
+            ? await File.ReadAllBytesAsync(scene.Place.Security, cancellationToken) : null;
         await wrong.Happen(scene);
         await scene.LookAsync(8);
         if (Said(scene, alarm.Text, over: true, cancellationToken))
         {
             return $"{row}: ENDS WRONGLY: {string.Join(" / ", scene.Screen.Messages)}";
+        }
+
+        if (original is not null)
+        {
+            (int code, string text) = await scene.CommandAsync("alarms", "close", "log", "--why", "looked at it");
+            if (code != 1 || !text.Contains("deletion is not recorded", StringComparison.Ordinal)
+                || Said(scene, alarm.Text, over: true, cancellationToken))
+            {
+                return $"{row}: a replacement with no verifiable beginning must keep the alarm open: {text}";
+            }
+
+            await File.WriteAllBytesAsync(scene.Place.Security, original, cancellationToken);
+            await scene.LookAsync(3);
         }
 
         await alarm.End(scene);

@@ -21,11 +21,11 @@ internal static class AlarmClosing
     public static void Ask(string alarms, CloseRequest request)
     {
         LogFile.MakeFolder(alarms);
-        Write(alarms, request.Id + ".request", JsonSerializer.SerializeToUtf8Bytes(request, CloseJson.Default.CloseRequest));
+        AlarmBook.WritePrivate(Path.Combine(alarms, request.Id + ".request"), JsonSerializer.SerializeToUtf8Bytes(request, CloseJson.Default.CloseRequest));
     }
 
     public static void Reply(string alarms, Guid id, CloseReply reply) =>
-        Write(alarms, id + ".reply", JsonSerializer.SerializeToUtf8Bytes(reply, CloseJson.Default.CloseReply));
+        AlarmBook.WritePrivate(Path.Combine(alarms, id + ".reply"), JsonSerializer.SerializeToUtf8Bytes(reply, CloseJson.Default.CloseReply));
 
     public static CloseReply? ReplyTo(string alarms, Guid id) =>
         Take(Path.Combine(alarms, id + ".reply")) is { } content ? JsonSerializer.Deserialize(content, CloseJson.Default.CloseReply) : null;
@@ -72,17 +72,6 @@ internal static class AlarmClosing
                 File.Delete(path);
             }
         }
-    }
-
-    private static void Write(string alarms, string name, byte[] content)
-    {
-        string path = Path.Combine(alarms, name), next = path + ".next";
-        using (FileStream file = LogFile.CreatePrivate(next, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None }))
-        {
-            file.Write(content);
-        }
-
-        File.Move(next, path);
     }
 
     private static byte[]? Take(string path)

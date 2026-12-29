@@ -12,6 +12,8 @@ public sealed record EventKind(int Number, string Meaning, Weight Weight);
 
 public static class Events
 {
+    internal const string ConfirmedOwnVisit = "the website answered its own check";
+
     public static EventKind Started { get; } = new(100, "the program started", Weight.Info);
     public static EventKind StartRefused { get; } = new(101, "the start was refused", Weight.Alarm);
     public static EventKind Stopped { get; } = new(102, "the program stopped", Weight.Info);

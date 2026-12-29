@@ -10,6 +10,64 @@ internal sealed class AlarmBook
     public const string Name = "alarms.log";
     public Dictionary<int, Alarm> Latest { get; } = [];
     private readonly List<Alarm> ended = [];
+    private readonly Dictionary<int, (Alarm Alarm, EventKind Kind)> pending = [];
+    private readonly Queue<Alarm> closures = [];
+    private DateOnly copied;
+
+    public bool HasPending => pending.Count != 0 || closures.Count != 0;
+
+    public HashSet<int> Fresh { get; } = [];
+
+    public void Stage(Alarm alarm, EventKind kind)
+    {
+        Keep(alarm);
+        if (kind == Events.AlarmEnded)
+        {
+            pending.Remove(alarm.Key);
+            closures.Enqueue(alarm);
+        }
+        else
+        {
+            Fresh.Add(alarm.Key);
+            pending[alarm.Key] = (alarm, kind);
+        }
+    }
+
+    public bool Save(FileEventLog file, DateOnly today, CancellationToken cancellationToken)
+    {
+        if (today != copied)
+        {
+            foreach (Alarm alarm in Latest.Values.Where(static one => one.Open))
+            {
+                pending.TryAdd(alarm.Key, (alarm, Events.AlarmCounted));
+            }
+        }
+
+        while (closures.TryPeek(out Alarm? closed))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!file.WriteAlarm(Entry(Events.AlarmEnded, closed)))
+            {
+                return false;
+            }
+
+            closures.Dequeue();
+        }
+
+        foreach ((Alarm alarm, EventKind kind) in pending.Values)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!file.WriteAlarm(Entry(kind, alarm)))
+            {
+                return false;
+            }
+
+            pending.Remove(alarm.Key);
+        }
+
+        copied = today;
+        return true;
+    }
 
     public TailResult Read(string folder, TimeProvider time, CancellationToken cancellationToken)
     {
@@ -37,7 +95,7 @@ internal sealed class AlarmBook
 
     public void PullBack(DateTimeOffset now)
     {
-        foreach (Alarm alarm in Latest.Values.ToArray())
+        foreach (Alarm alarm in Latest.Values)
         {
             Latest[alarm.Key] = alarm.NotAfter(now);
         }
@@ -108,6 +166,22 @@ internal sealed class AlarmBook
         }
 
         return true;
+    }
+
+    internal static void WritePrivate(string path, byte[] content, bool replace = false)
+    {
+        string next = path + ".next";
+        if (replace)
+        {
+            File.Delete(next);
+        }
+
+        using (FileStream file = LogFile.CreatePrivate(next, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None }))
+        {
+            file.Write(content);
+        }
+
+        File.Move(next, path, overwrite: replace);
     }
 
     internal static bool TimeOf(JsonElement line, out DateTimeOffset at)

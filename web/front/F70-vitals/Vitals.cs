@@ -14,7 +14,7 @@ internal sealed class Vitals(LiveMeter meter, MemoryWatch memory, IEventLog log,
     private readonly byte[] word = RandomNumberGenerator.GetBytes(32);
     private int failures;
     private int sick;
-    private long lastGood = time.GetTimestamp();
+    private long lastProgress = time.GetTimestamp();
 
     public static SiteAddress Health { get; } = new("GET", HealthPath, SiteAddress.Everybody, [], [new Field("healthy", Field.YesNoKind, 0, 0, false)], 0);
 
@@ -32,18 +32,18 @@ internal sealed class Vitals(LiveMeter meter, MemoryWatch memory, IEventLog log,
         request.Path == HealthPath && request.Headers[OwnHeader] is [{ } said]
         && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(said), Encoding.ASCII.GetBytes(OwnWord));
 
-    public void Visited(bool answered, bool maybeBusy, string problem)
+    public void Visited(bool answered, bool maybeBusy, string problem, bool otherProgress = false)
     {
-        if (answered)
+        if (answered || otherProgress)
         {
             failures = 0;
-            lastGood = time.GetTimestamp();
-            if (Interlocked.Exchange(ref sick, 0) == 1)
+            lastProgress = time.GetTimestamp();
+            if (answered && Interlocked.Exchange(ref sick, 0) == 1)
             {
-                log.Write(new Happening(Events.HealthyAgain));
+                log.Write(new Happening(Events.HealthyAgain) { Detail = Events.ConfirmedOwnVisit });
             }
         }
-        else if (++failures >= MostFailures && (!maybeBusy || time.GetElapsedTime(lastGood) > longestWork) && Interlocked.Exchange(ref sick, 1) == 0)
+        else if (++failures >= MostFailures && (!maybeBusy || time.GetElapsedTime(lastProgress) > longestWork) && Interlocked.Exchange(ref sick, 1) == 0)
         {
             log.Write(new Happening(Events.NotHealthy) { Detail = $"{failures} times in a row: {problem}" });
         }

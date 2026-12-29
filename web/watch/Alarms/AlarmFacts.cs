@@ -1,34 +1,34 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using AgniWatch.Live;
 
 namespace AgniWatch.Alarms;
 
 internal sealed class AlarmFacts
 {
     internal static readonly TimeSpan QuietTime = TimeSpan.FromSeconds(15);
-    private const int ReplyWindow = 60;
+    private static readonly TimeSpan ReplyWindow = TimeSpan.FromMinutes(1) + Repeats.Window;
     private static readonly Dictionary<string, EventKind> Kinds = Events.All.ToDictionary(LogLine.EventCode, StringComparer.Ordinal);
-    private readonly Dictionary<int, Hit> hits = [];
+    private readonly Dictionary<int, Hit> surgeHits = [];
     private readonly HashSet<int> found = [];
-    private readonly long[] failedAt = new long[ReplyWindow];
-    private readonly long[] failedCount = new long[ReplyWindow];
+    private readonly (long Second, long Replies, long Failures)[] recorded = new (long, long, long)[120];
+    private DateTimeOffset? lostAt;
     private Run? previous;
     private Run? current;
     private bool holding;
 
-    public DateTimeOffset? Answer { get; private set; }
-    public long AnswerLines { get; private set; }
+    public AlarmFacts() => Surges = NewSurges();
+
     public bool? Ahead { get; private set; }
     public string AheadMark { get; private set; } = "";
-    public DateTimeOffset? Healthy { get; private set; }
-    public long FailedReplies { get; private set; }
+    public DateTimeOffset? ConfirmedVisit { get; private set; }
     public DateTimeOffset? Stopped { get; private set; }
     public DateTimeOffset? Crashed { get; private set; }
     public DateTimeOffset? Started { get; private set; }
     public bool Life { get; private set; }
-    public AlarmSurge[] Surges { get; } = [new(), new(), new(), new(), new(), new(), new()];
-    public IEnumerable<KeyValuePair<int, Hit>> Hits => hits.Where(static one => IsEvent(one.Key));
+    public Dictionary<int, AlarmSurge> Surges { get; private set; }
+    public Dictionary<int, Hit> Hits { get; } = [];
     public List<(int Key, Hit? Hit, DateTimeOffset At, string Mark)> Ends { get; } = [];
     public List<(int Key, AlarmSurge.Episode Episode)> Past { get; } = [];
     public List<long> Lost { get; } = [];
@@ -36,19 +36,17 @@ internal sealed class AlarmFacts
     public double Baseline => previous?.Rate ?? 0;
     public bool SawLog { get; private set; }
 
-    public Hit? TakeHit(int key) => hits.Remove(key, out Hit? hit) ? hit : null;
+    public Hit? TakeHit(int key) => surgeHits.Remove(key, out Hit? hit) ? hit : null;
+
+    private Dictionary<int, AlarmSurge> NewSurges() =>
+        Alarm.SurgeKeys.ToDictionary(static key => key, key => new AlarmSurge(episode => Past.Add((key, episode))));
 
     public void StartAnew(DateTimeOffset now)
     {
-        for (int kind = 0; kind < Surges.Length; kind++)
-        {
-            Surges[kind] = new();
-        }
-
-        Array.Clear(failedAt);
-        Array.Clear(failedCount);
-        Answer = NotAfter(Answer, now);
-        Healthy = NotAfter(Healthy, now);
+        Surges = NewSurges();
+        Array.Clear(recorded);
+        lostAt = NotAfter(lostAt, now);
+        ConfirmedVisit = null;
         Stopped = NotAfter(Stopped, now);
         Crashed = NotAfter(Crashed, now);
         Started = NotAfter(Started, now);
@@ -56,11 +54,7 @@ internal sealed class AlarmFacts
 
     public void Begin()
     {
-        foreach (int key in hits.Keys.Where(IsEvent).ToArray())
-        {
-            hits.Remove(key);
-        }
-
+        Hits.Clear();
         Ahead = null;
         Life = false;
         Ends.Clear();
@@ -75,52 +69,69 @@ internal sealed class AlarmFacts
             return false;
         }
 
-        string chain = Text(line, "chain");
-        string mark = chain.Length == 64 ? chain[..32] + "." + chain[32..] : "";
+        string? mark = null;
+        string Mark() => mark ??= Marker(line);
         bool ahead = ComputerClock.IsAhead(at, now);
         SawLog = true;
         if (ahead)
         {
             at = now;
             Ahead = true;
-            AheadMark = mark;
+            AheadMark = Mark();
         }
         else
         {
             Ahead ??= fresh ? false : null;
             if (holding)
             {
-                ForEachSurge((surge, past) => surge.Release(at, away, past));
+                foreach (AlarmSurge surge in Surges.Values)
+                {
+                    surge.Release(at, away);
+                }
                 holding = false;
             }
         }
 
-        EventKind? kind = Kinds.GetValueOrDefault(Text(line, "event"));
+        string name = Text(line, "event");
+        EventKind? kind = Kinds.GetValueOrDefault(name);
         int code = kind?.Number ?? 0;
-        long times = Math.Clamp(Number(line, "times", 1), 1, Alarm.MaxCount);
+        bool recovery = code == Events.HealthyAgain.Number;
+        if (recovery && (ahead || at > now || Text(line, "detail") != Events.ConfirmedOwnVisit))
+        {
+            return true;
+        }
+
+        long reported = Number(line, "times", 0);
+        long times = Math.Clamp(reported, 1, Alarm.MaxCount);
         long status = Number(line, "status", 0);
         foreach (int end in AlarmRules.EndedBy(code))
         {
             Alarm? old = saved.GetValueOrDefault(end);
-            hits.TryGetValue(end, out Hit? hit);
-            if (old?.Mark == mark)
+            if (recovery && (at <= Hits.GetValueOrDefault(end)?.Last || at <= old?.Last))
+            {
+                continue;
+            }
+
+            bool pending = Hits.Remove(end, out Hit? hit);
+            if (old?.Mark == Mark())
             {
                 found.Add(end);
-                hits.Remove(end);
             }
-            else if (hits.Remove(end) || old is { Open: true } && (fresh || found.Contains(end)))
+            else if (pending || old is { Open: true } && (fresh || found.Contains(end) || recovery))
             {
-                Ends.Add((end, hit, at, mark));
+                Ends.Add((end, hit, at, Mark()));
             }
         }
 
         switch (code)
         {
             case 100:
+                Array.Clear(recorded);
+                lostAt = null;
                 Started = at;
                 Stopped = null;
                 Crashed = null;
-                Start(Text(line, "version"));
+                Start(line);
                 break;
             case 102 or 104:
                 Stopped ??= at;
@@ -129,17 +140,14 @@ internal sealed class AlarmFacts
                 Crashed = at;
                 Stopped = null;
                 break;
-            case 200:
-                Answer = Later(Answer, at);
-                AnswerLines++;
-                break;
             case 620:
-                Healthy = null;
+                ConfirmedVisit = null;
                 break;
             case 621:
-                Healthy = at;
+                ConfirmedVisit = at;
                 break;
-            case 903 when line.TryGetProperty("times", out _) && Number(line, "times", 0) > 0:
+            case 903 when reported > 0:
+                lostAt = at;
                 if (fresh || at > (away ?? now.AddDays(-1)))
                 {
                     Lost.Add(times);
@@ -154,17 +162,21 @@ internal sealed class AlarmFacts
             _ => Life || fresh && status > 0 && Stopped is null && Crashed is null,
         };
 
-        if (code != 200 && status is >= 500 and <= 599)
+        if (code == 200 || status is >= 500 and <= 599)
         {
-            FailedReplies += times;
             long second = at.ToUnixTimeSeconds();
             if (second > 0)
             {
-                int slot = (int)(second % ReplyWindow);
-                if (failedAt[slot] <= second)
+                ref var slot = ref recorded[second % recorded.Length];
+                if (slot.Second < second)
                 {
-                    failedCount[slot] = failedAt[slot] == second ? Alarm.Add(failedCount[slot], times) : times;
-                    failedAt[slot] = second;
+                    slot = (second, 0, 0);
+                }
+
+                if (slot.Second == second)
+                {
+                    ref long count = ref (code == 200 ? ref slot.Replies : ref slot.Failures);
+                    count = Alarm.Add(count, times);
                 }
             }
         }
@@ -172,74 +184,95 @@ internal sealed class AlarmFacts
         bool failed = code == 801 || code == 900 && status >= 500;
         if (failed || code == 200 && status is >= 100 and <= 599)
         {
-            Start(Text(line, "version"));
+            Start(line);
             current?.Add(times, failed);
         }
 
-        int refusal = code switch { 400 => 0, 402 or 310 => 1, 300 or 500 => 2, 600 => 3, 401 => 4, 700 => 5, 801 => 6, _ => -1 };
-        if (refusal >= 0 && at.ToUnixTimeSeconds() > 0)
+        int category = code switch
         {
-            int key = Alarm.SurgeKeys[refusal];
+            400 => Alarm.Keys, 402 or 310 => Alarm.Addresses, 300 or 500 => Alarm.Unclear,
+            600 => Alarm.Limits, 401 => Alarm.Denied, 700 => Alarm.Foreign, 801 => Alarm.Copies,
+            _ => 0,
+        };
+        if (category != 0 && at.ToUnixTimeSeconds() > 0)
+        {
+            AlarmSurge surge = Surges[category];
             if (!ahead)
             {
-                Surges[refusal].Add(at, times, away, episode => Past.Add((key, episode)));
+                surge.Add(at, times, away);
             }
-            else if (saved.GetValueOrDefault(key) is { Open: false } over && over.Mark == mark)
+            else if (saved.GetValueOrDefault(category) is { Open: false } over && over.Mark == Mark())
             {
-                Surges[refusal].Drop();
+                surge.Drop();
             }
             else
             {
-                Surges[refusal].Hold(times);
+                surge.Hold(times);
                 holding = true;
             }
 
             if (fresh || at > now.AddSeconds(-AlarmSurge.Window))
             {
-                Record(key, at, times, mark, fresh, saved);
+                Record(surgeHits, category, at, times, Mark(), fresh, saved);
             }
         }
 
         if (code != 903 && (kind is not null && Alarm.IsSiteAlarm(kind)
-            || Text(line, "weight") == "Alarm" && code is not (>= 1010 and <= 1019)))
+            || code is not (>= 1010 and <= 1019) && line.TryGetProperty("weight", out JsonElement weight)
+                && weight.ValueKind == JsonValueKind.String && weight.ValueEquals("Alarm"u8)))
         {
-            int key = code == 0 ? UnknownKey(Text(line, "event")) : code;
+            int key = code == 0 ? UnknownKey(name) : code;
             if (fresh || at >= (away ?? now.AddDays(-1)) || saved.ContainsKey(key))
             {
-                Record(key, at, times, mark, fresh, saved);
+                Record(Hits, key, at, times, Mark(), fresh, saved);
             }
         }
 
         return true;
     }
 
-    public long RecentFailures(DateTimeOffset now)
+    public ReplyCheck CompareReplies(LiveState state)
     {
-        long first = now.ToUnixTimeSeconds() - ReplyWindow + 1;
-        long count = 0;
-        for (int slot = 0; slot < ReplyWindow; slot++)
+        long last = state.Time.ToUnixTimeSeconds();
+        long first = Math.Max(state.Started.ToUnixTimeSeconds(), last - (long)ReplyWindow.TotalSeconds);
+        if (lostAt?.ToUnixTimeSeconds() >= first)
         {
-            if (failedAt[slot] >= first && failedAt[slot] <= now.ToUnixTimeSeconds())
+            return ReplyCheck.Unknown;
+        }
+
+        long replies = 0, failures = 0;
+        foreach (var entry in recorded)
+        {
+            if (entry.Second >= first && entry.Second <= last)
             {
-                count += failedCount[slot];
+                replies += entry.Replies;
+                failures += entry.Failures;
             }
         }
 
-        return count;
+        LiveCount minute = state.Minute;
+        if ((minute.Replies ?? minute.Judged) > replies || minute.Failed > failures)
+        {
+            return ReplyCheck.Missing;
+        }
+
+        return minute.Replies is null && minute.Judged != minute.Requests - minute.Refused - minute.Failed
+            ? ReplyCheck.Unknown : ReplyCheck.Matched;
     }
 
-    public void Finish(DateTimeOffset now, DateTimeOffset? away) => ForEachSurge((surge, past) => surge.Finish(now, away, past));
-
-    private void ForEachSurge(Action<AlarmSurge, Action<AlarmSurge.Episode>> act)
+    public void Finish(DateTimeOffset now, DateTimeOffset? away)
     {
-        for (int kind = 0; kind < Surges.Length; kind++)
+        foreach (AlarmSurge surge in Surges.Values)
         {
-            int key = Alarm.SurgeKeys[kind];
-            act(Surges[kind], episode => Past.Add((key, episode)));
+            surge.Finish(now, away);
         }
     }
 
-    private static bool IsEvent(int key) => key > 0 || key == Alarm.Unknown;
+    private static string Marker(JsonElement line)
+    {
+        string chain = Text(line, "chain");
+        return chain.Length == 64 ? string.Concat(chain.AsSpan(0, 32), ".", chain.AsSpan(32)) : "";
+    }
 
     private static DateTimeOffset? NotAfter(DateTimeOffset? at, DateTimeOffset now) => at > now ? now : at;
 
@@ -253,7 +286,7 @@ internal sealed class AlarmFacts
             && int.TryParse(code.AsSpan(4), System.Globalization.CultureInfo.InvariantCulture, out int number) && Alarm.IsEventKey(number)
             ? number : Alarm.Unknown;
 
-    private void Record(int key, DateTimeOffset at, long times, string mark, bool fresh, IReadOnlyDictionary<int, Alarm> saved)
+    private void Record(Dictionary<int, Hit> hits, int key, DateTimeOffset at, long times, string mark, bool fresh, IReadOnlyDictionary<int, Alarm> saved)
     {
         if (saved.TryGetValue(key, out Alarm? alarm))
         {
@@ -271,13 +304,15 @@ internal sealed class AlarmFacts
             }
         }
 
-        Hit hit = hits.GetValueOrDefault(key) ?? new(at, at, 0, "");
-        hits[key] = new(at < hit.First ? at : hit.First, Later(hit.Last, at), Alarm.Add(hit.Count, times), mark);
+        hits[key] = hits.TryGetValue(key, out Hit? hit)
+            ? new(at < hit.First ? at : hit.First, Later(hit.Last, at), Alarm.Add(hit.Count, times), mark)
+            : new(at, at, times, mark);
     }
 
-    private void Start(string version)
+    private void Start(JsonElement line)
     {
-        if (current?.Version == version)
+        bool hasVersion = line.TryGetProperty("version", out JsonElement field) && field.ValueKind == JsonValueKind.String;
+        if (current is not null && (hasVersion ? field.ValueEquals(current.Version) : current.Version.Length == 0))
         {
             return;
         }
@@ -287,7 +322,7 @@ internal sealed class AlarmFacts
             previous = current;
         }
 
-        current = new(version);
+        current = new(hasVersion ? field.GetString() ?? "" : "");
     }
 
     private static DateTimeOffset Later(DateTimeOffset? old, DateTimeOffset at) => old > at ? old.Value : at;
@@ -305,33 +340,23 @@ internal sealed class AlarmFacts
         private const int Window = 200;
         private readonly bool[] recent = new bool[Window];
         private int next;
-        private int failedRecently;
 
         public string Version { get; } = version;
         public string Id { get; } = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(version)));
         public long Requests { get; private set; }
         public long Failures { get; private set; }
         public double Rate => (double)Failures / Requests;
-        public double RecentRate => (double)failedRecently / Window;
+        public double RecentRate => (double)recent.AsSpan().Count(true) / Window;
 
         public void Add(long count, bool failed)
         {
             Requests += count;
             Failures += failed ? count : 0;
-            if (count >= Window)
-            {
-                Array.Fill(recent, failed);
-                failedRecently = failed ? Window : 0;
-                next = 0;
-                return;
-            }
-
-            for (int at = 0; at < count; at++)
-            {
-                failedRecently += (failed ? 1 : 0) - (recent[next] ? 1 : 0);
-                recent[next] = failed;
-                next = (next + 1) % Window;
-            }
+            int length = (int)Math.Min(count, Window);
+            int first = Math.Min(Window - next, length);
+            recent.AsSpan(next, first).Fill(failed);
+            recent.AsSpan(0, length - first).Fill(failed);
+            next = (next + length) % Window;
         }
     }
 }

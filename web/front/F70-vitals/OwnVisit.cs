@@ -57,7 +57,7 @@ internal sealed class OwnVisit : IAsyncDisposable
             long now = answers();
             if (problem != Closed || now > seen)
             {
-                vitals.Visited(problem.Length == 0 || now > seen, problem != NoConnection, problem);
+                vitals.Visited(problem.Length == 0, problem != NoConnection, problem, otherProgress: now > seen);
             }
 
             seen = now;

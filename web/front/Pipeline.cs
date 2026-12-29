@@ -104,21 +104,22 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
             return;
         }
 
-        Measure(happening, address, proof, refusal, context.Response.StatusCode);
-        await WriteLogAsync(happening with
+        Happening outcome = happening with
         {
             Kind = refusal?.Kind ?? Events.Answered,
             Status = refusal?.Status ?? context.Response.StatusCode,
             Detail = refusal?.Detail ?? detail,
             Milliseconds = (long)Stopwatch.GetElapsedTime(begin).TotalMilliseconds,
-        }).ConfigureAwait(false);
+        };
+        Measure(outcome, address, proof, refusal);
+        await WriteLogAsync(outcome).ConfigureAwait(false);
         if (trap is not null)
         {
             traps.Tell(happening with { Kind = Events.TrapUsed, Address = (address ?? book.Find(context.Request))?.Name ?? "", Detail = trap });
         }
     }
 
-    private void Measure(Happening happening, SiteAddress? address, Proof proof, Refusal? refusal, int status)
+    private void Measure(Happening happening, SiteAddress? address, Proof proof, Refusal? refusal)
     {
         TimeSpan all = TimeSpan.Zero, own = TimeSpan.Zero;
         foreach (Taken step in proof.Steps)
@@ -128,12 +129,12 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
             own += step.Name is Proof.Receiving or Proof.Sending ? TimeSpan.Zero : step.Time;
         }
 
-        int answered = refusal?.Status ?? status;
+        int answered = happening.Status;
         LiveResult result = ReferenceEquals(address, Vitals.Health) || refusal?.Kind == Events.VisitorLeft ? LiveResult.NotJudged
             : refusal is null ? LiveResult.Answered
             : answered >= 500 && proof.Working != Proof.Receiving ? LiveResult.Failed
             : LiveResult.Refused;
-        vitals.Meter.Count(address?.Name ?? LiveMeter.Other, result, own);
+        vitals.Meter.Count(address?.Name ?? LiveMeter.Other, result, own, replyDue: happening.Kind == Events.Answered);
         if (result == LiveResult.Failed || result == LiveResult.Answered && own.TotalMilliseconds > vitals.Meter.Target.Milliseconds)
         {
             vitals.Meter.Keep(new LiveTrace(happening.Request, DateTimeOffset.UtcNow, address?.Name ?? LiveMeter.Other, answered, all.TotalMilliseconds,

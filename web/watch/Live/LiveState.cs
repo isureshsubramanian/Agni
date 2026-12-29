@@ -16,6 +16,9 @@ public sealed record LiveCount(long Requests, long Refused, long Failed, long Ju
 {
     public static LiveCount None { get; } = new(0, 0, 0, 0, 0, 0, 0);
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? Replies { get; init; }
+
     [JsonIgnore]
     public double Average => Judged == 0 ? 0 : Milliseconds / Judged;
 
@@ -29,7 +32,8 @@ public sealed record LiveCount(long Requests, long Refused, long Failed, long Ju
     {
         ArgumentNullException.ThrowIfNull(other);
         return new(Requests + other.Requests, Refused + other.Refused, Failed + other.Failed, Judged + other.Judged,
-            Late + other.Late, Milliseconds + other.Milliseconds, Math.Max(Slowest, other.Slowest));
+            Late + other.Late, Milliseconds + other.Milliseconds, Math.Max(Slowest, other.Slowest))
+        { Replies = Replies + other.Replies };
     }
 }
 
@@ -48,7 +52,11 @@ public sealed record LiveTrace(string Request, DateTimeOffset Time, string Addre
 
 public sealed record LiveState(DateTimeOffset Time, DateTimeOffset Started, string Version, bool Stopped, bool Healthy, LiveTarget Target,
     LiveCount Minute, LiveCount FiveMinutes, LiveCount All, IReadOnlyList<LiveAddress> Addresses, IReadOnlyList<LiveStep> Steps, IReadOnlyList<LiveGauge> Gauges, string? Dotnet = null, string? Switch = null,
-    bool? SwitchesRead = null, bool? LogRoom = null);
+    bool? SwitchesRead = null, bool? LogRoom = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? LastSuccessfulCheck { get; init; }
+}
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true)]
 [JsonSerializable(typeof(LiveState))]

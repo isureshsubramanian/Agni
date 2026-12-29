@@ -21,8 +21,29 @@ internal static class AlarmRules
     {
         [Alarm.Down] = new(static look => look.Gone, static (look, _) => look.Life),
         [Alarm.Hung] = new(static look => look.Silent, static (look, _) => look.Life || look.Ended),
-        [Alarm.Damaged] = new(static look => look.LogTrouble, ByAPerson) { ClosedAs = "log", StillSeen = static look => look.LogProblem },
-        [Alarm.Quiet] = new(static look => look.Unlogged, ByAPerson) { ClosedAs = "answers", StillSeen = static look => look.StillUnlogged },
+        [Alarm.Damaged] = new(static look => look.LogTrouble, ByAPerson)
+        {
+            ClosedAs = "log",
+            StillSeen = static look => look.LogCheck switch
+            {
+                { Problem.Length: > 0 } check => check.Problem,
+                { Result: TailResult.Missing } => $"{LogFile.Name} is missing.",
+                { MissingBeginning: true } => "Older security log files are missing and their deletion is not recorded. Check the start of the retained log.",
+                { Result: TailResult.Whole, HasEntries: false } => "The security log is empty. There are no entries to verify.",
+                { Result: TailResult.Whole, HasEntries: true } => "",
+                _ => "The security log could not be verified. Check the log and try again.",
+            },
+        },
+        [Alarm.Quiet] = new(static look => look.Unlogged, ByAPerson)
+        {
+            ClosedAs = "answers",
+            StillSeen = static look => look.Replies switch
+            {
+                ReplyCheck.Matched => "",
+                ReplyCheck.Missing => "The website reported replies in the last minute, and the security log still does not show them.",
+                _ => "The current website reply counts cannot be checked against the security log. Check the live report and the log, then try again.",
+            },
+        },
         [Alarm.Keys] = Calm,
         [Alarm.Addresses] = Calm,
         [Alarm.Unclear] = Calm,
@@ -38,8 +59,10 @@ internal static class AlarmRules
         [Alarm.Dotnet] = new(static look => look.OldDotnet, static (look, _) => look.SafeDotnet),
         [Events.StartRefused.Number] = new(ByItsLines, ByLinesOnly) { EndLines = [Events.Started.Number] },
         [Events.LogNotWritten.Number] = new(ByItsLines, ByLinesOnly) { EndLines = [Events.LogResumed.Number, Events.Started.Number] },
-        [Events.NotHealthy.Number] = new(static look => look.Sick, static (look, _) => look.Healthy) { EndLines = [Events.HealthyAgain.Number] },
-        [Events.LogNearlyFull.Number] = new(ByItsLines, static (look, _) => look.LogRoom) { EndLines = [Events.LogDeleted.Number] },
+        [Events.NotHealthy.Number] = new(static look => look.Sick,
+            static (look, alarm) => look.LastSuccessfulCheck > alarm.Last || look.SuccessfulVisitAfter >= alarm.Last)
+        { EndLines = [Events.HealthyAgain.Number] },
+        [Events.LogNearlyFull.Number] = new(ByItsLines, static (look, _) => look.LogRoom),
         [Events.SwitchFileUnsafe.Number] = new(ByItsLines, static (look, _) => look.SwitchesRead) { EndLines = [Events.SwitchFileRestored.Number] },
         [Events.Crashed.Number] = Long,
         [Events.TrapUsed.Number] = Long,
@@ -50,7 +73,8 @@ internal static class AlarmRules
     private static readonly ILookup<int, int> Ends = Table.SelectMany(static row => row.Value.EndLines, static (row, line) => (Line: line, row.Key))
         .ToLookup(static one => one.Line, static one => one.Key);
 
-    public static IEnumerable<int> Keys => Table.Keys;
+    public static IEnumerable<int> Applicable(AlarmBook book) => Table.Keys.Concat(
+        book.Latest.Values.Where(static alarm => alarm.Open && !Table.ContainsKey(alarm.Key)).Select(static alarm => alarm.Key));
 
     public static AlarmRule Of(int key) => Table.GetValueOrDefault(key, Short);
 

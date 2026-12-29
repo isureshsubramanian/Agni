@@ -33,7 +33,7 @@ internal static class LiveTests
         Check.SameItems(["3 times in a row: planted"], site.Log.Details(Events.NotHealthy));
         site.Vitals.Visited(true, false, "");
         Check.Equal(200, await site.AskAsync("GET", "/health", null, null, cancellationToken));
-        Check.Equal(1, site.Log.Details(Events.HealthyAgain).Count);
+        Check.SameItems([Events.ConfirmedOwnVisit], site.Log.Details(Events.HealthyAgain));
 
         LiveClock clock = new();
         Vitals busy = new(site.Vitals.Meter, site.Vitals.Memory, site.Log, TimeSpan.FromSeconds(40), clock);
@@ -50,6 +50,7 @@ internal static class LiveTests
         await Task.WhenAll(slow);
         LiveState counted = site.Vitals.Meter.Now(true, false);
         Check.True(counted.Steps.Any(static step => step.Name == "health answer") && counted.Addresses.Single(static one => one.Name == "GET /health").All.Judged == 0, "health questions say nothing about the speed of the program");
+        Check.Equal(5L, counted.Addresses.Single(static one => one.Name == "GET /health").All.Replies, "public health replies include the 503");
 
         Site taken = new(0, [new("GET", "/health", SiteAddress.Everybody, [], [], 0)], []);
         Check.Contains("belongs to the web library", AddressBook.Read(taken, new Settings()).Problems.Single());
@@ -65,13 +66,17 @@ internal static class LiveTests
         }
 
         Check.Equal(0L, Own(site)!.Refused);
+        DateTimeOffset? lastCheck = site.Vitals.Meter.Now(true, false).LastSuccessfulCheck;
+        Check.True(lastCheck.HasValue, "the website records its successful visit");
         Check.Equal(0L, site.Vitals.Meter.Now(true, false).All.Requests, "own visits are not counted as requests");
+        Check.Equal(0L, site.Vitals.Meter.Now(true, false).All.Replies, "own visits owe no reply record");
         Check.Equal(0, site.Log.Details(Events.Answered).Count, "own visits do not fill the log");
         using (HttpClient client = new(Loopback.Handler()))
         {
             client.DefaultRequestHeaders.Add(Vitals.OwnHeader, new string('A', 64));
             using HttpResponseMessage answer = await client.GetAsync($"http://localhost:{site.Port}/health", cancellationToken);
             Check.Equal(1L, site.Vitals.Meter.Now(true, false).All.Requests, "a stranger cannot hide behind the own visit");
+            Check.Equal(lastCheck, site.Vitals.Meter.Now(true, false).LastSuccessfulCheck, "the public health request is separate");
         }
 
         await using (LimitSite full = await LimitSite.OpenAsync(new() { Copies = 1, ConnectionsPerNetwork = 10, IdleSeconds = 60 }, cancellationToken))
@@ -92,19 +97,39 @@ internal static class LiveTests
             idle.ForEach(static one => one.Dispose());
         }
 
-        KeptLog log = new();
         AddressBook book = AddressBook.Read(WebSite.Usual, new Settings()).Book;
-        foreach ((bool alive, int alarms) in new[] { (true, 0), (false, 1) })
+        foreach ((bool alive, bool alreadySick, int alarms) in new[] { (true, false, 0), (false, false, 1), (true, true, 1) })
         {
+            KeptLog log = new();
             Vitals vitals = TestVitals.Of(book, log);
+            if (alreadySick)
+            {
+                for (int attempt = 0; attempt < Vitals.MostFailures; attempt++)
+                {
+                    vitals.Visited(false, false, "no answer");
+                }
+            }
+
             long answers = 0;
-            await using OwnVisit visits = new(1, vitals, () => alive ? ++answers : 0, TimeSpan.FromMilliseconds(1));
-            await LimitSite.UntilAsync(() => vitals.Meter.Now(true, false).Steps.Any(static step => step.Refused >= 5), 20, "five visits without a door", cancellationToken);
-            Check.Equal(alarms, log.Details(Events.NotHealthy).Count, "a busy website that still answers is not sick");
+            await using (OwnVisit visits = new(1, vitals, () => alive ? ++answers : 0, TimeSpan.FromMilliseconds(1)))
+            {
+                await LimitSite.UntilAsync(() => vitals.Meter.Now(vitals.Healthy, false).Steps.Any(static step => step.Refused >= 5), 20, "five visits without a door", cancellationToken);
+            }
+
+            Check.Equal(alarms, log.Details(Events.NotHealthy).Count, "other work can defer the initial warning");
+            Check.Equal(alarms == 0, vitals.Healthy, "a visitor reply cannot restore a failed self-check");
+            Check.Equal(0, log.Details(Events.HealthyAgain).Count);
+            Check.True(vitals.Meter.Now(vitals.Healthy, false).LastSuccessfulCheck is null, "failed visits never supply a success time");
+            vitals.Visited(true, false, "");
+            vitals.Visited(true, false, "");
+            Check.True(vitals.Healthy, "the website answered its own visit");
+            Check.Equal(alarms, log.Details(Events.HealthyAgain).Count, "one recovery per incident");
         }
 
         await using RunningSite real = await RunningSite.OpenAsync("serve", byStarter: false, cancellationToken);
-        await RunningSite.WaitAsync(() => new LiveFolder(Path.Combine(real.Folder, "logs")).ReadState()?.Steps.Any(static step => step is { Name: "own visit", Times: > 0, Refused: 0 }) == true, 10, "a real copy answers the own visit", cancellationToken);
+        await RunningSite.WaitAsync(() => new LiveFolder(Path.Combine(real.Folder, "logs")).ReadState() is { LastSuccessfulCheck: { } check } report
+            && report.Started <= check && check <= report.Time && report.Steps.Any(static step => step is { Name: "own visit", Times: > 0, Refused: 0 }),
+            10, "the live file records the real website's successful check", cancellationToken);
     }
 
     [Test]
@@ -169,7 +194,8 @@ internal static class LiveTests
         }
 
         LiveState state = meter.Now(true, false);
-        Check.Equal(new LiveCount(3, 1, 1, 1, 0, 50, 50), state.Addresses.Single(static one => one.Name == "GET /a").All);
+        Check.Equal(new LiveCount(3, 1, 1, 1, 0, 50, 50) { Replies = 1 }, state.Addresses.Single(static one => one.Name == "GET /a").All);
+        Check.Equal((0L, 1L, 1L), (state.Minute.Replies, state.FiveMinutes.Replies, state.All.Replies));
         Check.Equal((0L, 1000L, 1003L, 1003L), (state.Addresses.Single(static one => one.Name == "GET /a").Minute.Requests, state.Minute.Requests, state.FiveMinutes.Requests, state.All.Requests));
         Check.Equal((100.0, 50.0), (state.FiveMinutes.InTime, state.All.Average));
         Check.Equal(98.9, (LiveCount.None with { Judged = 1000, Late = 11 }).ShownInTime + 0.0);
@@ -276,6 +302,9 @@ internal static class LiveTests
         {
             ("nothing yet", static () => { }, 1, "has not left a sign of life"),
             ("works", () => folder.Write(now), 0, "The website works."),
+            ("older report", () => folder.Write(now with { Minute = now.Minute with { Replies = null } }), 0, "The website works."),
+            ("too many replies", () => folder.Write(now with { Minute = now.Minute with { Replies = 2 } }), 3, "is damaged"),
+            ("fewer replies than timed answers", () => folder.Write(now with { Minute = now.Minute with { Replies = 0 } }), 3, "is damaged"),
             ("sick", () => folder.Write(now with { Healthy = false }), 1, "does NOT answer its own visit"),
             ("old", () => folder.Write(now with { Time = now.Time.AddSeconds(-11) }), 1, "does not run, or it hangs"),
             ("stopped", () => folder.Write(now with { Stopped = true }), 1, "was stopped at"),
