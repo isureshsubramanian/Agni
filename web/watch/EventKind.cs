@@ -81,6 +81,8 @@ public static class Events
     public static EventKind CertificateUsable { get; } = new(1302, "the website can use the HTTPS certificate", Weight.Info);
     public static EventKind CertificateRenewed { get; } = new(1303, "the website loaded an HTTPS certificate valid for more than 14 days", Weight.Info);
 
+    public static EventKind ChangeApproved { get; } = new(1400, "a person approved a proposed change", Weight.Notice);
+
     public static IReadOnlyList<EventKind> All { get; } =
     [
         Started, StartRefused, Stopped, EndedWithoutStop, AskedToStop, Crashed, Answered, TooSlow, FastAgain, NotHealthy, HealthyAgain, VisitorLeft, RequestNotClear, UnknownSiteName, NotSignedIn, NotAllowed,
@@ -88,6 +90,6 @@ public static class Events
         LogContinues, LogDeleted, LogNotDeleted, LogNearlyFull, LogFileMissing, QuestionAsked, DotnetSafe, DotnetUpdateNeeded, DotnetNotKnown,
         AlarmOpened, AlarmWorse, AlarmEnded, AlarmCounted,
         SwitchChanged, SwitchFileUnsafe, SwitchReadOnlyRefused, SwitchPersonRefused, SwitchNetworkRefused, SwitchKeysRefused, SwitchFileRestored, AttackStarted,
-        CertificateRenewal, CertificateRefused, CertificateUsable, CertificateRenewed,
+        CertificateRenewal, CertificateRefused, CertificateUsable, CertificateRenewed, ChangeApproved,
     ];
 }

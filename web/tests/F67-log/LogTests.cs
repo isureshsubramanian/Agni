@@ -36,6 +36,22 @@ internal static class LogTests
         string time = entry.GetProperty("time").GetString() ?? "";
         Check.True(DateTimeOffset.TryParseExact(time, "yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal, out _), "The time must show UTC to milliseconds.");
+        using Place approvals = new();
+        await using (FileEventLog history = new(approvals.Folder, Version))
+        {
+            foreach (string reviewer in new[] { "person-1", "person-2" })
+            {
+                Happening vote = new(Events.ChangeApproved) { Who = reviewer, Request = "proposal", Detail = "program-key" };
+                Check.True(await history.RecordApprovalAsync(vote, cancellationToken), reviewer);
+                Check.True(!await history.RecordApprovalAsync(new(Events.Answered), cancellationToken), "unrelated event");
+            }
+        }
+
+        string[] decisions = OpenLog.Lines(approvals.File);
+        Check.Equal(2, decisions.Length);
+        Check.Equal("WEB-1400", Parse(decisions[0]).GetProperty("event").GetString());
+        Check.Equal("person-2", Parse(decisions[1]).GetProperty("who").GetString());
+        Check.True(LogChain.Check(approvals.File) is null, "approval chain");
     }
 
     [Test]

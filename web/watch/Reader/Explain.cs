@@ -47,6 +47,7 @@ internal static class Explain
         1300 => ("the HTTPS certificate is near or past its expiry date", "Renew the certificate and check that the website has loaded it."),
         1301 => ("the replacement certificate or its key could not be used", "Check that the certificate is valid and its key matches."),
         1302 => ("the website accepted the certificate", "Run agniwatch alarms to see if renewal is still needed."),
+        1400 => ("a reviewer confirmed the exact change on the separate approval site", "Match the proposal and policy references. A second person may still be required."),
         1303 => ("the website loaded a valid certificate", "Nothing."),
         _ => ("written by a newer version, or changed by hand", "Use the agniwatch that belongs to your website."),
     };

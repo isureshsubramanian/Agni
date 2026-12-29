@@ -132,6 +132,19 @@ public sealed class FileEventLog : IEventLog
         }
     }
 
+    internal async Task<bool> RecordApprovalAsync(Happening happening, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (happening.Kind != Events.ChangeApproved || !canWrite)
+        {
+            return false;
+        }
+
+        TaskCompletionSource<bool> written = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Entry entry = new("", "", "", "", LogLine.FromEvent(happening, time.GetUtcNow()), written);
+        return queue.Writer.TryWrite(entry) && await written.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     internal string? WriteAlarm(Happening happening)
     {
         lock (gate)
@@ -162,6 +175,26 @@ public sealed class FileEventLog : IEventLog
         {
             lock (gate)
             {
+                if (entry.Confirmation is { } completed)
+                {
+                    bool saved = false;
+                    try
+                    {
+                        saved = file is not null && canWrite && Try(log =>
+                        {
+                            log.KeepUp(log.file!);
+                            log.WriteLine(entry.Line, null);
+                            log.file!.Stream.Flush(flushToDisk: true);
+                        });
+                    }
+                    finally
+                    {
+                        completed.TrySetResult(saved);
+                    }
+
+                    continue;
+                }
+
                 if (!canWrite)
                 {
                     Append(entry.Line, null);
@@ -469,5 +502,5 @@ public sealed class FileEventLog : IEventLog
     private LogLine OwnEvent(EventKind kind, string detail) =>
         new(time.GetUtcNow(), kind, "", "", "", "", 0, 0, detail);
 
-    private sealed record Entry(string Who, string From, string Address, string Detail, LogLine Line);
+    private sealed record Entry(string Who, string From, string Address, string Detail, LogLine Line, TaskCompletionSource<bool>? Confirmation = null);
 }

@@ -14,6 +14,8 @@ internal static class ReaderTests
     {
         using LogPlace place = new();
         await TellStoryAsync(place);
+        Check.True(Events.All.Contains(Events.ChangeApproved), "the approval event has a known meaning");
+        Check.Contains("second person", Explain.Of(Events.ChangeApproved).Do);
         foreach ((string question, int code, string[] parts) in new (string, int, string[])[]
         {
             ("number 7kgjz6pg", 0, ["The address does not exist", "2026-12-28 12:00:00", "404, after 8 ms", "an unknown address"]),

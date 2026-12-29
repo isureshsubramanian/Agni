@@ -1,4 +1,5 @@
 using System.Security.Cryptography.X509Certificates;
+using AgniWatch;
 using AgniWeb.Front;
 
 namespace AgniWeb.Data.Checks;
@@ -7,19 +8,27 @@ public readonly record struct ProgramAction(string Address, string Name);
 
 public sealed record ProgramKeyRequest(Guid Program, PublicKey PublicKey, DateTimeOffset Expires, ProgramAction[] Actions);
 
-public sealed record ProgramSite(Site Site, string PermissionFolder, string SavedDatabase, IReadOnlyList<string> ReviewedContracts);
+public sealed record ProgramSite(Site Site, string PermissionFolder, string SavedDatabase, IReadOnlyList<string> ReviewedContracts)
+{
+    public Guid Application { get; init; }
+}
 
-public sealed record ProgramApproval(string Reviewer, DateTimeOffset At, string For);
+public sealed record ProgramApproval(string Reviewer, DateTimeOffset At, string For)
+{
+    internal ProgramKeyReview? Evidence { get; init; }
+}
 
 public sealed class ReviewedProgramOperator
 {
     private readonly RowProvider provider;
     private readonly ProgramStore store;
+    private readonly ApplicationApprovalPolicy? policy;
 
-    private ReviewedProgramOperator(RowProvider provider, ProgramStore store)
+    private ReviewedProgramOperator(RowProvider provider, ProgramStore store, ApplicationApprovalPolicy? policy)
     {
         this.provider = provider;
         this.store = store;
+        this.policy = policy;
     }
 
     private static RowProvider Engine(string name) =>
@@ -28,10 +37,11 @@ public sealed class ReviewedProgramOperator
 
     public static IReadOnlyDictionary<string, string> ProposedCommands(string engine) => ProgramStore.ProposedCommands(Engine(engine));
 
-    public static ReviewedProgramOperator? Open(string engine, IReadOnlyDictionary<string, string> reviewed, OpenDataConnectionAsync open)
+    public static ReviewedProgramOperator? Open(string engine, IReadOnlyDictionary<string, string> reviewed,
+        OpenDataConnectionAsync open, ApplicationApprovalPolicy? policy = null)
     {
         RowProvider provider = Engine(engine);
-        return ProgramStore.Open(provider, reviewed, open, TimeProvider.System) is { } store ? new(provider, store) : null;
+        return ProgramStore.Open(provider, reviewed, open, TimeProvider.System) is { } store ? new(provider, store, policy) : null;
     }
 
     public async Task<string?> ProposeAsync(ProgramSite site, ProgramKeyRequest request, CancellationToken cancellationToken) =>
@@ -49,11 +59,33 @@ public sealed class ReviewedProgramOperator
         return ProgramKeyProposal.Prepare(proposal, approved, current, cancellationToken);
     }
 
+    public async Task<ProgramKeyReview?> StartReviewAsync(ProgramSite site, ProgramKeyRequest request,
+        ReviewedAccountService accounts, FileEventLog history, int originPort, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(site);
+        ArgumentNullException.ThrowIfNull(accounts);
+        ArgumentNullException.ThrowIfNull(history);
+        if (policy?.RuleFor(site.Application, ApplicationApprovalPolicy.ProgramKey) is not { } rule
+            || !history.CanWrite || await PrepareAsync(site, request, cancellationToken).ConfigureAwait(false) is not { } proposal)
+        {
+            return null;
+        }
+
+        return new(this, policy, rule, proposal, request.Expires, accounts, history, originPort);
+    }
+
     public async Task<string?> IssueAsync(ProgramSite site, ProgramKeyRequest request, ProgramApproval approval,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(approval);
+        ArgumentNullException.ThrowIfNull(site);
+        if (approval.Evidence is not { } evidence || policy?.RuleFor(site.Application, ApplicationApprovalPolicy.ProgramKey) is null)
+        {
+            return null;
+        }
+
         var (permissions, current, _) = await CheckAsync(site, request, cancellationToken).ConfigureAwait(false);
         if (permissions is null || current is null)
         {
@@ -62,7 +94,12 @@ public sealed class ReviewedProgramOperator
 
         HumanReview review = new(approval.Reviewer, approval.At, approval.For);
         await using var proposal = ProgramRegistration.FromReview(permissions, review);
-        return proposal is null ? null : await store.IssueAsync(proposal, review, current, cancellationToken).ConfigureAwait(false);
+        if (proposal is null || !await evidence.ConsumeAsync(this, site.Application, approval, cancellationToken).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        return await store.IssueAsync(proposal, review, current, cancellationToken).ConfigureAwait(false);
     }
 
     public Task<bool> CancelAsync(Guid program, string keyId, CancellationToken cancellationToken) =>

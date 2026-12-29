@@ -91,7 +91,7 @@ public sealed partial class ReviewedAccountService
             case AccountOperation.SignIn:
             case AccountOperation.AddDevice:
             case AccountOperation.RemoveDevice when call.Device > 0:
-                return await SaveAsync(call, cancellationToken).ConfigureAwait(false);
+                return await SaveAsync(call, false, cancellationToken).ConfigureAwait(false);
             case AccountOperation.SignOut:
                 return new(await sessions.EndAsync(call.Token, cancellationToken).ConfigureAwait(false));
             case AccountOperation.CheckActive when call.Fingerprint is { Length: 32 } fingerprint:
@@ -211,7 +211,10 @@ public sealed partial class ReviewedAccountService
             ? Denied : new(true) { Person = person, Name = name, Key = key, NeedsTwo = required == 1 };
     }
 
-    private async Task<AccountResult> SaveAsync(AccountCall call, CancellationToken cancellationToken)
+    internal async Task<bool> ConfirmApprovalAsync(AccountCall call, CancellationToken cancellationToken) =>
+        call.Operation == AccountOperation.SignIn && (await SaveAsync(call, true, cancellationToken).ConfigureAwait(false)).Success;
+
+    private async Task<AccountResult> SaveAsync(AccountCall call, bool approvalOnly, CancellationToken cancellationToken)
     {
         if (call.Verified is not { Person: > 0 } key || key.Restore() is null)
         {
@@ -242,11 +245,11 @@ public sealed partial class ReviewedAccountService
             return Denied;
         }
 
-        NewSession? issued = signIn ? sessions.Issue(person.ToString(CultureInfo.InvariantCulture)) : null;
-        return await CommitAsync(call, key, confirmation, issued, cancellationToken).ConfigureAwait(false);
+        NewSession? issued = signIn && !approvalOnly ? sessions.Issue(person.ToString(CultureInfo.InvariantCulture)) : null;
+        return await CommitAsync(call, key, confirmation, issued, approvalOnly, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<AccountResult> CommitAsync(AccountCall call, StoredPasskey key, StoredPasskey? confirmation, NewSession? issued,
+    private async Task<AccountResult> CommitAsync(AccountCall call, StoredPasskey key, StoredPasskey? confirmation, NewSession? issued, bool approvalOnly,
         CancellationToken cancellationToken)
     {
         await using DbConnection db = await open(null, cancellationToken).ConfigureAwait(false);
@@ -304,7 +307,7 @@ public sealed partial class ReviewedAccountService
             return Denied;
         }
 
-        if (issued is not null)
+        if (issued is not null || approvalOnly)
         {
             if (call.Partner is { } other)
             {
@@ -317,8 +320,11 @@ public sealed partial class ReviewedAccountService
                 }
             }
 
-            browser = await RememberAsync(db, tx, person, call.Browser, now, cancellationToken).ConfigureAwait(false);
-            await store.PutLockedAsync(db, tx, issued.Info, paired, cancellationToken).ConfigureAwait(false);
+            if (issued is not null)
+            {
+                browser = await RememberAsync(db, tx, person, call.Browser, now, cancellationToken).ConfigureAwait(false);
+                await store.PutLockedAsync(db, tx, issued.Info, paired, cancellationToken).ConfigureAwait(false);
+            }
         }
         else
         {

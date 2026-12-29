@@ -95,6 +95,43 @@ internal static class ProgramRows
             && !details.Description.Contains("preview", StringComparison.Ordinal)
             && await service.PrepareAsync(site, request, cancellationToken) is null);
         ProgramKeyRequest blank = request with { Actions = [] };
+        Guid application = Guid.NewGuid();
+        long[] assigned = [22, 11];
+        ApprovalRule two = new(ApplicationApprovalPolicy.ProgramKey, 2, assigned);
+        ApprovalRule independentRule = new("other-change", 1, [11]);
+        ApprovalRule[] rules = [two, independentRule];
+        string policyId = ApplicationApprovalPolicy.ProposedReference(application, rules) ?? throw new InvalidDataException();
+        ProgramApproval operatorReview = new("operator", DateTimeOffset.UtcNow, policyId);
+        foreach (ApprovalRule[] wrong in new ApprovalRule[][]
+        {
+            [], [two, two], [two with { Change = "" }], [two with { PeopleRequired = 0 }],
+            [two with { PeopleRequired = 3 }], [two with { Reviewers = [11] }], [two with { Reviewers = [22, 22] }],
+            [two with { Reviewers = [0, 11] }], [two with { Reviewers = [11, -1] }],
+        })
+        {
+            yield return ("invalid or incomplete approval policy", ApplicationApprovalPolicy.ProposedReference(application, wrong) is null);
+        }
+
+        foreach (ApprovalRule[] different in new ApprovalRule[][]
+        {
+            [two], [two with { PeopleRequired = 1 }, independentRule], [two with { Reviewers = [11, 33] }, independentRule],
+        })
+        {
+            yield return ("operator must review changed rules", ApplicationApprovalPolicy.Open(application, different, operatorReview) is null);
+        }
+
+        var policy = ApplicationApprovalPolicy.Open(application, rules, operatorReview) ?? throw new InvalidDataException();
+        assigned[0] = 77;
+        yield return ("application and change must both match",
+            policy.RuleFor(application, "program-key") is { PeopleRequired: 2 } selected && selected.Reviewers.SequenceEqual([11L, 22L])
+            && policy.RuleFor(application, "other-change")?.PeopleRequired == 1 && policy.RuleFor(application, "absent") is null
+            && policy.RuleFor(Guid.NewGuid(), "program-key") is null
+            && ApplicationApprovalPolicy.Open(application, rules, operatorReview) is null
+            && ApplicationApprovalPolicy.ProposedReference(application, [independentRule, two with { Reviewers = [11, 22] }]) == policyId);
+        policy.Retire();
+        yield return ("retired rules grant nothing", policy.RuleFor(application, "program-key") is null);
+        yield return ("typed approval alone cannot issue a key",
+            await service.IssueAsync(site, request with { Actions = [view] }, operatorReview with { For = details.Reference }, cancellationToken) is null);
         var noneGranted = await service.PrepareAsync(site, blank, cancellationToken);
         yield return ("no implied permission in the review", noneGranted is not null
             && noneGranted.Description.Contains("grants no actions", StringComparison.Ordinal)
