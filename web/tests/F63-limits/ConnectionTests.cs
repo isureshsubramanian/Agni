@@ -88,6 +88,72 @@ internal static class ConnectionTests
     [Test]
     private static async Task One_person_cannot_take_everything(CancellationToken cancellationToken)
     {
+        {
+            var provider = new HandClock();
+            var window = System.TimeSpan.FromSeconds(10);
+            var sliding = new MessageLimit(2, window, provider);
+
+            foreach (var (elapsed, expected) in new (System.TimeSpan Elapsed, bool Expected)[]
+            {
+                (System.TimeSpan.Zero, true),
+                (System.TimeSpan.FromSeconds(4), true),
+                (System.TimeSpan.FromSeconds(10) - System.TimeSpan.FromTicks(1), false),
+                (System.TimeSpan.FromSeconds(10), true),
+                (System.TimeSpan.FromSeconds(3), false),
+                (System.TimeSpan.FromSeconds(14) - System.TimeSpan.FromTicks(1), false),
+                (System.TimeSpan.FromSeconds(14), true),
+                (System.TimeSpan.FromSeconds(14), false),
+            })
+            {
+                provider.Go((elapsed.Ticks - provider.GetTimestamp()) / (double)TimeSpan.TicksPerSecond);
+                Check.Equal(expected, sliding.TryAcquire());
+            }
+
+            foreach (var (maximum, invalidWindow) in new (int Maximum, System.TimeSpan Window)[]
+            {
+                (0, window),
+                (-1, window),
+                (1, System.TimeSpan.Zero),
+                (1, System.TimeSpan.FromTicks(-1)),
+            })
+            {
+                var rejected = false;
+                try
+                {
+                    _ = new MessageLimit(maximum, invalidWindow, provider);
+                }
+                catch (System.ArgumentOutOfRangeException)
+                {
+                    rejected = true;
+                }
+
+                Check.True(rejected, $"Expected rejection for maximum {maximum} and window {invalidWindow}.");
+            }
+
+            foreach (var (maximum, attempts, expected) in new (int Maximum, int Attempts, int Expected)[]
+            {
+                (1, 32, 1),
+                (5, 64, 5),
+                (64, 16, 16),
+            })
+            {
+                var concurrent = new MessageLimit(maximum, window, provider);
+                var tasks = new System.Threading.Tasks.Task<bool>[attempts];
+                for (var index = 0; index < tasks.Length; index++)
+                {
+                    tasks[index] = System.Threading.Tasks.Task.Run(() => concurrent.TryAcquire(), cancellationToken);
+                }
+
+                var accepted = 0;
+                foreach (var result in await System.Threading.Tasks.Task.WhenAll(tasks))
+                {
+                    accepted += result ? 1 : 0;
+                }
+
+                Check.Equal(expected, accepted);
+            }
+        }
+
         await using LimitSite site = await LimitSite.OpenAsync(new() { Copies = 4 }, cancellationToken);
         int[] warm = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => site.AskAsync("GET", "/slow", "ann", null, cancellationToken)));
         Check.SameItems([200, 200, 200], warm);

@@ -10,6 +10,8 @@ namespace AgniWeb.Tests.Data;
 
 internal static class DataTests
 {
+    private static readonly string[] TwoCounts = ["1", "2"];
+
     private static readonly Field[] Fields =
     [
         new("title", Field.TextKind, 1, 4, true),
@@ -21,6 +23,45 @@ internal static class DataTests
     private static Task Taken_reports_the_fields_together(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        Field[] declared = [.. Fields];
+        FormFields form = new(declared);
+        declared[0] = new("other", Field.TextKind, 0, 0, false);
+        Check.True(form.Fields.SequenceEqual(Fields), "The form keeps the declared fields and bounds.");
+        (string Title, string Number, string Ready, string Json)[] equivalent =
+        [
+            ("日本語", "-0", "false", """{"title":"日本語","count":0,"ready":false}"""),
+            ("😀😀😀😀", "9223372036854775807", "true", """{"title":"😀😀😀😀","count":9223372036854775807,"ready":true}"""),
+            (@"\n", "-9223372036854775808", "true", """{"title":"\\n","count":-9223372036854775808,"ready":true}"""),
+            ("abcde", "1", "true", """{"title":"abcde","count":1,"ready":true}"""),
+            ("", "1", "true", """{"title":"","count":1,"ready":true}"""),
+        ];
+        foreach (var row in equivalent)
+        {
+            FormCollection values = new(new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["ready"] = row.Ready, ["count"] = row.Number, ["title"] = row.Title,
+            });
+            Check.Equal(Take(row.Json), form.Check(values));
+        }
+
+        FormCollection[] invalid =
+        [
+            new(new() { ["title"] = "a", ["ready"] = "true" }),
+            new(new(StringComparer.OrdinalIgnoreCase) { ["Title"] = "a", ["count"] = "1", ["ready"] = "true" }),
+            new(new() { ["title"] = "a", ["count"] = "1", ["ready"] = "true", ["extra"] = "b" }),
+            new(new() { ["title"] = "a", ["count"] = new(TwoCounts), ["ready"] = "true" }),
+            new(new() { ["title"] = "a", ["count"] = "01", ["ready"] = "true" }),
+            new(new() { ["title"] = "a", ["count"] = "9223372036854775808", ["ready"] = "true" }),
+            new(new() { ["title"] = "a", ["count"] = "1", ["ready"] = "1" }),
+            new(new() { ["title"] = "\uD800", ["count"] = "1", ["ready"] = "true" }),
+            new(new() { ["title"] = "a", ["count"] = "1", ["ready"] = "true" },
+                new FormFileCollection { new FormFile(Stream.Null, 0, 0, "file", "note") }),
+        ];
+        foreach (FormCollection values in invalid)
+        {
+            Check.True(form.Check(values) is null, "The form is not a single declared record.");
+        }
+
         Refusal refusal = Refuse("""{"count":"inside","is_admin":true,"count":1}""", 422);
         foreach (string mistake in new[] { "missing field title", "missing field ready", "unknown field is_admin", "doubled field count", "wrong field count (a whole number)" })
         {
@@ -95,6 +136,35 @@ internal static class DataTests
     [Test]
     private static Task Text_uses_unicode_scalars_and_refuses_bad_input(CancellationToken cancellationToken)
     {
+        {
+            var pageTextRows = new (PageTextElement Element, string Text, string? Title, string? Expected)[]
+            {
+                (PageTextElement.Paragraph, "Hello, world.", null, "<p>Hello, world.</p>"),
+                (PageTextElement.Strong, "<b>1 & 2</b>", null, "<strong>&lt;b&gt;1 &amp; 2&lt;/b&gt;</strong>"),
+                (PageTextElement.Heading1, "Grüße 東京 😀", null, "<h1>Gr&#xFC;&#xDF;e &#x6771;&#x4EAC; &#x1F600;</h1>"),
+                (PageTextElement.Span, "Note", "Say \"hi\" & 'bye'", "<span title=\"Say &quot;hi&quot; &amp; &#x27;bye&#x27;\">Note</span>"),
+                ((PageTextElement)999, "Rejected", null, null),
+            };
+
+            foreach (var row in pageTextRows)
+            {
+                string? actual;
+
+                try
+                {
+                    actual = new PageText().Append(row.Element, row.Text, row.Title).ToString();
+                }
+                catch (System.ArgumentOutOfRangeException)
+                {
+                    actual = null;
+                }
+
+                Check.True(
+                    string.Equals(row.Expected, actual, System.StringComparison.Ordinal),
+                    $"Element {row.Element}: expected '{row.Expected ?? "rejection"}', got '{actual ?? "rejection"}'.");
+            }
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         foreach (byte[] bytes in new[]
         {

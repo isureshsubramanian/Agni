@@ -12,6 +12,27 @@ internal static class CounterTests
     [Test]
     private static Task Requests_in_every_minute_stay_at_the_limit(CancellationToken cancellationToken)
     {
+        {
+            var eligible = DateTimeOffset.UnixEpoch;
+            (DeliveryOutcome Outcome, int Attempts, int Limit, int Seconds, RetryDecision Expected)[] deliveryRows =
+            [
+                (DeliveryOutcome.Delivered, 3, 3, 0, RetryDecision.Delivered),
+                (DeliveryOutcome.PermanentFailure, 1, 3, 1, RetryDecision.PermanentFailure),
+                (DeliveryOutcome.TemporaryFailure, 1, 3, -1, RetryDecision.Wait),
+                (DeliveryOutcome.TemporaryFailure, 2, 3, 0, RetryDecision.Due),
+                (DeliveryOutcome.TemporaryFailure, 2, 3, 1, RetryDecision.Due),
+                (DeliveryOutcome.TemporaryFailure, 3, 3, 1, RetryDecision.Exhausted),
+                (DeliveryOutcome.TemporaryFailure, 1, 0, 0, RetryDecision.Exhausted),
+                (DeliveryOutcome.Unknown, 1, 3, 1, RetryDecision.Unresolved),
+                ((DeliveryOutcome)99, 1, 3, 1, RetryDecision.Unresolved),
+            ];
+            foreach (var row in deliveryRows)
+            {
+                var at = eligible.AddSeconds(row.Seconds).ToOffset(TimeSpan.FromMinutes(330));
+                Check.Equal(row.Expected, DeliveryRetry.Decide(row.Outcome, row.Attempts, row.Limit, eligible, at));
+            }
+        }
+
         (string Name, string First, string FirstPerson, string Second, string SecondPerson, int Most, bool Shared)[] rows =
         [
             ("one network", "203.0.113.7", "", "203.0.113.7", "", 5, true),

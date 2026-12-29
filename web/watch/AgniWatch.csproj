@@ -3,6 +3,7 @@
     <AssemblyName>Agni.Watch</AssemblyName>
     <RootNamespace>AgniWatch</RootNamespace>
     <IsAotCompatible>true</IsAotCompatible>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="agniweb-front" />

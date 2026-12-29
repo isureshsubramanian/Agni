@@ -18,6 +18,33 @@ internal static class SiteTests
     [Test]
     private static Task Every_mistake_in_a_site_is_named(CancellationToken cancellationToken)
     {
+        {
+            foreach ((RegistrationDecision? decision, bool allowed) in new (RegistrationDecision?, bool)[]
+            {
+                (null, false), (new("site", "person", false), false),
+                (new("other", "person", true), false), (new("Site", "person", true), false),
+                (new("site", "person", true), true),
+            })
+            {
+                Check.Equal(allowed, RegistrationOpening.IsOpen("site", decision));
+            }
+
+            foreach ((string website, string person) in new[] { (" ", "person"), ("site", "") })
+            {
+                bool refused = false;
+                try
+                {
+                    _ = new RegistrationDecision(website, person, true);
+                }
+                catch (ArgumentException)
+                {
+                    refused = true;
+                }
+
+                Check.True(refused, "the website and the deciding person are required");
+            }
+        }
+
         foreach (string path in (string[])["/", "/a", "/a-b/c_d/9"])
         {
             Check.SameItems([], Problems([Good with { Path = path }, Change]), path);
@@ -106,6 +133,76 @@ internal static class SiteTests
     [Test]
     private static Task Every_mistake_in_the_people_is_named(CancellationToken cancellationToken)
     {
+        {
+            var storedRecipientRows = new (
+                string Name,
+                StoredRecipientAddress[]? Stored,
+                StoredRecipientStatus Expected,
+                string? Address)[]
+            {
+                ("selected", [new("account-1", "one@example.invalid")], StoredRecipientStatus.Selected, "one@example.invalid"),
+                ("null list", null, StoredRecipientStatus.Missing, null),
+                ("no storedRecipientRows", [], StoredRecipientStatus.Missing, null),
+                ("blank address", [new("account-1", " ")], StoredRecipientStatus.Empty, null),
+                ("two storedRecipientRows", [new("account-1", "one@example.invalid"), new("account-1", "two@example.invalid")], StoredRecipientStatus.Multiple, null),
+                ("joined addresses", [new("account-1", "one@example.invalid,two@example.invalid")], StoredRecipientStatus.Multiple, null),
+                ("other account", [new("account-2", "two@example.invalid")], StoredRecipientStatus.Mismatched, null),
+                ("line break", [new("account-1", "one@example.invalid\r\nBcc:two@example.invalid")], StoredRecipientStatus.Malformed, null)
+            };
+
+            foreach (var row in storedRecipientRows)
+            {
+                var result = StoredRecipient.Select("account-1", row.Stored);
+
+                Check.Equal(row.Expected, result.Status);
+                Check.True(string.Equals(row.Address, result.Address, System.StringComparison.Ordinal), row.Name);
+                Check.True(result.IsSelected == (row.Address is not null), row.Name);
+            }
+        }
+
+        {
+            var changedAt = new System.DateTimeOffset(2026, 1, 2, 3, 4, 5, System.TimeSpan.Zero);
+            var accountNoticeRows = new (string? AccountId, string? EventId, System.DateTimeOffset ChangedAt, string? RejectedParameter)[]
+            {
+                ("acct-001", "evt-001", changedAt, null),
+                (null, "evt-001", changedAt, "accountId"),
+                ("acct-001", " ", changedAt, "eventId"),
+                ("acct-001", "evt-001", default, "changedAt"),
+            };
+
+            foreach (var row in accountNoticeRows)
+            {
+                AccountNotice? notice = null;
+                string? rejectedParameter = null;
+
+                try
+                {
+                    notice = AccountNotice.CreateForConfirmedChange(
+                        row.AccountId!,
+                        row.EventId!,
+                        row.ChangedAt);
+                }
+                catch (System.ArgumentException exception)
+                {
+                    rejectedParameter = exception.ParamName;
+                }
+
+                Check.Equal(row.RejectedParameter, rejectedParameter);
+
+                if (row.RejectedParameter is null)
+                {
+                    Check.True(notice is not null, "A confirmed change must create a notice.");
+                    Check.Equal(row.AccountId, notice?.AccountId);
+                    Check.Equal(row.EventId, notice?.EventId);
+                    Check.True(notice?.ChangedAt == row.ChangedAt, "The change time must be preserved.");
+                }
+                else
+                {
+                    Check.True(notice is null, "Invalid input must not create a notice.");
+                }
+            }
+        }
+
         (TestPerson[] People, string Problem)[] rows =
         [
             ([new("", [])], "is empty"),
