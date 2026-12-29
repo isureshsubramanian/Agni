@@ -35,7 +35,11 @@ public sealed record StartOrder(Site Site, string SettingsText, string Folder, s
 
 public sealed record Question(string Address, string Person, string Body);
 
-public sealed record Reply(int Status, string Body);
+public sealed record Reply(int Status, string Body)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Action { get; init; }
+}
 
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,

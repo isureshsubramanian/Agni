@@ -8,6 +8,7 @@ foreign "AgniWeb.Wire" {
     fn AskedPerson() -> Text
     fn AskedBody() -> Text
     async fn Answer(status: Int, body: Text)
+    async fn AnswerFrom(action: Text)
 }
 
 /// One field of the data that an address takes or gives.
@@ -102,6 +103,11 @@ pub async fn next() -> Visit {
 /// Sends the answer, a JSON text with the declared fields, to the visitor.
 pub async fn answer(status: Int, body: Text) {
     await Answer(status, body)
+}
+
+/// Ask the front program to send one approved record directly to the visitor.
+pub async fn answer_from(action: Text) {
+    await AnswerFrom(action)
 }
 
 /// How rows in a declared table are assigned.

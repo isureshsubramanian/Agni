@@ -10,8 +10,9 @@ internal sealed class ApprovedActions
     private readonly Dictionary<TestPerson, long> actors = new(ReferenceEqualityComparer.Instance);
     private readonly long mostRows;
 
-    private ApprovedActions(Site site, Declarations declarations)
+    private ApprovedActions(Site site, Declarations declarations, string rulesId)
     {
+        RulesId = rulesId;
         routes = declarations.Routes.ToDictionary(static route => route.Address.Name, StringComparer.Ordinal);
         mostRows = declarations.MostRows;
         Dictionary<string, long> numbers = declarations.Actors.ToDictionary(static actor => actor.Name, static actor => actor.Number, StringComparer.Ordinal);
@@ -20,6 +21,12 @@ internal sealed class ApprovedActions
             actors.Add(person, numbers[person.Name]);
         }
     }
+
+    internal string RulesId { get; }
+
+    internal IEnumerable<ActionRoute> Routes => routes.Values;
+
+    internal bool HasRoute(string address) => routes.ContainsKey(address);
 
     internal IEnumerable<RowAction> Actions => routes.Values.SelectMany(static route => route.Actions)
         .DistinctBy(static item => item.Name, StringComparer.Ordinal);
@@ -42,7 +49,7 @@ internal sealed class ApprovedActions
             return (null, [reason]);
         }
 
-        return (new ApprovedActions(site, valid), []);
+        return (new ApprovedActions(site, valid, review.RulesId), []);
     }
 
     internal ActionVisit? Begin(string address, TestPerson? verified, string input)

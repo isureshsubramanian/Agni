@@ -12,6 +12,10 @@ internal sealed class AddressBook
 
     private AddressBook() { }
 
+    internal ActionReads? Reads { get; private set; }
+
+    internal IEnumerable<SiteAddress> All => addresses.Values.Concat(numbered.Values);
+
     public IEnumerable<string> Names => addresses.Values.Concat(numbered.Values).Select(static address => address.Name);
 
     public static IReadOnlyList<string> Methods { get; } = ["GET", "POST", "PUT", "PATCH", "DELETE"];
@@ -23,8 +27,12 @@ internal sealed class AddressBook
             ? ReadAddresses(site, settings) : (new AddressBook(), DeclarationCheck.Judge(site, settings));
     }
 
+    internal static Task<(AddressBook Book, IReadOnlyList<string> Problems)> StartAsync(
+        StartOrder order, Settings settings, CancellationToken cancellationToken) =>
+        StartAsync(order, settings, null, cancellationToken);
+
     internal static async Task<(AddressBook Book, IReadOnlyList<string> Problems)> StartAsync(
-        StartOrder order, Settings settings, CancellationToken cancellationToken)
+        StartOrder order, Settings settings, OpenReads? open, CancellationToken cancellationToken)
     {
         if (order.Site.Declarations.ValueKind == System.Text.Json.JsonValueKind.Undefined)
         {
@@ -38,7 +46,31 @@ internal sealed class AddressBook
 
         (ApprovedActions? approved, IReadOnlyList<string> problems) = await ApprovedActions.CheckAsync(
             order.Site, settings, order.Folder, Console.Error, Console.Out, TimeProvider.System, cancellationToken).ConfigureAwait(false);
-        return (new AddressBook(), approved is null ? problems : [ApprovedActions.DatabasePending]);
+        if (approved is null)
+        {
+            return (new AddressBook(), problems);
+        }
+
+        if (open is null || !ActionReads.Supported(approved))
+        {
+            return (new AddressBook(), [ApprovedActions.DatabasePending]);
+        }
+
+        LocalOperations? operations = await open(approved, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (operations is null || !operations.Matches(approved))
+        {
+            return (new AddressBook(), [ApprovedActions.DatabasePending]);
+        }
+
+        var combined = order.Site with { Addresses = [.. order.Site.Addresses, .. approved.Routes.Select(static r => r.Address)] };
+        var result = ReadAddresses(combined, settings);
+        if (result.Problems.Count == 0)
+        {
+            result.Book.Reads = new ActionReads(approved, operations);
+        }
+
+        return result;
     }
 
     internal static (AddressBook Book, IReadOnlyList<string> Problems) ReadAddresses(Site site, Settings settings)

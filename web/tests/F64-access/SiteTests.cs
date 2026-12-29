@@ -376,6 +376,49 @@ internal static class SiteTests
             using ActionVisit done = approved.Begin("GET /entry/{id}", null, """{"id":12}""")!;
             done.Dispose();
             Check.True(await done.RunAsync("view", busy, null, cancellationToken) is null, "ended request");
+
+            Check.True(!ActionReads.Supported(approved), "mixed actions cannot use the read host");
+            Declarations reads = source with { Routes = [source.Routes[0]] };
+            Site reading = Sample(reads);
+            PermissionReview proposed = PermissionReview.Proposed(PermissionRules.From(reading, reads));
+            PermissionReview saved = proposed with
+            {
+                ActionReview = person with { For = proposed.RulesId },
+                PublicReview = person with { For = proposed.PublicId },
+            };
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(saved, DeclarationJson.Default.PermissionReview), cancellationToken);
+            ApprovedActions allowed = (await ApprovedActions.CheckAsync(reading, new Settings(), folder, notes,
+                TextWriter.Null, TimeProvider.System, cancellationToken)).Approved!;
+            StartOrder order = start with { Site = reading };
+            Check.True((await AddressBook.StartAsync(order, new Settings(), cancellationToken)).Book.Reads is null, "no data channel");
+            await foreach ((ReviewedReadHost host, bool starts) in CommandSamples.HostsAsync(allowed, reading, folder, cancellationToken))
+            {
+                var ready = await AddressBook.StartAsync(order, new Settings(), host.OpenAsync, cancellationToken);
+                Check.Equal(starts, ready.Problems.Count == 0);
+                Check.Equal(starts, ready.Book.Reads?.Handles(DeclarationRows.View) == true);
+                Check.Equal(starts, ready.Book.Names.Contains(DeclarationRows.View.Name));
+            }
+
+            Reply named = new(200, "") { Action = "view" };
+            foreach ((Reply answer, string[] rows, int status, bool called) in new (Reply, string[], int, bool)[]
+            {
+                (named, [ActionSamples.Result], 200, true),
+                (named, [], 404, true),
+                (named, [ActionSamples.Result, ActionSamples.Result], 500, true),
+                (named, ["""{"label":"x","extra":1}"""], 500, true),
+                (new(200, ActionSamples.Result), [], 500, false),
+                (named with { Body = ActionSamples.Result }, [], 500, false),
+                (named with { Status = 201 }, [], 500, false),
+                (named with { Action = "rename" }, [], 500, false),
+                (named with { Action = "" }, [], 500, false),
+            })
+            {
+                ActionSamples stub = new() { Rows = rows };
+                var result = await new ActionReads(allowed, stub).AnswerAsync(DeclarationRows.View, null, """{"id":12}""", answer, cancellationToken);
+                Check.Equal(status, result.Refusal?.Status ?? result.Reply!.Status);
+                Check.Equal(called, stub.Last is not null);
+                Check.Equal(status == 200 ? ActionSamples.Result : null, result.Reply?.Body);
+            }
         }
         finally
         {

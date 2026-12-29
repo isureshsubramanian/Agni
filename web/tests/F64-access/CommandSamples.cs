@@ -1,11 +1,54 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Agni.Lock;
 using Agni.Sql.Checks;
+using AgniWeb.Data.Checks;
 using AgniWeb.Front;
 
 namespace AgniWeb.Tests.Access;
 
 internal static class CommandSamples
 {
+    internal static async IAsyncEnumerable<(ReviewedReadHost Host, bool Starts)> HostsAsync(ApprovedActions approved, Site site,
+        string folder, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        foreach (RowProvider provider in Enum.GetValues<RowProvider>())
+        {
+            var (database, baseline) = CatalogInputs(approved, provider);
+            string command = baseline.LibraryTexts.Single().Written;
+            string contract = $$$"""{"sheetVersion":1,"functions":[],"foreign":[],"assumptionCount":0,"databaseCommands":[{"use":"read","command":{{{JsonSerializer.Serialize(command)}}}}]}""";
+            string id = LocalOperations.CommandId(provider, "view", command, false);
+            ReadNotice notice = new(approved.RulesId, new Dictionary<string, string> { ["view"] = id });
+            string saved = database.ToText();
+            ReviewedReadHost Host(Stream stream, string review) =>
+                new(saved, [review], stream, static _ => throw new InvalidOperationException("Startup must not request a row."));
+
+            ReviewedReadService service = await ReviewedReadService.OpenAsync(site, folder, saved, [contract],
+                static (_, _, _) => throw new InvalidOperationException("Startup must not call the driver."), cancellationToken)
+                ?? throw new InvalidDataException("Missing read service.");
+            await using MemoryStream ready = new();
+            await service.WriteReadyAsync(ready, cancellationToken);
+            ready.Position = 0;
+            yield return (Host(ready, contract), true);
+            ready.Position = 0;
+            yield return (Host(ready, "{}"), false);
+            yield return (Host(Stream.Null, contract), false);
+            foreach (ReadNotice wrong in new[]
+            {
+                notice with { RulesId = "old" },
+                notice with { Commands = new Dictionary<string, string> { ["VIEW"] = id } },
+                notice with { Commands = new Dictionary<string, string> { ["view"] = "old" } },
+                notice with { Commands = new Dictionary<string, string> { ["view"] = id, ["more"] = id } },
+            })
+            {
+                await using MemoryStream other = new();
+                await Frame.WriteAsync(other, JsonSerializer.SerializeToUtf8Bytes(wrong, ReadJson.Default.ReadNotice), cancellationToken);
+                other.Position = 0;
+                yield return (Host(other, contract), false);
+            }
+        }
+    }
+
     internal static (DatabaseDescription Description, Baseline Review) CatalogInputs(ApprovedActions actions, RowProvider provider)
     {
         DatabaseEngine engine = Enum.Parse<DatabaseEngine>(provider.ToString());

@@ -370,7 +370,29 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
 
         try
         {
-            return (null, await copies.AskAsync(new Question(address.Name, person?.Name ?? "", data.Clean), MayAsk, cancellationToken).ConfigureAwait(false));
+            Reply? answer = await copies.AskAsync(new Question(address.Name, person?.Name ?? "", data.Clean), MayAsk, cancellationToken).ConfigureAwait(false);
+            if (answer is null)
+            {
+                return (null, null);
+            }
+
+            if (book.Reads is not { } reads || !reads.Handles(address))
+            {
+                return answer.Action is null ? (null, answer) : (ActionReads.InvalidAnswer, null);
+            }
+
+            if (answer is { Action: null, Status: >= 400 })
+            {
+                return (null, answer);
+            }
+
+            if (JudgeBeforeWork(context, address, person, proof) is { } blocked)
+            {
+                return (blocked, null);
+            }
+
+            var result = await reads.AnswerAsync(address, person, data.Clean, answer, cancellationToken).ConfigureAwait(false);
+            return JudgeBeforeWork(context, address, person, proof) is { } changed ? (changed, null) : result;
         }
         catch (LogUnusableException) when (stopped is not null)
         {
@@ -381,7 +403,7 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
     private async Task<(Refusal? Refusal, Reply? Reply)> TellHealthAsync(bool own, CancellationToken cancellationToken)
     {
         bool works = own
-            ? await copies.AskAsync(Vitals.OwnQuestion, static () => true, cancellationToken).ConfigureAwait(false) is { Status: 200 }
+            ? await copies.AskAsync(Vitals.OwnQuestion, static () => true, cancellationToken).ConfigureAwait(false) is { Status: 200, Action: null }
             : vitals.Healthy;
         return works
             ? (null, new Reply(200, "{\"healthy\":true}"))
@@ -429,7 +451,8 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
             }
         }
 
-        BrowserProtection.AddHeaders(context.Response, BrowserProtection.IsPublic(address) && refusal is null);
+        BrowserProtection.AddHeaders(context.Response, address is not null && refusal is null
+            && BrowserProtection.IsPublic(address) && book.Reads?.Handles(address) != true);
         context.Response.Headers["X-Request-Number"] = number;
         byte[] bytes = Encoding.UTF8.GetBytes(text);
         if (bytes.Length > 0)

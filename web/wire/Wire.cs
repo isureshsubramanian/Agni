@@ -91,17 +91,26 @@ public static class Wire
 
     public static string AskedBody() => question.Body;
 
-    public static async Task Answer(long status, string body)
+    public static Task Answer(long status, string body) =>
+        SendAsync(new Reply(checked((int)status), body), CancellationToken.None);
+
+    public static Task AnswerFrom(string action)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(action);
+        return SendAsync(new Reply(200, "") { Action = action }, CancellationToken.None);
+    }
+
+    private static async Task SendAsync(Reply reply, CancellationToken cancellationToken)
     {
         if (stream is null)
         {
             throw new InvalidOperationException("The website is not open.");
         }
 
-        byte[] content = JsonSerializer.SerializeToUtf8Bytes(new Reply(checked((int)status), body), WireJson.Default.Reply);
+        byte[] content = JsonSerializer.SerializeToUtf8Bytes(reply, WireJson.Default.Reply);
         if (content.Length > Frame.Most - TaggedFrame.TagBytes)
         {
-            await Console.Error.WriteLineAsync("An answer was too large to be sent.").ConfigureAwait(false);
+            await Console.Error.WriteLineAsync("An answer was too large to be sent.".AsMemory(), cancellationToken).ConfigureAwait(false);
             content = JsonSerializer.SerializeToUtf8Bytes(new Reply(500, ""), WireJson.Default.Reply);
         }
 
@@ -112,7 +121,7 @@ public static class Wire
 
         try
         {
-            await TaggedFrame.WriteAsync(stream, tag, content, CancellationToken.None).ConfigureAwait(false);
+            await TaggedFrame.WriteAsync(stream, tag, content, cancellationToken).ConfigureAwait(false);
         }
         catch (IOException)
         {

@@ -27,21 +27,26 @@ internal static class Program
     private static async Task<int> Main()
     {
         await using Stream input = Console.OpenStandardInput();
+        return await StartAsync(input, null, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    internal static async Task<int> StartAsync(Stream input, OpenReads? openReads, CancellationToken cancellationToken)
+    {
         byte[] content;
         try
         {
-            content = await Frame.ReadAsync(input, Frame.Most, CancellationToken.None).WaitAsync(LongestOrder).ConfigureAwait(false);
+            content = await Frame.ReadAsync(input, Frame.Most, cancellationToken).WaitAsync(LongestOrder, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception problem) when (problem is IOException or InvalidDataException or TimeoutException)
         {
-            await Console.Error.WriteLineAsync("The front program is started by an Agni web program, not by hand.").ConfigureAwait(false);
+            await Console.Error.WriteLineAsync("The front program is started by an Agni web program, not by hand.".AsMemory(), cancellationToken).ConfigureAwait(false);
             return 2;
         }
 
         (StartOrder? order, string wrong) = OrderCheck.Read(content);
         if (order is null)
         {
-            await Console.Error.WriteLineAsync($"Not started: {wrong}").ConfigureAwait(false);
+            await Console.Error.WriteLineAsync($"Not started: {wrong}".AsMemory(), cancellationToken).ConfigureAwait(false);
             return 1;
         }
 
@@ -49,8 +54,25 @@ internal static class Program
         Dictionary<string, string> environment = Environment.GetEnvironmentVariables().Cast<DictionaryEntry>()
             .ToDictionary(static entry => (string)entry.Key, static entry => entry.Value as string ?? "", StringComparer.Ordinal);
         (Settings settings, IReadOnlyList<string> problems) = StartCheck.Check(order, environment);
-        using CancellationTokenSource reviewLimit = new(LongestOrder);
-        (AddressBook book, IReadOnlyList<string> addressProblems) = await AddressBook.StartAsync(order, settings, reviewLimit.Token).ConfigureAwait(false);
+        using CancellationTokenSource reviewLimit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        reviewLimit.CancelAfter(LongestOrder);
+        AddressBook book;
+        IReadOnlyList<string> addressProblems;
+        try
+        {
+            (book, addressProblems) = await AddressBook.StartAsync(order, settings, openReads, reviewLimit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (reviewLimit.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            await Console.Error.WriteLineAsync("Not started: the website checks took too long.".AsMemory(), cancellationToken).ConfigureAwait(false);
+            return 1;
+        }
+
+        if (book.Reads is not null)
+        {
+            order = order with { Site = order.Site with { Addresses = [.. book.All.Where(static a => !ReferenceEquals(a, Vitals.Health))] } };
+        }
+
         (IReadOnlyList<TrapEntry> traps, string? trapProblem) = TrapFile.Read(order.Folder);
         List<string> all = [.. problems, .. addressProblems, .. trapProblem is null ? [] : (string[])[trapProblem]];
         await using FileEventLog? log = OpenLog(order.Folder, settings);
@@ -72,7 +94,7 @@ internal static class Program
                 return 1;
             }
 
-            return await CrashNote.GuardAsync(log, () => RunAsync(order, settings, book, people, log, input)).ConfigureAwait(false);
+            return await CrashNote.GuardAsync(log, () => RunAsync(order, settings, book, people, log, input, cancellationToken)).ConfigureAwait(false);
         }
 
         foreach (string problem in all)
@@ -106,12 +128,12 @@ internal static class Program
         await Console.Error.WriteLineAsync($"Not started: {problem}").ConfigureAwait(false);
     }
 
-    private static async Task<int> RunAsync(StartOrder order, Settings settings, AddressBook book, People people, FileEventLog log, Stream input)
+    private static async Task<int> RunAsync(StartOrder order, Settings settings, AddressBook book, People people, FileEventLog log, Stream input, CancellationToken cancellationToken)
     {
         CrashNote.Watch(log);
         await using TrapAlarms traps = new(log);
         await using SwitchWatch switches = new(new SwitchFile(order.Folder, settings.LogFolder), log, Console.Error.WriteLine);
-        await switches.StartAsync(CancellationToken.None).ConfigureAwait(false);
+        await switches.StartAsync(cancellationToken).ConfigureAwait(false);
         using VisitorLimits limits = new(settings, TimeProvider.System, log);
         CopyPool copies = new(order, log);
         Vitals vitals = VitalsOf(settings, book, limits, copies, log);
@@ -137,12 +159,12 @@ internal static class Program
                 app.Run(context => (pipeline ?? throw new InvalidOperationException("The website is not open yet.")).HandleAsync(context));
                 try
                 {
-                    await app.StartAsync().ConfigureAwait(false);
+                    await app.StartAsync(cancellationToken).ConfigureAwait(false);
                 }
                 catch (IOException)
                 {
                     log.Write(new Happening(Events.StartRefused) { Detail = "the port is in use" });
-                    await Console.Error.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"Not started: port {order.Site.Port} is in use by another program.")).ConfigureAwait(false);
+                    await Console.Error.WriteLineAsync(string.Create(CultureInfo.InvariantCulture, $"Not started: port {order.Site.Port} is in use by another program.").AsMemory(), cancellationToken).ConfigureAwait(false);
                     return 1;
                 }
                 catch (SocketException)
@@ -168,9 +190,10 @@ internal static class Program
                     signal.Cancel = true;
                     app.Lifetime.StopApplication();
                 });
-                _ = StopWithStarterAsync(input, app.Lifetime);
+                await using CancellationTokenRegistration stop = cancellationToken.Register(app.Lifetime.StopApplication);
+                _ = StopWithStarterAsync(input, app.Lifetime, app.Lifetime.ApplicationStopping);
                 Task<bool> failed = StopWithCopiesAsync(copies, app.Lifetime);
-                if (!await OpenCopiesAsync(copies, settings.Copies, log).ConfigureAwait(false))
+                if (!await OpenCopiesAsync(copies, settings.Copies, log, cancellationToken).ConfigureAwait(false))
                 {
                     return 1;
                 }
@@ -178,13 +201,13 @@ internal static class Program
                 await Task.WhenAny(copies.Ready, failed).ConfigureAwait(false);
                 if (!copies.Ready.IsCompleted)
                 {
-                    await app.WaitForShutdownAsync().ConfigureAwait(false);
+                    await app.WaitForShutdownAsync(CancellationToken.None).ConfigureAwait(false);
                     await copies.DisposeAsync().ConfigureAwait(false);
                     return await TellStoppedAsync(await failed.ConfigureAwait(false), log).ConfigureAwait(false);
                 }
 
                 LiveFolder live = new(Path.Combine(order.Folder, settings.LogFolder));
-                await AddressNotice.WriteAsync(order, settings, port, Console.Error, CancellationToken.None).ConfigureAwait(false);
+                await AddressNotice.WriteAsync(order, settings, port, Console.Error, cancellationToken).ConfigureAwait(false);
                 CrashNote.TellLastRun(log.LastRun, live, log);
                 log.Write(new Happening(Events.Started) { Detail = $"Agni.Web {LibraryVersion.Text}, .NET {AgniWatch.Dotnet.DotnetCheck.VersionInside}" });
                 await using LiveWriter writer = new(vitals.Meter, live, log, () => vitals.Healthy, TimeProvider.System);
@@ -204,7 +227,7 @@ internal static class Program
                     await Task.WhenAny(Task.Delay(Timeout.Infinite, app.Lifetime.ApplicationStopping)).ConfigureAwait(false);
                 }
 
-                await app.WaitForShutdownAsync().ConfigureAwait(false);
+                await app.WaitForShutdownAsync(CancellationToken.None).ConfigureAwait(false);
                 await copies.DisposeAsync().ConfigureAwait(false);
                 return await TellStoppedAsync(await failed.ConfigureAwait(false), log).ConfigureAwait(false);
             }
@@ -226,17 +249,17 @@ internal static class Program
 
     private static string VersionOf(Settings settings) => settings.Version.Length == 0 ? LibraryVersion.Text : settings.Version;
 
-    private static async Task<bool> OpenCopiesAsync(CopyPool copies, int count, FileEventLog log)
+    private static async Task<bool> OpenCopiesAsync(CopyPool copies, int count, FileEventLog log, CancellationToken cancellationToken)
     {
         try
         {
-            await copies.OpenAsync(count, CancellationToken.None).ConfigureAwait(false);
+            await copies.OpenAsync(count, cancellationToken).ConfigureAwait(false);
             return true;
         }
         catch (Exception problem) when (problem is IOException or SocketException or ArgumentException or UnauthorizedAccessException or InvalidDataException)
         {
             log.Write(new Happening(Events.StartRefused) { Detail = $"the private connection could not be opened: {problem.GetType().Name}" });
-            await Console.Error.WriteLineAsync("Not started: the private connection in the temporary folder could not be opened. The path of the temporary folder (TMPDIR) must exist, belong to you and be short.").ConfigureAwait(false);
+            await Console.Error.WriteLineAsync("Not started: the private connection in the temporary folder could not be opened. The path of the temporary folder (TMPDIR) must exist, belong to you and be short.".AsMemory(), cancellationToken).ConfigureAwait(false);
             return false;
         }
     }
@@ -293,15 +316,19 @@ internal static class Program
         return failed;
     }
 
-    private static async Task StopWithStarterAsync(Stream input, IHostApplicationLifetime lifetime)
+    private static async Task StopWithStarterAsync(Stream input, IHostApplicationLifetime lifetime, CancellationToken cancellationToken)
     {
         byte[] rest = new byte[1];
         try
         {
-            while (await input.ReadAsync(rest).ConfigureAwait(false) > 0)
+            while (await input.ReadAsync(rest, cancellationToken).ConfigureAwait(false) > 0)
             {
                 continue;
             }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
         }
         catch (IOException)
         {

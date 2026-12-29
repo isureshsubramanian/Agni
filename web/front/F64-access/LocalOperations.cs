@@ -18,6 +18,22 @@ internal sealed class LocalOperations(RowProvider provider, IReadOnlyDictionary<
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(shape)));
     }
 
+    internal bool Matches(ApprovedActions actions)
+    {
+        int count = 0;
+        foreach (RowAction action in actions.Actions)
+        {
+            if (ActionSql.Describe(action, Provider) is not { Changes: false } sql || !IsReviewed(sql.Name, sql.Text, false))
+            {
+                return false;
+            }
+
+            count++;
+        }
+
+        return count > 0 && commands.Count == count;
+    }
+
     public bool IsReviewed(string action, string text, bool changes) =>
         commands.TryGetValue(action, out string? expected) && expected == CommandId(Provider, action, text, changes);
 

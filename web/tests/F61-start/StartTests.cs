@@ -230,11 +230,12 @@ internal static class StartTests
         StartOrder order = folder.Order("") with { Site = WebSite.Usual with { Port = port } };
         string file = Path.Combine(folder.Path, "web.settings");
         string damaged = Path.Combine(folder.Path, "damaged");
-        Directory.CreateDirectory(Path.Combine(folder.Path, "shared"));
+        string shared = Directory.CreateDirectory(Path.Combine(folder.Path, "shared")).FullName;
         Directory.CreateDirectory(damaged);
         await File.WriteAllTextAsync(Path.Combine(damaged, "security.log"), "{}\n", cancellationToken);
         if (!OperatingSystem.IsWindows())
         {
+            File.SetUnixFileMode(shared, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead);
             File.SetUnixFileMode(damaged, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             File.SetUnixFileMode(Path.Combine(damaged, "security.log"), UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }

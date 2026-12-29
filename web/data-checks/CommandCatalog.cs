@@ -17,14 +17,44 @@ internal sealed record CheckedOperation(string Action, string Id, string Sent, b
 
 internal sealed class CommandCatalog
 {
-    private CommandCatalog(Dictionary<string, CheckedOperation> commands)
+    private CommandCatalog(RowProvider provider, Dictionary<string, CheckedOperation> commands)
     {
+        Provider = provider;
         Operations = commands.ToFrozenDictionary(StringComparer.Ordinal);
         Ids = commands.ToFrozenDictionary(static item => item.Key, static item => item.Value.Id, StringComparer.Ordinal);
     }
 
+    internal RowProvider Provider { get; }
     internal FrozenDictionary<string, CheckedOperation> Operations { get; }
     internal FrozenDictionary<string, string> Ids { get; }
+
+    internal static CommandCatalog? Read(ApprovedActions approved, string savedDatabase, IReadOnlyList<string> reviewedContracts,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (savedDatabase is not { Length: > 0 and <= Frame.Most }
+            || reviewedContracts is not { Count: > 0 and <= Frame.Most }
+            || DatabaseDescription.Read(savedDatabase).Description is not { } database)
+        {
+            return null;
+        }
+
+        int left = Frame.Most;
+        List<Baseline> reviews = [];
+        foreach (string contract in reviewedContracts)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrEmpty(contract) || contract.Length > left || Baseline.Read(contract).Baseline is not { } baseline)
+            {
+                return null;
+            }
+
+            left -= contract.Length;
+            reviews.Add(baseline);
+        }
+
+        return Check(approved, database, reviews, cancellationToken).Catalog;
+    }
 
     internal static (CommandCatalog? Catalog, string? Problem) Check(ApprovedActions approved, RowProvider provider,
         string savedDatabase, IEnumerable<Baseline> reviews, CancellationToken cancellationToken)
@@ -35,6 +65,18 @@ internal sealed class CommandCatalog
             || !string.Equals(provider.ToString(), database.Engine.ToString(), StringComparison.Ordinal))
         {
             return (null, "The saved database checks are invalid or refer to a different provider.");
+        }
+
+        return Check(approved, database, reviews, cancellationToken);
+    }
+
+    private static (CommandCatalog? Catalog, string? Problem) Check(ApprovedActions approved, DatabaseDescription database,
+        IEnumerable<Baseline> reviews, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!Enum.TryParse(database.Engine.ToString(), out RowProvider provider) || !Enum.IsDefined(provider))
+        {
+            return (null, "The saved database checks refer to an unsupported provider.");
         }
 
         HashSet<BaselineLibraryText> accepted = [];
@@ -82,7 +124,7 @@ internal sealed class CommandCatalog
                 most, [.. statement.Arguments.Select(ToSlot)], [.. output]));
         }
 
-        return (new CommandCatalog(commands), null);
+        return (new CommandCatalog(provider, commands), null);
     }
 
     private static bool Fits(ActionSql sql, Field[] output, DescribedCommand inspected, DatabaseEngine engine)
