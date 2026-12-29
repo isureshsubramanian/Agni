@@ -3,6 +3,8 @@ using System.Data;
 using System.Data.Common;
 using System.Globalization;
 using System.Net.Security;
+using System.Security.Authentication;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using AgniWeb.Front;
@@ -27,13 +29,21 @@ public sealed class AccountDelivery : IDisposable
     private bool disposed;
 
     internal AccountDelivery(RowProvider provider, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> commands,
-        Uri endpoint, int maximumAttempts, int perMinute, TimeProvider time)
-        : this(provider, open, commands, endpoint, maximumAttempts, perMinute, time, null)
+        Uri endpoint, int maximumAttempts, int perMinute, TimeProvider time, X509Certificate2 clientCertificate,
+        X509Certificate2 serviceCertificate, bool localhostTest = false)
+        : this(provider, open, commands, endpoint, maximumAttempts, perMinute, time, null,
+            OperatorOptions(endpoint, clientCertificate, serviceCertificate, localhostTest))
     {
     }
 
     internal AccountDelivery(RowProvider provider, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> commands,
-        Uri endpoint, int maximumAttempts, int perMinute, TimeProvider time, byte[]? localhostCertificate)
+        Uri endpoint, int maximumAttempts, int perMinute, TimeProvider time, byte[]? localhostCertificate = null)
+        : this(provider, open, commands, endpoint, maximumAttempts, perMinute, time, localhostCertificate, null)
+    {
+    }
+
+    private AccountDelivery(RowProvider provider, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> commands,
+        Uri endpoint, int maximumAttempts, int perMinute, TimeProvider time, byte[]? localhostCertificate, SslClientAuthenticationOptions? mutual)
     {
         ArgumentNullException.ThrowIfNull(open);
         ArgumentNullException.ThrowIfNull(commands);
@@ -51,7 +61,7 @@ public sealed class AccountDelivery : IDisposable
         }
 
         limit = new MessageLimit(perMinute, TimeSpan.FromMinutes(1), time);
-        client = CreateClient(endpoint, localhostCertificate);
+        client = CreateClient(endpoint, localhostCertificate, mutual);
         dispatcher = new Dispatcher(provider, open, commands, maximumAttempts, client, time);
         outbox = new MailOutbox<Attempt>(dispatcher, dispatcher, maximumAttempts);
     }
@@ -95,7 +105,57 @@ public sealed class AccountDelivery : IDisposable
         client.Dispose();
     }
 
-    private static HttpClient CreateClient(Uri endpoint, byte[]? localhostCertificate)
+    private static SslClientAuthenticationOptions OperatorOptions(Uri endpoint, X509Certificate2 clientCertificate,
+        X509Certificate2 serviceCertificate, bool localhostTest)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+        ArgumentNullException.ThrowIfNull(clientCertificate);
+        ArgumentNullException.ThrowIfNull(serviceCertificate);
+        if (!endpoint.IsAbsoluteUri || (localhostTest && endpoint.Host != "localhost"))
+        {
+            throw new ArgumentException("Use an absolute delivery address. Test certificates are only for localhost.", nameof(endpoint));
+        }
+
+        using AsymmetricAlgorithm? key = (AsymmetricAlgorithm?)clientCertificate.GetRSAPrivateKey() ?? clientCertificate.GetECDsaPrivateKey();
+        if (key is null || !Permits(clientCertificate, "1.3.6.1.5.5.7.3.2"))
+        {
+            throw new ArgumentException("Use a current TLS client certificate with its private signing key.", nameof(clientCertificate));
+        }
+
+        if (!Permits(serviceCertificate, "1.3.6.1.5.5.7.3.1")
+            || !serviceCertificate.MatchesHostname(endpoint.IdnHost, allowWildcards: true, allowCommonName: false))
+        {
+            throw new ArgumentException("Use a current TLS server certificate for the delivery address.", nameof(serviceCertificate));
+        }
+
+        byte[] expected = serviceCertificate.RawData;
+        return new SslClientAuthenticationOptions
+        {
+            EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+            AllowTlsResume = false,
+            AllowRenegotiation = false,
+            ClientCertificates = [clientCertificate],
+            CertificateChainPolicy = localhostTest ? new X509ChainPolicy { DisableCertificateDownloads = true } : null,
+            RemoteCertificateValidationCallback = (_, certificate, _, errors) =>
+                (errors == SslPolicyErrors.None || localhostTest && errors == SslPolicyErrors.RemoteCertificateChainErrors)
+                && certificate is X509Certificate2 peer && peer.RawDataMemory.Span.SequenceEqual(expected)
+                && Current(peer) && Current(clientCertificate),
+        };
+    }
+
+    private static bool Current(X509Certificate2 certificate)
+    {
+        DateTime now = DateTime.UtcNow;
+        return certificate.NotBefore.ToUniversalTime() <= now && now < certificate.NotAfter.ToUniversalTime();
+    }
+
+    private static bool Permits(X509Certificate2 certificate, string purpose) =>
+        Current(certificate)
+        && !certificate.Extensions.OfType<X509BasicConstraintsExtension>().Any(static value => value.CertificateAuthority)
+        && !certificate.Extensions.OfType<X509KeyUsageExtension>().Any(static value => !value.KeyUsages.HasFlag(X509KeyUsageFlags.DigitalSignature))
+        && certificate.Extensions.OfType<X509EnhancedKeyUsageExtension>().Any(value => value.EnhancedKeyUsages.Cast<Oid>().Any(oid => oid.Value == purpose));
+
+    private static HttpClient CreateClient(Uri endpoint, byte[]? localhostCertificate, SslClientAuthenticationOptions? mutual)
     {
         SocketsHttpHandler handler = new()
         {
@@ -107,7 +167,18 @@ public sealed class AccountDelivery : IDisposable
             MaxResponseDrainSize = 0,
             PooledConnectionLifetime = TimeSpan.Zero,
         };
-        if (localhostCertificate is not null)
+        if (mutual is not null)
+        {
+            handler.SslOptions = mutual;
+            handler.PlaintextStreamFilter = static (context, cancellationToken) =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return context.PlaintextStream is SslStream { IsMutuallyAuthenticated: true }
+                    ? ValueTask.FromResult(context.PlaintextStream)
+                    : ValueTask.FromException<Stream>(new HttpRequestException("The delivery service must authenticate the client certificate."));
+            };
+        }
+        else if (localhostCertificate is not null)
         {
             byte[] expected = [.. localhostCertificate];
             handler.SslOptions.AllowTlsResume = false;

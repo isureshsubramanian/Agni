@@ -1,4 +1,6 @@
 using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using AgniWatch;
 using AgniWeb.Data.Checks;
 using AgniWeb.Front;
@@ -58,6 +60,55 @@ internal static class CounterTests
                 }
 
                 Check.Equal(accepted, valid, address);
+            }
+
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+            using ECDsa clientKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using ECDsa serverKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            CertificateRequest client = new("CN=delivery-client", clientKey, HashAlgorithmName.SHA256);
+            CertificateRequest server = new("CN=localhost", serverKey, HashAlgorithmName.SHA256);
+            SubjectAlternativeNameBuilder names = new();
+            names.AddDnsName("localhost");
+            server.CertificateExtensions.Add(names.Build());
+            using X509Certificate2 unmarked = client.CreateSelfSigned(now.AddMinutes(-1), now.AddMinutes(10));
+            client.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.2") }, false));
+            server.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new("1.3.6.1.5.5.7.3.1") }, false));
+            using X509Certificate2 sender = client.CreateSelfSigned(now.AddMinutes(-1), now.AddMinutes(10));
+            using X509Certificate2 expired = client.CreateSelfSigned(now.AddDays(-2), now.AddDays(-1));
+            using X509Certificate2 receiver = server.CreateSelfSigned(now.AddMinutes(-1), now.AddMinutes(10));
+            using X509Certificate2 future = server.CreateSelfSigned(now.AddDays(1), now.AddDays(2));
+            using X509Certificate2 publicOnly = X509CertificateLoader.LoadCertificate(sender.RawData);
+            using X509Certificate2 pin = X509CertificateLoader.LoadCertificate(receiver.RawData);
+            Uri endpoint = new("https://localhost/notices");
+            var commands = ReviewedAccountService.ProposedCommands("Sqlite");
+            ReviewedAccountService accounts = ReviewedAccountService.Open("Sqlite", commands, static (_, _) => throw new InvalidOperationException())!;
+            foreach ((string what, Uri destination, X509Certificate2? identity, X509Certificate2? service, bool accepted) in
+                new (string, Uri, X509Certificate2?, X509Certificate2?, bool)[]
+                {
+                    ("operator sender", endpoint, sender, pin, true),
+                    ("plain HTTP", new("http://localhost/notices"), sender, pin, false),
+                    ("wrong host", new("https://mail.example.invalid/notices"), sender, pin, false),
+                    ("missing client", endpoint, null, pin, false),
+                    ("missing service", endpoint, sender, null, false),
+                    ("missing private key", endpoint, publicOnly, pin, false),
+                    ("missing client purpose", endpoint, unmarked, pin, false),
+                    ("server used as client", endpoint, receiver, pin, false),
+                    ("client used as server", endpoint, sender, sender, false),
+                    ("expired client", endpoint, expired, pin, false),
+                    ("future service", endpoint, sender, future, false),
+                })
+            {
+                bool valid = true;
+                try
+                {
+                    using AccountDelivery delivery = accounts.CreateOperatorSender(destination, 1, 1, identity!, service!);
+                }
+                catch (ArgumentException)
+                {
+                    valid = false;
+                }
+
+                Check.Equal(accepted, valid, what);
             }
         }
 

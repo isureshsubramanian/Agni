@@ -3,6 +3,7 @@ using System.Collections.Frozen;
 using System.Data.Common;
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using AgniWeb.Front;
@@ -31,6 +32,10 @@ public sealed partial class ReviewedAccountService
 
     public AccountDelivery CreateSender(Uri endpoint, int maximumAttempts, int perMinute) =>
         new(provider, open, commands, endpoint, maximumAttempts, perMinute, time);
+
+    public AccountDelivery CreateOperatorSender(Uri endpoint, int maximumAttempts, int perMinute,
+        X509Certificate2 clientCertificate, X509Certificate2 serviceCertificate) =>
+        new(provider, open, commands, endpoint, maximumAttempts, perMinute, time, clientCertificate, serviceCertificate);
 
     public static IReadOnlyDictionary<string, string> ProposedCommands(string engine) => Commands(Engine(engine));
 
