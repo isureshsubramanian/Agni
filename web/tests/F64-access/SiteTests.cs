@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Agni.TestRunner;
+using AgniWeb.Data;
 using AgniWeb.Front;
 
 namespace AgniWeb.Tests.Access;
@@ -257,6 +258,52 @@ internal static class SiteTests
                 Check.True(await view.RunAsync("view", store, null, cancellationToken) is null, "extra output");
             }
 
+            int executed = 0;
+            string mark = new('a', 64);
+            DataOperation read = new("view", mark, true, 1, [new(Source.Input, DeclarationRows.View.Takes[0]), new(Source.Actor), new(Source.Limit)],
+                (actor, limit, values, stop) =>
+                {
+                    stop.ThrowIfCancellationRequested();
+                    executed++;
+                    Check.True(actor == 41 && limit == 1 && values.SequenceEqual([12L, 41L, 1L]), "only bound values");
+                    return Task.FromResult<string[]?>([ActionSamples.Result]);
+                });
+            DataEndpoint endpoint = new([read]);
+            string call = $$"""{"action":"view","commandId":"{{mark}}","actor":41,"limit":1,"values":[12,41,1]}""";
+            foreach ((string text, bool permitted) in new[]
+            {
+                (call, true),
+                (call.Replace("view", "other", StringComparison.Ordinal), false),
+                (call.Replace(mark, new string('b', 64), StringComparison.Ordinal), false),
+                (call.Replace(":41", ":null", StringComparison.Ordinal), false),
+                (call.Replace(":41", ":0", StringComparison.Ordinal), false),
+                (call.Replace("[12,41,1]", "[12,42,1]", StringComparison.Ordinal), false),
+                (call.Replace("[12,41,1]", "[12,41,2]", StringComparison.Ordinal), false),
+                (call.Replace("[12,41,1]", "[100,41,1]", StringComparison.Ordinal), false),
+                (call.Replace("[12,41,1]", "[12,41]", StringComparison.Ordinal), false),
+                (call.Replace("[12,", "[\"12\",", StringComparison.Ordinal), false),
+                (call.Replace(":1,", ":2,", StringComparison.Ordinal), false),
+                (call.Replace("{", "{\"action\":\"view\",", StringComparison.Ordinal), false),
+                (call.Replace("{", "{\"sql\":\"unused\",", StringComparison.Ordinal), false),
+                ("{}", false),
+            })
+            {
+                using MemoryStream incoming = new();
+                using MemoryStream outgoing = new();
+                byte[] tag = new byte[TaggedFrame.TagBytes];
+                tag[0] = 123;
+                await TaggedFrame.WriteAsync(incoming, tag, System.Text.Encoding.UTF8.GetBytes(text), cancellationToken);
+                incoming.Position = 0;
+                await endpoint.ServeOnceAsync(incoming, outgoing, cancellationToken);
+                outgoing.Position = 0;
+                var result = await TaggedFrame.ReadAsync(outgoing, cancellationToken);
+                Check.True(result.Tag.Span.SequenceEqual(tag), "reply belongs to this call");
+                JsonElement answer = JsonElement.Parse(result.Content.Span);
+                Check.Equal(permitted, answer.GetProperty("completed").GetBoolean());
+                Check.Equal(permitted ? 1 : 0, answer.GetProperty("rows").GetArrayLength());
+            }
+
+            Check.Equal(1, executed);
             using ActionVisit shared = approved.Begin("GET /entry/{id}", null, """{"id":12}""")!;
             ActionSamples busy = new() { Wait = new(TaskCreationOptions.RunContinuationsAsynchronously) };
             Task<IReadOnlyList<string>?> first = shared.RunAsync("view", busy, null, cancellationToken);
