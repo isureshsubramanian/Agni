@@ -40,7 +40,16 @@ internal static class EndingTests
         }, static async one => { Reopen(one.Place.AlarmFile); await one.LookAsync(3); }, [SavedFile, "watcher restarted", "ahead and back, watcher restarted", "ahead while not watching"]),
         ("could not read the website's live file", static async one => { one.Alive = false; File.WriteAllText(one.Place.LiveFile, "{"); await one.LookAsync(2); }, static async one => { one.Alive = true; await one.LookAsync(3); }, [SiteStart, LiveFile]),
         ("the clock of this computer was set back", static async one => { one.Place.Clock.Set(Day); await one.LookAsync(2); one.Place.Clock.Set(-Day); await one.LookAsync(2); }, static one => one.LookAsync(10, 400), []),
-        ("The .NET inside the website", static async one => { one.OldDotnet = true; await one.LookAsync(3, 1800); }, static async one => { one.OldDotnet = false; await one.LookAsync(5, 1800); }, []),
+        ("The .NET inside the website", static async one => { one.OldDotnet = true; await one.LookAsync(3, 1800); }, static async one =>
+        {
+            if (one.Started > one.Place.Clock.GetUtcNow())
+            {
+                await one.StartSiteAsync();
+            }
+
+            one.OldDotnet = false;
+            await one.LookAsync(5, 1800);
+        }, []),
         (Say(Events.StartRefused), static one => HappenAsync(one, Events.StartRefused, 1), static one => HappenAsync(one, Events.Started, 1), [SiteStart]),
         (Say(Events.LogNotWritten), static one => HappenAsync(one, Events.LogNotWritten, 1), static async one => { one.Place.Add(Events.LogResumed, times: null); await one.LookAsync(2); }, []),
         (Say(Events.NotHealthy), static async one => { one.Healthy = false; await HappenAsync(one, Events.NotHealthy, 1); }, static async one => { one.Healthy = one.Visited = true; await one.LookAsync(2); }, []),

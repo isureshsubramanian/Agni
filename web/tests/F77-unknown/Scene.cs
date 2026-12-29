@@ -1,5 +1,6 @@
 using AgniWatch;
 using AgniWatch.Alarms;
+using AgniWatch.Dotnet;
 using AgniWatch.Live;
 using AgniWeb.Tests.Alarms;
 
@@ -50,7 +51,7 @@ internal sealed class Scene : IAsyncDisposable
         LiveCount minute = LiveCount.None with { Requests = Requests - before, Judged = Requests - before };
         LiveStep[] steps = [new(LiveStep.OwnVisit, Visited ? 2 : 1, 1, 1, 1)];
         new LiveFolder(Place.Folder).Write(new LiveState(Place.Clock.GetUtcNow(), Started, "one", stopped, Healthy, new LiveTarget(100, 99),
-            minute, count, count, [], steps, [], SwitchesRead: Fine ? true : null, LogRoom: Fine ? true : null));
+            minute, count, count, [], steps, [], Dotnet: "11.0.1", SwitchesRead: Fine ? true : null, LogRoom: Fine ? true : null));
     }
 
     public async Task LookAsync(int times, long seconds = 2, bool recordReply = false)
@@ -205,6 +206,10 @@ internal sealed class Scene : IAsyncDisposable
     private void Open()
     {
         only = LogFile.OpenChecked(Path.Combine(Place.Folder, "watch.lock"), new() { Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None });
-        watch = new(Place.Folder, "watch", Screen, Place.Clock, _ => Task.FromResult<bool?>(OldDotnet));
+        watch = new(Place.Folder, "watch", Screen, Place.Clock)
+        {
+            CheckRuntime = _ => Task.FromResult<RuntimeCheck?>(new(Started,
+                new(OldDotnet ? DotnetStatus.UpdateNeeded : DotnetStatus.Safe, "11.0.1", Place.Clock.GetUtcNow(), null, null, [], false, false, ""))),
+        };
     }
 }

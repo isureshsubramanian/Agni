@@ -73,7 +73,7 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
             File => (Note.Length == 0 ? "The watcher could not save its alarms." : "The alarm file was damaged.", "The alarm history may be incomplete.", Note.Length == 0 ? "Check disk space and access to the log and alarms folders." : "Move the folder alarms inside the log folder to another place, and start agniwatch watch again."),
             Unknown => ("The website wrote an alarm this watcher does not know.", "The website needs attention.", "Use the agniwatch that belongs to this version of the website."),
             Live => ("The watcher could not read the website's live file.", "The website's condition is unknown.", "Check the live folder and its access."),
-            Dotnet => ("The .NET inside the website has known security problems, or it gets no security updates any more.", "Attackers may know the problems too.", "Run agniwatch dotnet. It says which .NET to install and what to do then."),
+            Dotnet => ("The .NET inside the website was reported to need an update.", "", "Run agniwatch dotnet to check the running version."),
             _ => WordsOf(Key),
         };
         if (Ended is { } grouped && AlarmRules.Of(Key).RepeatWindow is { } window)
@@ -111,6 +111,17 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
 
         bool state = Key is Down or Hung or Damaged or Quiet or Screen or File or Live or Dotnet or Clock;
         string total = state ? "" : Count == 1 ? ", 1 time" : FormattableString.Invariant($", {Count} times");
+        if (Key == Dotnet)
+        {
+            string[] checks = Note.Split('|', 2);
+            string first = checks[0].Length == 0 ? "The earlier result has no version or check time."
+                : $"Update advised for {LogText.Show(checks[0])}.";
+            string later = Open ? $"A later successful check is still needed. {next}"
+                : checks.Length == 2 ? $"A later check found no update needed for {LogText.Show(checks[1])}."
+                : "The earlier watcher did not record the later assessment.";
+            return $"{when}. {what} {first} {later}";
+        }
+
         if (!Open && Combined(Key))
         {
             string evidence = LowSince is null || Note.Length == 0 ? "The record does not confirm a full low period."

@@ -14,7 +14,10 @@ internal static class AlarmCommand
         if (question.AlarmCommand == "watch")
         {
             Screen screen = new(output);
-            await using AlarmWatch watch = new(question.Folder, version, screen, time, stop => NeedsNewDotnetAsync(question.Folder, time, stop));
+            await using AlarmWatch watch = new(question.Folder, version, screen, time)
+            {
+                CheckRuntime = stop => CheckRuntimeAsync(question.Folder, time, stop),
+            };
             await watch.RunAsync(cancellationToken).ConfigureAwait(false);
             return 0;
         }
@@ -49,16 +52,16 @@ internal static class AlarmCommand
         return damaged ? 3 : alarms.Count == 0 ? 1 : 0;
     }
 
-    private static async Task<bool?> NeedsNewDotnetAsync(string folder, TimeProvider time, CancellationToken cancellationToken)
+    private static async Task<RuntimeCheck?> CheckRuntimeAsync(string folder, TimeProvider time, CancellationToken cancellationToken)
     {
-        string? inside = await Task.Run(() => new LiveFolder(folder).ReadState()?.Dotnet, cancellationToken).ConfigureAwait(false);
-        if (inside is not { Length: > 0 })
+        LiveState? state = await Task.Run(() => new LiveFolder(folder).ReadState(), cancellationToken).ConfigureAwait(false);
+        if (state is not { Stopped: false } || !DotnetList.TryParseVersion(state.Dotnet, out _, out string version))
         {
             return null;
         }
 
-        DotnetCheckResult found = await new DotnetCheck(folder, time).CheckDailyAsync(inside, cancellationToken).ConfigureAwait(false);
-        return found.Status == DotnetStatus.Unknown ? null : found.Status == DotnetStatus.UpdateNeeded;
+        DotnetCheckResult result = await new DotnetCheck(folder, time).CheckDailyAsync(version, cancellationToken).ConfigureAwait(false);
+        return new RuntimeCheck(state.Started, result);
     }
 
     private sealed class Screen(TextWriter output) : IAlarmWay

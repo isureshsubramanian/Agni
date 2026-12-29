@@ -1,4 +1,31 @@
+using AgniWatch.Dotnet;
+using AgniWatch.Live;
+
 namespace AgniWatch.Alarms;
+
+internal sealed record RuntimeCheck(DateTimeOffset Started, DotnetCheckResult? Result)
+{
+    public void Apply(LiveState state, Look look)
+    {
+        if (Result is not { } check || state.Started != Started || Started > state.Time || check.CheckedAt > state.Time
+            || !DotnetList.TryParseVersion(state.Dotnet, out _, out string version) || check.Version != version)
+        {
+            return;
+        }
+
+        string source = check.FromCache ? "saved" : "fresh";
+        string note = FormattableString.Invariant($".NET {version}, {check.CheckedAt.UtcDateTime:yyyy-MM-dd HH:mm:ss} UTC ({source})");
+        if (check.Status == DotnetStatus.UpdateNeeded)
+        {
+            look.OldDotnet = new(look.Now, note);
+        }
+        else if (check is { Status: DotnetStatus.Safe, FromCache: false, CheckDue: false, Problem.Length: 0 }
+            && check.CheckedAt >= Started && look.Now - check.CheckedAt < DotnetCheck.CheckInterval)
+        {
+            look.SafeDotnet = new(check.CheckedAt, note);
+        }
+    }
+}
 
 internal sealed record Found(DateTimeOffset At, string Note = "", string Mark = "");
 
@@ -34,7 +61,7 @@ internal sealed class Look(DateTimeOffset now)
     public DateTimeOffset? SuccessfulVisitAfter { get; set; }
     public bool SwitchesRead { get; set; }
     public bool LogRoom { get; set; }
-    public bool SafeDotnet { get; set; }
+    public Found? SafeDotnet { get; set; }
     public string? VersionRecovery { get; set; }
     public bool Saved { get; set; }
     public bool Shown { get; set; }

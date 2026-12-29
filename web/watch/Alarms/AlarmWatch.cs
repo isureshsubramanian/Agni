@@ -53,13 +53,17 @@ public sealed class AlarmWatch : IAsyncDisposable
     private bool loaded;
     private bool fileBad;
     private bool firstRead = true;
-    private readonly Func<CancellationToken, Task<bool?>>? dotnet;
-    private Task<bool?>? asking;
+    internal Func<CancellationToken, Task<RuntimeCheck?>>? CheckRuntime { get; init; }
+    private Task<RuntimeCheck?>? asking;
     private long? askedAt;
 
     public AlarmWatch(string folder, string version, IAlarmWay screen, TimeProvider time, Func<CancellationToken, Task<bool?>>? dotnet = null)
     {
-        this.dotnet = dotnet;
+        if (dotnet is not null)
+        {
+            CheckRuntime = async stop => await dotnet(stop).ConfigureAwait(false) == true ? new RuntimeCheck(default, null) : null;
+        }
+
         ArgumentNullException.ThrowIfNull(folder);
         ArgumentNullException.ThrowIfNull(version);
         ArgumentNullException.ThrowIfNull(screen);
@@ -121,8 +125,8 @@ public sealed class AlarmWatch : IAsyncDisposable
 
     internal async Task PollAsync(CancellationToken cancellationToken)
     {
-        bool? needsDotnet = await AskDotnetAsync(cancellationToken).ConfigureAwait(false);
-        var (now, replies, written) = await Task.Run(() => SampleAndSave(needsDotnet, cancellationToken), cancellationToken).ConfigureAwait(false);
+        RuntimeCheck? assessment = await AskDotnetAsync(cancellationToken).ConfigureAwait(false);
+        var (now, replies, written) = await Task.Run(() => SampleAndSave(assessment, cancellationToken), cancellationToken).ConfigureAwait(false);
 
         bool shown = await ShowNoticesAsync(cancellationToken).ConfigureAwait(false);
         if (shown && book.Latest.GetValueOrDefault(Alarm.Screen) is { Open: true } screenAlarm)
@@ -181,9 +185,9 @@ public sealed class AlarmWatch : IAsyncDisposable
         return open.Length == 0 ? ["No alarms are open."] : open;
     }
 
-    private async ValueTask<bool?> AskDotnetAsync(CancellationToken cancellationToken)
+    private async ValueTask<RuntimeCheck?> AskDotnetAsync(CancellationToken cancellationToken)
     {
-        bool? result = null;
+        RuntimeCheck? result = null;
         if (asking is { IsCompleted: true } answered)
         {
             asking = null;
@@ -191,22 +195,22 @@ public sealed class AlarmWatch : IAsyncDisposable
             _ = answered.Exception;
         }
 
-        if (dotnet is not null && asking is null && (askedAt is not { } last || time.GetElapsedTime(last) >= AskAgain))
+        if (CheckRuntime is not null && asking is null && (askedAt is not { } last || time.GetElapsedTime(last) >= AskAgain))
         {
             askedAt = time.GetTimestamp();
-            asking = dotnet(cancellationToken);
+            asking = CheckRuntime(cancellationToken);
         }
 
         return result;
     }
 
     private (DateTimeOffset Now, (Guid Id, CloseReply Reply)[] Replies, bool Written) SampleAndSave(
-        bool? needsDotnet, CancellationToken cancellationToken)
+        RuntimeCheck? assessment, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         bool root = IsPrivate(folder);
         DateTimeOffset now = time.GetUtcNow();
-        Look look = Sample(root, now, needsDotnet, cancellationToken);
+        Look look = Sample(root, now, assessment, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         var replies = root ? CloseAsked(look, cancellationToken) : [];
         cancellationToken.ThrowIfCancellationRequested();
@@ -219,7 +223,7 @@ public sealed class AlarmWatch : IAsyncDisposable
         return (now, replies, written);
     }
 
-    private Look Sample(bool root, DateTimeOffset now, bool? needsDotnet, CancellationToken cancellationToken)
+    private Look Sample(bool root, DateTimeOffset now, RuntimeCheck? assessment, CancellationToken cancellationToken)
     {
         bool setBack = false;
         TimeSpan elapsed = TimeSpan.Zero;
@@ -277,9 +281,9 @@ public sealed class AlarmWatch : IAsyncDisposable
         {
             VerifiedLog = log == TailResult.Whole && tail.HasEntries && tail.Problem.Length == 0 && tail.Gap.Length == 0 && !fileBad,
             LogWhole = log == TailResult.Whole, Watched = now - jumpedAt,
-            OldDotnet = needsDotnet == true ? new(now) : null, SafeDotnet = needsDotnet == false,
+            OldDotnet = assessment is { Result: null } ? new(now) : null,
         };
-        bool lives = root && JudgeLive(state, look);
+        bool lives = root && JudgeLive(state, look, assessment);
         JudgeSilence(lives ? state : null, look);
         JudgeClock(state, setBack, look);
         if (log == TailResult.Missing && (facts.SawLog || lives && time.GetElapsedTime(started) >= Settle))
@@ -366,6 +370,7 @@ public sealed class AlarmWatch : IAsyncDisposable
                 string note = key switch
                 {
                     Alarm.Version => old.Note + look.VersionRecovery,
+                    Alarm.Dotnet => old.Note + "|" + look.SafeDotnet?.Note,
                     Alarm.Hung when look.Ended => "stopped",
                     Alarm.Hung or Alarm.Down => "activity",
                     _ when key == Events.LogNotWritten.Number => "written",
@@ -417,7 +422,7 @@ public sealed class AlarmWatch : IAsyncDisposable
         look.TimesFit = facts.Ahead == false || signNew;
     }
 
-    private bool JudgeLive(LiveState? state, Look look)
+    private bool JudgeLive(LiveState? state, Look look, RuntimeCheck? assessment)
     {
         DateTimeOffset now = look.Now;
         bool bad = live.Problem.Length > 0;
@@ -462,6 +467,11 @@ public sealed class AlarmWatch : IAsyncDisposable
         bool running = state is { Stopped: false } && !(stopped >= seen) && !(crash >= seen);
         if (running && state is not null && state.Time <= now && now - state.Time <= Settle)
         {
+            if (currentRun && !(facts.Started > state.Time))
+            {
+                assessment?.Apply(state, look);
+            }
+
             ObserveVisits(state, look);
         }
 

@@ -2,6 +2,7 @@ using System.Buffers;
 using Agni.TestRunner;
 using AgniWatch;
 using AgniWatch.Alarms;
+using AgniWatch.Dotnet;
 using AgniWatch.Live;
 using AgniWeb.Tests.Unknown;
 
@@ -794,6 +795,50 @@ internal static class AlarmTests
             Check.Contains("No recent sign of progress", shown.Messages.Single());
         }
 
+        foreach (string evidence in new[] { "old", "saved", "failed refresh", "different version", "different run", "unknown", "future", "stopped", "same", "upgrade" })
+        {
+            using Place row = new();
+            DateTimeOffset started = row.Clock.GetUtcNow();
+            row.Add(Events.Started);
+            row.Clock.Go(2);
+            DateTimeOffset opened = row.Clock.GetUtcNow();
+            row.Live(runtime: "11.0.1");
+            RuntimeCheck check = new(started, new(DotnetStatus.UpdateNeeded, "11.0.1", started, null, null, [], true, false, ""));
+            AlarmWatch Watch() => new(row.Folder, "1", new Screen(), row.Clock)
+            {
+                CheckRuntime = _ => Task.FromResult<RuntimeCheck?>(check),
+            };
+            string Message() => row.Read(cancellationToken).Single(static one => one.Contains("The .NET inside", StringComparison.Ordinal));
+            await using (AlarmWatch first = Watch())
+            {
+                await first.PollAsync(cancellationToken);
+                await first.PollAsync(cancellationToken);
+                Check.Contains("Open since", Message());
+                Check.Contains("11.0.1, 2026-12-28 14:20:00 UTC (saved)", Message());
+            }
+
+            row.Clock.Go(5);
+            DateTimeOffset now = row.Clock.GetUtcNow();
+            string version = evidence == "upgrade" ? "11.0.2" : "11.0.1";
+            row.Live(runtime: version, stopped: evidence == "stopped");
+            check = new(evidence == "different run" ? started.AddSeconds(-1) : started,
+                new(evidence == "unknown" ? DotnetStatus.Unknown : DotnetStatus.Safe,
+                    evidence == "different version" ? "11.0.0" : version,
+                    evidence == "old" ? opened : evidence == "future" ? now.AddMinutes(1) : now,
+                    null, null, [], evidence is "saved" or "failed refresh", evidence == "failed refresh",
+                    evidence == "failed refresh" ? "offline" : ""));
+            await using AlarmWatch resumed = Watch();
+            await resumed.PollAsync(cancellationToken);
+            await resumed.PollAsync(cancellationToken);
+            bool ended = evidence is "same" or "upgrade";
+            Check.Contains(ended ? "Over since" : "Open since", Message());
+            Check.Contains("11.0.1, 2026-12-28 14:20:00 UTC (saved)", Message());
+            if (ended)
+            {
+                Check.Contains(version + ", 2026-12-28 14:20:07 UTC (fresh)", Message());
+            }
+        }
+
         using Place old = new();
         Screen told = new();
         bool? needed = null;
@@ -801,7 +846,7 @@ internal static class AlarmTests
         await using AlarmWatch dotnet = new(old.Folder, "1", told, old.Clock, _ => { asked++; return Task.FromResult(needed); });
         foreach ((bool? answer, int seconds, int messages, int questions) in new (bool?, int, int, int)[]
         {
-            (null, 1, 0, 1), (true, 1, 0, 1), (true, 3600, 1, 2), (null, 3600, 1, 3), (false, 3600, 2, 4),
+            (null, 1, 0, 1), (true, 1, 0, 1), (true, 3600, 1, 2), (null, 3600, 1, 3), (false, 3600, 1, 4),
         })
         {
             needed = answer;
@@ -809,7 +854,7 @@ internal static class AlarmTests
             old.Live();
             await dotnet.PollAsync(cancellationToken);
             await dotnet.PollAsync(cancellationToken);
-            Check.Equal((messages, questions), (told.Messages.Count(static one => one.Contains("known security problems", StringComparison.Ordinal)), asked), $"{answer} after {seconds} seconds");
+            Check.Equal((messages, questions), (told.Messages.Count(static one => one.Contains("The .NET inside", StringComparison.Ordinal)), asked), $"{answer} after {seconds} seconds");
         }
     }
 
@@ -1839,11 +1884,11 @@ internal static class AlarmTests
             number = 0;
         }
 
-        public void Live(bool stopped = false, bool healthy = true, long requests = 0, long failed = 0, bool? logRoom = null)
+        public void Live(bool stopped = false, bool healthy = true, long requests = 0, long failed = 0, bool? logRoom = null, string? runtime = null)
         {
             LiveCount count = LiveCount.None with { Requests = requests, Judged = Math.Max(0, requests - failed), Failed = failed };
             Check.True(new LiveFolder(Folder).Write(new LiveState(Clock.GetUtcNow(), started, Version, stopped, healthy,
-                new LiveTarget(100, 99), count, count, count, [], [new LiveStep(LiveStep.OwnVisit, healthy ? 2 : 1, 1, 1, 1)], [], LogRoom: logRoom)), "the live file was written");
+                new LiveTarget(100, 99), count, count, count, [], [new LiveStep(LiveStep.OwnVisit, healthy ? 2 : 1, 1, 1, 1)], [], Dotnet: runtime, LogRoom: logRoom)), "the live file was written");
         }
     }
 
