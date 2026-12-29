@@ -1,4 +1,5 @@
 using System.Globalization;
+using AgniWatch.Addresses;
 
 namespace AgniWeb.Front;
 
@@ -123,16 +124,15 @@ internal static class SiteCheck
             yield return "belongs to the web library, which answers there whether the website works. Choose another path.";
         }
 
-        if (!IsPath(address.Path))
+        if (!AddressPath.IsLiteral(address.Path) && !HasPathKey(address))
         {
-            yield return "has a wrong path. A path starts with \"/\", has only small letters, digits, \"-\", \"_\" and \"/\", no empty part and no \"/\" at the end.";
+            yield return "has a wrong path. A path starts with \"/\", has only small letters, digits, \"-\", \"_\" and \"/\", no empty part and no \"/\" at the end. A GET path may end with a record number such as /{id}. In Agni text write /\\{id\\}.";
         }
     }
 
-    private static bool IsPath(string path) =>
-        path == "/" || (path is ['/', ..] && path[1..].Split('/').All(static part => part.Length > 0 && part.All(IsPathLetter)));
-
-    private static bool IsPathLetter(char letter) => char.IsAsciiLetterLower(letter) || char.IsAsciiDigit(letter) || letter is '-' or '_';
+    internal static bool HasPathKey(SiteAddress address) =>
+        address.Takes is [{ Kind: Field.NumberKind, Personal: false } key]
+        && AddressPath.IsNumber(address.Method, address.Path, address.MostBytes, key.Name);
 
     private static IEnumerable<string> AccessProblems(SiteAddress address, HashSet<string> roles)
     {
@@ -159,7 +159,10 @@ internal static class SiteCheck
 
         if (address.Method == "GET" && address.Takes.Count > 0)
         {
-            yield return "takes data, but GET takes none.";
+            if (!HasPathKey(address))
+            {
+                yield return "takes body data, but GET takes none. For a record number, end the path with /{field}, declare one non-personal number field of that name and set the body limit to 0.";
+            }
         }
         else if (address.MostBytes == 0 && address.Takes.Count > 0)
         {
@@ -181,7 +184,7 @@ internal static class SiteCheck
         }
     }
 
-    private static long Smallest(IReadOnlyList<Field> fields) => 1 + fields.Sum(static field => 4L + System.Text.Encoding.UTF8.GetByteCount(field.Name) + field.Kind switch
+    private static long Smallest(IReadOnlyList<Field> fields) => 1 + fields.Sum(static field => field is null ? 0L : 4L + System.Text.Encoding.UTF8.GetByteCount(field.Name) + field.Kind switch
     {
         Field.TextKind => 2 + Math.Clamp(field.Least, 0, int.MaxValue),
         Field.YesNoKind => 4,
@@ -226,7 +229,7 @@ internal static class SiteCheck
         }
     }
 
-    private static bool IsFieldName(string name) =>
+    internal static bool IsFieldName(string name) =>
         !string.IsNullOrEmpty(name) && name.Length <= LongestName && char.IsAsciiLetter(name[0]) && name.All(static letter => char.IsAsciiLetterOrDigit(letter) || letter is '-' or '_');
 
     private static string Shown(string text) =>

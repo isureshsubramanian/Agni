@@ -20,7 +20,7 @@ internal static class AddressTests
         Site sample = WebSite.Usual with
         {
             Addresses = [.. WebSite.Usual.Addresses.Select(static address =>
-                address.Path == "/echo" ? address with { Takes = [Title] } : address)],
+                address.Path == "/echo" ? address with { Takes = [Title] } : address), Access.DeclarationRows.View],
             People = [new("sample-person", ["staff"])],
         };
         const int port = 5180;
@@ -45,8 +45,8 @@ internal static class AddressTests
 
         foreach ((string[] flags, string[] expected) in new (string[], string[])[]
         {
-            ([], ["5 of 7 addresses are open to everybody.", "GET", "/health", "healthy (yes-no)", "every signed-in person", "role staff", "title (text, 1 to 100) [personal]", "10000"]),
-            (["--json"], ["\"openToEverybody\": 5", "\"path\": \"/health\"", "\"access\": \"signed-in\"", "\"personal\": true", "\"mostBytes\": 10000"]),
+            ([], ["6 of 8 addresses are open to everybody.", "/entry/{id}", "GET", "/health", "healthy (yes-no)", "every signed-in person", "role staff", "title (text, 1 to 100) [personal]", "10000"]),
+            (["--json"], ["\"openToEverybody\": 6", "/entry/{id}", "\"path\": \"/health\"", "\"access\": \"signed-in\"", "\"personal\": true", "\"mostBytes\": 10000"]),
         })
         {
             (int code, string text) = await AskAsync(logs, cancellationToken, flags);

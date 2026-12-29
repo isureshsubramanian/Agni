@@ -192,12 +192,13 @@ public static class AddressFiles
 
     private static bool IsAddress(ListedAddress? address) =>
         address is { Method: "GET" or "POST" or "PUT" or "PATCH" or "DELETE", MostBytes: >= 0 and <= 10_485_760 }
-        && address.Path is ['/', ..] && address.Path.All(static letter => char.IsAsciiLetterLower(letter) || char.IsAsciiDigit(letter) || letter is '/' or '-' or '_')
-        && (address.Path == "/" || !address.Path.EndsWith('/') && !address.Path.Contains("//", StringComparison.Ordinal))
         && !string.IsNullOrWhiteSpace(address.Access) && address.Access.Length <= 100 && address.Access.Trim().Length == address.Access.Length
         && !address.Access.EnumerateRunes().Any(static letter => Rune.GetUnicodeCategory(letter) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)
         && AreFields(address.Takes) && AreFields(address.Gives)
-        && (address.Takes.Count == 0 || address.Method != "GET" && address.MostBytes > 0);
+        && (AddressPath.IsLiteral(address.Path)
+            ? address.Takes.Count == 0 || address.Method != "GET" && address.MostBytes > 0
+            : address.Takes is [{ Kind: ListedField.NumberKind, Personal: false } key]
+                && AddressPath.IsNumber(address.Method, address.Path, address.MostBytes, key.Name));
 
     private static bool AreFields(IReadOnlyList<ListedField>? fields)
     {

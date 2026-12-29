@@ -336,7 +336,9 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
             return (wrongEnd, null);
         }
 
-        DataResult data = DataCheck.CheckTaken(body.WrittenMemory, address.Takes);
+        DataResult data = address.Method == "GET" && address.Takes.Count == 1
+            ? DataCheck.CheckNumber(context.Request.Path.Value ?? "", address.Takes[0])
+            : DataCheck.CheckTaken(body.WrittenMemory, address.Takes);
         if (data.Refusal is not null)
         {
             return (data.Refusal, null);

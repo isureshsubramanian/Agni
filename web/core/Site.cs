@@ -1,8 +1,13 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace AgniWeb;
 
-public sealed record Site(int Port, IReadOnlyList<SiteAddress> Addresses, IReadOnlyList<TestPerson> People);
+public sealed record Site(int Port, IReadOnlyList<SiteAddress> Addresses, IReadOnlyList<TestPerson> People)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JsonElement Declarations { get; init; }
+}
 
 public sealed record SiteAddress(string Method, string Path, string Access, IReadOnlyList<Field> Takes, IReadOnlyList<Field> Gives, int MostBytes)
 {

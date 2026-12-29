@@ -16,6 +16,7 @@ internal static class VisitorTests
             WebSite.Usual.Addresses.Single(static address => address.Path == "/echo") with { MostBytes = 1024 * 1024 },
             new("GET", "/who", SiteAddress.Everybody, [], [new("greeting", Field.TextKind, 0, 200, false)], 0),
             new("DELETE", "/hello", "staff", [], [], 0),
+            DeclarationRows.View with { Gives = DeclarationRows.View.Takes },
         ],
     };
 
@@ -98,6 +99,26 @@ internal static class VisitorTests
     {
         await using WebSite site = await WebSite.OpenAsync(cancellationToken, Own);
         Check.Equal(200, (await Raw.AskAsync(site, "GET", "/hello?a=1", cancellationToken)).Status);
+        foreach (string number in new[] { "1", "42", "99" })
+        {
+            RawAnswer read = await Raw.AskAsync(site, "GET", "/entry/" + number, cancellationToken);
+            Check.Equal(200, read.Status);
+            Check.Equal("{\"id\":" + number + "}", read.Body);
+        }
+
+        foreach (string number in new[] { "0", "100", "-1" })
+        {
+            Check.Equal(422, (await Raw.AskAsync(site, "GET", "/entry/" + number, cancellationToken)).Status);
+        }
+
+        foreach (string suffix in new[] { "", "/", "/01", "/-0", "/+2", "/42/", "/42?id=1", "/42?", "/x", "/{id}", "/9223372036854775808" })
+        {
+            Check.Equal(404, (await Raw.AskAsync(site, "GET", "/entry" + suffix, cancellationToken)).Status, suffix);
+        }
+
+        IReadOnlyList<JsonElement> log = await site.LogAsync(null, cancellationToken);
+        Check.True(log.Any(static line => line.GetProperty("address").GetString() == "GET /entry/{id}"), "the address pattern is recorded");
+        Check.DoesNotContain("/entry/42", string.Join('\n', log));
         foreach (string target in (string[])["/Hello", "/hello/", "//hello", "/%68ello", "/hell%6F", "/./hello", "/a/../hello", "/hello%2F", "/hello%20", "/hello;a", "/hello%3Fa", "/hello."])
         {
             int status = (await Raw.AskAsync(site, "GET", target, cancellationToken)).Status;
@@ -121,6 +142,8 @@ internal static class VisitorTests
             ("PUT", "/staff", "sue", 405, "GET, HEAD"),
             ("PUT", "/nowhere", "sue", 404, ""),
             ("get", "/nowhere", null, 400, ""),
+            ("HEAD", "/entry/42", null, 200, ""),
+            ("PUT", "/entry/42", null, 405, "GET, HEAD"),
             ("HEAD", "/hello", null, 200, ""),
             ("HEAD", "/staff", null, 401, ""),
         ];

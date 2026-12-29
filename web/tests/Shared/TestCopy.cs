@@ -37,6 +37,8 @@ internal static class TestCopy
                 return new Reply(200, "");
             case "GET /hello":
                 return new Reply(200, """{"greeting":"hello"}""");
+            case "GET /entry/{id}":
+                return new Reply(200, question.Body);
             case "POST /echo":
                 return new Reply(200, question.Body);
             case "GET /slow":

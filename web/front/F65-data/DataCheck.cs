@@ -42,6 +42,16 @@ internal static class DataCheck
             || (type.Parameters.Count == 1 && HeaderUtilities.RemoveQuotes(type.Charset).Equals("utf-8", StringComparison.OrdinalIgnoreCase));
     }
 
+    internal static DataResult CheckNumber(string path, Field key)
+    {
+        if (!AddressBook.TryNumber(path, out long number) || number < key.Least || number > key.Most)
+        {
+            return new DataResult("", new Refusal(422, "The record number is outside the allowed range.", Events.WrongData, "record number"));
+        }
+
+        return new DataResult(string.Create(CultureInfo.InvariantCulture, $"{{\"{key.Name}\":{number}}}"), null);
+    }
+
     public static DataResult CheckTaken(ReadOnlyMemory<byte> body, IReadOnlyList<Field> fields)
     {
         if (fields.Count == 0)

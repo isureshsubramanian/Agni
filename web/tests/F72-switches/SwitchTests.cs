@@ -167,7 +167,9 @@ internal static class SwitchTests
     [Test]
     private static async Task A_running_website_obeys_changes_and_records_them(CancellationToken cancellationToken)
     {
-        await using WebSite site = await WebSite.OpenAsync(cancellationToken);
+        SiteAddress read = Access.DeclarationRows.View;
+        Site sample = WebSite.Usual with { Addresses = [.. WebSite.Usual.Addresses, read with { Gives = read.Takes }] };
+        await using WebSite site = await WebSite.OpenAsync(cancellationToken, sample);
         (string[] Words, string Method, string Path, string? Person, int Status, string Sentence, string Event)[] rows =
         [
             (["read-only", "on"], "POST", "/echo", "ann", 503, "read-only", "WEB-1102"),
@@ -197,6 +199,7 @@ internal static class SwitchTests
 
             Check.True(Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(2), "the switch took effect within two seconds");
             Check.Equal(200, (await site.SendAsync("GET", "/hello", null, null, cancellationToken)).Status);
+            Check.Equal(200, (await site.SendAsync("GET", "/entry/42", null, null, cancellationToken)).Status);
             Check.Equal(200, (await site.SendAsync("GET", "/health", "ben", null, cancellationToken)).Status);
             if (words is ["keys", "off"])
             {

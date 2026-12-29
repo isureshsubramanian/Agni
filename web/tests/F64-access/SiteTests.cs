@@ -18,8 +18,31 @@ internal static class SiteTests
             Check.SameItems([], Problems([Good with { Path = path }, Change]), path);
         }
 
+        SiteAddress keyed = DeclarationRows.View;
+        Check.SameItems([], Problems([keyed]), "read address with a record number");
+        foreach (SiteAddress wrong in new[]
+        {
+            keyed with { MostBytes = 1 }, keyed with { Method = "POST" }, keyed with { Takes = [] },
+            keyed with { Path = "/entry/{other}" }, keyed with { Path = "/entry/{id}/more" },
+            keyed with { Path = "//{id}" }, keyed with { Path = "/entry//{id}" },
+            keyed with { Takes = [keyed.Takes[0] with { Personal = true }] },
+            keyed with { Takes = [keyed.Takes[0] with { Kind = Field.TextKind }] },
+        })
+        {
+            Check.Contains("wrong path", string.Join(" / ", Problems([wrong])));
+        }
+
+        foreach ((Site sample, string expected) in DeclarationRows.Samples())
+        {
+            (AddressBook book, IReadOnlyList<string> issues) = AddressBook.Read(sample, new Settings());
+            Check.SameItems([], book.Names, expected);
+            Check.Contains(expected, string.Join(" / ", issues));
+        }
+
         (SiteAddress[] Addresses, string Problem)[] rows =
         [
+            ([keyed, Good with { Path = "/entry/8" }], "overlaps"),
+            ([keyed, keyed with { Path = "/entry/{key}", Takes = [keyed.Takes[0] with { Name = "key" }] }], "overlaps"),
             ([Good with { Access = "" }], "does not say who may use it"),
             ([Good with { Access = " " }], "does not say who may use it"),
             ([Good with { Access = null! }], "does not say who may use it"),

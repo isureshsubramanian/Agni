@@ -1,3 +1,4 @@
+using System.Globalization;
 using AgniWatch;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -6,39 +7,102 @@ namespace AgniWeb.Front;
 
 internal sealed class AddressBook
 {
-    private readonly Dictionary<(string Method, string Path), SiteAddress> addresses;
+    private readonly Dictionary<(string Method, string Path), SiteAddress> addresses = [];
+    private readonly Dictionary<string, SiteAddress> numbered = new(StringComparer.Ordinal);
 
-    private AddressBook(Dictionary<(string Method, string Path), SiteAddress> addresses) => this.addresses = addresses;
+    private AddressBook() { }
 
-    public IEnumerable<string> Names => addresses.Values.Select(static address => address.Name);
+    public IEnumerable<string> Names => addresses.Values.Concat(numbered.Values).Select(static address => address.Name);
 
     public static IReadOnlyList<string> Methods { get; } = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
     public static (AddressBook Book, IReadOnlyList<string> Problems) Read(Site site, Settings settings)
     {
+        ArgumentNullException.ThrowIfNull(site);
+        return site.Declarations.ValueKind == System.Text.Json.JsonValueKind.Undefined
+            ? ReadAddresses(site, settings) : (new AddressBook(), DeclarationCheck.Judge(site, settings));
+    }
+
+    internal static (AddressBook Book, IReadOnlyList<string> Problems) ReadAddresses(Site site, Settings settings)
+    {
         IReadOnlyList<string> problems = SiteCheck.Judge(site, settings);
-        return problems.Count > 0
-            ? (new AddressBook([]), problems)
-            : (new AddressBook(site.Addresses.Append(Vitals.Health).ToDictionary(static address => (address.Method, address.Path))), problems);
+        if (problems.Count > 0)
+        {
+            return (new AddressBook(), problems);
+        }
+
+        AddressBook book = new();
+        foreach (SiteAddress address in site.Addresses.Append(Vitals.Health))
+        {
+            if (SiteCheck.HasPathKey(address))
+            {
+                if (!book.numbered.TryAdd(Prefix(address.Path), address))
+                {
+                    return (new AddressBook(), [$"Address {address.Name} overlaps another record address."]);
+                }
+            }
+            else
+            {
+                book.addresses.Add((address.Method, address.Path), address);
+            }
+        }
+
+        if (book.numbered.Count == 0)
+        {
+            return (book, []);
+        }
+
+        foreach (SiteAddress address in book.addresses.Values)
+        {
+            if (address.Method == "GET" && book.Numbered(address.Path) is { } pattern)
+            {
+                return (new AddressBook(), [$"A fixed address overlaps {pattern.Name}."]);
+            }
+        }
+
+        return (book, []);
     }
 
     public SiteAddress? Find(HttpRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        return Find(request.Method, PathOf(request));
+        return Find(request.Method, PathOf(request), HasQuery(request));
     }
 
     public Refusal JudgeMissing(HttpRequest request, TestPerson? person)
     {
         ArgumentNullException.ThrowIfNull(request);
         string path = PathOf(request);
-        string[] open = [.. Methods.Where(method => Find(method, path) is { } address && People.Judge(address, person) is null)];
+        bool query = HasQuery(request);
+        string[] open = [.. Methods.Where(method => Find(method, path, query) is { } address && People.Judge(address, person) is null)];
         return open.Length == 0
             ? new Refusal(404, "This address does not exist.", Events.NoSuchAddress)
             : new Refusal(405, "This address does not take this kind of request.", Events.NoSuchAddress, "another method", Allow: string.Join(", ", open).Replace("GET", "GET, HEAD", StringComparison.Ordinal));
     }
 
-    private SiteAddress? Find(string method, string path) => addresses.GetValueOrDefault((method == "HEAD" ? "GET" : method, path));
+    private SiteAddress? Find(string method, string path, bool query)
+    {
+        string actual = method == "HEAD" ? "GET" : method;
+        return addresses.GetValueOrDefault((actual, path)) ?? (actual == "GET" && !query ? Numbered(path) : null);
+    }
+
+    private SiteAddress? Numbered(string path) =>
+        numbered.Count > 0 && path.Length > 0 && numbered.TryGetValue(Prefix(path), out SiteAddress? address)
+        && TryNumber(path, out _) ? address : null;
+
+    private static string Prefix(string path) => path[..(path.LastIndexOf('/') + 1)];
+
+    internal static bool TryNumber(string path, out long number)
+    {
+        ReadOnlySpan<char> part = path.AsSpan(path.LastIndexOf('/') + 1);
+        Span<char> canonical = stackalloc char[20];
+        return long.TryParse(part, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out number)
+            && number.TryFormat(canonical, out int written, provider: CultureInfo.InvariantCulture)
+            && part.SequenceEqual(canonical[..written]);
+    }
+
+    private static bool HasQuery(HttpRequest request) =>
+        request.HttpContext.Features.Get<IHttpRequestFeature>()?.RawTarget?.Contains('?') == true;
 
     private static string PathOf(HttpRequest request)
     {

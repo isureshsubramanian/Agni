@@ -103,3 +103,102 @@ pub async fn next() -> Visit {
 pub async fn answer(status: Int, body: Text) {
     await Answer(status, body)
 }
+
+/// How rows in a declared table are assigned.
+pub choice Ownership {
+    OwnedBy(field: Text)
+    Shared
+}
+
+/// A table and the key that identifies one row.
+pub record Resource {
+    table: Text
+    key: Text
+    ownership: Ownership
+}
+
+/// One current link from a verified person to a target.
+pub record Relation {
+    table: Text
+    person: Text
+    target: Text
+}
+
+/// Every condition in an action must hold.
+pub choice Condition {
+    MemberOf(field: Text, via: Relation)
+    IsTrue(field: Text)
+}
+
+/// One complete reason for an identified caller to act.
+pub choice Reason {
+    Owner
+    Related(via: Relation)
+    Role(name: Text)
+}
+
+/// Who can perform this particular action.
+pub choice Audience {
+    PublicAccess
+    ProofForOne
+    Identified(any_of: List<Reason>)
+}
+
+/// The key input selects a row and never changes the key.
+pub choice Effect {
+    ReadOne(key_from: Field, gives: List<Field>)
+    ReadMany(gives: List<Field>, most: Int)
+    Create(writes: List<Field>, gives: List<Field>)
+    ChangeOne(key_from: Field, writes: List<Field>, gives: List<Field>)
+    RemoveOne(key_from: Field)
+}
+
+/// The action name stays independent of business terminology.
+pub record Action {
+    name: Text
+    resource: Resource
+    require_all: List<Condition>
+    allow: Audience
+    effect: Effect
+}
+
+/// The actions available through an existing address.
+pub record ActionRoute {
+    address: Address
+    actions: List<Action>
+}
+
+/// A stable number for a person in a local example.
+pub record Actor {
+    name: Text
+    number: Int
+}
+
+/// The data reviewed before this site can use its declared actions.
+pub record Declarations {
+    actors: List<Actor>
+    routes: List<ActionRoute>
+    most_rows: Int
+}
+
+record ActionSite {
+    port: Int
+    addresses: List<Address>
+    people: List<Person>
+    declarations: Declarations
+}
+
+/// Checks the site's ordinary addresses together with the additional action routes.
+/// Action sites cannot serve until approval and enforcement are available.
+pub async fn open_with_actions(site: Site, declarations: Declarations) -> Bool {
+    let combined = ActionSite(port: site.port, addresses: site.addresses, people: site.people, declarations: declarations)
+    match to_json(combined) {
+        Ok(written) => {
+            return await Open(written)
+        }
+        Err(_) => {
+            Refuse("the website or its action declarations could not be written.")
+            return false
+        }
+    }
+}
