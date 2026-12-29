@@ -34,16 +34,19 @@ public sealed class ReviewedProgramOperator
         return ProgramStore.Open(provider, reviewed, open, TimeProvider.System) is { } store ? new(provider, store) : null;
     }
 
-    public async Task<string?> ProposeAsync(ProgramSite site, ProgramKeyRequest request, CancellationToken cancellationToken)
+    public async Task<string?> ProposeAsync(ProgramSite site, ProgramKeyRequest request, CancellationToken cancellationToken) =>
+        (await PrepareAsync(site, request, cancellationToken).ConfigureAwait(false))?.Reference;
+
+    public async Task<ProgramKeyProposal?> PrepareAsync(ProgramSite site, ProgramKeyRequest request, CancellationToken cancellationToken)
     {
-        var (permissions, _) = await CheckAsync(site, request, cancellationToken).ConfigureAwait(false);
-        if (permissions is null)
+        var (permissions, current, approved) = await CheckAsync(site, request, cancellationToken).ConfigureAwait(false);
+        if (permissions is null || current is null || approved is null)
         {
             return null;
         }
 
         await using ProgramRegistration proposal = new(permissions);
-        return proposal.ReviewId;
+        return ProgramKeyProposal.Prepare(proposal, approved, current, cancellationToken);
     }
 
     public async Task<string?> IssueAsync(ProgramSite site, ProgramKeyRequest request, ProgramApproval approval,
@@ -51,7 +54,7 @@ public sealed class ReviewedProgramOperator
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(approval);
-        var (permissions, current) = await CheckAsync(site, request, cancellationToken).ConfigureAwait(false);
+        var (permissions, current, _) = await CheckAsync(site, request, cancellationToken).ConfigureAwait(false);
         if (permissions is null || current is null)
         {
             return null;
@@ -71,7 +74,7 @@ public sealed class ReviewedProgramOperator
     public Task<int> PruneCancelledAsync(CancellationToken cancellationToken) =>
         store.PruneCancelledAsync(cancellationToken);
 
-    private async Task<(ProgramPermissions? Permissions, CommandCatalog? Catalog)> CheckAsync(ProgramSite site,
+    private async Task<(ProgramPermissions? Permissions, CommandCatalog? Catalog, ApprovedActions? Approved)> CheckAsync(ProgramSite site,
         ProgramKeyRequest request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -91,6 +94,6 @@ public sealed class ReviewedProgramOperator
             return default;
         }
 
-        return (ProgramPermissions.Propose(approved, current, new(request.Program), request.PublicKey, request.Expires, request.Actions), current);
+        return (ProgramPermissions.Propose(approved, current, new(request.Program), request.PublicKey, request.Expires, request.Actions), current, approved);
     }
 }

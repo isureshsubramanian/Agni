@@ -10,7 +10,7 @@ namespace AgniWeb.Tests.Access;
 
 internal static class ProgramRows
 {
-    internal static async IAsyncEnumerable<(string Reason, bool Passed)> Registrations(ApprovedActions approved,
+    internal static async IAsyncEnumerable<(string Reason, bool Passed)> Registrations(ProgramSite site, ApprovedActions approved,
         CommandCatalog catalog, ApprovedActions visitorActions, CommandCatalog visitorCatalog, CommandCatalog? previous,
         HumanReview person, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
@@ -79,7 +79,33 @@ internal static class ProgramRows
         var commands = ReviewedProgramOperator.ProposedCommands(catalog.Provider.ToString());
         ReviewedProgramOperator? Open(IReadOnlyDictionary<string, string> reviewed) =>
             ReviewedProgramOperator.Open(catalog.Provider.ToString(), reviewed, static (_, _) => throw new InvalidOperationException());
-        yield return ("exact operator commands", Open(commands) is not null);
+        ReviewedProgramOperator service = Open(commands) ?? throw new InvalidDataException();
+        DateTimeOffset deadline = DateTimeOffset.UtcNow.AddDays(8);
+        ProgramAction[] actions = [view];
+        ProgramKeyRequest request = new(program.Value, publicKey, deadline, actions);
+        ProgramKeyProposal details = await service.PrepareAsync(site, request, cancellationToken) ?? throw new InvalidDataException();
+        actions[0] = default;
+        yield return ("key review describes the original request", details.Description.Contains(program.Value.ToString("N"), StringComparison.Ordinal)
+            && details.Description.Contains(limited.PublicKeyId, StringComparison.Ordinal)
+            && details.Description.Contains(deadline.UtcDateTime.ToString("O", CultureInfo.InvariantCulture), StringComparison.Ordinal)
+            && details.Description.Contains("view on entry", StringComparison.Ordinal)
+            && details.Description.Contains("published to be true", StringComparison.Ordinal)
+            && details.Description.Contains("Return label", StringComparison.Ordinal)
+            && !details.Description.Contains("rename", StringComparison.Ordinal)
+            && !details.Description.Contains("preview", StringComparison.Ordinal)
+            && await service.PrepareAsync(site, request, cancellationToken) is null);
+        ProgramKeyRequest blank = request with { Actions = [] };
+        var noneGranted = await service.PrepareAsync(site, blank, cancellationToken);
+        yield return ("no implied permission in the review", noneGranted is not null
+            && noneGranted.Description.Contains("grants no actions", StringComparison.Ordinal)
+            && !noneGranted.Description.Contains("view on entry", StringComparison.Ordinal));
+        var validUntil = Plan(program, publicKey, deadline, view);
+        HumanReview exact = person with { For = details.Reference, At = DateTimeOffset.UtcNow };
+        await using var matching = ProgramRegistration.FromReview(validUntil, exact);
+        await using var mismatch = ProgramRegistration.FromReview(Plan(program, publicKey, deadline), exact);
+        yield return ("only the displayed actions match", matching is not null && mismatch is null);
+        yield return ("unreviewed catalog cannot give a proposal",
+            await service.PrepareAsync(site with { ReviewedContracts = [] }, blank, cancellationToken) is null);
         foreach (string name in commands.Keys)
         {
             Dictionary<string, string> altered = new(commands, StringComparer.OrdinalIgnoreCase);

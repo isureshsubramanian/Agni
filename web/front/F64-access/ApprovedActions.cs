@@ -23,6 +23,7 @@ internal sealed class ApprovedActions
     }
 
     internal string RulesId { get; }
+    internal long MostRows => mostRows;
 
     internal IEnumerable<ActionRoute> Routes => routes.Values;
 

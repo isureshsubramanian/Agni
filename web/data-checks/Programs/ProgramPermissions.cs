@@ -32,6 +32,7 @@ internal sealed class ProgramPermissions
     internal DateTimeOffset Expires { get; }
     internal string RulesId { get; }
     internal string ReviewId { get; }
+    internal int ActionCount => commands.Count;
 
     internal static ProgramPermissions? Propose(ApprovedActions approved, CommandCatalog catalog, ProgramIdentity program,
         PublicKey key, DateTimeOffset expires, ReadOnlySpan<ProgramAction> actions)

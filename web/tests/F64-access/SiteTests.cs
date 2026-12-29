@@ -417,7 +417,20 @@ internal static class SiteTests
                 var checkedPrograms = CommandCatalog.Check(programActions, provider, savedCheck, [baseline], cancellationToken);
                 CommandCatalog programCatalog = checkedPrograms.Catalog ?? throw new InvalidDataException(checkedPrograms.Problem);
                 Check.Equal(catalog.Ids["view"], programCatalog.Ids["view"]);
-                await foreach (var (reason, passed) in ProgramRows.Registrations(programActions, programCatalog, approved, catalog,
+                string grantContract = JsonSerializer.Serialize(new
+                {
+                    sheetVersion = 1,
+                    functions = Array.Empty<string>(),
+                    foreign = Array.Empty<string>(),
+                    assumptionCount = 0,
+                    databaseCommands = baseline.LibraryTexts.Select(static entry => new
+                    {
+                        use = entry.Changes ? "change" : "read",
+                        command = entry.Written,
+                    }),
+                });
+                ProgramSite grantSite = new(programSite, programFolder, savedCheck, [grantContract]);
+                await foreach (var (reason, passed) in ProgramRows.Registrations(grantSite, programActions, programCatalog, approved, catalog,
                     previousCatalog, person, cancellationToken))
                 {
                     Check.True(passed, reason);

@@ -100,7 +100,7 @@ internal static class ReviewOutput
         lines.AppendLine($"    Input fields are {Names(address.Takes)}. Output fields are {Names(address.Gives)}.");
     }
 
-    private static void DescribeRoute(StringBuilder lines, ActionRoute route)
+    internal static void DescribeRoute(StringBuilder lines, ActionRoute route)
     {
         DescribeAddress(lines, route.Address);
         foreach (RowAction action in route.Actions)
