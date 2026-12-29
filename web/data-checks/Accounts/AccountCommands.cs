@@ -11,6 +11,9 @@ public sealed partial class ReviewedAccountService
             + " and not exists (select 1 from agni_devices d where d.account_id = agni_accounts.account_id)";
         Dictionary<string, string> sql = new(StringComparer.Ordinal)
         {
+            ["check-active"] = "select a.account_id, a.account_name from agni_accounts a join agni_sessions s on s.account_id = a.account_id"
+                + " where s.fingerprint = @p1 and s.created_ms <= @p2 and s.idle_until_ms > @p2 and s.expires_ms > @p2"
+                + " and a.enabled = 1 and a.needs_two = s.paired",
             ["account"] = "select account_name from agni_accounts where account_id = @p1 and enabled = 1",
             ["invitation"] = "select account_id, account_name, needs_two from agni_accounts where " + eligible,
             ["credential"] = "select a.account_id, a.account_name, a.needs_two, d.data_json from agni_accounts a"
@@ -51,6 +54,7 @@ public sealed partial class ReviewedAccountService
                 ? "select top (1) event_id, attempts from agni_messages where state = 0 and attempts < @p1 order by at_ms, event_id"
                 : "select event_id, attempts from agni_messages where state = 0 and attempts < @p1 order by at_ms, event_id limit 1",
         };
+        AddBrowserCommands(sql, provider);
         if (provider == RowProvider.Postgres)
         {
             foreach (string name in sql.Keys)

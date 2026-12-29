@@ -56,7 +56,8 @@ internal static class AccountPage
                 </svg>
                 <h1 id="title">Sign in with a passkey</h1>
                 <p>Use your device’s screen lock or a security key to sign in to this site.</p>
-                <button id="sign-in" type="button" class="primary needs-key">
+                <p id="sign-in-pause" role="status" aria-atomic="true" tabindex="-1" hidden></p>
+                <button id="sign-in" type="button" class="primary needs-key" aria-describedby="sign-in-pause">
                   <svg aria-hidden="true"><use href="#key"/></svg>Sign in
                 </button>
                 <details id="invite">
@@ -134,10 +135,41 @@ internal static class AccountPage
         const invitation = byId('invitation');
         const dialog = byId('confirm');
         const second = byId('second');
+        const pause = byId('sign-in-pause');
+        let retryTimer;
         const supported = window.isSecureContext && navigator.credentials &&
           typeof window.PublicKeyCredential?.parseCreationOptionsFromJSON === 'function' &&
           typeof PublicKeyCredential.parseRequestOptionsFromJSON === 'function' &&
           typeof PublicKeyCredential.prototype.toJSON === 'function';
+
+        class SignInPause extends Error {
+          constructor(header) {
+            super();
+            const maxTimeoutMilliseconds = 2 ** 31 - 1;
+            const seconds = /^[1-9][0-9]*$/.test(header) ? Number(header) : 0;
+            this.seconds = seconds * 1000 <= maxTimeoutMilliseconds ? seconds : 0;
+          }
+        }
+
+        function showPause(seconds) {
+          clearTimeout(retryTimer);
+          notice.textContent = '';
+          byId('welcome').hidden = false;
+          content.inert = false;
+          pause.hidden = false;
+          pause.textContent = seconds
+            ? 'Sign-in is paused. Try again in ' + seconds + (seconds === 1 ? ' second.' : ' seconds.')
+            : 'Sign-in is paused. Please try again later.';
+          pause.focus();
+          if (seconds) {
+            byId('sign-in').disabled = true;
+            retryTimer = setTimeout(() => {
+              retryTimer = undefined;
+              byId('sign-in').disabled = !supported;
+              pause.textContent = 'You can try signing in again.';
+            }, seconds * 1000);
+          }
+        }
 
         async function post(operation, data = {}, expectJson = false) {
           const response = await fetch('/agni-account/' + operation, {
@@ -151,6 +183,9 @@ internal static class AccountPage
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(data, (_, v) => typeof v === 'bigint' ? JSON.rawJSON(String(v)) : v)
           });
+          if (response.status === 429 && ['options', 'sign-in', 'second'].includes(operation)) {
+            throw new SignInPause(response.headers.get('Retry-After'));
+          }
           if (response.status === 200 && (operation === 'sign-in' || operation === 'enroll')) {
             const options = await response.json();
             if (typeof options?.challenge !== 'string' || !options.challenge) throw new Error();
@@ -230,6 +265,7 @@ internal static class AccountPage
           byId('unsupported').hidden = !!supported;
           byId('invite').hidden = !supported;
           for (const button of document.querySelectorAll('.needs-key')) button.disabled = !supported;
+          if (retryTimer !== undefined) byId('sign-in').disabled = true;
         }
 
         function clearSecond() {
@@ -271,7 +307,11 @@ internal static class AccountPage
               return;
             }
             completed = true;
-          } catch {
+          } catch (problem) {
+            if (problem instanceof SignInPause) {
+              showPause(problem.seconds);
+              return;
+            }
             error.textContent = failure;
           } finally {
             invitation.value = '';
@@ -320,6 +360,8 @@ internal static class AccountPage
         }
 
         byId('sign-in').onclick = () => run(async () => {
+          pause.hidden = true;
+          pause.textContent = '';
           const proof = await verify(await post('options', {}, true));
           return post('sign-in', proof);
         }, 'Signed in.', 'Sign-in didn’t finish. Try again with a passkey for this site.');
@@ -346,6 +388,7 @@ internal static class AccountPage
         byId('retry').onclick = () => run(null, '');
         byId('invite').ontoggle = () => { if (!byId('invite').open) invitation.value = ''; };
         window.addEventListener('pagehide', () => {
+          clearTimeout(retryTimer);
           clearSecond();
           invitation.value = '';
           byId('account').hidden = true;
@@ -440,7 +483,8 @@ internal static class AccountPage
           max-width: 28rem; margin-inline: auto; text-align: center;
         }
         #notice, #error, #unsupported { padding: .7rem 1rem; font-weight: 500; }
-        #notice { background: var(--soft); color: var(--accent); border-radius: .8rem; }
+        #notice, #sign-in-pause { background: var(--soft); color: var(--accent); border-radius: .8rem; }
+        #sign-in-pause { padding: .75rem; font-weight: 500; }
         #retry { margin-inline: auto; }
         #second-cancel { margin-top: .75rem; }
         #welcome p { max-width: 21rem; margin-inline: auto; }

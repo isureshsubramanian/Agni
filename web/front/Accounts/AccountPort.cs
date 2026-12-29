@@ -5,12 +5,14 @@ namespace AgniWeb.Front;
 
 internal enum AccountOperation
 {
-    Ready = 1, Invitation, Enroll, Credential, SignIn, Find, SignOut, Devices, AddDevice, RemoveDevice, Sessions, EndAll, EndOther,
+    Ready = 1, Invitation, Enroll, Credential, SignIn, Find, SignOut, Devices, AddDevice, RemoveDevice, Sessions, EndAll, EndOther, CheckActive,
 }
 
 internal sealed record AccountCall(AccountOperation Operation)
 {
     public long Person { get; init; }
+    public string? Browser { get; init; }
+    public byte[]? Fingerprint { get; init; }
     public byte[]? Invitation { get; init; }
     public string? Credential { get; init; }
     public StoredPasskey? Previous { get; init; }
@@ -33,6 +35,8 @@ internal sealed record AccountResult(bool Success)
 {
     public long Person { get; init; }
     public string? Name { get; init; }
+    public string? Browser { get; init; }
+    public byte[]? Ended { get; init; }
     public string? Token { get; init; }
     public bool NeedsTwo { get; init; }
     public StoredPasskey? Key { get; init; }

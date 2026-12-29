@@ -6,7 +6,12 @@ namespace AgniWeb.Front;
 
 internal sealed partial class DataChannel(RowProvider provider, Stream input, Stream output) : IAsyncDisposable
 {
+    private const string Interrupted = "The private connection to the data program was interrupted.";
+    private static readonly TimeSpan LongestExchange = TimeSpan.FromSeconds(300);
+    private readonly Lock gate = new();
+    private readonly CancellationTokenSource lifetime = new();
     private readonly SemaphoreSlim available = new(1, 1);
+    private bool closing;
     private bool broken;
 
     internal RowProvider Provider => provider;
@@ -54,31 +59,86 @@ internal sealed partial class DataChannel(RowProvider provider, Stream input, St
 
     public async ValueTask DisposeAsync()
     {
+        lock (gate)
+        {
+            if (closing)
+            {
+                return;
+            }
+
+            closing = true;
+        }
+
+        await lifetime.CancelAsync().ConfigureAwait(false);
+        await available.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         available.Dispose();
-        await input.DisposeAsync().ConfigureAwait(false);
-        await output.DisposeAsync().ConfigureAwait(false);
+        lifetime.Dispose();
+        try
+        {
+            await input.DisposeAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            await output.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     internal async Task<ReadOnlyMemory<byte>> ExchangeAsync(byte[] payload, CancellationToken cancellationToken)
     {
-        await available.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        Task turn;
+        lock (gate)
         {
-            if (broken)
+            if (closing)
             {
-                throw new IOException("The private connection to the data program was interrupted.");
+                throw new IOException(Interrupted);
             }
 
+            turn = available.WaitAsync(cancellationToken);
+        }
+
+        await turn.ConfigureAwait(false);
+        return await WaitForReplyAsync(OwnExchangeAsync(payload, cancellationToken), cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<ReadOnlyMemory<byte>> OwnExchangeAsync(byte[] payload, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (broken || lifetime.IsCancellationRequested)
+            {
+                throw new IOException(Interrupted);
+            }
+
+            using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+            limit.CancelAfter(LongestExchange);
             cancellationToken.ThrowIfCancellationRequested();
             broken = true;
-            ReadOnlyMemory<byte> reply = await LocalOperations.ExchangeAsync(input, output, payload, cancellationToken)
-                .WaitAsync(cancellationToken).ConfigureAwait(false);
+            Task<ReadOnlyMemory<byte>> pending = LocalOperations.ExchangeAsync(input, output, payload, limit.Token);
+            ReadOnlyMemory<byte> reply = await WaitForReplyAsync(pending, limit.Token).ConfigureAwait(false);
             broken = false;
             return reply;
+        }
+        catch (OperationCanceledException) when (broken)
+        {
+            throw new IOException(Interrupted);
         }
         finally
         {
             available.Release();
+        }
+    }
+
+    private static async Task<ReadOnlyMemory<byte>> WaitForReplyAsync(Task<ReadOnlyMemory<byte>> pending, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _ = pending.ContinueWith(static failed => { _ = failed.Exception; }, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            throw;
         }
     }
 

@@ -3,6 +3,7 @@ using AgniWatch;
 using AgniWeb.Data.Checks;
 using AgniWeb.Front;
 using Agni.TestRunner;
+using Microsoft.AspNetCore.Http;
 
 namespace AgniWeb.Tests.Limits;
 
@@ -112,6 +113,53 @@ internal static class CounterTests
         }
 
         Check.True(allLetIn >= 45, $"only {allLetIn} requests were let in in ten minutes");
+
+        HandClock attemptsClock = new();
+        SignInBrake brake = new(attemptsClock, 2);
+        DefaultHttpContext firstVisit = new();
+        Check.True(brake.Begin(firstVisit) is null, "require an encrypted visit");
+        firstVisit.Request.Scheme = "https";
+        SignInBrake.Browser firstBrowser = brake.Begin(firstVisit) ?? throw new CheckFailedException("Missing browser.");
+        string cookie = firstVisit.Response.Headers.SetCookie.ToString();
+        Check.True(cookie.StartsWith("__Host-AgniBrowser=", StringComparison.Ordinal)
+            && cookie.EndsWith("; Path=/; Secure; HttpOnly; SameSite=Strict", StringComparison.Ordinal), "protected browser cookie");
+        DefaultHttpContext nextVisit = new();
+        nextVisit.Request.Scheme = "https";
+        nextVisit.Request.Headers.Cookie = cookie[..cookie.IndexOf(';', StringComparison.Ordinal)];
+        for (int asked = 0; asked < 6; asked++)
+        {
+            Check.True(ReferenceEquals(firstBrowser, brake.Begin(nextVisit)), "options reuse the browser");
+        }
+
+        Check.True(ReferenceEquals(firstBrowser, brake.Get(nextVisit)), "proof finds the same browser");
+        DefaultHttpContext otherVisit = new();
+        otherVisit.Request.Scheme = "https";
+        Check.True(brake.Get(otherVisit) is null, "a proof cannot create a browser");
+        SignInBrake.Browser otherBrowser = brake.Begin(otherVisit) ?? throw new CheckFailedException("Missing other browser.");
+        (double After, int Delay)[] failures = [(0, 0), (15, 0), (15, 0), (15, 0), (15, 0), (0, 30)];
+        foreach ((double after, int delay) in failures)
+        {
+            attemptsClock.Go(after);
+            Check.Equal(delay, brake.Fail(firstBrowser), "only failures within the last minute count");
+        }
+
+        Check.Equal(0, brake.DelaySeconds(otherBrowser), "another browser can still sign in");
+        Check.True(brake.Begin(otherVisit) is null, "a full table keeps active pauses");
+        attemptsClock.Go(0.5);
+        brake.Success(firstBrowser);
+        Check.Equal(30, brake.DelaySeconds(firstBrowser), "a late success cannot shorten a pause");
+        attemptsClock.Go(29);
+        Check.Equal(1, brake.Fail(firstBrowser), "a late failure cannot extend a pause");
+        attemptsClock.Go(0.5);
+        Check.Equal(0, brake.DelaySeconds(firstBrowser), "the pause ends after thirty seconds");
+        brake.Success(firstBrowser);
+        foreach (int delay in (int[])[0, 0, 0, 0, 30])
+        {
+            Check.Equal(delay, brake.Fail(firstBrowser), "a successful sign-in clears past failures");
+        }
+
+        attemptsClock.Go(120);
+        Check.True(brake.Get(nextVisit) is null && brake.Begin(otherVisit) is not null, "inactive slots are reused");
         return Task.CompletedTask;
     }
 
@@ -167,6 +215,9 @@ internal static class CounterTests
                 }
             }
 
+            Check.True(limits.TakeControl("person 0", out IDisposable? control) is null, "sign-out while application places are full");
+            Check.True(limits.TakeControl("person 0", out _) is { Status: 429 }, "session controls are also bounded");
+            control!.Dispose();
             Refusal? full = limits.TakePlace(IPAddress.Loopback, "", out _);
             Check.Equal((503, "places"), (full!.Status, full.Detail));
             places[0].Dispose();

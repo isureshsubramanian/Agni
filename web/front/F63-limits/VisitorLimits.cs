@@ -19,6 +19,7 @@ internal sealed class VisitorLimits : IDisposable
     private readonly RequestCounts personRequests;
     private readonly RequestCounts networkRequests;
     private readonly Places places;
+    private readonly Places controls = new(1);
     private readonly Closings closings;
     private readonly KestrelClosings kestrelClosings;
     private readonly ConnectionGuard guard;
@@ -79,6 +80,12 @@ internal sealed class VisitorLimits : IDisposable
     {
         ArgumentNullException.ThrowIfNull(person);
         return places.Take(Visitor.Of(from, person), out place);
+    }
+
+    internal Refusal? TakeControl(string person, out IDisposable? place)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(person);
+        return controls.Take(Visitor.Of(null, person), out place);
     }
 
     public void Dispose()

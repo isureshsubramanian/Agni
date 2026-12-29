@@ -22,6 +22,8 @@ internal sealed class AccountRoutes
     private readonly AccountPort service;
     private readonly IReadOnlyList<TestPerson> people;
     private readonly Dictionary<string, long>? numbers;
+    private readonly SignInBrake brake = new(TimeProvider.System, 512);
+    internal SessionWork Running { get; } = new(TimeProvider.System);
     private readonly Questions questions = new(TimeProvider.System, 512);
 
     internal AccountRoutes(AccountPort service, Site site, int port)
@@ -40,6 +42,9 @@ internal sealed class AccountRoutes
     private static SiteAddress Post(string name) => new("POST", Root + "/" + name, SiteAddress.Everybody, [], [], 65536);
     internal static bool Reserved(SiteAddress address) => address.Path == Root || address.Path.StartsWith(Root + "/", StringComparison.Ordinal);
     internal static bool Own(SiteAddress? address) => address is not null && Array.Exists(Routes, item => ReferenceEquals(item, address));
+
+    internal static bool IsSessionControl(SiteAddress address) => Own(address)
+        && address.Path is Root + "/sign-out" or Root + "/end-all" or Root + "/end-other" or Root + "/status";
 
     internal static SiteAddress? Find(HttpContext context)
     {
@@ -79,6 +84,22 @@ internal sealed class AccountRoutes
         }
 
         return Known(await service.AskAsync(new(AccountOperation.Find) { Token = token }, cancellationToken).ConfigureAwait(false));
+    }
+
+    internal static byte[] SessionFingerprint(HttpContext context) =>
+        Cookie(context, Session) is { Length: 43 } token ? SHA256.HashData(Encoding.ASCII.GetBytes(token)) : throw new AccessEndedException();
+
+    internal async Task<bool> ActiveAsync(byte[] fingerprint, TestPerson person, CancellationToken cancellationToken)
+    {
+        AccountResult result = await service.AskAsync(new(AccountOperation.CheckActive) { Fingerprint = fingerprint },
+            cancellationToken).ConfigureAwait(false);
+        return ReferenceEquals(person, Known(result));
+    }
+
+    private static Reply Pause(HttpContext context, int seconds)
+    {
+        context.Response.Headers.RetryAfter = seconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return new(429, """{"status":429,"message":"Wait before trying to sign in again."}""");
     }
 
     private Reply? Options(HttpContext context, PasskeyOptions options, QuestionState state)
@@ -142,8 +163,19 @@ internal sealed class AccountRoutes
         switch (operation)
         {
             case "options" when Empty(input):
+                if (brake.Begin(context) is not { } browser)
+                {
+                    return null;
+                }
+
+                int delay = brake.DelaySeconds(browser);
+                if (delay > 0)
+                {
+                    return Pause(context, delay);
+                }
+
                 PasskeyOptions options = await passkeys.BeginSignInAsync(context, cancellationToken).ConfigureAwait(false);
-                return Options(context, options, new("sign-in", options.State, 0, null));
+                return Options(context, options, new("sign-in", options.State, 0, null, Browser: browser));
             case "enroll-options" when input.GetPropertyCount() == 1 && input.TryGetProperty("invitation", out var text)
                 && text.ValueKind == JsonValueKind.String && text.GetString() is { Length: 43 } invitation:
                 byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(invitation));
@@ -194,11 +226,24 @@ internal sealed class AccountRoutes
                 && selected.ValueKind == JsonValueKind.String && selected.GetString() is { Length: 43 } selection:
                 AccountResult other = await service.AskAsync(new(AccountOperation.EndOther)
                     { Token = token, Selection = selection }, cancellationToken).ConfigureAwait(false);
-                return other.Success ? new(204, "") : null;
+                if (!other.Success || other.Ended is not { Length: 32 } endedFingerprint)
+                {
+                    return null;
+                }
+
+                Running.End(person, endedFingerprint);
+                return new(204, "");
             case "sign-out" or "end-all" when Empty(input):
                 AccountResult ended = await service.AskAsync(new(operation == "end-all" ? AccountOperation.EndAll : AccountOperation.SignOut)
                     { Token = token }, cancellationToken).ConfigureAwait(false);
-                SignOutCleaner.Clear(context.Response, [Session, Pending], CookieSameSite.Strict);
+                if (person is not null && ended.Success)
+                {
+                    Running.End(person, operation == "end-all" ? null : SessionFingerprint(context));
+                }
+
+                CookieMaker.Delete(context.Response, Session, CookieSameSite.Strict);
+                CookieMaker.Delete(context.Response, Pending, CookieSameSite.Strict);
+                context.Response.Headers["Clear-Site-Data"] = "\"storage\", \"cache\"";
                 return ended.Success || person is null ? new(204, "") : null;
             case "status" when Empty(input):
                 if (person is null)
@@ -220,9 +265,30 @@ internal sealed class AccountRoutes
     private async Task<Reply?> ConfirmAsync(HttpContext context, string json, QuestionState question, TestPerson? person,
         Func<TestPerson?, bool> permitted, CancellationToken cancellationToken)
     {
+        SignInBrake.Browser? browser = question.Browser;
+        if (question.Purpose != "fresh")
+        {
+            if (browser is null || !ReferenceEquals(browser, brake.Get(context)))
+            {
+                return null;
+            }
+
+            int seconds = brake.DelaySeconds(browser);
+            if (seconds > 0)
+            {
+                return Pause(context, seconds);
+            }
+        }
+
+        Reply? FailedProof()
+        {
+            int wait = browser is null ? 0 : brake.Fail(browser);
+            return wait > 0 ? Pause(context, wait) : null;
+        }
+
         if (Passkeys.CredentialId(json) is not { } id)
         {
-            return null;
+            return FailedProof();
         }
 
         var lookup = await service.AskAsync(new(AccountOperation.Credential) { Credential = id }, cancellationToken).ConfigureAwait(false);
@@ -230,11 +296,16 @@ internal sealed class AccountRoutes
             || question.Purpose == "second" && (!lookup.NeedsTwo || key.Person != question.Person || question.Proof?.CredentialId == id)
             || question.Purpose == "fresh" && (lookup.NeedsTwo || key.Person != question.Person || !ReferenceEquals(known, person)))
         {
-            return null;
+            return FailedProof();
         }
 
         StoredPasskey? updated = await passkeys.CompleteSignInAsync(context, key, question.State, json, cancellationToken).ConfigureAwait(false);
-        if (updated is null || !permitted(known))
+        if (updated is null)
+        {
+            return FailedProof();
+        }
+
+        if (!permitted(known))
         {
             return null;
         }
@@ -242,7 +313,7 @@ internal sealed class AccountRoutes
         if (question.Purpose == "sign-in" && lookup.NeedsTwo)
         {
             var second = await passkeys.BeginSignInAsync(context, cancellationToken).ConfigureAwait(false);
-            return Options(context, second, new("second", second.State, key.Person, null, key, Confirmation: updated));
+            return Options(context, second, new("second", second.State, key.Person, null, key, Confirmation: updated, Browser: browser));
         }
 
         if (question.Purpose == "fresh" && question.Device == 0)
@@ -253,10 +324,13 @@ internal sealed class AccountRoutes
         }
 
         bool remove = question.Purpose == "fresh";
+        string marker = "__Host-AgniKnown-" + Convert.ToHexString(SHA256.HashData(
+            Encoding.UTF8.GetBytes(key.Person.ToString(System.Globalization.CultureInfo.InvariantCulture))).AsSpan(0, 16));
         AccountCall call = new(remove ? AccountOperation.RemoveDevice : AccountOperation.SignIn)
         {
             Token = Cookie(context, Session), Previous = key, Verified = updated, Device = question.Device,
             Partner = question.Confirmation, PartnerPrevious = question.Proof,
+            Browser = remove ? null : Cookie(context, marker),
         };
         var response = await service.AskAsync(call, cancellationToken).ConfigureAwait(false);
         if (!response.Success || response.Person != key.Person)
@@ -266,11 +340,13 @@ internal sealed class AccountRoutes
 
         if (!remove)
         {
-            if (response.Token is not { Length: 43 } token)
+            if (response.Token is not { Length: 43 } token || response.Browser is not { Length: 43 } recognized || browser is null)
             {
                 return null;
             }
 
+            brake.Success(browser);
+            CookieMaker.Set(context.Response, marker, recognized, CookieSameSite.Strict, TimeSpan.FromDays(30), TimeProvider.System);
             CookieMaker.Set(context.Response, Session, token, CookieSameSite.Strict, null, TimeProvider.System);
         }
 

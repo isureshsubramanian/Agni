@@ -232,7 +232,7 @@ public sealed class AccountDelivery : IDisposable
             string kind = await ColumnReader.ReadTextAsync(reader, 2, 32, 32, cancellationToken).ConfigureAwait(false);
             string account = person.ToString(CultureInfo.InvariantCulture);
             StoredRecipientResult selected = StoredRecipient.Select(account, [new(account, address)]);
-            if (!selected.IsSelected || kind is not ("device-added" or "device-removed"
+            if (!selected.IsSelected || kind is not ("new-browser" or "device-added" or "device-removed"
                 or "recovery-requested" or "recovery-cancelled" or "recovery-handover")
                 || await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {

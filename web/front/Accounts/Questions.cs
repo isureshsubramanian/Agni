@@ -4,7 +4,8 @@ using System.Security.Cryptography;
 namespace AgniWeb.Front;
 
 internal sealed record QuestionState(string Purpose, string State, long Person, byte[]? Invitation, StoredPasskey? Proof = null,
-    long Device = 0, StoredPasskey? Confirmation = null, byte[]? Session = null, string? SecondFor = null)
+    long Device = 0, StoredPasskey? Confirmation = null, byte[]? Session = null, string? SecondFor = null,
+    SignInBrake.Browser? Browser = null)
 {
     public override string ToString() => nameof(QuestionState);
 }

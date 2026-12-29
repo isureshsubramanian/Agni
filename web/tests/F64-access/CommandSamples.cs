@@ -54,6 +54,74 @@ internal static class CommandSamples
                 await simple.ServeOnceAsync(fromFront, toFront, limit.Token);
                 Check.Equal(ActionSamples.Result, (await found).Reply?.Body);
                 Check.Equal(404, (await missing).Refusal?.Status);
+
+                foreach ((bool account, string ending) in new[]
+                {
+                    (false, "valid"), (true, "valid"), (false, "short frame"), (true, "wrong tag"), (true, "dispose"),
+                })
+                {
+                    Pipe calls = new();
+                    Pipe answers = new();
+                    await using Stream receive = calls.Reader.AsStream();
+                    await using Stream respond = answers.Writer.AsStream();
+                    await using DataChannel connection = new(provider, answers.Reader.AsStream(), calls.Writer.AsStream());
+                    using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
+                    ActionReads reads = new(approved, new LocalOperations(provider, notice.Commands, connection.ExchangeAsync));
+                    Task active = account ? new AccountPort(connection).ReadyAsync(stop.Token)
+                        : reads.AnswerAsync(DeclarationRows.View, null, """{"id":12}""", view, stop.Token);
+                    var (tag, _) = await TaggedFrame.ReadAsync(receive, limit.Token);
+                    Task queued = connection.ExchangeAsync([1], stop.Token);
+                    await stop.CancelAsync();
+                    foreach (Task cancelled in new[] { active, queued })
+                    {
+                        try
+                        {
+                            await cancelled.WaitAsync(limit.Token);
+                            Check.Fail("A cancelled request must stop waiting before the reply.");
+                        }
+                        catch (OperationCanceledException) when (!limit.IsCancellationRequested)
+                        {
+                            Check.True(cancelled.IsCanceled, ending);
+                        }
+                    }
+
+                    var next = connection.ExchangeAsync([2], limit.Token);
+                    Check.True(!next.IsCompleted && !calls.Reader.TryRead(out _), "only the outstanding call can be on the pipe");
+                    if (ending == "valid")
+                    {
+                        await TaggedFrame.WriteAsync(respond, tag, new byte[] { 10 }, limit.Token);
+                        var (nextTag, payload) = await TaggedFrame.ReadAsync(receive, limit.Token);
+                        Check.True(payload.Span is [2], "no retry of a cancelled request");
+                        await TaggedFrame.WriteAsync(respond, nextTag, new byte[] { 20 }, limit.Token);
+                        Check.True((await next).Span is [20], "the next caller receives only its own answer");
+                        continue;
+                    }
+
+                    if (ending == "dispose")
+                    {
+                        await connection.DisposeAsync().AsTask().WaitAsync(limit.Token);
+                    }
+                    else if (ending == "short frame")
+                    {
+                        await Frame.WriteAsync(respond, new byte[] { 0 }, limit.Token);
+                    }
+                    else
+                    {
+                        byte[] wrongTag = tag.ToArray();
+                        wrongTag[0] ^= 1;
+                        await TaggedFrame.WriteAsync(respond, wrongTag, ReadOnlyMemory<byte>.Empty, limit.Token);
+                    }
+
+                    try
+                    {
+                        await next;
+                        Check.Fail("A damaged or closed channel cannot serve another request.");
+                    }
+                    catch (IOException)
+                    {
+                        Check.True(!calls.Reader.TryRead(out var extra) || extra.Buffer.IsEmpty, ending);
+                    }
+                }
             }
             foreach (var mismatch in new Dictionary<string, string>[]
             {

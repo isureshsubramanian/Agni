@@ -89,6 +89,8 @@ public sealed partial class ReviewedAccountService
                 return await SaveAsync(call, cancellationToken).ConfigureAwait(false);
             case AccountOperation.SignOut:
                 return new(await sessions.EndAsync(call.Token, cancellationToken).ConfigureAwait(false));
+            case AccountOperation.CheckActive when call.Fingerprint is { Length: 32 } fingerprint:
+                return await CheckActiveAsync(fingerprint, cancellationToken).ConfigureAwait(false);
             case AccountOperation.Find:
             case AccountOperation.EndAll:
             case AccountOperation.Devices:
@@ -98,6 +100,22 @@ public sealed partial class ReviewedAccountService
             default:
                 return Denied;
         }
+    }
+
+    private async Task<AccountResult> CheckActiveAsync(byte[] fingerprint, CancellationToken cancellationToken)
+    {
+        await using DbConnection db = await open(null, cancellationToken).ConfigureAwait(false);
+        await using DbCommand check = Prepare(db, null, "check-active", fingerprint, time.GetUtcNow().ToUnixTimeMilliseconds());
+        await using DbDataReader reader = await check.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return Denied;
+        }
+
+        long person = await reader.GetFieldValueAsync<long>(0, cancellationToken).ConfigureAwait(false);
+        string name = await reader.GetFieldValueAsync<string>(1, cancellationToken).ConfigureAwait(false);
+        return person > 0 && !await reader.ReadAsync(cancellationToken).ConfigureAwait(false)
+            ? new(true) { Person = person, Name = name } : Denied;
     }
 
     private async Task<AccountResult> CurrentAsync(AccountCall call, CancellationToken cancellationToken)
@@ -137,7 +155,8 @@ public sealed partial class ReviewedAccountService
             await using DbConnection connection = await open(null, cancellationToken).ConfigureAwait(false);
             await using DbCommand end = Prepare(connection, null, "end-other", person, target.Fingerprint,
                 info.Fingerprint, time.GetUtcNow().ToUnixTimeMilliseconds());
-            return new(await end.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 1);
+            return await end.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 1
+                ? new(true) { Ended = target.Fingerprint } : Denied;
         }
 
         await using DbConnection db = await open(null, cancellationToken).ConfigureAwait(false);
@@ -219,11 +238,10 @@ public sealed partial class ReviewedAccountService
         }
 
         NewSession? issued = signIn ? sessions.Issue(person.ToString(CultureInfo.InvariantCulture)) : null;
-        return await CommitAsync(call, key, confirmation, issued, cancellationToken).ConfigureAwait(false)
-            ? new(true) { Person = person, Token = issued?.Token } : Denied;
+        return await CommitAsync(call, key, confirmation, issued, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<bool> CommitAsync(AccountCall call, StoredPasskey key, StoredPasskey? confirmation, NewSession? issued,
+    private async Task<AccountResult> CommitAsync(AccountCall call, StoredPasskey key, StoredPasskey? confirmation, NewSession? issued,
         CancellationToken cancellationToken)
     {
         await using DbConnection db = await open(null, cancellationToken).ConfigureAwait(false);
@@ -232,6 +250,7 @@ public sealed partial class ReviewedAccountService
             await store.PruneAsync(db, cancellationToken).ConfigureAwait(false);
         }
 
+        string? browser = null;
         await using DbTransaction tx = await db.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         long person = key.Person;
         async Task<bool> ApplyAsync(string command, object[] values, CancellationToken stop)
@@ -244,7 +263,7 @@ public sealed partial class ReviewedAccountService
         {
             if (await locked.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not long owner || owner != person)
             {
-                return false;
+                return Denied;
             }
         }
 
@@ -253,7 +272,7 @@ public sealed partial class ReviewedAccountService
         {
             if (await mode.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not long required || required != (paired ? 1L : 0L))
             {
-                return false;
+                return Denied;
             }
         }
 
@@ -263,7 +282,7 @@ public sealed partial class ReviewedAccountService
             await using DbCommand current = Prepare(db, tx, "active", person, Digest(call.Token!), now);
             if (await current.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) is not long)
             {
-                return false;
+                return Denied;
             }
         }
 
@@ -271,13 +290,13 @@ public sealed partial class ReviewedAccountService
         {
             if (!await ApplyAsync("consume", [person, call.Invitation!, now - 900000, now], cancellationToken).ConfigureAwait(false))
             {
-                return false;
+                return Denied;
             }
         }
         else if (confirmation is null || !await ApplyAsync("verify", [confirmation.Data, Digest(confirmation.Data), person,
             Digest(confirmation.CredentialId), Digest(call.Previous!.Data)], cancellationToken).ConfigureAwait(false))
         {
-            return false;
+            return Denied;
         }
 
         if (issued is not null)
@@ -289,10 +308,11 @@ public sealed partial class ReviewedAccountService
                     || !await ApplyAsync("verify", [other.Data, Digest(other.Data), person, Digest(other.CredentialId),
                         Digest(call.PartnerPrevious!.Data)], cancellationToken).ConfigureAwait(false))
                 {
-                    return false;
+                    return Denied;
                 }
             }
 
+            browser = await RememberAsync(db, tx, person, call.Browser, now, cancellationToken).ConfigureAwait(false);
             await store.PutLockedAsync(db, tx, issued.Info, paired, cancellationToken).ConfigureAwait(false);
         }
         else
@@ -301,24 +321,24 @@ public sealed partial class ReviewedAccountService
                 && (!await ApplyAsync("register", [person, Digest(first.CredentialId), first.Data, Digest(first.Data)], cancellationToken).ConfigureAwait(false)
                     || !await ApplyAsync("notice", [Guid.NewGuid().ToString("N"), person, now, "device-added"], cancellationToken).ConfigureAwait(false)))
             {
-                return false;
+                return Denied;
             }
 
             bool remove = call.Operation == AccountOperation.RemoveDevice;
             if (remove ? !await ApplyAsync("remove", [person, call.Device], cancellationToken).ConfigureAwait(false)
                 : !await ApplyAsync("register", [person, Digest(key.CredentialId), key.Data, Digest(key.Data)], cancellationToken).ConfigureAwait(false))
             {
-                return false;
+                return Denied;
             }
 
             if (!await ApplyAsync("notice", [Guid.NewGuid().ToString("N"), person, now, remove ? "device-removed" : "device-added"], cancellationToken).ConfigureAwait(false))
             {
-                return false;
+                return Denied;
             }
         }
 
         cancellationToken.ThrowIfCancellationRequested();
         await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
-        return true;
+        return new(true) { Person = person, Token = issued?.Token, Browser = browser };
     }
 }

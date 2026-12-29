@@ -3,6 +3,7 @@ using Agni.TestRunner;
 using AgniWeb.Front;
 using AgniWeb.Tests.Access;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace AgniWeb.Tests.Browser;
 
@@ -163,5 +164,59 @@ internal static class BrowserTests
         RawAnswer failure = await Raw.AskAsync(site, "GET", "/" + Script, cancellationToken);
         Check.Equal((404, "application/problem+json; charset=utf-8"), (failure.Status, failure.Header("Content-Type")));
         Check.DoesNotContain("script", failure.Body);
+
+        const string root = "/agni-account";
+        const string number = "2345-ABCD";
+        const string wildcard = "*" + "/" + "*";
+        DefaultHttpContext context = new();
+        HttpRequest request = context.Request;
+        request.Scheme = "https";
+        request.Headers.Host = "localhost:4443";
+        request.Headers["X-Request-Number"] = "ZZZZ-9999";
+        (string Method, string Path, string Mode, string Destination, string Accept, bool Html)[] rows =
+        [
+            ("POST", root, "navigate", "document", "text/html", false),
+            ("POST", root + "/sign-in", "navigate", "document", "text/html", false),
+            ("GET", root + "/script", "navigate", "document", "text/html", false),
+            ("GET", root + "/style", "navigate", "document", "text/html", false),
+            ("GET", "/hello", "navigate", "document", "text/html", false),
+            ("GET", root, "cors", "document", "text/html", false),
+            ("GET", root, "navigate", "iframe", "text/html", false),
+            ("GET", root, "navigate", "document", "application/json", false),
+            ("GET", root, "navigate", "document", "text/html;q=0," + wildcard, false),
+            ("GET", root, "navigate", "document", "text/html,application/xhtml+xml," + wildcard + ";q=0.8", true),
+        ];
+        foreach ((string method, string path, string mode, string destination, string accept, bool html) in rows)
+        {
+            request.Method = method;
+            request.Path = path;
+            context.Features.GetRequiredFeature<IHttpRequestFeature>().RawTarget = path;
+            request.Headers["Sec-Fetch-Mode"] = mode;
+            request.Headers["Sec-Fetch-Dest"] = destination;
+            request.Headers.Accept = accept;
+            Check.Equal(html, AccountErrors.Page(context, true, 4443, 503, number) is not null, method + " " + path);
+        }
+
+        foreach (int status in (int[])[400, 403, 404, 429, 503])
+        {
+            string page = AccountErrors.Page(context, true, 4443, status, number) ?? "";
+            Check.Contains("<h1>Account page unavailable</h1>", page);
+            Check.Contains("Reference number " + number, page);
+            Check.DoesNotContain("ZZZZ-9999", page);
+            Check.DoesNotContain("<script", page);
+        }
+
+        foreach (string invalid in (string[])[Script, "2ABC-DEF0", "2345-abcd", "2345 ABCD", "2345-ABCDE"])
+        {
+            string page = AccountErrors.Page(context, true, 4443, 500, invalid) ?? "";
+            Check.Contains("<main>", page);
+            Check.DoesNotContain("Reference number", page);
+            Check.DoesNotContain(invalid, page);
+        }
+
+        Check.True(AccountErrors.Page(context, false, 4443, 503, number) is null, "accounts disabled");
+        Check.True(AccountErrors.Page(context, true, 4444, 503, number) is null, "different host port");
+        request.Scheme = "http";
+        Check.True(AccountErrors.Page(context, true, 4443, 503, number) is null, "unencrypted");
     }
 }

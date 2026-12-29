@@ -14,7 +14,7 @@ namespace AgniWeb.Front;
 internal sealed partial class Pipeline(Settings settings, AddressBook book, People people, VisitorLimits limits, CopyPool copies, Vitals vitals, TrapAlarms traps, IEventLog log, int port)
 {
     private const long WrappingOfPieces = 8;
-    private const string Letters = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
+    private const string Letters = AccountErrors.RequestLetters;
 
     internal AccountRoutes? Accounts { get; init; }
 
@@ -43,14 +43,25 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
             refusal = LeaveBodyUnread(context, refusal);
             if (refusal is null && address is not null)
             {
-                refusal = ReferenceEquals(address, Vitals.Health) ? null : limits.TakePlace(context.Connection.RemoteIpAddress, person?.Name ?? "", out place);
+                refusal = ReferenceEquals(address, Vitals.Health) ? null
+                    : person is not null && AccountRoutes.IsSessionControl(address) ? limits.TakeControl(person.Name, out place)
+                    : limits.TakePlace(context.Connection.RemoteIpAddress, person?.Name ?? "", out place);
                 refusal = LeaveBodyUnread(context, refusal);
                 if (refusal is null)
                 {
                     proof.Passed(Checks.Place);
-                    (refusal, reply) = await WorkAsync(context, address, person, proof, timeLimit.Token).ConfigureAwait(false);
+                    (refusal, reply) = Accounts is not null && person is not null && !AccountRoutes.Own(address)
+                        && !ReferenceEquals(address, Vitals.Health)
+                        ? await GuardedAsync(Accounts, context, address, person, proof, timeLimit.Token).ConfigureAwait(false)
+                        : await WorkAsync(context, address, person, proof, timeLimit.Token).ConfigureAwait(false);
                 }
             }
+        }
+        catch (AccessEndedException)
+        {
+            refusal = new Refusal(403, MayBeDone(address, proof)
+                ? "Access ended. This change may have been made. Check before trying again."
+                : "Access ended. Sign in again to continue.", Events.NotAllowed, "access ended during work", CloseConnection: true);
         }
         catch (OperationCanceledException) when (!context.RequestAborted.IsCancellationRequested)
         {
@@ -326,6 +337,26 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         return (null, body);
     }
 
+    private Task<(Refusal? Refusal, Reply? Reply)> GuardedAsync(AccountRoutes accounts, HttpContext context,
+        SiteAddress address, TestPerson person, Proof proof, CancellationToken cancellationToken)
+    {
+        byte[] fingerprint = AccountRoutes.SessionFingerprint(context);
+        var ip = context.Connection.RemoteIpAddress;
+        string method = context.Request.Method;
+        string number = people.PlaceOf(person);
+        bool Allowed()
+        {
+            SwitchState state = Switches?.Now ?? SwitchState.Clear;
+            return !state.KeysOff && state.JudgeNetwork(ip, method) is null && state.JudgePerson(number) is null;
+        }
+
+        async Task<bool> CheckAsync(CancellationToken stop) => Allowed()
+            && await accounts.ActiveAsync(fingerprint, person, stop).ConfigureAwait(false) && Allowed();
+
+        return accounts.Running.RunAsync(person, fingerprint, CheckAsync,
+            stop => WorkAsync(context, address, person, proof, stop), cancellationToken);
+    }
+
     private async Task<(Refusal? Refusal, Reply? Reply)> WorkAsync(HttpContext context, SiteAddress address, TestPerson? person, Proof proof, CancellationToken cancellationToken)
     {
         if (DataCheck.JudgeType(context.Request) is { } wrongType)
@@ -425,12 +456,6 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
                 return (null, null);
             }
 
-            if (Accounts is not null && person is not null
-                && !ReferenceEquals(person, await Accounts.ResolveAsync(context, cancellationToken).ConfigureAwait(false)))
-            {
-                return (AccountDenied, null);
-            }
-
             if (book.Reads is not { } reads || !reads.Handles(address))
             {
                 return answer.Action is null ? (null, answer) : (ActionReads.InvalidAnswer, null);
@@ -446,14 +471,14 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
                 return (blocked, null);
             }
 
-            string? guestProof = context.Request.Headers["Agni-Guest-Proof"] is [{ } value] ? value : null;
-            var result = await reads.AnswerAsync(address, person, data.Clean, answer, guestProof, cancellationToken).ConfigureAwait(false);
             if (Accounts is not null && person is not null
-                && !ReferenceEquals(person, await Accounts.ResolveAsync(context, cancellationToken).ConfigureAwait(false)))
+                && !await Accounts.ActiveAsync(AccountRoutes.SessionFingerprint(context), person, cancellationToken).ConfigureAwait(false))
             {
                 return (AccountDenied, null);
             }
 
+            string? guestProof = context.Request.Headers["Agni-Guest-Proof"] is [{ } value] ? value : null;
+            var result = await reads.AnswerAsync(address, person, data.Clean, answer, guestProof, cancellationToken).ConfigureAwait(false);
             return JudgeBeforeWork(context, address, person, proof) is { } changed ? (changed, null) : result;
         }
         catch (LogUnusableException) when (stopped is not null)
@@ -480,6 +505,7 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         }
 
         string text = "";
+        string? page = null;
         string detail = "";
         if (refusal is null && reply is not null && address is not null)
         {
@@ -492,7 +518,8 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         if (refusal is not null)
         {
             context.Response.StatusCode = refusal.Status;
-            text = JsonSerializer.Serialize(new Failure(refusal.Status, refusal.Sentence, number), FailureJson.Default.Failure);
+            page = AccountErrors.Page(context, Accounts is not null, port, refusal.Status, number);
+            text = page ?? JsonSerializer.Serialize(new Failure(refusal.Status, refusal.Sentence, number), FailureJson.Default.Failure);
             if (refusal.CloseConnection || context.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
             {
                 context.Response.Headers.Connection = "close";
@@ -527,7 +554,8 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         byte[] bytes = Encoding.UTF8.GetBytes(text);
         if (bytes.Length > 0)
         {
-            context.Response.ContentType = refusal is null && address is not null && AccountRoutes.Own(address)
+            context.Response.ContentType = page is not null ? "text/html; charset=utf-8"
+                : refusal is null && address is not null && AccountRoutes.Own(address)
                 ? AccountRoutes.ContentType(address) : refusal is null ? "application/json; charset=utf-8" : "application/problem+json; charset=utf-8";
         }
 

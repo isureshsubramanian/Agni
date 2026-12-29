@@ -25,6 +25,47 @@ internal static class ProofTests
             Check.True(!With([.. all.Where(check => check != left)]).Complete, $"{left} was left out");
         }
 
+        TestPerson owner = new("first", []);
+        TestPerson second = new("second", []);
+        SessionWork active = new(TimeProvider.System);
+        foreach ((TestPerson actor, byte[]? target, bool denied) in new (TestPerson, byte[]?, bool)[]
+        {
+            (owner, [1], true), (owner, null, true), (owner, [2], false), (second, null, false),
+        })
+        {
+            TaskCompletionSource<int> release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<int> pending = active.RunAsync(owner, [1], static _ => Task.FromResult(true),
+                stop => release.Task.WaitAsync(stop), cancellationToken);
+            active.End(actor, target);
+            release.SetResult(17);
+            try
+            {
+                Check.Equal(17, await pending);
+                Check.True(!denied, "only an active session can receive the completed response");
+            }
+            catch (AccessEndedException)
+            {
+                Check.True(denied, "an unrelated session was cancelled");
+            }
+        }
+
+        foreach (bool during in new[] { false, true })
+        {
+            int probes = 0;
+            using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(TimeSpan.FromSeconds(4));
+            try
+            {
+                await active.RunAsync(owner, [1], _ => Task.FromResult(Interlocked.Increment(ref probes) == 1),
+                    stop => during ? new TaskCompletionSource<int>().Task.WaitAsync(stop) : Task.FromResult(1), limit.Token);
+                Check.Fail("lost access during work or before sending");
+            }
+            catch (AccessEndedException)
+            {
+                Check.True(probes >= 2, "current access was checked again");
+            }
+        }
+
         Questions questions = new(TimeProvider.System, 1);
         QuestionState attempt = new("sign-in", "sample", 0, null);
         string? firstHandle = questions.Issue(attempt);

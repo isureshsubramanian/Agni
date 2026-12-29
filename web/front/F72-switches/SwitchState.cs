@@ -22,14 +22,17 @@ internal sealed class SwitchState(SwitchEntry[] entries, bool damaged = false, b
 
     public static Refusal NoKeys { get; } = new(401, "Sign-in is paused. Try again later.", Events.SwitchKeysRefused);
 
-    public Refusal? JudgeNetwork(HttpContext context)
+    public Refusal? JudgeNetwork(HttpContext context) =>
+        JudgeNetwork(context.Connection.RemoteIpAddress, context.Request.Method);
+
+    internal Refusal? JudgeNetwork(System.Net.IPAddress? ip, string method)
     {
-        if (networks.Count > 0 && (context.Connection.RemoteIpAddress is not { } ip || networks.Contains(NetworkAddress.Of(ip))))
+        if (networks.Count > 0 && (ip is null || networks.Contains(NetworkAddress.Of(ip))))
         {
             return new Refusal(403, "Requests from this network are blocked. Ask the website owner for help.", Events.SwitchNetworkRefused);
         }
 
-        return ReadOnly && !HttpMethods.IsGet(context.Request.Method) && !HttpMethods.IsHead(context.Request.Method)
+        return ReadOnly && !HttpMethods.IsGet(method) && !HttpMethods.IsHead(method)
             ? new Refusal(503, "The website is read-only. Try your change again later.", Events.SwitchReadOnlyRefused)
             : null;
     }
