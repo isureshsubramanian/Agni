@@ -3,8 +3,13 @@ using System.Text.Json.Serialization;
 
 namespace AgniWeb.Operations;
 
+internal enum DataSignal : byte { Received, Stop }
+
 internal sealed record DataCall(string Action, string CommandId, long? Actor, long Limit, JsonElement[] Values)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ExpectsSignal { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? GuestProof { get; init; }
 

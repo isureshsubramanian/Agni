@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace AgniWeb.Front;
 
-internal sealed partial class DataChannel(RowProvider provider, Stream input, Stream output) : IAsyncDisposable
+internal sealed partial class DataChannel(RowProvider provider, Stream input, Stream output, bool requireStop = false) : IAsyncDisposable
 {
     private const string Interrupted = "The private connection to the data program was interrupted.";
     private static readonly TimeSpan LongestExchange = TimeSpan.FromSeconds(300);
@@ -16,7 +16,7 @@ internal sealed partial class DataChannel(RowProvider provider, Stream input, St
 
     internal RowProvider Provider => provider;
 
-    internal static DataChannel? Take(string prefix = "AGNIWEB_DATA")
+    internal static DataChannel? Take(string prefix = "AGNIWEB_DATA", bool requireStop = false)
     {
         string inputName = prefix + "_IN";
         string outputName = prefix + "_OUT";
@@ -42,7 +42,7 @@ internal sealed partial class DataChannel(RowProvider provider, Stream input, St
         AnonymousPipeClientStream incoming = new(PipeDirection.In, read);
         try
         {
-            return new DataChannel(selected, incoming, new AnonymousPipeClientStream(PipeDirection.Out, write));
+            return new DataChannel(selected, incoming, new AnonymousPipeClientStream(PipeDirection.Out, write), requireStop);
         }
         catch
         {
@@ -54,7 +54,8 @@ internal sealed partial class DataChannel(RowProvider provider, Stream input, St
     internal async Task<LocalOperations?> OpenAsync(ApprovedActions approved, CancellationToken cancellationToken)
     {
         ReadNotice? ready = await ReadNotice.ReadAsync(input, approved, cancellationToken).ConfigureAwait(false);
-        return ready is null ? null : new LocalOperations(provider, ready.Commands, ExchangeAsync);
+        return ready is null || requireStop && !ready.CanStop
+            ? null : new LocalOperations(provider, ready.Commands, ExchangeAsync, requireStop);
     }
 
     public async ValueTask DisposeAsync()
@@ -113,7 +114,8 @@ internal sealed partial class DataChannel(RowProvider provider, Stream input, St
             limit.CancelAfter(LongestExchange);
             cancellationToken.ThrowIfCancellationRequested();
             broken = true;
-            Task<ReadOnlyMemory<byte>> pending = LocalOperations.ExchangeAsync(input, output, payload, limit.Token);
+            Task<ReadOnlyMemory<byte>> pending = LocalOperations.ExchangeAsync(input, output, payload,
+                requireStop ? cancellationToken : null, limit.Token);
             ReadOnlyMemory<byte> reply = await WaitForReplyAsync(pending, limit.Token).ConfigureAwait(false);
             broken = false;
             return reply;

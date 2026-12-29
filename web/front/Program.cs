@@ -32,7 +32,7 @@ internal static class Program
         DataChannel? accounts;
         try
         {
-            channel = DataChannel.Take();
+            channel = DataChannel.Take(requireStop: Environment.GetEnvironmentVariable("AGNIWEB_ACCOUNTS") == "1");
             accounts = DataChannel.Take("AGNIWEB_ACCOUNTS");
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)

@@ -5,6 +5,9 @@ namespace AgniWeb.Front;
 
 internal sealed record ReadNotice(string RulesId, IReadOnlyDictionary<string, string> Commands)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CanStop { get; init; }
+
     internal static async Task<ReadNotice?> ReadAsync(Stream input, ApprovedActions approved, CancellationToken cancellationToken)
     {
         try

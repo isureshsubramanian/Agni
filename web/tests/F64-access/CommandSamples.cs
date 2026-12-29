@@ -32,8 +32,22 @@ internal static class CommandSamples
             }
 
             StartOrder order = new(site, "", folder, "", []);
-            var simple = await ReviewedReadService.OpenAsync(site, folder, saved, [contract],
-                static (_, values, _) => Task.FromResult<string?>(values is [12L, 1L] ? ActionSamples.Result : null), cancellationToken);
+            int callsMade = 0;
+            TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var simple = await ReviewedReadService.OpenAsync(site, folder, saved, [contract], async (_, values, stop) =>
+            {
+                Interlocked.Increment(ref callsMade);
+                if (values is [14L, 1L])
+                {
+                    await using CancellationTokenRegistration signal = stop.Register(stopped.SetResult);
+                    started.SetResult();
+                    await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+                    stop.ThrowIfCancellationRequested();
+                }
+
+                return values is [12L, 1L] ? ActionSamples.Result : null;
+            }, cancellationToken);
             Check.Equal(provider == RowProvider.Sqlite, simple is not null);
             if (simple is not null)
             {
@@ -54,6 +68,72 @@ internal static class CommandSamples
                 await simple.ServeOnceAsync(fromFront, toFront, limit.Token);
                 Check.Equal(ActionSamples.Result, (await found).Reply?.Body);
                 Check.Equal(404, (await missing).Refusal?.Status);
+
+                foreach (bool canStop in new[] { false, true })
+                {
+                    Pipe calls = new();
+                    Pipe answers = new();
+                    await using Stream receive = calls.Reader.AsStream();
+                    await using Stream respond = answers.Writer.AsStream();
+                    await using DataChannel connection = new(provider, answers.Reader.AsStream(), calls.Writer.AsStream(), requireStop: true);
+                    if (!canStop)
+                    {
+                        await Frame.WriteAsync(respond, JsonSerializer.SerializeToUtf8Bytes(notice with { CanStop = false }, ReadJson.Default.ReadNotice), limit.Token);
+                        Check.True(await connection.OpenAsync(approved, limit.Token) is null, "the worker must support stopping an active read");
+                        continue;
+                    }
+
+                    await simple.WriteReadyAsync(respond, limit.Token);
+                    var operations = await connection.OpenAsync(approved, limit.Token) ?? throw new CheckFailedException("Missing stop support.");
+                    ActionReads reads = new(approved, operations);
+                    using CancellationTokenSource caller = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
+                    var active = reads.AnswerAsync(DeclarationRows.View, null, """{"id":14}""", view, caller.Token);
+                    Task worker = simple.ServeOnceAsync(receive, respond, limit.Token);
+                    await started.Task.WaitAsync(limit.Token);
+                    Check.True(!stopped.Task.IsCompleted && !worker.IsCompleted, "the worker is still reading when the caller cancels");
+                    await caller.CancelAsync().WaitAsync(limit.Token);
+                    await stopped.Task.WaitAsync(limit.Token);
+                    await worker.WaitAsync(limit.Token);
+                    try
+                    {
+                        await active.WaitAsync(limit.Token);
+                        Check.Fail("The cancelled caller cannot receive a result.");
+                    }
+                    catch (OperationCanceledException) when (!limit.IsCancellationRequested)
+                    {
+                        Check.True(active.IsCanceled, "the cancelled read ended and the worker remains available");
+                    }
+
+                    var next = reads.AnswerAsync(DeclarationRows.View, null, """{"id":12}""", view, limit.Token);
+                    await simple.ServeOnceAsync(receive, respond, limit.Token).WaitAsync(limit.Token);
+                    Check.Equal(ActionSamples.Result, (await next.WaitAsync(limit.Token)).Reply?.Body);
+                }
+
+                byte[] operation = System.Text.Encoding.UTF8.GetBytes(
+                    $$"""{"action":"view","commandId":"{{id}}","actor":null,"limit":1,"values":[12,1],"expectsSignal":true}""");
+                foreach (string control in new[] { "stop", "early receipt", "different request", "missing signal", "unknown signal" })
+                {
+                    await using MemoryStream incoming = new();
+                    await using MemoryStream outgoing = new();
+                    byte[] tag = new byte[TaggedFrame.TagBytes];
+                    await TaggedFrame.WriteAsync(incoming, tag, operation, limit.Token);
+                    tag[0] = (byte)(control == "different request" ? 1 : 0);
+                    byte[] bytes = control switch { "missing signal" => [], "unknown signal" => [2], "early receipt" => [0], _ => [1] };
+                    await TaggedFrame.WriteAsync(incoming, tag, bytes, limit.Token);
+                    incoming.Position = 0;
+                    int before = callsMade;
+                    try
+                    {
+                        await simple.ServeOnceAsync(incoming, outgoing, limit.Token);
+                        Check.True(control == "stop" && outgoing.Length > 0, control);
+                    }
+                    catch (InvalidDataException) when (control != "stop")
+                    {
+                        Check.Equal(0L, outgoing.Length, control);
+                    }
+
+                    Check.Equal(before, callsMade, control);
+                }
 
                 foreach ((bool account, string ending) in new[]
                 {

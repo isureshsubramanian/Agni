@@ -8,7 +8,7 @@ namespace AgniWeb.Front;
 internal sealed class PolicyStoppedException : Exception;
 
 internal sealed class LocalOperations(RowProvider provider, IReadOnlyDictionary<string, string> reviewed,
-    Func<byte[], CancellationToken, Task<ReadOnlyMemory<byte>>> exchange) : IApprovedOperations
+    Func<byte[], CancellationToken, Task<ReadOnlyMemory<byte>>> exchange, bool expectsSignal = false) : IApprovedOperations
 {
     private readonly Dictionary<string, string> commands = new(reviewed, StringComparer.Ordinal);
 
@@ -16,7 +16,7 @@ internal sealed class LocalOperations(RowProvider provider, IReadOnlyDictionary<
         : this(provider, reviewed, async (payload, stop) =>
         {
             await using Stream pipe = await open(stop).ConfigureAwait(false);
-            return await ExchangeAsync(pipe, pipe, payload, stop).ConfigureAwait(false);
+            return await ExchangeAsync(pipe, pipe, payload, null, stop).ConfigureAwait(false);
         })
     {
     }
@@ -59,6 +59,7 @@ internal sealed class LocalOperations(RowProvider provider, IReadOnlyDictionary<
         DataCall call = new(command.Name, commands[command.Name], command.Actor, command.Limit, [.. command.Values.Select(Encode)])
         {
             GuestProof = command.GuestProof,
+            ExpectsSignal = expectsSignal,
         };
         byte[] payload = JsonSerializer.SerializeToUtf8Bytes(call, DataJson.Default.DataCall);
         if (payload.Length > Frame.Most - TaggedFrame.TagBytes)
@@ -79,12 +80,37 @@ internal sealed class LocalOperations(RowProvider provider, IReadOnlyDictionary<
     }
 
     internal static async Task<ReadOnlyMemory<byte>> ExchangeAsync(Stream input, Stream output, byte[] payload,
-        CancellationToken cancellationToken)
+        CancellationToken? request, CancellationToken cancellationToken)
     {
         byte[] tag = RandomNumberGenerator.GetBytes(TaggedFrame.TagBytes);
         await TaggedFrame.WriteAsync(output, tag, payload, cancellationToken).ConfigureAwait(false);
-        (ReadOnlyMemory<byte> received, ReadOnlyMemory<byte> content) = await TaggedFrame.ReadAsync(input, cancellationToken).ConfigureAwait(false);
-        return received.Span.SequenceEqual(tag) ? content : throw new InvalidDataException("The reply belongs to another operation.");
+        var reply = TaggedFrame.ReadAsync(input, cancellationToken);
+        bool stopped = false;
+        if (request is { } stop)
+        {
+            try
+            {
+                await reply.WaitAsync(stop).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                stopped = true;
+                await TaggedFrame.WriteAsync(output, tag, new byte[] { (byte)DataSignal.Stop }, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        var (received, content) = await reply.ConfigureAwait(false);
+        if (!received.Span.SequenceEqual(tag))
+        {
+            throw new InvalidDataException("The reply belongs to another operation.");
+        }
+
+        if (request.HasValue && !stopped)
+        {
+            await TaggedFrame.WriteAsync(output, tag, new byte[] { (byte)DataSignal.Received }, cancellationToken).ConfigureAwait(false);
+        }
+
+        return content;
     }
 
     private string[]? Decode(ReadOnlyMemory<byte> content, long limit)

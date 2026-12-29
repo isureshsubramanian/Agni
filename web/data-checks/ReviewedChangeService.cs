@@ -18,7 +18,7 @@ public sealed class ReviewedChangeService
     private ReviewedChangeService(string rulesId, CommandCatalog catalog, OpenDataConnectionAsync open,
         IReadOnlyDictionary<string, string> policies, VerifyGuestAsync? verify)
     {
-        ready = new(rulesId, catalog.Ids);
+        ready = new(rulesId, catalog.Ids) { CanStop = true };
         DatabaseRead reader = new(catalog.Provider, open, policies);
         endpoint = new(catalog.Operations.Values.Select(operation => operation.Bind(verify, async (actor, limit, values, reference, stop) =>
         {

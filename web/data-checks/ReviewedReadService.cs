@@ -16,7 +16,7 @@ public sealed class ReviewedReadService
 
     private ReviewedReadService(string rulesId, CommandCatalog catalog, FetchAsync read, VerifyGuestAsync? verify)
     {
-        ready = new(rulesId, catalog.Ids);
+        ready = new(rulesId, catalog.Ids) { CanStop = true };
         endpoint = new(catalog.Operations.Values.Select(operation => operation.Bind(verify, async (actor, limit, values, _, stop) =>
         {
             try

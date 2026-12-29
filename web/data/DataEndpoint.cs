@@ -68,21 +68,107 @@ internal sealed class DataEndpoint(IEnumerable<DataOperation> reviewed)
     internal async Task ServeOnceAsync(Stream input, Stream output, CancellationToken cancellationToken)
     {
         (ReadOnlyMemory<byte> tag, ReadOnlyMemory<byte> content) = await TaggedFrame.ReadAsync(input, cancellationToken).ConfigureAwait(false);
-        DataReply reply;
+        DataCall? call;
         try
         {
-            DataCall? call = JsonSerializer.Deserialize(content.Span, DataJson.Default.DataCall);
-            reply = call is null ? Refused : await DispatchAsync(call, cancellationToken).ConfigureAwait(false);
-        }
-        catch (RowPolicyRefusalException)
-        {
-            reply = Refused with { PolicyRefused = true };
+            call = JsonSerializer.Deserialize(content.Span, DataJson.Default.DataCall);
         }
         catch (JsonException)
         {
-            reply = Refused;
+            call = null;
         }
 
+        if (call is not { ExpectsSignal: true })
+        {
+            DataReply answer = call is null ? Refused : await RunAsync(call, cancellationToken).ConfigureAwait(false);
+            await WriteAsync(output, tag, answer, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        using CancellationTokenSource channel = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        channel.CancelAfter(TimeSpan.FromSeconds(300));
+        using CancellationTokenSource work = CancellationTokenSource.CreateLinkedTokenSource(channel.Token);
+        bool ready = false;
+        Task terminal = ReadSignalAsync(channel.Token);
+        try
+        {
+            DataReply reply;
+            try
+            {
+                work.Token.ThrowIfCancellationRequested();
+                reply = await RunAsync(call, work.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (work.IsCancellationRequested)
+            {
+                reply = Refused;
+            }
+
+            channel.Token.ThrowIfCancellationRequested();
+            if (work.IsCancellationRequested)
+            {
+                await terminal.ConfigureAwait(false);
+                reply = Refused;
+            }
+
+            Volatile.Write(ref ready, true);
+            await WriteAsync(output, tag, reply, channel.Token).ConfigureAwait(false);
+            await terminal.ConfigureAwait(false);
+        }
+        finally
+        {
+            if (!terminal.IsCompletedSuccessfully)
+            {
+                await channel.CancelAsync().ConfigureAwait(false);
+                await terminal.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+        }
+
+        async Task ReadSignalAsync(CancellationToken stop)
+        {
+            bool received = false;
+            try
+            {
+                Task<byte[]> reading = Frame.ReadAsync(input, TaggedFrame.TagBytes + 1, stop);
+                byte[] frame = await reading.WaitAsync(stop).ConfigureAwait(false);
+                if (frame.Length != TaggedFrame.TagBytes + 1 || !tag.Span.SequenceEqual(frame.AsSpan(0, TaggedFrame.TagBytes)))
+                {
+                    throw new InvalidDataException("The control message does not match the operation.");
+                }
+
+                received = (DataSignal)frame[^1] == DataSignal.Received && Volatile.Read(ref ready);
+                if (!received && (DataSignal)frame[^1] != DataSignal.Stop)
+                {
+                    throw new InvalidDataException("Unexpected control message.");
+                }
+            }
+            finally
+            {
+                if (!received)
+                {
+                    await work.CancelAsync().ConfigureAwait(false);
+                }
+            }
+        }
+    }
+
+    private async Task<DataReply> RunAsync(DataCall call, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await DispatchAsync(call, cancellationToken).ConfigureAwait(false);
+        }
+        catch (RowPolicyRefusalException)
+        {
+            return Refused with { PolicyRefused = true };
+        }
+        catch (JsonException)
+        {
+            return Refused;
+        }
+    }
+
+    private static async Task WriteAsync(Stream output, ReadOnlyMemory<byte> tag, DataReply reply, CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
         byte[] answer = JsonSerializer.SerializeToUtf8Bytes(reply, DataJson.Default.DataReply);
         if (answer.Length > Frame.Most - TaggedFrame.TagBytes)
