@@ -49,7 +49,8 @@ internal static class Program
         Dictionary<string, string> environment = Environment.GetEnvironmentVariables().Cast<DictionaryEntry>()
             .ToDictionary(static entry => (string)entry.Key, static entry => entry.Value as string ?? "", StringComparer.Ordinal);
         (Settings settings, IReadOnlyList<string> problems) = StartCheck.Check(order, environment);
-        (AddressBook book, IReadOnlyList<string> addressProblems) = AddressBook.Read(order.Site, settings);
+        using CancellationTokenSource reviewLimit = new(LongestOrder);
+        (AddressBook book, IReadOnlyList<string> addressProblems) = await AddressBook.StartAsync(order, settings, reviewLimit.Token).ConfigureAwait(false);
         (IReadOnlyList<TrapEntry> traps, string? trapProblem) = TrapFile.Read(order.Folder);
         List<string> all = [.. problems, .. addressProblems, .. trapProblem is null ? [] : (string[])[trapProblem]];
         await using FileEventLog? log = OpenLog(order.Folder, settings);

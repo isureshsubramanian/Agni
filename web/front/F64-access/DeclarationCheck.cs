@@ -4,7 +4,7 @@ namespace AgniWeb.Front;
 
 internal sealed class DeclarationCheck
 {
-    internal const string Pending = "The action declarations passed structural checks. This website cannot start until approvals and action enforcement are available.";
+    internal const string Pending = "The action declarations passed structural checks. Review the exact permissions before serving.";
     private readonly Dictionary<string, Resource> resources = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, RowAction> actions = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (string Name, string Kind)> columns = new(StringComparer.OrdinalIgnoreCase);
@@ -19,6 +19,13 @@ internal sealed class DeclarationCheck
 
     internal static IReadOnlyList<string> Judge(Site site, Settings settings)
     {
+        IReadOnlyList<string> problems = Validate(site, settings, out _);
+        return problems.Count == 0 ? [Pending] : problems;
+    }
+
+    internal static IReadOnlyList<string> Validate(Site site, Settings settings, out Declarations? valid)
+    {
+        valid = null;
         Declarations? declarations;
         try
         {
@@ -74,7 +81,12 @@ internal sealed class DeclarationCheck
             }
         }
 
-        return errors.Count == 0 ? [Pending] : errors;
+        if (errors.Count == 0)
+        {
+            valid = declarations;
+        }
+
+        return errors;
     }
 
     private string? RouteProblem(ActionRoute route)
@@ -181,15 +193,7 @@ internal sealed class DeclarationCheck
 
     private string? FieldProblem(RowAction action, HashSet<Field> inputs, HashSet<Field> outputs, HashSet<Field> used, HashSet<Field> returned)
     {
-        (Field? key, Field[] writes, Field[] gives) = action.Effect switch
-        {
-            ReadOne read => (read.KeyFrom, Array.Empty<Field>(), read.Gives),
-            ReadMany list => ((Field?)null, Array.Empty<Field>(), list.Gives),
-            Create add => (null, add.Writes, add.Gives),
-            ChangeOne change => (change.KeyFrom, change.Writes, change.Gives),
-            RemoveOne remove => (remove.KeyFrom, Array.Empty<Field>(), Array.Empty<Field>()),
-            _ => throw new InvalidOperationException(),
-        };
+        (Field? key, Field[] writes, Field[] gives) = action.Effect.Fields();
         Resource resource = action.Resource;
         if (key is not null)
         {

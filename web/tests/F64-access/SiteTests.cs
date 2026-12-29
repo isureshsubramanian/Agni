@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Agni.TestRunner;
 using AgniWeb.Front;
@@ -148,6 +149,125 @@ internal static class SiteTests
             }
 
             Check.DoesNotContain("website is running", screen);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+
+        Site declared = DeclarationRows.Samples().First().Site;
+        Declarations source = declared.Declarations.Deserialize(DeclarationJson.Default.Declarations)! with { MostRows = 2 };
+        Site Sample(Declarations data) => declared with { Declarations = JsonSerializer.SerializeToElement(data, DeclarationJson.Default.Declarations) };
+        declared = Sample(source);
+        (exitCode, screen, folder) = await WebSite.RefusedAsync(declared, "copies = 1", cancellationToken);
+        try
+        {
+            Check.Equal(1, exitCode);
+            Check.Contains("needs a human-reviewed permission file", screen);
+            Check.Contains("Proposed permissions only", screen);
+            Check.DoesNotContain("website is running", screen);
+            string path = Path.Combine(folder, PermissionReview.FileName);
+            Check.True(!File.Exists(path), "the site cannot grant its own review");
+            using StringWriter proposal = new(CultureInfo.InvariantCulture);
+            using StringWriter notes = new(CultureInfo.InvariantCulture);
+            var missing = await ApprovedActions.CheckAsync(declared, new Settings(), folder, notes, proposal, TimeProvider.System, cancellationToken);
+            Check.True(missing.Approved is null, "no review");
+            Check.DoesNotContain("sample", proposal.ToString());
+            Check.DoesNotContain("actors", proposal.ToString());
+            Check.Contains("current proof", notes.ToString());
+            PermissionReview draft = JsonSerializer.Deserialize(proposal.ToString(), DeclarationJson.Default.PermissionReview)!;
+            DateTimeOffset then = DateTimeOffset.UnixEpoch.AddYears(50);
+            HumanReview person = new("test-reviewer", then, draft.RulesId);
+            PermissionReview reviewed = draft with { ActionReview = person, PublicReview = person with { For = draft.PublicId } };
+            foreach ((PermissionReview copy, string error) in new (PermissionReview, string)[]
+            {
+                (draft, "actions need"),
+                (reviewed with { ActionReview = person with { At = DateTimeOffset.MaxValue } }, "actions need"),
+                (reviewed with { ActionReview = person with { Reviewer = "" } }, "actions need"),
+                (reviewed with { PublicReview = null }, "public addresses"),
+                (reviewed with { PublicReview = person }, "public addresses"),
+                (reviewed with { Rules = draft.Rules with { MostRows = 99 } }, "permissions changed"),
+            })
+            {
+                Check.Contains(error, draft.Problem(copy, DateTimeOffset.UtcNow) ?? "");
+            }
+
+            foreach (string broken in new[] { "", "{}", "null", "{", proposal.ToString().Replace("\"version\": 1", "\"version\": 1, \"version\": 1", StringComparison.Ordinal) })
+            {
+                await File.WriteAllTextAsync(path, broken, cancellationToken);
+                var bad = await PermissionReview.ReadAsync(folder, cancellationToken);
+                Check.True(bad.Saved is null && bad.Error is not null, "invalid file refused");
+            }
+
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(reviewed, DeclarationJson.Default.PermissionReview), cancellationToken);
+            ActionRoute route = source.Routes[1];
+            RowAction rename = route.Actions.Single();
+            foreach (Declarations updated in new[]
+            {
+                source with { MostRows = 1 },
+                source with { Routes = [.. source.Routes.Skip(1)] },
+                source with { Routes = [.. source.Routes, route with { Address = route.Address with { Path = "/also" } }] },
+                source with { Routes = [source.Routes[0], route with { Actions = [rename with { RequireAll = [] }] }, source.Routes[2]] },
+                source with { Routes = [source.Routes[0], route with { Actions = [rename with { Allow = new PublicAccess() }] }, source.Routes[2]] },
+            })
+            {
+                var changed = await ApprovedActions.CheckAsync(Sample(updated), new Settings(), folder, notes, TextWriter.Null, TimeProvider.System, cancellationToken);
+                Check.True(changed.Approved is null, "changed rules cannot be used");
+                Check.Contains("permissions changed", changed.Problems.Single());
+            }
+
+            Check.Contains("Changed", notes.ToString());
+            Check.Contains("Removed", notes.ToString());
+            var unchanged = await ApprovedActions.CheckAsync(Sample(source with { Routes = [.. source.Routes.Reverse()] }),
+                new Settings(), folder, notes, TextWriter.Null, TimeProvider.System, cancellationToken);
+            ApprovedActions approved = unchanged.Approved ?? throw new InvalidDataException(string.Join(" ", unchanged.Problems));
+            StartOrder start = new(declared, "", folder, "", []);
+            Check.Contains("independently approved", (await AddressBook.StartAsync(start, new Settings(), cancellationToken)).Problems.Single());
+            Check.Contains("no action declarations", (await AddressBook.StartAsync(start with { Site = WebSite.Usual }, new Settings(), cancellationToken)).Problems.Single());
+            TestPerson verified = declared.People.Single();
+            Check.True(approved.Begin("POST /rename", null, ActionSamples.Input) is null, "sign-in required");
+            Check.True(approved.Begin("POST /rename", new("sample", []), ActionSamples.Input) is null, "verified object required");
+            Check.True(approved.Begin("POST /rename", verified, """{"id":12,"label":"new","owner_id":2}""") is null, "undeclared input");
+            foreach (RowProvider provider in Enum.GetValues<RowProvider>())
+            {
+                ActionSamples store = new() { Provider = provider };
+                using ActionVisit visit = approved.Begin("POST /rename", verified, ActionSamples.Input)!;
+                Check.True(await visit.RunAsync("view", store, null, cancellationToken) is null, "wrong route");
+                store.Reviewed = false;
+                Check.True(await visit.RunAsync("rename", store, null, cancellationToken) is null && store.Last is null, "no command approval");
+                store.Reviewed = true;
+                Check.SameItems([ActionSamples.Result], (await visit.RunAsync("rename", store, null, cancellationToken))!);
+                ActionSql sql = store.Last!;
+                Check.Equal(41L, sql.Actor);
+                Check.Contains("membership", sql.Text);
+                Check.Contains("editable", sql.Text);
+                Check.Contains("owner_id", sql.Text);
+                Check.Contains(" or exists", sql.Text);
+                Check.DoesNotContain("new title", sql.Text);
+                Check.SameItems<object>(["new title", 12L, 41L, 41L, 41L], sql.Values);
+                using ActionVisit preview = approved.Begin("GET /preview/{id}", null, """{"id":12}""")!;
+                Check.True(await preview.RunAsync("preview", store, null, cancellationToken) is null, "proof needed");
+                Check.SameItems([ActionSamples.Result], (await preview.RunAsync("preview", store, store, cancellationToken))!);
+                store.Current = false;
+                Check.True(await preview.RunAsync("preview", store, store, cancellationToken) is null, "proof expired");
+                using ActionVisit view = approved.Begin("GET /entry/{id}", null, """{"id":12}""")!;
+                Check.SameItems([ActionSamples.Result], (await view.RunAsync("view", store, null, cancellationToken))!);
+                Check.Contains("published", store.Last!.Text);
+                store.Rows = ["""{"label":"x","owner_id":1}"""];
+                Check.True(await view.RunAsync("view", store, null, cancellationToken) is null, "extra output");
+            }
+
+            using ActionVisit shared = approved.Begin("GET /entry/{id}", null, """{"id":12}""")!;
+            ActionSamples busy = new() { Wait = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+            Task<IReadOnlyList<string>?> first = shared.RunAsync("view", busy, null, cancellationToken);
+            Task<IReadOnlyList<string>?> second = shared.RunAsync("view", busy, null, cancellationToken);
+            Check.True(await shared.RunAsync("view", busy, null, cancellationToken) is null, "overlapping reads share the allowance");
+            busy.Wait.SetResult();
+            Check.True((await first)?.Count == 1 && (await second)?.Count == 1, "reserved reads finish");
+            Check.True(await shared.RunAsync("view", busy, null, cancellationToken) is null, "allowance spent");
+            using ActionVisit done = approved.Begin("GET /entry/{id}", null, """{"id":12}""")!;
+            done.Dispose();
+            Check.True(await done.RunAsync("view", busy, null, cancellationToken) is null, "ended request");
         }
         finally
         {

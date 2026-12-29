@@ -47,7 +47,18 @@ internal sealed record Identified([property: JsonPropertyName("any_of")] Reason[
 [JsonDerivedType(typeof(Create), nameof(Create))]
 [JsonDerivedType(typeof(ChangeOne), nameof(ChangeOne))]
 [JsonDerivedType(typeof(RemoveOne), nameof(RemoveOne))]
-internal abstract record Effect;
+internal abstract record Effect
+{
+    internal (Field? Key, Field[] Writes, Field[] Gives) Fields() => this switch
+    {
+        ReadOne one => (one.KeyFrom, [], one.Gives),
+        ReadMany list => (null, [], list.Gives),
+        Create add => (null, add.Writes, add.Gives),
+        ChangeOne change => (change.KeyFrom, change.Writes, change.Gives),
+        RemoveOne remove => (remove.KeyFrom, [], []),
+        _ => throw new InvalidOperationException(),
+    };
+}
 internal sealed record ReadOne([property: JsonPropertyName("key_from")] Field KeyFrom, Field[] Gives) : Effect;
 internal sealed record ReadMany(Field[] Gives, long Most) : Effect;
 internal sealed record Create(Field[] Writes, Field[] Gives) : Effect;
@@ -61,4 +72,11 @@ internal sealed record RemoveOne([property: JsonPropertyName("key_from")] Field 
     RespectRequiredConstructorParameters = true,
     AllowDuplicateProperties = false)]
 [JsonSerializable(typeof(Declarations))]
+[JsonSerializable(typeof(PermissionReview))]
+[JsonSerializable(typeof(PermissionRules))]
+[JsonSerializable(typeof(SiteAddress[]))]
 internal sealed partial class DeclarationJson : JsonSerializerContext;
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, WriteIndented = true)]
+[JsonSerializable(typeof(PermissionReview))]
+internal sealed partial class ReviewJson : JsonSerializerContext;

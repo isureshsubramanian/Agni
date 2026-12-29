@@ -23,6 +23,24 @@ internal sealed class AddressBook
             ? ReadAddresses(site, settings) : (new AddressBook(), DeclarationCheck.Judge(site, settings));
     }
 
+    internal static async Task<(AddressBook Book, IReadOnlyList<string> Problems)> StartAsync(
+        StartOrder order, Settings settings, CancellationToken cancellationToken)
+    {
+        if (order.Site.Declarations.ValueKind == System.Text.Json.JsonValueKind.Undefined)
+        {
+            if (File.Exists(Path.Combine(order.Folder, PermissionReview.FileName)))
+            {
+                return (new AddressBook(), ["This site has a permission file but no action declarations. Review the site before starting."]);
+            }
+
+            return Read(order.Site, settings);
+        }
+
+        (ApprovedActions? approved, IReadOnlyList<string> problems) = await ApprovedActions.CheckAsync(
+            order.Site, settings, order.Folder, Console.Error, Console.Out, TimeProvider.System, cancellationToken).ConfigureAwait(false);
+        return (new AddressBook(), approved is null ? problems : [ApprovedActions.DatabasePending]);
+    }
+
     internal static (AddressBook Book, IReadOnlyList<string> Problems) ReadAddresses(Site site, Settings settings)
     {
         IReadOnlyList<string> problems = SiteCheck.Judge(site, settings);
