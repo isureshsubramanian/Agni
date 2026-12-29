@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace AgniWatch.Switches;
 
-internal sealed class SwitchFile(string root, string logFolder)
+internal sealed class SwitchFile(string root, string logFolder, TimeProvider? clock = null)
 {
     public const string Repair = "Repair switches/switches.json in the website's log folder, or its rights. Removing it turns every switch off, also all blocks. Then run agniweb switch.";
     private const string StateName = "switches.json";
@@ -32,17 +32,25 @@ internal sealed class SwitchFile(string root, string logFolder)
                 throw Damaged();
             }
 
-            await using FileStream file = LogFile.OpenRead(path, FileOptions.Asynchronous);
-            long length = file.Length;
-            if (length is <= 0 or > Largest)
+            byte[] bytes;
+            int read;
+            await using (FileStream file = LogFile.OpenRead(path, FileOptions.Asynchronous))
             {
-                throw Damaged();
+                long length = file.Length;
+                if (length is <= 0 or > Largest)
+                {
+                    throw Damaged();
+                }
+
+                bytes = new byte[length + 1];
+                read = await file.ReadAtLeastAsync(bytes, bytes.Length, false, cancellationToken).ConfigureAwait(false);
+                if (read != length)
+                {
+                    throw Damaged();
+                }
             }
 
-            byte[] bytes = new byte[length + 1];
-            int read = await file.ReadAtLeastAsync(bytes, bytes.Length, false, cancellationToken).ConfigureAwait(false);
-            return read == length
-                && JsonSerializer.Deserialize(bytes.AsSpan(0, read), SwitchJson.Default.SwitchEntryArray) is { } entries
+            return JsonSerializer.Deserialize(bytes.AsSpan(0, read), SwitchJson.Default.SwitchEntryArray) is { } entries
                 && entries.All(static one => one is not null && one.IsWhole())
                 && entries.Select(static one => one.Id).Distinct().Count() == entries.Length
                     ? entries : throw Damaged();
@@ -99,8 +107,19 @@ internal sealed class SwitchFile(string root, string logFolder)
                 await file.WriteAsync(content, cancellationToken).ConfigureAwait(false);
             }
 
+            string destination = Path.Combine(folder, StateName);
             cancellationToken.ThrowIfCancellationRequested();
-            File.Move(next, Path.Combine(folder, StateName), overwrite: true);
+            try
+            {
+                File.Move(next, destination, overwrite: true);
+            }
+            catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows() && entries.Length > 0)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100), clock ?? TimeProvider.System, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                File.Move(next, destination, overwrite: true);
+            }
+
             return true;
         }
         finally

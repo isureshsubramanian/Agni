@@ -106,6 +106,62 @@ internal static class SwitchTests
         Check.True(!watch.Now.ReadOnly, "the latest setting applies");
         Check.SameItems(["read-only off: rapid change", "read-only on: rapid change", "read-only off: rapid change"],
             log.Events.Skip(rows.Length).Select(static one => one.Detail).ToArray());
+
+        if (OperatingSystem.IsWindows())
+        {
+            SwitchEntry on = entries.Single(static one => one.Kind == SwitchEntry.ReadOnly);
+            SwitchEntry off = on with { On = false, Id = Guid.NewGuid() };
+            foreach (string row in new[] { "reader released", "reader held", "cancelled" })
+            {
+                using Files trial = new();
+                using CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                await trial.File.SetAsync(on, cancellationToken);
+                await using FileStream reader = LogFile.OpenRead(trial.Path, FileOptions.Asynchronous);
+                RetryClock clock = new(() =>
+                {
+                    if (row == "reader released")
+                    {
+                        reader.Dispose();
+                    }
+                    else if (row == "cancelled")
+                    {
+                        stop.Cancel();
+                    }
+                });
+                SwitchFile writer = new(trial.Root, "logs", clock);
+                try
+                {
+                    bool saved = await writer.SetAsync(off, stop.Token);
+                    Check.True(saved && row == "reader released", row);
+                }
+                catch (UnauthorizedAccessException) when (row == "reader held")
+                {
+                }
+                catch (OperationCanceledException error) when (row == "cancelled" && error.CancellationToken == stop.Token)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                Check.Equal(1, clock.Delays, row);
+                SwitchEntry[] expected = row == "reader released" ? [on, off] : [on];
+                SwitchEntry[] actual = await trial.File.ReadAsync(cancellationToken);
+                Check.True(expected.SequenceEqual(actual), row);
+                Check.Equal(0, Directory.GetFiles(Path.GetDirectoryName(trial.Path)!, "*.next").Length, row);
+            }
+        }
+    }
+
+    private sealed class RetryClock(Action onDelay) : TimeProvider
+    {
+        public int Delays { get; private set; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Check.Equal(TimeSpan.FromMilliseconds(100), dueTime);
+            Delays++;
+            onDelay();
+            return base.CreateTimer(callback, state, dueTime, period);
+        }
     }
 
     [Test]
