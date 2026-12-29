@@ -46,9 +46,10 @@ internal sealed class ApprovedActions
 
         PermissionReview review = PermissionReview.Proposed(PermissionRules.From(site, valid));
         (PermissionReview? saved, string? problem) = await PermissionReview.ReadAsync(folder, cancellationToken).ConfigureAwait(false);
-        if ((problem ?? review.Problem(saved, clock.GetUtcNow())) is { } reason)
+        DateTimeOffset now = clock.GetUtcNow();
+        if ((problem ?? review.Problem(saved, now)) is { } reason)
         {
-            await ReviewOutput.ShowAsync(review, saved, explanation, proposal, cancellationToken).ConfigureAwait(false);
+            await ReviewOutput.ShowAsync(review.Rules, saved, now, explanation, proposal, cancellationToken).ConfigureAwait(false);
             return (null, [reason]);
         }
 

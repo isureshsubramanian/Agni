@@ -291,6 +291,12 @@ internal static class SiteTests
             })
             {
                 Check.Contains(error, draft.Problem(copy, DateTimeOffset.UtcNow) ?? "");
+                var untrusted = PermissionProposal.Prepare(draft.Rules, copy, then, cancellationToken)!;
+                Check.Contains("No matching reviewed copy", untrusted.Description);
+                Check.DoesNotContain("Previously", untrusted.Description);
+                Check.Equal(proposal.ToString().TrimEnd(), untrusted.Document);
+                Check.Equal(draft.RulesId, untrusted.RulesId);
+                Check.Equal(draft.PublicId, untrusted.PublicId);
             }
 
             foreach (string broken in new[] { "", "{}", "null", "{", proposal.ToString().Replace("\"version\": 1", "\"version\": 1, \"version\": 1", StringComparison.Ordinal) })
@@ -301,6 +307,42 @@ internal static class SiteTests
             }
 
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(reviewed, DeclarationJson.Default.PermissionReview), cancellationToken);
+            var snapshot = PermissionProposal.Prepare(draft.Rules, reviewed, then, cancellationToken)!;
+            Check.Contains("Unchanged", snapshot.Description);
+            Check.DoesNotContain("Previously", snapshot.Description);
+            Check.DoesNotContain(person.Reviewer, snapshot.Description);
+            Check.Contains("owner field owner_id", snapshot.Description);
+            Check.Contains("membership for space_id", snapshot.Description);
+            Check.Contains("Write label [text length 1 to 80]", snapshot.Description);
+            Check.Contains("label (personal)", snapshot.Description);
+            Check.Contains("Public addresses need separate review", snapshot.Description);
+            var reordered = PermissionRules.From(declared, source with { Routes = [.. source.Routes.Reverse()] });
+            var equivalent = PermissionProposal.Prepare(reordered, reviewed, then, cancellationToken)!;
+            Check.Equal(snapshot.Document, equivalent.Document);
+            Check.Equal(snapshot.Description, equivalent.Description);
+            SiteAddress firstPublic = reordered.PublicAddresses[0];
+            Field shown = firstPublic.Gives.Single();
+            foreach ((SiteAddress revised, string expected) in new[]
+            {
+                (firstPublic with { MostBytes = 4096 }, "4096 bytes"),
+                (firstPublic with { Gives = [shown with { Personal = true, Most = 51 }] }, "label (personal) [text length 1 to 51]"),
+                (firstPublic with { Gives = [shown with { Least = 2 }] }, "text length 2 to 80"),
+            })
+            {
+                var revisedRules = reordered with { PublicAddresses = [revised, .. reordered.PublicAddresses.Skip(1)] };
+                var change = PermissionProposal.Prepare(revisedRules, reviewed, then, cancellationToken)!;
+                Check.Contains("Previously", change.Description);
+                Check.Contains("  Proposed", change.Description);
+                Check.Contains(expected, change.Description);
+                Check.True(change.PublicId != snapshot.PublicId && change.RulesId != snapshot.RulesId, expected);
+                Check.DoesNotContain(expected, snapshot.Description);
+            }
+
+            var noPublic = PermissionProposal.Prepare(reordered with { PublicAddresses = [] }, reviewed, then, cancellationToken)!;
+            Check.Contains("Removed", noPublic.Description);
+            Check.Contains(firstPublic.Name, noPublic.Description);
+            var malformed = reviewed with { Rules = reviewed.Rules with { Routes = [null!] } };
+            Check.Contains("No matching reviewed copy", PermissionProposal.Prepare(reordered, malformed, then, cancellationToken)!.Description);
             ActionRoute route = source.Routes[1];
             RowAction rename = route.Actions.Single();
             foreach (Declarations updated in new[]
@@ -317,6 +359,10 @@ internal static class SiteTests
                 Check.Contains("permissions changed", changed.Problems.Single());
             }
 
+            Check.Contains("row limit per request changes from 2 to 1.", notes.ToString());
+            Check.Contains("Previously", notes.ToString());
+            Check.Contains("  Proposed", notes.ToString());
+            Check.Contains("New  ", notes.ToString());
             Check.Contains("Changed", notes.ToString());
             Check.Contains("Removed", notes.ToString());
             var unchanged = await ApprovedActions.CheckAsync(Sample(source with { Routes = [.. source.Routes.Reverse()] }),
@@ -339,6 +385,8 @@ internal static class SiteTests
                 TimeProvider.System, cancellationToken);
             Check.True(oldProgramReview.Approved is null, "the same action for a different caller needs another review");
             Check.Contains("separate operator grant", programNotes.ToString());
+            Check.Contains("view on entry for anyone", programNotes.ToString());
+            Check.Contains("view on entry for a verified program", programNotes.ToString());
             string programFolder = Directory.CreateDirectory(Path.Combine(folder, "program")).FullName;
             PermissionReview programDraft = PermissionReview.Proposed(PermissionRules.From(programSite, programRules));
             PermissionReview accepted = programDraft with { ActionReview = person with { For = programDraft.RulesId }, PublicReview = reviewed.PublicReview };
