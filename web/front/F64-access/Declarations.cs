@@ -34,10 +34,12 @@ internal sealed record Role(string Name) : Reason;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
 [JsonDerivedType(typeof(PublicAccess), nameof(PublicAccess))]
+[JsonDerivedType(typeof(ProgramAccess), nameof(ProgramAccess))]
 [JsonDerivedType(typeof(ProofForOne), nameof(ProofForOne))]
 [JsonDerivedType(typeof(Identified), nameof(Identified))]
 internal abstract record Audience;
 internal sealed record PublicAccess : Audience;
+internal sealed record ProgramAccess : Audience;
 internal sealed record ProofForOne : Audience;
 internal sealed record Identified([property: JsonPropertyName("any_of")] Reason[] AnyOf) : Audience;
 

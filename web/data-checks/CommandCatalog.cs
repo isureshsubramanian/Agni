@@ -16,11 +16,17 @@ internal sealed record CheckedOperation(string Action, string Id, string Sent, b
     internal required bool ConditionalCreate { get; init; }
 
     internal int? GuestKey { get; init; }
+    internal bool ProgramOnly { get; init; }
 
     internal DataOperation Bind(VerifyGuestAsync? verify,
         Func<long?, long, IReadOnlyList<object>, string?, CancellationToken, Task<string[]?>> run) =>
         new(Action, Id, NeedsActor, MostRows, Slots, async (actor, limit, values, proof, stop) =>
         {
+            if (ProgramOnly)
+            {
+                return null;
+            }
+
             string? reference = null;
             if (GuestKey is { } index)
             {
@@ -71,13 +77,15 @@ internal sealed record CheckedOperation(string Action, string Id, string Sent, b
 
 internal sealed class CommandCatalog
 {
-    private CommandCatalog(RowProvider provider, Dictionary<string, CheckedOperation> commands)
+    private CommandCatalog(string rulesId, RowProvider provider, Dictionary<string, CheckedOperation> commands)
     {
+        RulesId = rulesId;
         Provider = provider;
         Operations = commands.ToFrozenDictionary(StringComparer.Ordinal);
         Ids = commands.ToFrozenDictionary(static item => item.Key, static item => item.Value.Id, StringComparer.Ordinal);
     }
 
+    internal string RulesId { get; }
     internal RowProvider Provider { get; }
     internal FrozenDictionary<string, CheckedOperation> Operations { get; }
     internal FrozenDictionary<string, string> Ids { get; }
@@ -193,11 +201,12 @@ internal sealed class CommandCatalog
                 Table = action.Resource.Table,
                 Effect = action.Effect,
                 GuestKey = guestKey,
+                ProgramOnly = action.Allow is ProgramAccess,
                 ConditionalCreate = action.Effect is Create && action.RequireAll.Length != 0,
             });
         }
 
-        return (new CommandCatalog(provider, commands), null);
+        return (new CommandCatalog(approved.RulesId, provider, commands), null);
     }
 
     private static bool Fits(ActionSql sql, Field[] output, DescribedCommand inspected, DatabaseEngine engine, bool total)

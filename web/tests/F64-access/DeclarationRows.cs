@@ -30,6 +30,10 @@ internal static class DeclarationRows
         Site Change(RowAction action) => With(all with { Routes = [write with { Actions = [action] }] });
 
         yield return (With(all), DeclarationCheck.Pending);
+        RowAction program = view with { Allow = new ProgramAccess() };
+        yield return (With(all with { Routes = [new(View, [program])] }), DeclarationCheck.Pending);
+        yield return (With(all with { Routes = [new(View with { Access = SiteAddress.SignedIn }, [program])] }), "cannot require a person");
+        yield return (With(all with { Routes = [new(View, [program with { RequireAll = [new MemberOf("space_id", editors)] }])] }), "cannot require a person");
         yield return (With(all with { Routes = [read, read with { Address = View with { Path = "/{id}" } }] }), DeclarationCheck.Pending);
         Field space = Id with { Name = "space_id" };
         Field editable = new("editable", Field.YesNoKind, 0, 1, false);

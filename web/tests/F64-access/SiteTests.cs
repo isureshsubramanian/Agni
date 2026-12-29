@@ -329,6 +329,34 @@ internal static class SiteTests
             Check.True(approved.Begin("POST /rename", null, ActionSamples.Input) is null, "sign-in required");
             Check.True(approved.Begin("POST /rename", new("sample", []), ActionSamples.Input) is null, "verified object required");
             Check.True(approved.Begin("POST /rename", verified, """{"id":12,"label":"new","owner_id":2}""") is null, "undeclared input");
+
+            ActionRoute firstRoute = source.Routes[0];
+            ActionRoute programRoute = firstRoute with { Actions = [firstRoute.Actions.Single() with { Allow = new ProgramAccess() }] };
+            Declarations programRules = source with { Routes = [programRoute, .. source.Routes.Skip(1)] };
+            Site programSite = Sample(programRules);
+            using StringWriter programNotes = new(CultureInfo.InvariantCulture);
+            var oldProgramReview = await ApprovedActions.CheckAsync(programSite, new Settings(), folder, programNotes, TextWriter.Null,
+                TimeProvider.System, cancellationToken);
+            Check.True(oldProgramReview.Approved is null, "the same action for a different caller needs another review");
+            Check.Contains("separate operator grant", programNotes.ToString());
+            string programFolder = Directory.CreateDirectory(Path.Combine(folder, "program")).FullName;
+            PermissionReview programDraft = PermissionReview.Proposed(PermissionRules.From(programSite, programRules));
+            PermissionReview accepted = programDraft with { ActionReview = person with { For = programDraft.RulesId }, PublicReview = reviewed.PublicReview };
+            await File.WriteAllTextAsync(Path.Combine(programFolder, PermissionReview.FileName),
+                JsonSerializer.Serialize(accepted, DeclarationJson.Default.PermissionReview), cancellationToken);
+            var checkedSite = await ApprovedActions.CheckAsync(programSite, new Settings(), programFolder, TextWriter.Null,
+                TextWriter.Null, TimeProvider.System, cancellationToken);
+            ApprovedActions programActions = checkedSite.Approved ?? throw new InvalidDataException(string.Join(" ", checkedSite.Problems));
+            Check.True(!ActionReads.Supported(programActions, guestVerifier: true), "the visitor channel cannot serve program actions");
+            foreach (TestPerson? visitor in new TestPerson?[] { null, verified })
+            {
+                using var visit = programActions.Begin(programRoute.Address.Name, visitor, """{"id":12}""");
+                ActionSamples operations = new();
+                Check.True(visit is null || await visit.RunAsync("view", operations, null, cancellationToken) is null && operations.Last is null,
+                    "ordinary visits cannot run a program action");
+            }
+
+            CommandCatalog? previousCatalog = null;
             foreach (RowProvider provider in Enum.GetValues<RowProvider>())
             {
                 var (database, baseline) = CommandSamples.CatalogInputs(approved, provider);
@@ -338,6 +366,16 @@ internal static class SiteTests
                 Check.Equal(3, catalog.Operations.Count);
                 Check.Equal(2, database.Commands.Count);
                 Check.True(catalog.Ids["view"] != catalog.Ids["preview"], "one statement still has two distinct action identities");
+                var checkedPrograms = CommandCatalog.Check(programActions, provider, savedCheck, [baseline], cancellationToken);
+                CommandCatalog programCatalog = checkedPrograms.Catalog ?? throw new InvalidDataException(checkedPrograms.Problem);
+                Check.Equal(catalog.Ids["view"], programCatalog.Ids["view"]);
+                await foreach (var (reason, passed) in ProgramRows.Registrations(programActions, programCatalog, approved, catalog,
+                    previousCatalog, person, cancellationToken))
+                {
+                    Check.True(passed, reason);
+                }
+
+                previousCatalog = programCatalog;
                 CheckedOperation entry = catalog.Operations["view"];
                 Check.True(!entry.NeedsActor && !entry.Changes && entry.MostRows == 1, "public read metadata");
                 Check.SameItems<Source>(provider == RowProvider.SqlServer ? [Source.Limit, Source.Input] : [Source.Input, Source.Limit],

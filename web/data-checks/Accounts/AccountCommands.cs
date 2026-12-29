@@ -74,7 +74,7 @@ public sealed partial class ReviewedAccountService
         return sql.ToFrozenDictionary(StringComparer.Ordinal);
     }
 
-    private static string DatabaseMilliseconds(RowProvider provider) => provider switch
+    internal static string DatabaseMilliseconds(RowProvider provider) => provider switch
     {
         RowProvider.Sqlite => "(cast(strftime('%s','now') as integer) * 1000 + cast(substr(strftime('%f','now'),4,3) as integer))",
         RowProvider.Postgres => "cast(floor(extract(epoch from statement_timestamp()) * 1000) as bigint)",

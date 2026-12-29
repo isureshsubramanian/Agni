@@ -38,7 +38,7 @@ public sealed class ReviewedChangeService
                 values = fields?.Prepare(operation, values) ?? values;
                 await using DbConnection connection = await open(actor, stop).ConfigureAwait(false);
                 return await ChangeAsync(connection, catalog.Provider, reader, operation, policies.GetValueOrDefault(operation.Table),
-                    reference ?? actor!.Value.ToString(CultureInfo.InvariantCulture), values, stop).ConfigureAwait(false);
+                    reference ?? actor!.Value.ToString(CultureInfo.InvariantCulture), values, null, stop).ConfigureAwait(false);
             }
             catch (Exception error) when (error is DbException or InvalidDataException or IOException or InvalidCastException)
             {
@@ -108,8 +108,9 @@ public sealed class ReviewedChangeService
     public Task ServeOnceAsync(Stream input, Stream output, CancellationToken cancellationToken) =>
         endpoint.ServeOnceAsync(input, output, cancellationToken);
 
-    private static async Task<string[]?> ChangeAsync(DbConnection connection, RowProvider provider, DatabaseRead reader,
-        CheckedOperation operation, string? policy, string changedBy, IReadOnlyList<object> values, CancellationToken cancellationToken)
+    internal static async Task<string[]?> ChangeAsync(DbConnection connection, RowProvider provider, DatabaseRead reader,
+        CheckedOperation operation, string? policy, string changedBy, IReadOnlyList<object> values,
+        Func<DbTransaction, CancellationToken, Task<bool>>? confirm, CancellationToken cancellationToken)
     {
         await using DbTransaction transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         if (!await DatabaseCommands.HasRuleAsync(connection, transaction, provider, operation.Table, policy, operation.Effect, cancellationToken).ConfigureAwait(false))
@@ -138,6 +139,11 @@ public sealed class ReviewedChangeService
             {
                 return null;
             }
+        }
+
+        if (confirm is not null && !await confirm(transaction, cancellationToken).ConfigureAwait(false))
+        {
+            return null;
         }
 
         cancellationToken.ThrowIfCancellationRequested();

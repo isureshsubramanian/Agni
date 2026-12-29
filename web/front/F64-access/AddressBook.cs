@@ -130,7 +130,7 @@ internal sealed class AddressBook
             : new Refusal(405, "This address does not take this kind of request.", Events.NoSuchAddress, "another method", Allow: string.Join(", ", open).Replace("GET", "GET, HEAD", StringComparison.Ordinal));
     }
 
-    private SiteAddress? Find(string method, string path, bool query)
+    internal SiteAddress? Find(string method, string path, bool query)
     {
         string actual = method == "HEAD" ? "GET" : method;
         return addresses.GetValueOrDefault((actual, path)) ?? (actual == "GET" && !query ? Numbered(path) : null);

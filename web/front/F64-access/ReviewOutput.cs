@@ -47,6 +47,7 @@ internal static class ReviewOutput
                 string who = action.Allow switch
                 {
                     PublicAccess => "public",
+                    ProgramAccess => "a verified program with a separate operator grant for this action",
                     ProofForOne => "current proof for this action and record",
                     Identified identified => "verified person with any of " + string.Join(" OR ", identified.AnyOf.Select(ReasonText)),
                     _ => throw new InvalidOperationException(),

@@ -112,6 +112,12 @@ internal sealed class DeclarationCheck
                 return "has an invalid or repeated action name.";
             }
 
+            if (action.Allow is ProgramAccess && (route.Address.Access != SiteAddress.Everybody
+                || action.RequireAll.Any(static condition => condition is MemberOf)))
+            {
+                return $"action {action.Name} cannot require a person for program access.";
+            }
+
             if ((ActionProblem(action) ?? FieldProblem(action, inputs, outputs, used, returned)) is { } problem)
             {
                 return $"action {action.Name} {problem}";
