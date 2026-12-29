@@ -22,7 +22,9 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
 
     public bool Open => Ended is null;
 
-    public Alarm NotAfter(DateTimeOffset now) => this with
+    public static bool Certificate(int key) => key == Events.CertificateRenewal.Number || key == Events.CertificateRefused.Number;
+
+    public Alarm NotAfter(DateTimeOffset now) => Certificate(Key) ? this : this with
     {
         Since = ComputerClock.NotAfter(Since, now), Last = ComputerClock.NotAfter(Last, now),
         Ended = Ended is { } end ? ComputerClock.NotAfter(end, now) : null,

@@ -3,6 +3,7 @@ using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Agni.TestRunner;
+using AgniWatch;
 using AgniWeb.Front;
 
 namespace AgniWeb.Tests.Encryption;
@@ -78,6 +79,7 @@ internal static partial class CertificateTests
             Check.Equal(false, pin(server, bad, null, SslPolicyErrors.None), what);
             Check.Equal(false, pin(server, candidate, null, SslPolicyErrors.RemoteCertificateNameMismatch), what);
             Check.Equal(refusals, notices.Count(one => one.Kind == CertificateEvent.Refused), what);
+            Check.Equal(candidate == bad ? Events.CertificateRefused : Events.CertificateRenewed, notices[^1].Event, what);
         }
     }
 
@@ -99,6 +101,7 @@ internal static partial class CertificateTests
             await watch.RefreshAsync(cancellationToken);
             int[] warnings = [.. notices.Where(one => one.Kind is CertificateEvent.Expiring or CertificateEvent.Expired).Select(one => one.DaysLeft)];
             Check.Equal(count, warnings.Length, $"days left {days}");
+            Check.Equal(days > 14 ? Events.CertificateRenewed : Events.CertificateRenewal, notices[^1].Event);
             if (days is 14 or 7 or 3 or 1 or <= 0)
             {
                 Check.Equal(days, warnings[^1]);

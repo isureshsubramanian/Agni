@@ -176,8 +176,9 @@ internal static class Program
         await Console.Error.WriteLineAsync($"Not started: {problem}".AsMemory(), cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task TellCertificateAsync(CertificateNotice notice, CancellationToken cancellationToken)
+    private static async Task TellCertificateAsync(FileEventLog log, CertificateNotice notice, CancellationToken cancellationToken)
     {
+        log.Write(new Happening(notice.Event));
         try
         {
             await Console.Error.WriteLineAsync(notice.Message.AsMemory(), cancellationToken).ConfigureAwait(false);
@@ -192,7 +193,8 @@ internal static class Program
     {
         CrashNote.Watch(log);
         await using CertificateWatch? certificates = httpsFolder is null ? null
-            : new(new CertificateFiles(httpsFolder, "localhost.pem", "localhost.key"), "localhost", TimeProvider.System, TellCertificateAsync);
+            : new(new CertificateFiles(httpsFolder, "localhost.pem", "localhost.key"), "localhost", TimeProvider.System,
+                (notice, stop) => TellCertificateAsync(log, notice, stop));
         bool https = certificates is not null;
         if (certificates is not null)
         {

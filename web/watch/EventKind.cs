@@ -76,6 +76,10 @@ public static class Events
     public static EventKind SwitchKeysRefused { get; } = new(1105, "a request that needed sign-in was refused while keys were off", Weight.Notice);
     public static EventKind SwitchFileRestored { get; } = new(1106, "the emergency switch file could be read again", Weight.Notice);
     public static EventKind AttackStarted { get; } = new(1200, "the owner started a website security self-test", Weight.Notice);
+    public static EventKind CertificateRenewal { get; } = new(1300, "the HTTPS certificate expires within 14 days or has expired", Weight.Alarm);
+    public static EventKind CertificateRefused { get; } = new(1301, "the website refused the replacement HTTPS certificate", Weight.Alarm);
+    public static EventKind CertificateUsable { get; } = new(1302, "the website can use the HTTPS certificate", Weight.Info);
+    public static EventKind CertificateRenewed { get; } = new(1303, "the website loaded an HTTPS certificate valid for more than 14 days", Weight.Info);
 
     public static IReadOnlyList<EventKind> All { get; } =
     [
@@ -84,5 +88,6 @@ public static class Events
         LogContinues, LogDeleted, LogNotDeleted, LogNearlyFull, LogFileMissing, QuestionAsked, DotnetSafe, DotnetUpdateNeeded, DotnetNotKnown,
         AlarmOpened, AlarmWorse, AlarmEnded, AlarmCounted,
         SwitchChanged, SwitchFileUnsafe, SwitchReadOnlyRefused, SwitchPersonRefused, SwitchNetworkRefused, SwitchKeysRefused, SwitchFileRestored, AttackStarted,
+        CertificateRenewal, CertificateRefused, CertificateUsable, CertificateRenewed,
     ];
 }

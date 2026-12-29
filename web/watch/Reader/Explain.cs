@@ -44,6 +44,10 @@ internal static class Explain
         1105 => ("a request needed sign-in while keys were off", "Check the switches with agniweb switch before turning keys back on."),
         1106 => ("the website can read the emergency switches again", "Run agniweb switch to see the settings."),
         1200 => ("the owner ran agniweb attack", "Read the private report in logs/attack."),
+        1300 => ("the HTTPS certificate is near or past its expiry date", "Renew the certificate and check that the website has loaded it."),
+        1301 => ("the replacement certificate or its key could not be used", "Check that the certificate is valid and its key matches."),
+        1302 => ("the website accepted the certificate", "Run agniwatch alarms to see if renewal is still needed."),
+        1303 => ("the website loaded a valid certificate", "Nothing."),
         _ => ("written by a newer version, or changed by hand", "Use the agniwatch that belongs to your website."),
     };
 

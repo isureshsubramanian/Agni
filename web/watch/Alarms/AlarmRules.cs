@@ -71,6 +71,8 @@ internal static class AlarmRules
         { EndLines = [Events.HealthyAgain.Number] },
         [Events.LogNearlyFull.Number] = new(ByItsLines, static (look, _) => look.LogRoom),
         [Events.SwitchFileUnsafe.Number] = new(ByItsLines, static (look, _) => look.SwitchesRead) { EndLines = [Events.SwitchFileRestored.Number] },
+        [Events.CertificateRenewal.Number] = Certificate(Events.CertificateRenewed.Number),
+        [Events.CertificateRefused.Number] = Certificate(Events.CertificateUsable.Number, Events.CertificateRenewed.Number),
         [Events.Crashed.Number] = Long,
         [Events.TrapUsed.Number] = Long,
         [Events.CopyRefused.Number] = Long,
@@ -94,6 +96,12 @@ internal static class AlarmRules
     private static bool ByLinesOnly(Look look, Alarm alarm) => false;
 
     private static bool ByAPerson(Look look, Alarm alarm) => false;
+
+    private static AlarmRule Certificate(params int[] endLines) => new(ByItsLines, ByLinesOnly)
+    {
+        EndLines = endLines,
+        AcceptEndLine = static look => look.VerifiedLog && look.ClockBack is null && !look.ClockJumped,
+    };
 
     private static AlarmRule Unseen(TimeSpan window) =>
         new(ByItsLines, (look, alarm) => look.Covered > TimeSpan.Zero && alarm.Covered >= window) { RepeatWindow = window };

@@ -57,6 +57,7 @@ internal sealed class Look(DateTimeOffset now)
     public DateTimeOffset? Activity { get; set; }
     public bool LiveRead { get; set; }
     public bool TimesFit { get; set; }
+    public bool ClockJumped { get; init; }
     public DateTimeOffset? LastSuccessfulCheck { get; set; }
     public DateTimeOffset? SuccessfulVisitAfter { get; set; }
     public bool SwitchesRead { get; set; }

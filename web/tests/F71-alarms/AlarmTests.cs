@@ -62,6 +62,8 @@ internal static class AlarmTests
         {
             (Events.SwitchFileUnsafe, Events.SwitchFileRestored, 0), (Events.LogNotWritten, Events.LogResumed, 0),
             (Events.NotHealthy, Events.HealthyAgain, 0), (Events.StartRefused, Events.Started, 0),
+            (Events.CertificateRenewal, Events.CertificateRenewed, 0), (Events.CertificateRefused, Events.CertificateUsable, 0),
+            (Events.CertificateRefused, Events.CertificateRenewed, 0),
             (Events.Crashed, null, 604800), (Events.TrapUsed, null, 604800),
             (Events.CopyRefused, null, 604800), (Events.LogFileMissing, null, 604800),
             (Events.ProgramFailed, null, 1800),
@@ -106,6 +108,86 @@ internal static class AlarmTests
             string final = row.Read(cancellationToken).Single(one => one.Contains(kind.Meaning, StringComparison.OrdinalIgnoreCase));
             Check.Contains(end is null ? "Repeat group ended" : "Over since", final);
             Check.Contains(end is null ? "Last seen at" : end == Events.LogResumed ? "Recording resumed." : "The problem cleared.", final);
+        }
+
+        foreach ((string scenario, int shift) in new[]
+        {
+            ("earlier", -3), ("equal", -2), ("before restart", -1), ("future", 1), ("far future", 45),
+            ("clock jump", 60), ("rollback", -60), ("unfinished", 0), ("silent", 0), ("pending", 0),
+        })
+        {
+            using Place row = new();
+            Screen shown = new();
+            string[] History(EventKind kind) => row.Read(cancellationToken)
+                .Where(line => line.Contains(kind.Meaning, StringComparison.OrdinalIgnoreCase))
+                .Select(static line => line.Split(' ')[0]).ToArray();
+            await using (AlarmWatch watch = row.Watch(shown))
+            {
+                row.Add(Events.CertificateRenewal);
+                row.Add(Events.CertificateRefused);
+                await watch.PollAsync(cancellationToken);
+                row.Clock.Go(scenario == "silent" ? 604801 : 2);
+                if (scenario is "before restart" or "silent")
+                {
+                    row.Add(Events.Started);
+                }
+
+                if (scenario == "pending")
+                {
+                    row.Add(Events.CertificateRenewal);
+                    row.Add(Events.CertificateRefused);
+                }
+
+                if (scenario != "silent")
+                {
+                    row.Clock.Set(shift);
+                    if (scenario == "rollback")
+                    {
+                        await watch.PollAsync(cancellationToken);
+                        row.Clock.Go(3);
+                    }
+
+                    row.Add(Events.CertificateRenewed);
+                    if (scenario is not ("clock jump" or "rollback"))
+                    {
+                        row.Clock.Set(-shift);
+                    }
+                }
+
+                if (scenario == "unfinished")
+                {
+                    await File.AppendAllTextAsync(row.Security, "{", cancellationToken);
+                }
+
+                await watch.PollAsync(cancellationToken);
+                Check.SameItems(["Open"], History(Events.CertificateRenewal));
+                Check.SameItems(["Open"], History(Events.CertificateRefused));
+                if (scenario == "unfinished")
+                {
+                    byte[] bytes = await File.ReadAllBytesAsync(row.Security, cancellationToken);
+                    await File.WriteAllBytesAsync(row.Security, bytes[..^1], cancellationToken);
+                }
+            }
+
+            row.Clock.Go(61);
+            row.Add(Events.Started);
+            await using AlarmWatch resumed = row.Watch(shown);
+            await resumed.PollAsync(cancellationToken);
+            Check.SameItems(["Open"], History(Events.CertificateRenewal));
+            Check.SameItems(["Open"], History(Events.CertificateRefused));
+            row.Clock.Go(2);
+            row.Add(Events.CertificateUsable);
+            row.Clock.Go(2);
+            row.Add(Events.CertificateRefused);
+            await resumed.PollAsync(cancellationToken);
+            Check.SameItems(["Open"], History(Events.CertificateRenewal));
+            Check.SameItems(["Open", "Over"], History(Events.CertificateRefused));
+            row.Clock.Go(2);
+            row.Add(Events.CertificateRenewed);
+            await resumed.PollAsync(cancellationToken);
+            Check.SameItems(["Over"], History(Events.CertificateRenewal));
+            Check.SameItems(["Over", "Over"], History(Events.CertificateRefused));
+            Check.DoesNotContain(Place.Personal, OpenLog.Text(row.AlarmFile));
         }
 
         foreach ((EventKind kind, int window, int earned) in new[]

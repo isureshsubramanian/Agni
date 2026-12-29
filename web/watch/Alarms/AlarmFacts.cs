@@ -76,6 +76,7 @@ internal sealed class AlarmFacts
 
         string? mark = null;
         string Mark() => mark ??= Marker(line);
+        DateTimeOffset recordedAt = at;
         bool ahead = ComputerClock.IsAhead(at, now);
         SawLog = true;
         if (ahead)
@@ -102,7 +103,8 @@ internal sealed class AlarmFacts
         int code = kind?.Number ?? 0;
         LatestEntry = at;
         bool resumed = code == Events.LogResumed.Number;
-        bool recovery = resumed || code == Events.HealthyAgain.Number;
+        bool certificate = kind == Events.CertificateUsable || kind == Events.CertificateRenewed;
+        bool recovery = resumed || code == Events.HealthyAgain.Number || certificate;
         long reported = Number(line, "times", 0);
         bool validTime = !ahead && at <= now;
         if (code == Events.HealthyAgain.Number && (!validTime || Text(line, "detail") != Events.ConfirmedOwnVisit))
@@ -115,8 +117,10 @@ internal sealed class AlarmFacts
         foreach (int end in AlarmRules.EndedBy(code))
         {
             Alarm? old = saved.GetValueOrDefault(end);
+            DateTimeOffset evidence = certificate ? recordedAt : at;
             if (resumed && (!validTime || at < Started || line.TryGetProperty("times", out _) && Number(line, "times", -1) < 0)
-                || recovery && (at <= Hits.GetValueOrDefault(end)?.Last || at <= old?.Last))
+                || certificate && evidence < Started
+                || recovery && (evidence <= Hits.GetValueOrDefault(end)?.Last || evidence <= old?.Last))
             {
                 continue;
             }
@@ -125,10 +129,14 @@ internal sealed class AlarmFacts
             if (old?.Mark == Mark())
             {
                 found.Add(end);
+                if (certificate)
+                {
+                    Ends.RemoveAll(one => one.Key == end);
+                }
             }
             else if (pending || old is { Open: true } && (fresh || found.Contains(end) || recovery))
             {
-                Ends.Add((end, hit, at, Mark(), resumed ? reported : 0));
+                Ends.Add((end, hit, evidence, Mark(), resumed ? reported : 0));
             }
         }
 
@@ -243,7 +251,7 @@ internal sealed class AlarmFacts
             int key = code == 0 ? UnknownKey(name) : code;
             if (fresh || at >= (away ?? now.AddDays(-1)) || saved.ContainsKey(key))
             {
-                Record(Hits, key, at, times, Mark(), fresh, saved);
+                Record(Hits, key, Alarm.Certificate(key) ? recordedAt : at, times, Mark(), fresh, saved);
             }
         }
 

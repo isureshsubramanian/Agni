@@ -242,6 +242,7 @@ public sealed class AlarmWatch : IAsyncDisposable
     private Look Sample(bool root, DateTimeOffset now, RuntimeCheck? assessment, CancellationToken cancellationToken)
     {
         bool setBack = false;
+        bool setForward = false;
         TimeSpan elapsed = TimeSpan.Zero;
         if (lookedAt is { } previous)
         {
@@ -252,7 +253,8 @@ public sealed class AlarmWatch : IAsyncDisposable
             }
 
             setBack = shown < -ComputerClock.Slack || shown - passed < -ComputerClock.Slack;
-            jumpedAt = shown - passed > ComputerClock.Slack ? now : jumpedAt;
+            setForward = shown - passed > ComputerClock.Slack;
+            jumpedAt = setForward ? now : jumpedAt;
             if ((passed > Often + Settle || shown > Often + Settle) && (wokeAt is null || sign != signAtWake))
             {
                 wokeAt = time.GetTimestamp();
@@ -297,6 +299,7 @@ public sealed class AlarmWatch : IAsyncDisposable
         Look look = new(now)
         {
             VerifiedLog = log == TailResult.Whole && tail.HasEntries && tail.Problem.Length == 0 && tail.Gap.Length == 0 && !fileBad,
+            ClockJumped = facts.Ahead == true || setForward,
             LogWhole = log == TailResult.Whole,
             OldDotnet = assessment is { Result: null } ? new(now) : null,
         };
@@ -776,7 +779,17 @@ public sealed class AlarmWatch : IAsyncDisposable
                 CountEvent(key, hit);
             }
 
-            if (book.Latest.GetValueOrDefault(key) is { Open: true } old && AlarmRules.Of(key).AcceptEndLine(look))
+            if (book.Latest.GetValueOrDefault(key) is not { Open: true } old)
+            {
+                continue;
+            }
+
+            bool accepted = AlarmRules.Of(key).AcceptEndLine(look);
+            if (Alarm.Certificate(key) && (!accepted || at > look.Now))
+            {
+                Change(old with { Mark = mark }, Events.AlarmCounted, tell: false);
+            }
+            else if (accepted)
             {
                 string note = key == Events.LogNotWritten.Number ? lost.ToString(CultureInfo.InvariantCulture) : old.Note;
                 Change(old with { Ended = Max(old.Last, at), Mark = mark, Note = note }, Events.AlarmEnded);

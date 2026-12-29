@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net.Security;
+using AgniWatch;
 
 namespace AgniWeb.Front;
 
@@ -12,7 +13,17 @@ internal enum CertificateEvent
     Expired,
 }
 
-internal sealed record CertificateNotice(CertificateEvent Kind, int DaysLeft, string Message);
+internal sealed record CertificateNotice(CertificateEvent Kind, int DaysLeft, string Message)
+{
+    internal EventKind Event => Kind switch
+    {
+        CertificateEvent.Refused => Events.CertificateRefused,
+        CertificateEvent.Loaded when DaysLeft > 14 => Events.CertificateRenewed,
+        CertificateEvent.Loaded or CertificateEvent.Restored => Events.CertificateUsable,
+        CertificateEvent.Expiring or CertificateEvent.Expired => Events.CertificateRenewal,
+        _ => throw new InvalidOperationException(),
+    };
+}
 
 internal sealed class CertificateWatch(CertificateFiles files, string siteName, TimeProvider time, Func<CertificateNotice, CancellationToken, Task> tellAsync) : IAsyncDisposable
 {
@@ -105,6 +116,11 @@ internal sealed class CertificateWatch(CertificateFiles files, string siteName, 
         }
         else if (refused)
         {
+            if (Current is null)
+            {
+                return;
+            }
+
             await tellAsync(new(CertificateEvent.Restored, DaysLeft ?? 0, "The HTTPS certificate files can be read again."), cancellationToken).ConfigureAwait(false);
         }
 
