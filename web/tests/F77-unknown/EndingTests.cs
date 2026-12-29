@@ -1,6 +1,7 @@
 using Agni.TestRunner;
 using AgniWatch;
 using AgniWatch.Alarms;
+using AgniWeb.Tests.Alarms;
 
 namespace AgniWeb.Tests.Unknown;
 
@@ -54,10 +55,11 @@ internal static class EndingTests
         (Say(Events.SwitchFileUnsafe), static async one => { await HappenAsync(one, Events.SwitchFileUnsafe, 1); await one.LookAsync(40); }, static async one => { one.Fine = true; await one.LookAsync(2); }, []),
         .. new (EventKind Kind, string Text, long Memory)[]
         {
+            (Events.LogInterrupted, Say(Events.LogInterrupted), 1_800),
             (Events.ProgramFailed, Say(Events.ProgramFailed), 1_800), (Events.DotnetUpdateNeeded, Say(Events.DotnetUpdateNeeded), 1_800),
             (new(7_777, "a new alarm", Weight.Alarm), "wrote alarm WEB-7777", 1_800), (new(123_456, "a strange alarm", Weight.Alarm), "alarm this watcher does not know", 1_800),
             (Events.Crashed, Say(Events.Crashed), 7 * Day), (Events.TrapUsed, Say(Events.TrapUsed), 7 * Day), (Events.CopyRefused, Say(Events.CopyRefused), 7 * Day), (Events.LogFileMissing, Say(Events.LogFileMissing), 7 * Day),
-        }.Select(static row => (row.Text, (Func<Scene, Task>)(one => HappenAsync(one, row.Kind, 1)), (Func<Scene, Task>)(one => one.LookAsync(10, row.Memory / 5)), Array.Empty<string>())),
+        }.Select(static row => (row.Text, (Func<Scene, Task>)(one => HappenAsync(one, row.Kind, 1)), (Func<Scene, Task>)(one => one.LookAsync(10, row.Memory / 5, recordReply: true)), Array.Empty<string>())),
     ];
 
     private static readonly (string Name, Func<Scene, Task> Happen)[] WrongEnds =
@@ -76,7 +78,13 @@ internal static class EndingTests
         ("log missing, then back", static one => one.BreakAsync(one.Place.Security, File.Delete)),
         ("log damaged, then repaired", static one => one.BreakAsync(one.Place.Security, static path => File.WriteAllText(path, "x" + File.ReadAllText(path)))),
         ("half a line, then repaired", static one => one.BreakAsync(one.Place.Security, static path => File.AppendAllText(path, "{"))),
-        ("log replaced", static async one => { File.Delete(one.Place.Security); one.Place.ResetChain(); one.Place.Add(Events.LogContinues); await one.LookAsync(4); }),
+        ("log replaced", static async one =>
+        {
+            using AlarmTests.Place other = new();
+            other.Add(Events.LogContinues);
+            File.Copy(other.Security, one.Place.Security, overwrite: true);
+            await one.LookAsync(4);
+        }),
         (SavedFile + " unreadable, then repaired", static one => one.BreakAsync(one.Place.AlarmFile, static path => Close(path))),
         (SavedFile + " unreadable at a restart, then repaired", static one => one.BreakAsync(one.Place.AlarmFile, static path => Close(path), restart: true)),
         ("looks far apart", static one => one.LookAsync(10, 14)),
@@ -105,7 +113,7 @@ internal static class EndingTests
             return $"{row}: DOES NOT OPEN: {string.Join(" / ", scene.Screen.Messages)}";
         }
 
-        byte[]? original = alarm.Text == "security log is damaged" && wrong.Name == "log replaced"
+        byte[]? original = wrong.Name == "log replaced"
             ? await File.ReadAllBytesAsync(scene.Place.Security, cancellationToken) : null;
         await wrong.Happen(scene);
         await scene.LookAsync(8);
@@ -114,7 +122,7 @@ internal static class EndingTests
             return $"{row}: ENDS WRONGLY: {string.Join(" / ", scene.Screen.Messages)}";
         }
 
-        if (original is not null)
+        if (original is not null && alarm.Text == "security log is damaged")
         {
             (int code, string text) = await scene.CommandAsync("alarms", "close", "log", "--why", "looked at it");
             if (code != 1 || !text.Contains("deletion is not recorded", StringComparison.Ordinal)
@@ -122,7 +130,10 @@ internal static class EndingTests
             {
                 return $"{row}: a replacement with no verifiable beginning must keep the alarm open: {text}";
             }
+        }
 
+        if (original is not null)
+        {
             await File.WriteAllBytesAsync(scene.Place.Security, original, cancellationToken);
             await scene.LookAsync(3);
         }
@@ -134,11 +145,27 @@ internal static class EndingTests
 
     private static bool Said(Scene scene, string text, bool over, CancellationToken cancellationToken) =>
         scene.Screen.Messages.Concat(AlarmWatch.Read(scene.Place.Folder, scene.Place.Clock, false, cancellationToken).Alarms)
-            .Any(one => one.Contains(text, StringComparison.Ordinal) && (one.StartsWith("Over since", StringComparison.Ordinal) || one.StartsWith("Closed", StringComparison.Ordinal)) == over);
+            .Any(one => one.Contains(text, StringComparison.Ordinal) && (one.StartsWith("Over since", StringComparison.Ordinal)
+                || one.StartsWith("Repeat group ended", StringComparison.Ordinal) || one.StartsWith("Closed", StringComparison.Ordinal)) == over);
 
     private static async Task HappenAsync(Scene scene, EventKind kind, long times)
     {
-        scene.Place.Add(kind, kind == Events.Answered ? 200 : 0, times);
+        if (kind == Events.LogInterrupted)
+        {
+            File.AppendAllText(scene.Place.Security, "{!\n");
+            string detail;
+            using (FileStream log = LogFile.OpenRead(scene.Place.Security))
+            {
+                detail = LogChain.Scan(log).DamageDetail ?? throw new InvalidOperationException("Missing interrupted line");
+            }
+
+            scene.Place.Add(kind, detail: detail);
+        }
+        else
+        {
+            scene.Place.Add(kind, kind == Events.Answered ? 200 : 0, times);
+        }
+
         await scene.LookAsync(2);
     }
 

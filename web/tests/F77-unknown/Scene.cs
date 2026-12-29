@@ -53,11 +53,16 @@ internal sealed class Scene : IAsyncDisposable
             minute, count, count, [], steps, [], SwitchesRead: Fine ? true : null, LogRoom: Fine ? true : null));
     }
 
-    public async Task LookAsync(int times, long seconds = 2)
+    public async Task LookAsync(int times, long seconds = 2, bool recordReply = false)
     {
         for (int look = 0; look < times; look++)
         {
             Place.Clock.Go(seconds);
+            if (recordReply)
+            {
+                Place.Add(Events.Answered, 200);
+            }
+
             if (Alive && !Broken)
             {
                 Tell();

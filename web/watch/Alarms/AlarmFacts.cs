@@ -35,6 +35,8 @@ internal sealed class AlarmFacts
     public Run? Current => current;
     public double Baseline => previous?.Rate ?? 0;
     public bool SawLog { get; private set; }
+    public bool Interrupted { get; private set; }
+    public DateTimeOffset? LatestEntry { get; private set; }
 
     public Hit? TakeHit(int key) => surgeHits.Remove(key, out Hit? hit) ? hit : null;
 
@@ -55,6 +57,8 @@ internal sealed class AlarmFacts
     public void Begin()
     {
         Hits.Clear();
+        LatestEntry = null;
+        Interrupted = false;
         Ahead = null;
         Life = false;
         Ends.Clear();
@@ -95,6 +99,7 @@ internal sealed class AlarmFacts
         string name = Text(line, "event");
         EventKind? kind = Kinds.GetValueOrDefault(name);
         int code = kind?.Number ?? 0;
+        LatestEntry = at;
         bool recovery = code == Events.HealthyAgain.Number;
         if (recovery && (ahead || at > now || Text(line, "detail") != Events.ConfirmedOwnVisit))
         {
@@ -102,6 +107,7 @@ internal sealed class AlarmFacts
         }
 
         long reported = Number(line, "times", 0);
+        Interrupted |= code is 901 or 902 or 908 || code == 903 && reported > 0;
         long times = Math.Clamp(reported, 1, Alarm.MaxCount);
         long status = Number(line, "status", 0);
         foreach (int end in AlarmRules.EndedBy(code))

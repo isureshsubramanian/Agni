@@ -12,6 +12,7 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
 
     public double Baseline { get; init; }
     public long Trigger { get; init; }
+    public TimeSpan Covered { get; init; }
     public DateTimeOffset? LowSince { get; init; }
     public string Note { get; init; } = "";
     public string ClosedBy { get; init; } = "";
@@ -58,6 +59,15 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
             Dotnet => ("The .NET inside the website has known security problems, or it gets no security updates any more.", "Attackers may know the problems too.", "Run agniwatch dotnet. It says which .NET to install and what to do then."),
             _ => WordsOf(Key),
         };
+        if (Ended is { } grouped && AlarmRules.Of(Key).RepeatWindow is { } window)
+        {
+            string period = window == AlarmRules.ShortMemory ? "30 minutes" : "7 days";
+            string evidence = Note == "group" ? $"No repeat observed in {period} of verified records."
+                : "The earlier watcher did not record a verified period.";
+            string count = Count == 1 ? "1 time" : FormattableString.Invariant($"{Count} times");
+            return $"Repeat group ended at {ShowTime(grouped, zone)}. {what} Seen {count}. Last seen at {ShowTime(Last, zone)}. {evidence} The cause remains unconfirmed.";
+        }
+
         if (Note == "past" && Ended is { } end)
         {
             return $"{what} This happened while nobody was watching, from {ShowTime(Since, zone)} to {ShowTime(end, zone)}. {next}";
@@ -73,8 +83,6 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
         bool state = Key is Down or Hung or Damaged or Quiet or Screen or File or Live or Dotnet or Clock;
         string total = state ? "" : Count == 1 ? ", 1 time" : FormattableString.Invariant($", {Count} times");
         string ending = Key == Clock ? "Since then the times of new records fit the clock. Whether the clock is right is not known."
-            : AlarmRules.Of(Key).Memory is not null
-            ? $"Not seen again since {ShowTime(Last, zone)}. This does not prove that the cause is gone."
             : "The problem cleared. Run agniwatch alarms to check for other open alarms.";
         return Open ? $"{when}{total}. {what} {(bad.Length > 0 ? bad + " " : "")}{next}"
             : $"{when}{total}. {what} {ending}";

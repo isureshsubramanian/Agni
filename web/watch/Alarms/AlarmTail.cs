@@ -16,12 +16,13 @@ internal sealed class AlarmTail(string folder, TimeProvider time, string active 
 
     public string Problem { get; private set; } = "";
     public string Gap { get; private set; } = "";
+    public bool HasEntries => parts.GetValueOrDefault(active)?.Scan.Number > 0;
 
     public static LogCheck VerifyForClose(string folder, TimeProvider time, CancellationToken cancellationToken)
     {
         AlarmTail check = new(folder, time);
         TailResult result = check.Read(static (line, fresh) => AlarmBook.TimeOf(line, out _), cancellationToken);
-        return new(result, check.Problem, check.parts.GetValueOrDefault(LogFile.Name)?.Scan.Number > 0, check.Gap.Length > 0);
+        return new(result, check.Problem, check.HasEntries, check.Gap.Length > 0);
     }
 
     public TailResult Read(Func<JsonElement, bool, bool> take, CancellationToken cancellationToken)

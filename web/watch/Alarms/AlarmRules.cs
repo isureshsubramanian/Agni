@@ -3,7 +3,7 @@ namespace AgniWatch.Alarms;
 internal sealed record AlarmRule(Func<Look, Found?> Opens, Func<Look, Alarm, bool> IsOver)
 {
     public int[] EndLines { get; init; } = [];
-    public TimeSpan? Memory { get; init; }
+    public TimeSpan? RepeatWindow { get; init; }
     public string ClosedAs { get; init; } = "";
     public Func<Look, string> StillSeen { get; init; } = static _ => "";
 }
@@ -55,7 +55,8 @@ internal static class AlarmRules
         [Alarm.Screen] = new(static look => look.NotShown, static (look, _) => look.Shown),
         [Alarm.File] = new(static look => look.NotSaved, static (look, _) => look.Saved),
         [Alarm.Live] = new(static look => look.LiveTrouble, static (look, _) => look.LiveRead),
-        [Alarm.Clock] = new(static look => look.ClockBack, static (look, alarm) => look.TimesFit && IsForgotten(look, alarm, ShortMemory)) { Memory = ShortMemory },
+        [Alarm.Clock] = new(static look => look.ClockBack, static (look, alarm) =>
+            look.TimesFit && look.Now - alarm.Last >= ShortMemory && look.Watched >= ShortMemory),
         [Alarm.Dotnet] = new(static look => look.OldDotnet, static (look, _) => look.SafeDotnet),
         [Events.StartRefused.Number] = new(ByItsLines, ByLinesOnly) { EndLines = [Events.Started.Number] },
         [Events.LogNotWritten.Number] = new(ByItsLines, ByLinesOnly) { EndLines = [Events.LogResumed.Number, Events.Started.Number] },
@@ -88,7 +89,6 @@ internal static class AlarmRules
 
     private static bool ByAPerson(Look look, Alarm alarm) => false;
 
-    private static AlarmRule Unseen(TimeSpan memory) => new(ByItsLines, (look, alarm) => look.LogWhole && IsForgotten(look, alarm, memory)) { Memory = memory };
-
-    private static bool IsForgotten(Look look, Alarm alarm, TimeSpan memory) => look.Now - alarm.Last >= memory && look.Watched >= ShortMemory;
+    private static AlarmRule Unseen(TimeSpan window) =>
+        new(ByItsLines, (look, alarm) => look.Covered > TimeSpan.Zero && alarm.Covered >= window) { RepeatWindow = window };
 }

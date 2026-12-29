@@ -86,7 +86,8 @@ internal static class Stories
 
         List<string> told = [.. scene.Screen.Messages.Skip(from)];
         string all = string.Join("\n      ", told.Concat(scene.Screen.Startup));
-        bool Has(string one, bool over) => told.Any(text => text.Contains(one, StringComparison.Ordinal) && text.StartsWith("Over since", StringComparison.Ordinal) == over);
+        bool Has(string one, bool over) => told.Any(text => text.Contains(one, StringComparison.Ordinal)
+            && (text.StartsWith("Over since", StringComparison.Ordinal) || text.StartsWith("Repeat group ended", StringComparison.Ordinal)) == over);
         if (row.AnyTold.Length > 0 && !row.AnyTold.Any(one => Has(one, false)))
         {
             wrong.Add($"{row.Name}: NOT TOLD\n      {all}");

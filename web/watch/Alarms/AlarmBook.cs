@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -105,6 +106,54 @@ internal sealed class AlarmBook
             ended[at] = ended[at].NotAfter(now);
         }
     }
+
+    public string Coverage()
+    {
+        StringBuilder rows = new();
+        foreach (Alarm alarm in Latest.Values)
+        {
+            if (alarm.Open && alarm.Covered > TimeSpan.Zero && alarm.Mark.Length == 65)
+            {
+                rows.Append(CultureInfo.InvariantCulture, $"{alarm.Key} {alarm.Covered.Ticks} {alarm.Mark}\n");
+            }
+        }
+
+        if (rows.Length == 0)
+        {
+            return "";
+        }
+
+        string data = rows.ToString();
+        return Checksum(data) + "\n" + data;
+    }
+
+    public void RestoreCoverage(StreamReader reader)
+    {
+        if (reader.ReadLine() is not { Length: 64 } checksum)
+        {
+            return;
+        }
+
+        string data = reader.ReadToEnd();
+        if (Checksum(data) != checksum)
+        {
+            return;
+        }
+
+        foreach (string row in data.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (row.Split(' ', 3) is [var id, var duration, { Length: 65 } mark]
+                && int.TryParse(id, CultureInfo.InvariantCulture, out int key)
+                && Latest.GetValueOrDefault(key) is { Open: true } alarm && alarm.Mark == mark
+                && AlarmRules.Of(key).RepeatWindow is { } window
+                && long.TryParse(duration, CultureInfo.InvariantCulture, out long ticks) && ticks > 0 && ticks < window.Ticks)
+            {
+                Keep(alarm with { Covered = TimeSpan.FromTicks(ticks) });
+            }
+        }
+    }
+
+    private static string Checksum(string data) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(data)));
 
     public static Happening Entry(EventKind kind, Alarm alarm)
     {

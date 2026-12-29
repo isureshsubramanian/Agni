@@ -38,10 +38,12 @@ internal static class AlarmTests
             await watch.PollAsync(cancellationToken);
             Check.Contains("private connection", screen.Messages.Single());
             place.Clock.Go(1801);
+            place.Add(Events.Answered, 200);
             place.Live();
             await watch.PollAsync(cancellationToken);
-            Check.Equal(1, screen.Messages.Count(static one => one.StartsWith("Over since", StringComparison.Ordinal)));
-            Check.Contains("This does not prove that the cause is gone.", screen.Messages.Last());
+            Check.Equal(1, screen.Messages.Count(static one => one.StartsWith("Repeat group ended", StringComparison.Ordinal)));
+            Check.Contains("The cause remains unconfirmed.", screen.Messages.Last());
+            Check.Contains("34 times.", screen.Messages.Last());
             place.Add(Events.ProgramFailed);
             await watch.PollAsync(cancellationToken);
         }
@@ -74,6 +76,11 @@ internal static class AlarmTests
             await watch.PollAsync(cancellationToken);
             Check.Contains("2 times.", row.Read(cancellationToken).Single(one => one.Contains(kind.Meaning, StringComparison.OrdinalIgnoreCase)));
             row.Clock.Go(end is null ? keep - 1 : 301);
+            if (end is null)
+            {
+                row.Add(Events.Answered, 200);
+            }
+
             await watch.PollAsync(cancellationToken);
             Check.Contains("Open since", row.Read(cancellationToken).Single(one => one.Contains(kind.Meaning, StringComparison.OrdinalIgnoreCase)));
             if (end is not null)
@@ -95,8 +102,98 @@ internal static class AlarmTests
             }
 
             await watch.PollAsync(cancellationToken);
-            Check.Contains("Over since", row.Read(cancellationToken).Single(one => one.Contains(kind.Meaning, StringComparison.OrdinalIgnoreCase)));
-            Check.Contains(end is null ? "Not seen again since" : "The problem cleared.", row.Read(cancellationToken).Single(one => one.Contains(kind.Meaning, StringComparison.OrdinalIgnoreCase)));
+            string final = row.Read(cancellationToken).Single(one => one.Contains(kind.Meaning, StringComparison.OrdinalIgnoreCase));
+            Check.Contains(end is null ? "Repeat group ended" : "Over since", final);
+            Check.Contains(end is null ? "Last seen at" : "The problem cleared.", final);
+        }
+
+        foreach ((EventKind kind, int window, int earned) in new[]
+        {
+            (Events.ProgramFailed, 1_800, 1_200), (Events.TrapUsed, 7 * 86_400, 6 * 86_400),
+        })
+        {
+            foreach (string disturbance in new[] { "restart", "absent", "interrupted", "loss", "sleep", "jump", "repeat", "legacy", "damaged checkpoint" })
+            {
+                using Place row = new();
+                Screen shown = new();
+                string Summary() => row.Read(cancellationToken).Single(line => line.Contains(kind.Meaning, StringComparison.OrdinalIgnoreCase));
+                row.Add(kind, times: 3);
+                await using (AlarmWatch watch = row.Watch(shown))
+                {
+                    await watch.PollAsync(cancellationToken);
+                    row.Clock.Go(earned);
+                    row.Add(Events.Answered, 200);
+                    await watch.PollAsync(cancellationToken);
+                    Check.Contains("Open since", Summary());
+                    if (disturbance is "absent" or "interrupted")
+                    {
+                        byte[] good = await File.ReadAllBytesAsync(row.Security, cancellationToken);
+                        if (disturbance == "absent")
+                        {
+                            File.Move(row.Security, row.Security + ".away");
+                        }
+                        else
+                        {
+                            await File.AppendAllTextAsync(row.Security, "{", cancellationToken);
+                        }
+
+                        row.Clock.Go(2);
+                        await watch.PollAsync(cancellationToken);
+                        if (disturbance == "absent")
+                        {
+                            File.Move(row.Security + ".away", row.Security);
+                        }
+
+                        await File.WriteAllBytesAsync(row.Security, good, cancellationToken);
+                    }
+
+                    if (disturbance is "absent" or "interrupted" or "loss" or "sleep" or "jump")
+                    {
+                        if (disturbance == "jump")
+                        {
+                            row.Clock.Set(window);
+                        }
+                        else
+                        {
+                            row.Clock.Go(window);
+                        }
+
+                        if (disturbance == "loss")
+                        {
+                            row.Add(Events.LogResumed, times: 5);
+                        }
+
+                        await watch.PollAsync(cancellationToken);
+                        Check.Contains("Open since", Summary());
+                    }
+                }
+
+                string progress = Path.Combine(row.Folder, AlarmBook.Folder, "watch.state");
+                if (disturbance is "legacy" or "damaged checkpoint")
+                {
+                    string[] lines = await File.ReadAllLinesAsync(progress, cancellationToken);
+                    await File.WriteAllLinesAsync(progress, disturbance == "legacy" ? lines[..2] : [.. lines, "broken"], cancellationToken);
+                }
+
+                row.Clock.Go(window + 1);
+                row.Add(disturbance == "repeat" ? kind : Events.Answered);
+                await using AlarmWatch resumed = row.Watch(shown);
+                await resumed.PollAsync(cancellationToken);
+                Check.Contains("Open since", Summary());
+                int remaining = disturbance is "legacy" or "damaged checkpoint" or "repeat" ? window : window - earned;
+                row.Clock.Go(remaining - 1);
+                row.Add(Events.Answered, 200);
+                await resumed.PollAsync(cancellationToken);
+                Check.Contains("Open since", Summary());
+                row.Clock.Go(1);
+                await resumed.PollAsync(cancellationToken);
+                string ended = Summary();
+                Check.Contains("Repeat group ended", ended);
+                Check.Contains(disturbance == "repeat" ? "4 times." : "3 times.", ended);
+                Check.Contains(window == 1_800 ? "30 minutes of verified records" : "7 days of verified records", ended);
+                Check.DoesNotContain("problem cleared", ended);
+                Check.Equal(1, shown.Messages.Count(static line => line.StartsWith("Repeat group ended", StringComparison.Ordinal)), disturbance);
+            }
         }
 
         foreach ((bool? room, bool repeat) in new (bool?, bool)[] { (null, false), (false, true), (true, true) })
@@ -188,7 +285,7 @@ internal static class AlarmTests
         await using AlarmWatch back = weekend.Watch(monday);
         await back.PollAsync(cancellationToken);
         Check.Equal(1, monday.Messages.Count(static one => one.Contains("trap key", StringComparison.Ordinal) && one.StartsWith("Open since", StringComparison.Ordinal)), string.Join('\n', monday.Messages));
-        Check.Equal(1, monday.Messages.Count(static one => one.Contains("while nobody was watching", StringComparison.Ordinal)), string.Join('\n', monday.Messages));
+        Check.Contains("Open since", monday.Messages.Single(static one => one.Contains("program failed", StringComparison.Ordinal)));
         Check.True(AlarmWatch.Read(weekend.Folder, weekend.Clock, false, cancellationToken).Alarms.Any(static one => one.StartsWith("Open", StringComparison.Ordinal) && one.Contains("switch file", StringComparison.Ordinal)), "a later start alone does not end it");
         weekend.Clock.Go(120);
         weekend.Add(Events.TrapUsed);

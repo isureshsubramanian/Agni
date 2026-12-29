@@ -42,6 +42,8 @@ public sealed class AlarmWatch : IAsyncDisposable
     private long stopSeenAt;
     private long? lookedAt;
     private DateTimeOffset lookedWall;
+    private bool logVerified;
+    private bool logAtLastLook;
     private long? wokeAt;
     private DateTimeOffset? signAtWake;
     private DateTimeOffset jumpedAt;
@@ -221,9 +223,15 @@ public sealed class AlarmWatch : IAsyncDisposable
     private Look Sample(bool root, DateTimeOffset now, bool? needsDotnet, CancellationToken cancellationToken)
     {
         bool setBack = false;
+        TimeSpan elapsed = TimeSpan.Zero;
         if (lookedAt is { } previous)
         {
             TimeSpan passed = time.GetElapsedTime(previous), shown = now - lookedWall;
+            if (passed > TimeSpan.Zero && shown > TimeSpan.Zero && (shown - passed).Duration() <= ComputerClock.Slack)
+            {
+                elapsed = passed < shown ? passed : shown;
+            }
+
             setBack = shown < -ComputerClock.Slack || shown - passed < -ComputerClock.Slack;
             jumpedAt = shown - passed > ComputerClock.Slack ? now : jumpedAt;
             if ((passed > Often + Settle || shown > Often + Settle) && (wokeAt is null || sign != signAtWake))
@@ -237,23 +245,23 @@ public sealed class AlarmWatch : IAsyncDisposable
             jumpedAt = now;
         }
 
-        if (root && !loaded)
+        if (root && (!loaded || fileBad))
         {
-            setBack |= ReadCheckpoint(now);
+            bool opening = !loaded;
+            Load(cancellationToken);
+            if (opening)
+            {
+                setBack |= ReadCheckpoint(now);
+            }
+        }
+        else if (firstRead)
+        {
+            startup = NotLoaded;
         }
 
         if (setBack)
         {
             StartAnew(now);
-        }
-
-        if (root && (!loaded || fileBad))
-        {
-            Load(cancellationToken);
-        }
-        else if (firstRead)
-        {
-            startup = NotLoaded;
         }
 
         LiveState? state = root ? live.ReadState() : null;
@@ -274,8 +282,6 @@ public sealed class AlarmWatch : IAsyncDisposable
         bool lives = root && JudgeLive(state, look);
         JudgeSilence(lives ? state : null, look);
         JudgeClock(state, setBack, look);
-        lookedWall = now;
-        lookedAt = time.GetTimestamp();
         if (log == TailResult.Missing && (facts.SawLog || lives && time.GetElapsedTime(started) >= Settle))
         {
             log = TailResult.Moving;
@@ -302,13 +308,31 @@ public sealed class AlarmWatch : IAsyncDisposable
 
         JudgeRefusals(look);
         JudgeVersion(look);
-        JudgeEvents(now);
+        JudgeEvents();
+        MeasureCoverage(look, elapsed);
+        lookedWall = now;
+        lookedAt = time.GetTimestamp();
         foreach (int key in AlarmRules.Applicable(book))
         {
             Judge(key, look);
         }
 
         return look;
+    }
+
+    private void MeasureCoverage(Look look, TimeSpan elapsed)
+    {
+        bool whole = look.LogWhole && tail.HasEntries && tail.Problem.Length == 0 && tail.Gap.Length == 0
+            && !fileBad && look.Replies != ReplyCheck.Missing && facts.Ahead != true
+            && book.Latest.GetValueOrDefault(Events.LogNotWritten.Number) is not { Open: true };
+        bool atLook = facts.LatestEntry is { } entry && entry <= look.Now && look.Now - entry < TimeSpan.FromSeconds(1);
+        if (whole && logVerified && !facts.Interrupted && (elapsed <= Often + Settle || logAtLastLook && atLook))
+        {
+            look.Covered = elapsed;
+        }
+
+        logVerified = whole;
+        logAtLastLook = atLook;
     }
 
     private void Judge(int key, Look look, bool tell = true)
@@ -325,14 +349,23 @@ public sealed class AlarmWatch : IAsyncDisposable
             {
                 Change(old with { Note = found.Note, Last = Max(old.Last, found.At) }, Events.AlarmCounted, tell);
             }
-            else if (rule.Memory is not null && found.At - old.Last >= Idle)
+            else if (key == Alarm.Clock && found.At - old.Last >= Idle)
             {
                 Change(old with { Last = found.At }, Events.AlarmCounted, tell: false);
             }
         }
-        else if (old is { Open: true } && !book.Fresh.Contains(key) && rule.IsOver(look, old))
+        else if (old is { Open: true } && !book.Fresh.Contains(key))
         {
-            Change(old with { Ended = Max(old.Last, look.Now) }, Events.AlarmEnded, tell);
+            if (rule.RepeatWindow is { } window && look.Covered > TimeSpan.Zero)
+            {
+                old = old with { Covered = old.Covered + (look.Covered > window ? window : look.Covered) };
+                book.Keep(old);
+            }
+
+            if (rule.IsOver(look, old))
+            {
+                Change(old with { Ended = Max(old.Last, look.Now), Note = rule.RepeatWindow is null ? old.Note : "group" }, Events.AlarmEnded, tell);
+            }
         }
     }
 
@@ -622,13 +655,13 @@ public sealed class AlarmWatch : IAsyncDisposable
         }
     }
 
-    private void JudgeEvents(DateTimeOffset now)
+    private void JudgeEvents()
     {
         foreach ((int key, AlarmFacts.Hit? hit, DateTimeOffset at, string mark) in facts.Ends)
         {
             if (hit is not null)
             {
-                CountEvent(key, hit, now);
+                CountEvent(key, hit);
             }
 
             if (book.Latest.GetValueOrDefault(key) is { Open: true } old)
@@ -639,21 +672,15 @@ public sealed class AlarmWatch : IAsyncDisposable
 
         foreach ((int key, AlarmFacts.Hit hit) in facts.Hits)
         {
-            CountEvent(key, hit, now);
+            CountEvent(key, hit);
         }
     }
 
-    private void CountEvent(int key, AlarmFacts.Hit hit, DateTimeOffset now)
+    private void CountEvent(int key, AlarmFacts.Hit hit)
     {
         Alarm? old = book.Latest.GetValueOrDefault(key);
-        if (old is not { Open: true } && now - hit.Last >= AlarmRules.Of(key).Memory)
-        {
-            Change(new Alarm(key, hit.First, hit.Last, hit.Count, hit.Count, hit.Last, hit.Mark) { Note = "past" }, Events.AlarmEnded);
-            return;
-        }
-
         Alarm next = old is { Open: true }
-            ? old with { Last = Max(old.Last, hit.Last), Count = Alarm.Add(old.Count, hit.Count), Mark = hit.Mark }
+            ? old with { Last = Max(old.Last, hit.Last), Count = Alarm.Add(old.Count, hit.Count), Mark = hit.Mark, Covered = TimeSpan.Zero }
             : new(key, hit.First, hit.Last, hit.Count, 0, null, hit.Mark);
         Update(old, next);
     }
@@ -792,7 +819,7 @@ public sealed class AlarmWatch : IAsyncDisposable
         try
         {
             using FileStream source = LogFile.OpenRead(CheckpointPath);
-            if (source.Length > 4096)
+            if (source.Length > 1_048_576)
             {
                 return false;
             }
@@ -804,6 +831,11 @@ public sealed class AlarmWatch : IAsyncDisposable
             }
 
             gap = savedGap = reader.ReadLine() ?? "";
+            if (checkpoint.HasValue && !fileBad)
+            {
+                book.RestoreCoverage(reader);
+            }
+
             if (checkpoint is { } last && ComputerClock.IsAhead(last, now))
             {
                 checkpoint = null;
@@ -821,7 +853,7 @@ public sealed class AlarmWatch : IAsyncDisposable
     {
         try
         {
-            string text = string.Create(CultureInfo.InvariantCulture, $"{now.UtcTicks}{Environment.NewLine}{gap}{Environment.NewLine}");
+            string text = string.Create(CultureInfo.InvariantCulture, $"{now.UtcTicks}{Environment.NewLine}{gap}{Environment.NewLine}{book.Coverage()}");
             AlarmBook.WritePrivate(CheckpointPath, System.Text.Encoding.UTF8.GetBytes(text), replace: true);
             checkpoint = now;
             savedGap = gap;
