@@ -6,8 +6,8 @@ internal delegate Task<LocalOperations?> OpenReads(ApprovedActions approved, Can
 
 internal sealed class ActionReads(ApprovedActions approved, IApprovedOperations operations)
 {
-    internal static bool Supported(ApprovedActions actions) => actions.Routes.All(static route =>
-        route.Actions.All(action => Supports(route.Address, action)));
+    internal static bool Supported(ApprovedActions actions, bool guestVerifier = false) => actions.Routes.All(route =>
+        route.Actions.All(action => (guestVerifier || action.Allow is not ProofForOne) && Supports(route.Address, action)));
 
     private static bool Supports(SiteAddress address, RowAction action)
     {
@@ -17,11 +17,21 @@ internal sealed class ActionReads(ApprovedActions approved, IApprovedOperations 
             return false;
         }
 
+        if (action.Allow is ProofForOne)
+        {
+            return address.Access == SiteAddress.Everybody && !action.RequireAll.Any(static c => c is MemberOf)
+                && action.Effect switch
+                {
+                    ReadOne => fields.Length > 0 && SiteCheck.HasPathKey(address),
+                    ChangeOne or RemoveOne => address.Method != "GET",
+                    _ => false,
+                };
+        }
+
         return action.Effect switch
         {
             ReadOne => action.Allow is PublicAccess or Identified && fields.Length > 0 && SiteCheck.HasPathKey(address),
-            ReadMany => action.Allow is PublicAccess or Identified && fields.Length > 0 && address.Method == "GET" && address.Takes.Count == 0,
-            Create when action.RequireAll.Length != 0 => false,
+            ReadMany or CountRows or Sum => action.Allow is PublicAccess or Identified && fields.Length > 0 && address.Method == "GET" && address.Takes.Count == 0,
             Create or ChangeOne or RemoveOne => action.Allow is Identified && address.Access != SiteAddress.Everybody && address.Method != "GET",
             _ => false,
         };
@@ -32,8 +42,12 @@ internal sealed class ActionReads(ApprovedActions approved, IApprovedOperations 
 
     internal bool Handles(SiteAddress address) => approved.HasRoute(address.Name);
 
+    internal Task<(Refusal? Refusal, Reply? Reply)> AnswerAsync(
+        SiteAddress address, TestPerson? person, string input, Reply reply, CancellationToken cancellationToken) =>
+        AnswerAsync(address, person, input, reply, null, cancellationToken);
+
     internal async Task<(Refusal? Refusal, Reply? Reply)> AnswerAsync(
-        SiteAddress address, TestPerson? person, string input, Reply reply, CancellationToken cancellationToken)
+        SiteAddress address, TestPerson? person, string input, Reply reply, string? guestProof, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (reply is not { Status: 200, Body.Length: 0, Action: { Length: > 0 } name }
@@ -51,7 +65,7 @@ internal sealed class ActionReads(ApprovedActions approved, IApprovedOperations 
         IReadOnlyList<string>? rows;
         try
         {
-            rows = await visit.RunAsync(name, operations, null, cancellationToken).ConfigureAwait(false);
+            rows = await visit.RunAsync(name, operations, guestProof, cancellationToken).ConfigureAwait(false);
         }
         catch (PolicyStoppedException)
         {
@@ -60,7 +74,13 @@ internal sealed class ActionReads(ApprovedActions approved, IApprovedOperations 
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        if (rows is not null && approved.Find(address.Name, name) is { } action)
+        RowAction? action = approved.Find(address.Name, name);
+        if (rows is null && action is { Allow: ProofForOne } or { Effect: Create, RequireAll.Length: > 0 })
+        {
+            return (Missing, null);
+        }
+
+        if (rows is not null && action is not null)
         {
             if (action.Effect is ReadMany)
             {

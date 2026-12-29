@@ -6,17 +6,21 @@ using AgniWeb.Front;
 
 namespace AgniWeb.Data.Checks;
 
+public sealed record GuestGrant(string Action, string Table, object Record, Guid? HistoryReference = null);
+
+public delegate Task<GuestGrant?> VerifyGuestAsync(string proof, CancellationToken cancellationToken);
+
 public sealed class ReviewedChangeService
 {
     private readonly ReadNotice ready;
     private readonly DataEndpoint endpoint;
 
     private ReviewedChangeService(string rulesId, CommandCatalog catalog, OpenDataConnectionAsync open,
-        IReadOnlyDictionary<string, string> policies)
+        IReadOnlyDictionary<string, string> policies, VerifyGuestAsync? verify)
     {
         ready = new(rulesId, catalog.Ids);
         DatabaseRead reader = new(catalog.Provider, open, policies);
-        endpoint = new(catalog.Operations.Values.Select(operation => operation.Bind(async (actor, limit, values, stop) =>
+        endpoint = new(catalog.Operations.Values.Select(operation => operation.Bind(verify, async (actor, limit, values, reference, stop) =>
         {
             try
             {
@@ -25,14 +29,14 @@ public sealed class ReviewedChangeService
                     return await reader.FetchAsync(operation, actor, limit, values, stop).ConfigureAwait(false);
                 }
 
-                if (actor is not > 0)
+                if (actor is not > 0 && reference is null)
                 {
                     return null;
                 }
 
                 await using DbConnection connection = await open(actor, stop).ConfigureAwait(false);
                 return await ChangeAsync(connection, catalog.Provider, reader, operation, policies.GetValueOrDefault(operation.Table),
-                    actor.Value, values, stop).ConfigureAwait(false);
+                    reference ?? actor!.Value.ToString(CultureInfo.InvariantCulture), values, stop).ConfigureAwait(false);
             }
             catch (Exception error) when (error is DbException or InvalidDataException or IOException or InvalidCastException)
             {
@@ -45,16 +49,21 @@ public sealed class ReviewedChangeService
     public static Task<ReviewedChangeService?> OpenAsync(Site site, string permissionFolder, string savedDatabase,
         IReadOnlyList<string> reviewedContracts, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies,
         CancellationToken cancellationToken) =>
-        CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts, open, policies, false, cancellationToken);
+        CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts, open, policies, false, null, cancellationToken);
 
     public static Task<ReviewedChangeService?> OpenActionsAsync(Site site, string permissionFolder, string savedDatabase,
         IReadOnlyList<string> reviewedContracts, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies,
         CancellationToken cancellationToken) =>
-        CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts, open, policies, true, cancellationToken);
+        CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts, open, policies, true, null, cancellationToken);
+
+    public static Task<ReviewedChangeService?> OpenActionsAsync(Site site, string permissionFolder, string savedDatabase,
+        IReadOnlyList<string> reviewedContracts, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies,
+        VerifyGuestAsync verify, CancellationToken cancellationToken) =>
+        CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts, open, policies, true, verify, cancellationToken);
 
     private static async Task<ReviewedChangeService?> CreateAsync(Site site, string permissionFolder, string savedDatabase,
         IReadOnlyList<string> reviewedContracts, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies,
-        bool mixed, CancellationToken cancellationToken)
+        bool mixed, VerifyGuestAsync? verify, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(site);
         ArgumentException.ThrowIfNullOrWhiteSpace(permissionFolder);
@@ -69,7 +78,7 @@ public sealed class ReviewedChangeService
         var expected = policies.ToFrozenDictionary(StringComparer.Ordinal);
         var (approved, _) = await ApprovedActions.CheckAsync(site, new Settings(), permissionFolder, TextWriter.Null,
             TextWriter.Null, TimeProvider.System, cancellationToken).ConfigureAwait(false);
-        if (approved is null || (mixed ? !ActionReads.Supported(approved)
+        if (approved is null || (mixed ? !ActionReads.Supported(approved, verify is not null)
             : approved.Actions.Any(static action => action is not { Effect: ChangeOne, Allow: Identified }))
             || CommandCatalog.Read(approved, savedDatabase, reviewedContracts, cancellationToken) is not { } catalog
             || !DatabaseCommands.Covers(catalog, expected))
@@ -77,7 +86,7 @@ public sealed class ReviewedChangeService
             return null;
         }
 
-        return new ReviewedChangeService(approved.RulesId, catalog, open, expected);
+        return new ReviewedChangeService(approved.RulesId, catalog, open, expected, verify);
     }
 
     public Task WriteReadyAsync(Stream output, CancellationToken cancellationToken)
@@ -90,7 +99,7 @@ public sealed class ReviewedChangeService
         endpoint.ServeOnceAsync(input, output, cancellationToken);
 
     private static async Task<string[]?> ChangeAsync(DbConnection connection, RowProvider provider, DatabaseRead reader,
-        CheckedOperation operation, string? policy, long actor, IReadOnlyList<object> values, CancellationToken cancellationToken)
+        CheckedOperation operation, string? policy, string changedBy, IReadOnlyList<object> values, CancellationToken cancellationToken)
     {
         await using DbTransaction transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         if (!await DatabaseCommands.HasRuleAsync(connection, transaction, provider, operation.Table, policy, operation.Effect, cancellationToken).ConfigureAwait(false))
@@ -106,12 +115,12 @@ public sealed class ReviewedChangeService
 
         if (result is null || result.Length != operation.MostRows)
         {
-            return result;
+            return operation.ConditionalCreate ? null : result;
         }
 
         const string named = "insert into agni_changes (at_ms, command, rows_changed, changed_by) values (@p1, @p2, @p3, @p4)";
         const string positional = "insert into agni_changes (at_ms, command, rows_changed, changed_by) values ($1, $2, $3, $4)";
-        object[] facts = [DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), operation.Action, 1L, actor.ToString(CultureInfo.InvariantCulture)];
+        object[] facts = [DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), operation.Action, 1L, changedBy];
         await using (DbCommand history = DatabaseCommands.Prepare(connection, transaction, provider,
             provider == RowProvider.Postgres ? positional : named, facts))
         {

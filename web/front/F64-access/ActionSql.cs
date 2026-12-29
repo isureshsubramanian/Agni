@@ -5,7 +5,7 @@ namespace AgniWeb.Front;
 
 internal enum RowProvider { Sqlite, Postgres, SqlServer }
 
-internal enum ArgumentKind { Input, Actor, Limit, Role }
+internal enum ArgumentKind { Input, Actor, Limit, Role, Least, Most }
 
 internal sealed record CommandArgument(ArgumentKind Kind, Field? Field);
 
@@ -27,7 +27,8 @@ internal sealed class ActionSql
     internal string Text { get; private set; } = "";
     internal IReadOnlyList<CommandArgument> Arguments => arguments;
     internal IReadOnlyList<object> Values { get; private set; } = [];
-    internal bool Changes => action.Effect is not (ReadOne or ReadMany);
+    internal bool Changes => !action.Effect.IsRead;
+    internal string? GuestProof { get; private set; }
     internal long? Actor { get; private set; }
     internal long Limit { get; private set; }
     internal string Name => action.Name;
@@ -66,12 +67,15 @@ internal sealed class ActionSql
         }
 
         command.Actor = operation.Actor;
+        command.GuestProof = operation.GuestProof;
         command.Limit = operation.Limit;
         command.Values = [.. command.arguments.Select(slot => slot.Kind switch
         {
             ArgumentKind.Actor => operation.Actor!.Value,
             ArgumentKind.Role => operation.HasRole ? 1L : 0L,
             ArgumentKind.Limit => operation.Limit,
+            ArgumentKind.Least => slot.Field!.Least,
+            ArgumentKind.Most => slot.Field!.Most,
             ArgumentKind.Input when slot.Field!.Name == action.Resource.Key => Value(operation.Key),
             ArgumentKind.Input => Value(operation.Writes[slot.Field!.Name]),
             _ => throw new InvalidDataException("Unknown command argument."),
@@ -103,8 +107,15 @@ internal sealed class ActionSql
         _ => throw new InvalidDataException("A command value is outside its declared type."),
     };
 
-    private string BuildLink(Relation via, string target) =>
-        $"exists (select 1 from {Column(via.Table)} as m where m.{Column(via.Person)} = {Parameter(ArgumentKind.Actor)} and m.{Column(via.Target)} = r.{Column(target)})";
+    private string BuildLink(Relation via, string target, string? actor = null) =>
+        $"exists (select 1 from {Column(via.Table)} as m where m.{Column(via.Person)} = {actor ?? Parameter(ArgumentKind.Actor)} and m.{Column(via.Target)} = {target})";
+
+    private string Required(Condition condition, string value, string? actor = null) => condition switch
+    {
+        IsTrue => $"{value} = {(provider == RowProvider.Postgres ? "true" : "1")}",
+        MemberOf link => BuildLink(link.Via, value, actor),
+        _ => throw new InvalidDataException("Unknown required condition."),
+    };
 
     private string Filter()
     {
@@ -116,12 +127,7 @@ internal sealed class ActionSql
 
         foreach (Condition condition in action.RequireAll)
         {
-            all.Add(condition switch
-            {
-                IsTrue yes => $"r.{Column(yes.Field)} = {(provider == RowProvider.Postgres ? "true" : "1")}",
-                MemberOf link => BuildLink(link.Via, link.Field),
-                _ => throw new InvalidDataException("Unknown required condition."),
-            });
+            all.Add(Required(condition, $"r.{Column(condition.Field)}"));
         }
 
         if (action.Allow is Identified identified)
@@ -132,7 +138,7 @@ internal sealed class ActionSql
                 reasons.Add(reason switch
                 {
                     Owner when resource.Ownership is OwnedBy owner => $"r.{Column(owner.Field)} = {Parameter(ArgumentKind.Actor)}",
-                    Related related => BuildLink(related.Via, resource.Key),
+                    Related related => BuildLink(related.Via, $"r.{Column(resource.Key)}"),
                     Role => Parameter(ArgumentKind.Role) + " = 1",
                     _ => throw new InvalidDataException("Unknown reason for access."),
                 });
@@ -144,11 +150,45 @@ internal sealed class ActionSql
         return all.Count == 0 ? "" : " where " + string.Join(" and ", all);
     }
 
+    private string Total(string table, string result)
+    {
+        string count = Server ? "count_big(*)" : "count(*)";
+        string total = count;
+        if (action.Effect is Sum sum)
+        {
+            string value = "r." + Column(sum.Source.Name);
+            string integer = provider switch
+            {
+                RowProvider.Sqlite => $"typeof({value}) = 'integer'",
+                RowProvider.Postgres => $"pg_catalog.pg_typeof({value}) in ('smallint', 'integer', 'bigint')",
+                RowProvider.SqlServer => $"cast(sql_variant_property(cast({value} as sql_variant), 'BaseType') as nvarchar(128)) in ('tinyint', 'smallint', 'int', 'bigint')",
+                _ => throw new InvalidDataException("Unsupported database."),
+            };
+            string least = Parameter(ArgumentKind.Least, sum.Source);
+            string most = Parameter(ArgumentKind.Most, sum.Source);
+            string valid = $"min(case when {integer} and {value} between {least} and {most} then 1 else 0 end) = 1";
+            string addition = provider switch
+            {
+                RowProvider.Postgres => $"cast(sum({value}) as bigint)",
+                RowProvider.SqlServer => $"sum(cast({value} as bigint))",
+                _ => $"sum({value})",
+            };
+            total = $"case when {count} = 0 then 0 when {valid} then {addition} end";
+        }
+
+        return $"select {total} as {result} from {table} as r{Filter()}";
+    }
+
     private string? Build()
     {
         string table = Column(resource.Table);
         var (_, writable, gives) = action.Effect.Fields();
         string fields = string.Join(", ", gives.Select(f => Column(f.Name)));
+        if (action.Effect.IsTotal)
+        {
+            return Total(table, fields);
+        }
+
         if (!Changes)
         {
             if (fields.Length == 0)
@@ -178,7 +218,7 @@ internal sealed class ActionSql
             return start + Filter() + returning;
         }
 
-        if (action.Effect is not Create || action.RequireAll.Length != 0)
+        if (action.Effect is not Create || !DeclarationCheck.CanCheckCreation(action, writes))
         {
             return null;
         }
@@ -191,7 +231,42 @@ internal sealed class ActionSql
             markers.Add(Parameter(ArgumentKind.Actor));
         }
 
-        return columns.Count == 0 ? null :
-            $"insert into {table} ({string.Join(", ", columns)}){output} values ({string.Join(", ", markers)}){returning}";
+        if (columns.Count == 0)
+        {
+            return null;
+        }
+
+        string insert = $"insert into {table} ({string.Join(", ", columns)}){output}";
+        if (action.RequireAll.Length == 0)
+        {
+            return $"{insert} values ({string.Join(", ", markers)}){returning}";
+        }
+
+        string from = "";
+        if (Server)
+        {
+            string row = string.Join(", ", columns.Select((column, i) =>
+                $"cast({markers[i]} as {ServerType(i < writes.Length ? writes[i].Kind : Field.NumberKind)}) as {column}"));
+            from = $" from (select {row}) as r";
+            markers = [.. columns.Select(static column => "r." + column)];
+        }
+
+        Dictionary<string, string> proposed = new(StringComparer.Ordinal);
+        for (int i = 0; i < columns.Count; i++)
+        {
+            proposed.Add(columns[i], markers[i]);
+        }
+
+        string? actor = resource.Ownership is OwnedBy ? markers[^1] : null;
+        string required = string.Join(" and ", action.RequireAll.Select(condition => Required(condition, proposed[Column(condition.Field)], actor)));
+        return $"{insert} select {string.Join(", ", markers)}{from} where {required}{returning}";
     }
+
+    private static string ServerType(string kind) => kind switch
+    {
+        Field.TextKind => "nvarchar(max)",
+        Field.NumberKind => "bigint",
+        Field.YesNoKind => "bit",
+        _ => throw new InvalidDataException("Unsupported proposed field type."),
+    };
 }

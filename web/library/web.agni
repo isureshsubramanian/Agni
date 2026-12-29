@@ -154,6 +154,8 @@ pub choice Audience {
 pub choice Effect {
     ReadOne(key_from: Field, gives: List<Field>)
     ReadMany(gives: List<Field>, most: Int)
+    CountRows(gives: Field)
+    Sum(source: Field, gives: Field)
     Create(writes: List<Field>, gives: List<Field>)
     ChangeOne(key_from: Field, writes: List<Field>, gives: List<Field>)
     RemoveOne(key_from: Field)

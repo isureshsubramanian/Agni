@@ -13,9 +13,60 @@ internal sealed record CheckedOperation(string Action, string Id, string Sent, b
 {
     internal required string Table { get; init; }
     internal required Effect Effect { get; init; }
+    internal required bool ConditionalCreate { get; init; }
 
-    internal DataOperation Bind(Func<long?, long, IReadOnlyList<object>, CancellationToken, Task<string[]?>> run) =>
-        new(Action, Id, NeedsActor, MostRows, Slots, run);
+    internal int? GuestKey { get; init; }
+
+    internal DataOperation Bind(VerifyGuestAsync? verify,
+        Func<long?, long, IReadOnlyList<object>, string?, CancellationToken, Task<string[]?>> run) =>
+        new(Action, Id, NeedsActor, MostRows, Slots, async (actor, limit, values, proof, stop) =>
+        {
+            string? reference = null;
+            if (GuestKey is { } index)
+            {
+                if (actor.HasValue || verify is null || string.IsNullOrEmpty(proof))
+                {
+                    return null;
+                }
+
+                GuestGrant? grant;
+                try
+                {
+                    grant = await verify(proof, stop).ConfigureAwait(false);
+                }
+                catch (Exception error) when (error is not OutOfMemoryException)
+                {
+                    stop.ThrowIfCancellationRequested();
+                    return null;
+                }
+
+                stop.ThrowIfCancellationRequested();
+                if (grant is null || grant.Action != Action || grant.Table != Table || !values[index].Equals(grant.Record))
+                {
+                    return null;
+                }
+
+                if (Changes)
+                {
+                    if (grant.HistoryReference is not { } id || id == Guid.Empty || (Guid.TryParse(proof, out Guid raw) && raw == id))
+                    {
+                        return null;
+                    }
+
+                    reference = $"guest-{id:N}";
+                    if (string.Equals(reference, proof, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return null;
+                    }
+                }
+            }
+            else if (proof is not null)
+            {
+                return null;
+            }
+
+            return await run(actor, limit, values, reference, stop).ConfigureAwait(false);
+        });
 }
 
 internal sealed class CommandCatalog
@@ -115,7 +166,7 @@ internal sealed class CommandCatalog
             SqlUse use = statement.Changes ? SqlUse.Change : SqlUse.Read;
             Field[] output = action.Effect.Fields().Gives;
             if (!inspected.TryGetValue((statement.Text, use), out DescribedCommand? description)
-                || !Fits(statement, output, description, database.Engine))
+                || !Fits(statement, output, description, database.Engine, action.Effect.IsTotal))
             {
                 return (null, $"Action {action.Name} does not match the saved database check.");
             }
@@ -123,14 +174,33 @@ internal sealed class CommandCatalog
             string id = LocalOperations.CommandId(provider, action.Name, statement.Text, statement.Changes);
             long most = action.Effect is ReadMany list ? list.Most : output.Length == 0 ? 0 : 1;
             bool needsActor = action.Allow is Identified || statement.Arguments.Any(static a => a.Kind == ArgumentKind.Actor);
+            int? guestKey = null;
+            if (action.Allow is ProofForOne)
+            {
+                int index = statement.Arguments.ToList().FindIndex(slot =>
+                    slot.Kind == ArgumentKind.Input && slot.Field?.Name == action.Resource.Key);
+                if (index < 0 || needsActor)
+                {
+                    return (null, $"Action {action.Name} needs one record for guest verification.");
+                }
+
+                guestKey = index;
+            }
+
             commands.Add(action.Name, new(action.Name, id, description.Sent, statement.Changes, needsActor,
-                most, [.. statement.Arguments.Select(ToSlot)], [.. output]) { Table = action.Resource.Table, Effect = action.Effect });
+                most, [.. statement.Arguments.Select(ToSlot)], [.. output])
+            {
+                Table = action.Resource.Table,
+                Effect = action.Effect,
+                GuestKey = guestKey,
+                ConditionalCreate = action.Effect is Create && action.RequireAll.Length != 0,
+            });
         }
 
         return (new CommandCatalog(provider, commands), null);
     }
 
-    private static bool Fits(ActionSql sql, Field[] output, DescribedCommand inspected, DatabaseEngine engine)
+    private static bool Fits(ActionSql sql, Field[] output, DescribedCommand inspected, DatabaseEngine engine, bool total)
     {
         if (inspected.Values.Count != sql.Arguments.Count || inspected.Columns.Count != output.Length
             || !inspected.Columns.Select(static column => column.Name).SequenceEqual(output.Select(static field => field.Name), StringComparer.Ordinal)
@@ -141,7 +211,7 @@ internal sealed class CommandCatalog
         }
 
         string[] types = [.. sql.Arguments.Select(static a => a.Field is { } field ? TypeName(field) : "Int")];
-        TextField[] fields = [.. output.Select(static field => new TextField(field.Name, TypeName(field)))];
+        TextField[] fields = [.. output.Select(field => new TextField(field.Name, total ? "Int?" : TypeName(field)))];
         return DatabaseFit.Problem(inspected, engine, types, fields) is null;
     }
 
@@ -159,6 +229,8 @@ internal sealed class CommandCatalog
         ArgumentKind.Actor => new(Source.Actor),
         ArgumentKind.Limit => new(Source.Limit),
         ArgumentKind.Role => new(Source.Role),
+        ArgumentKind.Least when parameter.Field is { } low => new(Source.Input, low with { Most = low.Least }),
+        ArgumentKind.Most when parameter.Field is { } high => new(Source.Input, high with { Least = high.Most }),
         _ => throw new InvalidDataException("Unsupported argument source."),
     };
 }

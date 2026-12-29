@@ -245,6 +245,37 @@ internal static class SiteTests
                 Check.True(!entry.NeedsActor && !entry.Changes && entry.MostRows == 1, "public read metadata");
                 Check.SameItems<Source>(provider == RowProvider.SqlServer ? [Source.Limit, Source.Input] : [Source.Input, Source.Limit],
                     entry.Slots.Select(static a => a.From));
+                CheckedOperation previewPlan = catalog.Operations["preview"];
+                Check.True(ActionReads.Supported(approved, guestVerifier: true), "proof provider available");
+                Guid reference = Guid.NewGuid();
+                GuestGrant grant = new("preview", "entry", 12L);
+                foreach (var (ticket, permission, changing, guestAllowed) in new (string?, GuestGrant?, bool, bool)[]
+                {
+                    (null, grant, false, false),
+                    ("blue-pass", grant, false, true),
+                    ("blue-pass", grant with { Action = "view" }, false, false),
+                    ("blue-pass", grant with { Table = "other" }, false, false),
+                    ("blue-pass", grant with { Record = 13L }, false, false),
+                    ("blue-pass", grant with { Record = "12" }, false, false),
+                    ("green-pass", null, false, false),
+                    ("blue-pass", grant, true, false),
+                    ("blue-pass", grant with { HistoryReference = Guid.Empty }, true, false),
+                    ("blue-pass", grant with { HistoryReference = reference }, true, true),
+                    (reference.ToString(), grant with { HistoryReference = reference }, true, false),
+                    (null, null, false, false),
+                })
+                {
+                    var guestPlan = previewPlan with { Changes = changing };
+                    DataOperation bound = guestPlan.Bind((_, _) => Task.FromResult(permission), (_, _, _, history, _) =>
+                    {
+                        Check.True(guestAllowed && history == (changing ? $"guest-{reference:N}" : null), "guest history reference");
+                        return Task.FromResult<string[]?>([ActionSamples.Result]);
+                    });
+                    object[] values = provider == RowProvider.SqlServer ? [1L, 12L] : [12L, 1L];
+                    Check.Equal(guestAllowed, await bound.Run(null, 1, values, ticket, cancellationToken) is not null);
+                    Check.True(await bound.Run(41L, 1, values, ticket, cancellationToken) is null, "guest has no account number");
+                }
+
                 CheckedOperation write = catalog.Operations["rename"];
                 Check.True(write.NeedsActor && write.Changes && write.MostRows == 1, "identified change metadata");
                 Check.SameItems<Source>([Source.Input, Source.Input, Source.Actor, Source.Actor, Source.Actor],
@@ -309,9 +340,9 @@ internal static class SiteTests
                 Check.SameItems<object>(["new title", 12L, 41L, 41L, 41L], sql.Values);
                 using ActionVisit preview = approved.Begin("GET /preview/{id}", null, """{"id":12}""")!;
                 Check.True(await preview.RunAsync("preview", store, null, cancellationToken) is null, "proof needed");
-                Check.SameItems([ActionSamples.Result], (await preview.RunAsync("preview", store, store, cancellationToken))!);
+                Check.SameItems([ActionSamples.Result], (await preview.RunAsync("preview", store, "blue-pass", cancellationToken))!);
                 store.Current = false;
-                Check.True(await preview.RunAsync("preview", store, store, cancellationToken) is null, "proof expired");
+                Check.True(await preview.RunAsync("preview", store, "blue-pass", cancellationToken) is null, "proof expired");
                 using ActionVisit view = approved.Begin("GET /entry/{id}", null, """{"id":12}""")!;
                 Check.SameItems([ActionSamples.Result], (await view.RunAsync("view", store, null, cancellationToken))!);
                 Check.Contains("published", store.Last!.Text);
@@ -322,7 +353,7 @@ internal static class SiteTests
             int executed = 0;
             string mark = new('a', 64);
             DataOperation read = new("view", mark, true, 1, [new(Source.Input, DeclarationRows.View.Takes[0]), new(Source.Actor), new(Source.Limit)],
-                (actor, limit, values, stop) =>
+                (actor, limit, values, _, stop) =>
                 {
                     stop.ThrowIfCancellationRequested();
                     if (values[0] is 14L)
@@ -395,9 +426,12 @@ internal static class SiteTests
             Field label = changeRoute.Address.Takes[1];
             ActionRoute add = new(changeRoute.Address with { Path = "/add", Takes = [label] },
                 [owner with { Name = "add", Effect = new Create([label], [label]) }]);
+            Field[] proposedFields = [label, id with { Name = "space_id" }, new("editable", Field.YesNoKind, 0, 1, false)];
+            RowAction submit = owner with { Name = "submit", RequireAll = rename.RequireAll, Effect = new Create(proposedFields, [label]) };
+            ActionRoute conditional = new(changeRoute.Address with { Path = "/submit", Takes = proposedFields }, [submit]);
             ActionRoute remove = new(changeRoute.Address with { Path = "/remove", Takes = [id], Gives = [] },
                 [owner with { Name = "remove", Effect = new RemoveOne(id) }]);
-            Declarations combined = source with { Routes = [new(allAddress, [listAction]), changeRoute, add, remove] };
+            Declarations combined = source with { Routes = [new(allAddress, [listAction]), changeRoute, add, conditional, remove] };
             Site mixed = Sample(combined);
             PermissionReview plan = PermissionReview.Proposed(PermissionRules.From(mixed, combined));
             PermissionReview signed = plan with
@@ -410,6 +444,39 @@ internal static class SiteTests
                 TimeProvider.System, cancellationToken);
             Check.True(actions is not null && ActionReads.Supported(actions), string.Join(' ', errors));
             const string item = ActionSamples.Result;
+            const string candidate = """{"label":"new title","space_id":7,"editable":true}""";
+            Check.True(actions!.Begin(conditional.Address.Name, null, candidate) is null, "creating requires a verified caller");
+            Check.True(actions.Begin(conditional.Address.Name, verified,
+                """{"label":"new title","space_id":7,"editable":true,"owner_id":99}""") is null, "the caller cannot choose an owner");
+            foreach (RowProvider provider in Enum.GetValues<RowProvider>())
+            {
+                var (database, baseline) = CommandSamples.CatalogInputs(actions, provider);
+                var check = CommandCatalog.Check(actions, provider, database.ToText(), [baseline], cancellationToken);
+                CheckedOperation creation = check.Catalog?.Operations["submit"] ?? throw new InvalidDataException(check.Problem);
+                Check.True(creation is { NeedsActor: true, ConditionalCreate: true, MostRows: 1 }, "conditional create metadata");
+                Check.True(!check.Catalog!.Operations["add"].ConditionalCreate, "ordinary insert is unchanged");
+                Check.SameItems<Source>([Source.Input, Source.Input, Source.Input, Source.Actor], creation.Slots.Select(static slot => slot.From));
+                ActionSamples sample = new() { Provider = provider };
+                using ActionVisit visit = actions.Begin(conditional.Address.Name, verified, candidate)!;
+                Check.SameItems([item], (await visit.RunAsync("submit", sample, null, cancellationToken))!);
+                ActionSql statement = sample.Last!;
+                Check.SameItems<object>([true, "new title", 7L, 41L], statement.Values);
+                Check.DoesNotContain("new title", statement.Text);
+                Check.Contains(" where exists (select 1 from ", statement.Text);
+                Check.Contains(provider == RowProvider.SqlServer
+                    ? "m.[person_id] = r.[owner_id] and m.[space_id] = r.[space_id]) and r.[editable] = 1"
+                    : "m.\"person_id\" = $4 and m.\"space_id\" = $3) and $1 = " + (provider == RowProvider.Postgres ? "true" : "1"), statement.Text);
+                Check.Contains(provider == RowProvider.SqlServer ? "output inserted.[label] select r.[editable]" : "select $1, $2, $3, $4 where", statement.Text);
+                string plain = ActionSql.Describe(submit with { RequireAll = [] }, provider)!.Text;
+                Check.Contains(" values (", plain);
+                Baseline stale = baseline with
+                {
+                    LibraryTexts = [.. baseline.LibraryTexts.Select(entry => entry.Written == statement.Text ? entry with { Written = plain } : entry)],
+                };
+                Check.True(CommandCatalog.Check(actions, provider, database.ToText(), [stale], cancellationToken).Catalog is null,
+                    "an unconditional insert review cannot authorize a conditional insert");
+            }
+
             foreach ((string[] rows, int status, string? body) in new (string[], int, string?)[]
             {
                 ([], 200, "[]"),
@@ -439,6 +506,8 @@ internal static class SiteTests
             foreach ((ActionRoute changing, string input, string[] rows, int status) in new (ActionRoute, string, string[], int)[]
             {
                 (add, item, [item], 200),
+                (conditional, candidate, [item], 200),
+                (conditional, candidate, [], 404),
                 (remove, """{"id":12}""", [], 204),
                 (remove, """{"id":12}""", [item], 500),
             })
@@ -449,6 +518,89 @@ internal static class SiteTests
                 Check.Equal(status, result.Refusal?.Status ?? result.Reply!.Status);
                 Check.True(sample.Last is { Changes: true, Actor: 41 }, "verified caller only");
                 Check.True(sample.Last!.Values[^1] is 41L, "actor is supplied by the front");
+            }
+
+            Field amount = new("amount", Field.NumberKind, -100, 500, true);
+            Field total = new("total", Field.NumberKind, -2000, 2000, true);
+            SiteAddress totals = allAddress with { Path = "/totals", Gives = [total] };
+            RowAction count = rename with { Name = "count", Effect = new CountRows(total) };
+            RowAction sum = rename with { Name = "sum", Effect = new Sum(amount, total) };
+            Declarations numbers = source with { Routes = [new(totals, [count, sum])] };
+            Site counting = Sample(numbers);
+            var pending = await ApprovedActions.CheckAsync(counting, new Settings(), folder, notes, TextWriter.Null, TimeProvider.System, cancellationToken);
+            Check.True(pending.Approved is null, "other action approvals do not authorize totals");
+            Check.Contains("Count all matching records", notes.ToString());
+            Check.Contains("Sum amount (personal)", notes.ToString());
+            PermissionReview totalsPlan = PermissionReview.Proposed(PermissionRules.From(counting, numbers));
+            PermissionReview totalsSigned = totalsPlan with
+            {
+                ActionReview = person with { For = totalsPlan.RulesId },
+                PublicReview = person with { For = totalsPlan.PublicId },
+            };
+            foreach (Effect different in new Effect[] { new CountRows(total), new Sum(amount with { Name = "other" }, total) })
+            {
+                Declarations revised = numbers with { Routes = [new(totals, [count, sum with { Effect = different }])] };
+                PermissionReview other = PermissionReview.Proposed(PermissionRules.From(counting, revised));
+                Check.Contains("permissions changed", other.Problem(totalsSigned, DateTimeOffset.UtcNow)!);
+            }
+
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(totalsSigned, DeclarationJson.Default.PermissionReview), cancellationToken);
+            ApprovedActions totalsApproved = (await ApprovedActions.CheckAsync(counting, new Settings(), folder, notes,
+                TextWriter.Null, TimeProvider.System, cancellationToken)).Approved!;
+            Check.True(ActionReads.Supported(totalsApproved), "reviewed totals can answer reads");
+            const string zero = """{"total":0}""";
+            foreach (RowProvider provider in Enum.GetValues<RowProvider>())
+            {
+                var (database, baseline) = CommandSamples.CatalogInputs(totalsApproved, provider);
+                var setup = CommandCatalog.Check(totalsApproved, provider, database.ToText(), [baseline], cancellationToken);
+                CommandCatalog catalog = setup.Catalog ?? throw new InvalidDataException(setup.Problem);
+                ActionSamples store = new() { Provider = provider, Rows = [zero] };
+                using ActionVisit anonymous = totalsApproved.Begin(totals.Name, null, "")!;
+                Check.True(await anonymous.RunAsync("count", store, null, cancellationToken) is null && store.Last is null, "membership needs a verified person");
+                using ActionVisit visit = totalsApproved.Begin(totals.Name, verified, "")!;
+                foreach (string name in new[] { "count", "sum" })
+                {
+                    Check.SameItems([zero], (await visit.RunAsync(name, store, null, cancellationToken))!);
+                    ActionSql sql = store.Last!;
+                    Check.Equal(1L, sql.Limit);
+                    Check.Contains(provider == RowProvider.SqlServer ? "count_big(*)" : "count(*)", sql.Text);
+                    Check.Contains("membership", sql.Text);
+                    Check.Contains("editable", sql.Text);
+                    Check.Contains("owner_id", sql.Text);
+                    Check.Contains(" or exists", sql.Text);
+                    Check.DoesNotContain(" limit ", sql.Text);
+                    Check.DoesNotContain(" top ", sql.Text);
+                    Check.True(sql.Values.SequenceEqual(name == "count" ? [41L, 41L, 41L] : [-100L, 500L, 41L, 41L, 41L]), "only approved bounds and verified actor");
+                    CheckedOperation operation = catalog.Operations[name];
+                    Check.True(operation is { MostRows: 1, NeedsActor: true, Changes: false }, "single reviewed total");
+                    if (name == "sum")
+                    {
+                        Check.Contains("sum(", sql.Text);
+                        Check.Contains("amount", sql.Text);
+                        Check.True(operation.Slots[0].Read(JsonElement.Parse("-101"), 41, 1) is null, "fixed minimum");
+                        Check.True(operation.Slots[1].Read(JsonElement.Parse("501"), 41, 1) is null, "fixed maximum");
+                    }
+                }
+
+                Check.True(await visit.RunAsync("count", store, null, cancellationToken) is null, "each total spent one row");
+            }
+
+            foreach ((string name, string[] rows, int status) in new (string, string[], int)[]
+            {
+                ("count", [zero], 200),
+                ("sum", ["""{"total":-12}"""], 200),
+                ("sum", ["""{"total":2001}"""], 500),
+                ("sum", ["""{"total":1.5}"""], 500),
+                ("sum", ["""{"total":null}"""], 500),
+                ("sum", ["""{"total":1,"amount":1}"""], 500),
+                ("count", [], 500),
+                ("count", [zero, zero], 500),
+            })
+            {
+                ActionSamples store = new() { Rows = rows };
+                var result = await new ActionReads(totalsApproved, store).AnswerAsync(totals, verified, "", new Reply(200, "") { Action = name }, cancellationToken);
+                Check.Equal(status, result.Refusal?.Status ?? result.Reply!.Status);
+                Check.Equal(status == 200 ? rows[0] : null, result.Reply?.Body);
             }
 
             Declarations reads = source with { Routes = [source.Routes[0]] };

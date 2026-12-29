@@ -2,11 +2,6 @@ using System.Text.Json;
 
 namespace AgniWeb.Front;
 
-internal interface ICurrentProof
-{
-    bool Covers(string action, string table, JsonElement key);
-}
-
 internal interface IApprovedOperations
 {
     RowProvider Provider { get; }
@@ -37,7 +32,7 @@ internal sealed class ActionVisit(ActionRoute route, long? actor, IReadOnlyList<
         ended.Dispose();
     }
 
-    internal async Task<IReadOnlyList<string>?> RunAsync(string name, IApprovedOperations operations, ICurrentProof? proof,
+    internal async Task<IReadOnlyList<string>?> RunAsync(string name, IApprovedOperations operations, string? proof,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -76,7 +71,8 @@ internal sealed class ActionVisit(ActionRoute route, long? actor, IReadOnlyList<
         stop.Token.ThrowIfCancellationRequested();
         IReadOnlyList<string>? rows = await operations.ExecuteAsync(command, stop.Token).ConfigureAwait(false);
         stop.Token.ThrowIfCancellationRequested();
-        if (rows is null || rows.Count > reserved || operation.Output.Length == 0 && rows.Count != 0)
+        if (rows is null || rows.Count > reserved || operation.Output.Length == 0 && rows.Count != 0
+            || action.Effect.IsTotal && rows.Count != 1)
         {
             return null;
         }
@@ -123,7 +119,9 @@ internal sealed class ActionVisit(ActionRoute route, long? actor, IReadOnlyList<
 internal sealed record RowOperation(RowAction Action, long? Actor, JsonElement Key, IReadOnlyDictionary<string, JsonElement> Writes,
     Field[] Output, long Limit, bool HasRole)
 {
-    internal static RowOperation? Bind(RowAction action, long? actor, IReadOnlyList<string> roles, JsonElement input, ICurrentProof? proof)
+    internal string? GuestProof { get; init; }
+
+    internal static RowOperation? Bind(RowAction action, long? actor, IReadOnlyList<string> roles, JsonElement input, string? proof)
     {
         (Field? selector, Field[] writes, Field[] output) = action.Effect.Fields();
         JsonElement key = selector is null ? default : input.GetProperty(selector.Name);
@@ -137,7 +135,8 @@ internal sealed record RowOperation(RowAction Action, long? Actor, JsonElement K
         {
             case PublicAccess:
                 break;
-            case ProofForOne when selector is not null && proof?.Covers(action.Name, action.Resource.Table, key) == true:
+            case ProofForOne when selector is not null && Operations.DataCall.HasProof(proof):
+                actor = null;
                 break;
             case Identified identified when actor is > 0:
                 hasRole = identified.AnyOf.OfType<Role>().Any(reason => roles.Contains(reason.Name, StringComparer.Ordinal));
@@ -152,6 +151,9 @@ internal sealed record RowOperation(RowAction Action, long? Actor, JsonElement K
         }
 
         Dictionary<string, JsonElement> values = writes.ToDictionary(static f => f.Name, f => input.GetProperty(f.Name), StringComparer.Ordinal);
-        return new(action, actor, key, values, output, 0, hasRole);
+        return new(action, actor, key, values, output, 0, hasRole)
+        {
+            GuestProof = action.Allow is ProofForOne ? proof : null,
+        };
     }
 }

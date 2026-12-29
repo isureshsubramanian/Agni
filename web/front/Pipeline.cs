@@ -391,7 +391,8 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
                 return (blocked, null);
             }
 
-            var result = await reads.AnswerAsync(address, person, data.Clean, answer, cancellationToken).ConfigureAwait(false);
+            string? guestProof = context.Request.Headers["Agni-Guest-Proof"] is [{ } value] ? value : null;
+            var result = await reads.AnswerAsync(address, person, data.Clean, answer, guestProof, cancellationToken).ConfigureAwait(false);
             return JudgeBeforeWork(context, address, person, proof) is { } changed ? (changed, null) : result;
         }
         catch (LogUnusableException) when (stopped is not null)

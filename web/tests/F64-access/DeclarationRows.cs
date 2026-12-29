@@ -31,12 +31,42 @@ internal static class DeclarationRows
 
         yield return (With(all), DeclarationCheck.Pending);
         yield return (With(all with { Routes = [read, read with { Address = View with { Path = "/{id}" } }] }), DeclarationCheck.Pending);
-        yield return (With(all with { Routes = [write with { Address = change with { Takes = [Label] }, Actions = [rename with { Effect = new Create([Label], [Label]) }] }] }), DeclarationCheck.Pending);
+        Field space = Id with { Name = "space_id" };
+        Field editable = new("editable", Field.YesNoKind, 0, 1, false);
+        Site Creation(RowAction action, params Field[] proposed) => With(all with
+        {
+            Routes = [new(change with { Takes = proposed }, [action with { Effect = new Create(proposed, [Label]) }])],
+        });
+        yield return (Creation(rename with { RequireAll = [] }, Label), DeclarationCheck.Pending);
+        yield return (Creation(rename, Label, space, editable), DeclarationCheck.Pending);
+        yield return (Creation(rename with { Allow = new Identified([new Role("reader")]), Resource = entry with { Ownership = new Shared() } },
+            Label, space, editable), DeclarationCheck.Pending);
+        yield return (Creation(rename, Label), "matching proposed value");
+        yield return (Creation(rename, Label, space with { Name = "Space_id" }, editable), "matching proposed value");
+        yield return (Creation(rename, Label, space, editable with { Kind = Field.NumberKind }), "matching proposed value");
+        yield return (Creation(rename, Label, space with { Kind = Field.YesNoKind }, editable), "matching proposed value");
+        yield return (Creation(rename with { Allow = new PublicAccess() }, Label, space, editable), "signed-in creator");
+        yield return (Creation(rename with { Allow = new Identified([new Related(editors)]) }, Label, space, editable), "signed-in creator");
+        yield return (Creation(rename, Label, space, editable, Id), "cannot write");
+        yield return (Creation(rename, Label, space, editable, Id with { Name = "OWNER_ID" }), "cannot write");
+        yield return (Change(rename with { RequireAll = [new IsTrue("LABEL")] }), "cannot write");
         yield return (With(all with { Routes = [write with { Address = change with { Takes = [Id], Gives = [] }, Actions = [rename with { Effect = new RemoveOne(Id) }] }] }), DeclarationCheck.Pending);
         ActionRoute list = new(View with { Path = "/all", Takes = [] }, [view with { Effect = new ReadMany([Label], 20) }]);
         yield return (With(all with { Routes = [list] }), DeclarationCheck.Pending);
         yield return (With(all with { Routes = [list], MostRows = 19 }), "invalid list limit");
         Field wrongKind = Label with { Kind = Field.NumberKind };
+        Field total = new("total", Field.NumberKind, 0, 1000, false);
+        ActionRoute Total(Effect kind) => new(list.Address with { Gives = [total] }, [view with { Name = "total", Effect = kind }]);
+        yield return (With(all with { Routes = [Total(new CountRows(total))] }), DeclarationCheck.Pending);
+        yield return (With(all with { Routes = [Total(new Sum(Id, total))] }), DeclarationCheck.Pending);
+        yield return (With(all with { Routes = [Total(new CountRows(Id))] }), "declared number field");
+        yield return (With(all with { Routes = [Total(new Sum(Id, Label))] }), "declared number field");
+        yield return (With(all with { Routes = [Total(new CountRows(total)) with { Actions = [view with { Allow = new ProofForOne(), Effect = new CountRows(total) }] }] }), "proof for one");
+        foreach (Field invalid in new[] { Label, Id with { Name = "x y" }, Id with { Most = 0 }, wrongKind })
+        {
+            yield return (With(all with { Routes = [read, Total(new Sum(invalid, total))] }), "sum a valid number field");
+        }
+
         ActionRoute conflicting = new(View with { Gives = [wrongKind] }, [view with { Effect = new ReadOne(Id, [wrongKind]) }]);
         yield return (With(all with { Routes = [write, conflicting] }), "conflicting column");
         yield return (With(all with { Routes = [read with { Address = View with { Gives = [null!] } }] }), "which is empty");

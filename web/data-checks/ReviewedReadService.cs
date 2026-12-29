@@ -14,10 +14,10 @@ public sealed class ReviewedReadService
 
     private delegate Task<string[]?> FetchAsync(CheckedOperation operation, long? actor, long limit, IReadOnlyList<object> values, CancellationToken cancellationToken);
 
-    private ReviewedReadService(string rulesId, CommandCatalog catalog, FetchAsync read)
+    private ReviewedReadService(string rulesId, CommandCatalog catalog, FetchAsync read, VerifyGuestAsync? verify)
     {
         ready = new(rulesId, catalog.Ids);
-        endpoint = new(catalog.Operations.Values.Select(operation => operation.Bind(async (actor, limit, values, stop) =>
+        endpoint = new(catalog.Operations.Values.Select(operation => operation.Bind(verify, async (actor, limit, values, _, stop) =>
         {
             try
             {
@@ -33,14 +33,19 @@ public sealed class ReviewedReadService
 
     public static Task<ReviewedReadService?> OpenDatabaseAsync(Site site, string permissionFolder, string savedDatabase,
         IReadOnlyList<string> reviewedContracts, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        OpenDatabaseAsync(site, permissionFolder, savedDatabase, reviewedContracts, open, policies, null, cancellationToken);
+
+    public static Task<ReviewedReadService?> OpenDatabaseAsync(Site site, string permissionFolder, string savedDatabase,
+        IReadOnlyList<string> reviewedContracts, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> policies,
+        VerifyGuestAsync? verify, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(open);
         ArgumentNullException.ThrowIfNull(policies);
         var expected = policies.ToFrozenDictionary(StringComparer.Ordinal);
         return CreateAsync(site, permissionFolder, savedDatabase, reviewedContracts, catalog =>
             DatabaseCommands.Covers(catalog, expected)
-                ? Reader(new DatabaseRead(catalog.Provider, open, expected)) : null, cancellationToken);
+                ? Reader(new DatabaseRead(catalog.Provider, open, expected)) : null, verify, cancellationToken);
     }
 
     private static FetchAsync Reader(DatabaseRead reader) =>
@@ -58,7 +63,7 @@ public sealed class ReviewedReadService
                     stop.ThrowIfCancellationRequested();
                     if (row is null)
                     {
-                        return [];
+                        return operation.Effect.IsTotal ? null : [];
                     }
 
                     if (row.Length > Frame.Most)
@@ -68,11 +73,11 @@ public sealed class ReviewedReadService
 
                     var (clean, valid, detail) = DataCheck.CheckGiven(row, operation.Output);
                     return valid && detail.Length == 0 ? [clean] : null;
-                } : null, cancellationToken);
+                } : null, null, cancellationToken);
     }
 
     private static async Task<ReviewedReadService?> CreateAsync(Site site, string permissionFolder, string savedDatabase,
-        IReadOnlyList<string> reviewedContracts, Func<CommandCatalog, FetchAsync?> bind, CancellationToken cancellationToken)
+        IReadOnlyList<string> reviewedContracts, Func<CommandCatalog, FetchAsync?> bind, VerifyGuestAsync? verify, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(site);
         ArgumentException.ThrowIfNullOrWhiteSpace(permissionFolder);
@@ -83,13 +88,13 @@ public sealed class ReviewedReadService
 
         var (approved, _) = await ApprovedActions.CheckAsync(site, new Settings(), permissionFolder, TextWriter.Null,
             TextWriter.Null, TimeProvider.System, cancellationToken).ConfigureAwait(false);
-        if (approved is null || !ActionReads.Supported(approved) || approved.Actions.Any(static a => a.Effect is not (ReadOne or ReadMany))
+        if (approved is null || !ActionReads.Supported(approved, verify is not null) || approved.Actions.Any(static a => !a.Effect.IsRead)
             || CommandCatalog.Read(approved, savedDatabase, reviewedContracts, cancellationToken) is not { } catalog)
         {
             return null;
         }
 
-        return bind(catalog) is { } fetch ? new ReviewedReadService(approved.RulesId, catalog, fetch) : null;
+        return bind(catalog) is { } fetch ? new ReviewedReadService(approved.RulesId, catalog, fetch, verify) : null;
     }
 
     public Task WriteReadyAsync(Stream output, CancellationToken cancellationToken)

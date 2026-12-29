@@ -8,9 +8,18 @@ namespace AgniWeb.Front;
 internal sealed class PolicyStoppedException : Exception;
 
 internal sealed class LocalOperations(RowProvider provider, IReadOnlyDictionary<string, string> reviewed,
-    Func<CancellationToken, Task<Stream>> open) : IApprovedOperations
+    Func<byte[], CancellationToken, Task<ReadOnlyMemory<byte>>> exchange) : IApprovedOperations
 {
     private readonly Dictionary<string, string> commands = new(reviewed, StringComparer.Ordinal);
+
+    internal LocalOperations(RowProvider provider, IReadOnlyDictionary<string, string> reviewed, Func<CancellationToken, Task<Stream>> open)
+        : this(provider, reviewed, async (payload, stop) =>
+        {
+            await using Stream pipe = await open(stop).ConfigureAwait(false);
+            return await ExchangeAsync(pipe, pipe, payload, stop).ConfigureAwait(false);
+        })
+    {
+    }
 
     public RowProvider Provider { get; } = provider;
 
@@ -47,7 +56,10 @@ internal sealed class LocalOperations(RowProvider provider, IReadOnlyDictionary<
             return null;
         }
 
-        DataCall call = new(command.Name, commands[command.Name], command.Actor, command.Limit, [.. command.Values.Select(Encode)]);
+        DataCall call = new(command.Name, commands[command.Name], command.Actor, command.Limit, [.. command.Values.Select(Encode)])
+        {
+            GuestProof = command.GuestProof,
+        };
         byte[] payload = JsonSerializer.SerializeToUtf8Bytes(call, DataJson.Default.DataCall);
         if (payload.Length > Frame.Most - TaggedFrame.TagBytes)
         {
@@ -56,7 +68,8 @@ internal sealed class LocalOperations(RowProvider provider, IReadOnlyDictionary<
 
         try
         {
-            return await ExchangeAsync(payload, command.Limit, cancellationToken).ConfigureAwait(false);
+            ReadOnlyMemory<byte> content = await exchange(payload, cancellationToken).ConfigureAwait(false);
+            return Decode(content, command.Limit);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or JsonException)
         {
@@ -65,17 +78,17 @@ internal sealed class LocalOperations(RowProvider provider, IReadOnlyDictionary<
         }
     }
 
-    private async Task<string[]?> ExchangeAsync(byte[] payload, long limit, CancellationToken cancellationToken)
+    internal static async Task<ReadOnlyMemory<byte>> ExchangeAsync(Stream input, Stream output, byte[] payload,
+        CancellationToken cancellationToken)
     {
         byte[] tag = RandomNumberGenerator.GetBytes(TaggedFrame.TagBytes);
-        await using Stream pipe = await open(cancellationToken).ConfigureAwait(false);
-        await TaggedFrame.WriteAsync(pipe, tag, payload, cancellationToken).ConfigureAwait(false);
-        (ReadOnlyMemory<byte> received, ReadOnlyMemory<byte> content) = await TaggedFrame.ReadAsync(pipe, cancellationToken).ConfigureAwait(false);
-        if (!received.Span.SequenceEqual(tag))
-        {
-            return null;
-        }
+        await TaggedFrame.WriteAsync(output, tag, payload, cancellationToken).ConfigureAwait(false);
+        (ReadOnlyMemory<byte> received, ReadOnlyMemory<byte> content) = await TaggedFrame.ReadAsync(input, cancellationToken).ConfigureAwait(false);
+        return received.Span.SequenceEqual(tag) ? content : throw new InvalidDataException("The reply belongs to another operation.");
+    }
 
+    private string[]? Decode(ReadOnlyMemory<byte> content, long limit)
+    {
         DataReply? answer = JsonSerializer.Deserialize(content.Span, DataJson.Default.DataReply);
         if (answer is { PolicyRefused: true })
         {

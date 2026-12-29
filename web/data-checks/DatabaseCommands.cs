@@ -95,7 +95,7 @@ internal static class DatabaseCommands
         };
         string operation = effect switch
         {
-            ReadOne or ReadMany => "r",
+            _ when effect.IsRead => "r",
             Create => "a",
             ChangeOne => "w",
             RemoveOne => "d",

@@ -1,7 +1,9 @@
+using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Agni.Lock;
 using Agni.Sql.Checks;
+using Agni.TestRunner;
 using AgniWeb.Data.Checks;
 using AgniWeb.Front;
 
@@ -29,9 +31,30 @@ internal static class CommandSamples
                 expected.Add("entry", "test_policy");
             }
 
+            StartOrder order = new(site, "", folder, "", []);
             var simple = await ReviewedReadService.OpenAsync(site, folder, saved, [contract],
-                static (_, _, _) => throw new InvalidOperationException("No row during startup."), cancellationToken);
-            Agni.TestRunner.Check.Equal(provider == RowProvider.Sqlite, simple is not null);
+                static (_, values, _) => Task.FromResult<string?>(values is [12L, 1L] ? ActionSamples.Result : null), cancellationToken);
+            Check.Equal(provider == RowProvider.Sqlite, simple is not null);
+            if (simple is not null)
+            {
+                using CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                limit.CancelAfter(TimeSpan.FromSeconds(5));
+                Pipe requests = new();
+                Pipe replies = new();
+                await using Stream fromFront = requests.Reader.AsStream();
+                await using Stream toFront = replies.Writer.AsStream();
+                await using DataChannel channel = new(provider, replies.Reader.AsStream(), requests.Writer.AsStream());
+                await simple.WriteReadyAsync(toFront, limit.Token);
+                var (book, problems) = await AddressBook.StartAsync(order, new Settings(), channel.OpenAsync, limit.Token);
+                Check.True(book.Reads is not null && problems.Count == 0, "standalone website and reviewed data program");
+                Reply view = new(200, "") { Action = "view" };
+                var found = book.Reads!.AnswerAsync(DeclarationRows.View, null, """{"id":12}""", view, limit.Token);
+                var missing = book.Reads.AnswerAsync(DeclarationRows.View, null, """{"id":13}""", view, limit.Token);
+                await simple.ServeOnceAsync(fromFront, toFront, limit.Token);
+                await simple.ServeOnceAsync(fromFront, toFront, limit.Token);
+                Check.Equal(ActionSamples.Result, (await found).Reply?.Body);
+                Check.Equal(404, (await missing).Refusal?.Status);
+            }
             foreach (var mismatch in new Dictionary<string, string>[]
             {
                 new() { ["entry"] = "" },
@@ -41,7 +64,7 @@ internal static class CommandSamples
             {
                 var refused = await ReviewedReadService.OpenDatabaseAsync(site, folder, saved, [contract],
                     static (_, _) => throw new InvalidOperationException("No connection during startup."), mismatch, cancellationToken);
-                Agni.TestRunner.Check.True(refused is null, "incorrect provider policy mapping");
+                Check.True(refused is null, "incorrect provider policy mapping");
             }
 
             ReviewedReadService service = await ReviewedReadService.OpenDatabaseAsync(site, folder, saved, [contract],
@@ -49,7 +72,7 @@ internal static class CommandSamples
                 ?? throw new InvalidDataException("Missing read service.");
             var change = await ReviewedChangeService.OpenAsync(site, folder, saved, [contract],
                 static (_, _) => throw new InvalidOperationException("No change during startup."), expected, cancellationToken);
-            Agni.TestRunner.Check.True(change is null, "a reviewed read cannot authorize a change");
+            Check.True(change is null, "a reviewed read cannot authorize a change");
             await using MemoryStream ready = new();
             await service.WriteReadyAsync(ready, cancellationToken);
             ready.Position = 0;
@@ -69,6 +92,10 @@ internal static class CommandSamples
                 await Frame.WriteAsync(other, JsonSerializer.SerializeToUtf8Bytes(wrong, ReadJson.Default.ReadNotice), cancellationToken);
                 other.Position = 0;
                 yield return (Host(other, contract), false);
+                other.Position = 0;
+                await using DataChannel channel = new(provider, other, Stream.Null);
+                var refused = await AddressBook.StartAsync(order, new Settings(), channel.OpenAsync, cancellationToken);
+                Check.True(refused.Book.Reads is null && refused.Problems.Count > 0, "standalone review mismatch");
             }
         }
     }
@@ -78,6 +105,14 @@ internal static class CommandSamples
         DatabaseEngine engine = Enum.Parse<DatabaseEngine>(provider.ToString());
         string number = provider == RowProvider.Sqlite ? "INTEGER" : "bigint";
         string text = provider == RowProvider.SqlServer ? "nvarchar" : "text";
+        string flag = provider == RowProvider.SqlServer ? "bit" : "boolean";
+        string TypeOf(Field? field) => field?.Kind switch
+        {
+            Field.TextKind => text,
+            Field.YesNoKind => flag,
+            _ => number,
+        };
+
         List<DescribedCommand> inspected = [];
         HashSet<BaselineLibraryText> reviews = [];
         foreach (RowAction action in actions.Actions)
@@ -90,8 +125,16 @@ internal static class CommandSamples
             }
 
             SqlCommandText parsed = SqlCommands.Check(statement.Text, use, engine).Command!;
-            string[] types = action.Name == "rename" ? [text, number, number, number, number] : [number, number];
-            inspected.Add(new DescribedCommand(statement.Text, use, types, [new("label", text, false)]) { Sent = parsed.Sent });
+            if (action.Effect.IsTotal)
+            {
+                inspected.Add(new DescribedCommand(statement.Text, use, [.. Enumerable.Repeat(number, parsed.Values)],
+                    [new("total", provider == RowProvider.Sqlite ? "" : number, provider == RowProvider.SqlServer)]) { Sent = parsed.Sent });
+                continue;
+            }
+
+            string[] types = [.. statement.Arguments.Select(slot => TypeOf(slot.Field))];
+            DescribedColumn[] columns = [.. action.Effect.Fields().Gives.Select(field => new DescribedColumn(field.Name, TypeOf(field), false))];
+            inspected.Add(new DescribedCommand(statement.Text, use, types, columns) { Sent = parsed.Sent });
         }
 
         return (new DatabaseDescription(engine, true, inspected), new Baseline([], [], 0) { LibraryTexts = [.. reviews] });

@@ -3,6 +3,7 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>agniweb-front</AssemblyName>
     <RootNamespace>AgniWeb.Front</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <IsAotCompatible>true</IsAotCompatible>
     <Version>0.3.0</Version>
   </PropertyGroup>

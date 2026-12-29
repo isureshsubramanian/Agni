@@ -51,7 +51,7 @@ internal sealed class AddressBook
             return (new AddressBook(), problems);
         }
 
-        if (open is null || !ActionReads.Supported(approved))
+        if (open is null || !ActionReads.Supported(approved, guestVerifier: true))
         {
             return (new AddressBook(), [ApprovedActions.DatabasePending]);
         }

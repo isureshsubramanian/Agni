@@ -50,6 +50,11 @@ internal sealed class DatabaseRead(RowProvider provider, OpenDataConnectionAsync
             rows.Add(row);
         }
 
+        if (operation.Effect.IsTotal && rows.Count != 1)
+        {
+            throw new InvalidDataException("Expected one total.");
+        }
+
         if (await reader.NextResultAsync(cancellationToken).ConfigureAwait(false))
         {
             throw new InvalidDataException("Unexpected result set.");

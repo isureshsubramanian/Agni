@@ -54,7 +54,7 @@ internal sealed record Slot(Source From, Field? Input = null)
 }
 
 internal sealed record DataOperation(string Action, string CommandId, bool NeedsActor, long MostRows, ImmutableArray<Slot> Slots,
-    Func<long?, long, IReadOnlyList<object>, CancellationToken, Task<string[]?>> Run);
+    Func<long?, long, IReadOnlyList<object>, string?, CancellationToken, Task<string[]?>> Run);
 
 internal sealed class DataEndpoint(IEnumerable<DataOperation> reviewed)
 {
@@ -97,6 +97,7 @@ internal sealed class DataEndpoint(IEnumerable<DataOperation> reviewed)
     {
         if (!operations.TryGetValue(call.Action, out DataOperation? plan) || plan.CommandId != call.CommandId
             || call.CommandId.Length != 64 || !call.CommandId.All(char.IsAsciiHexDigitLower)
+            || call.GuestProof is not null && !DataCall.HasProof(call.GuestProof)
             || call.Actor is <= 0 || plan.NeedsActor && call.Actor is null
             || call.Limit < 0 || call.Limit > plan.MostRows || call.Limit == 0 && plan.MostRows != 0
             || plan.Slots.Length != call.Values.Length)
@@ -117,7 +118,7 @@ internal sealed class DataEndpoint(IEnumerable<DataOperation> reviewed)
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        string[]? rows = await plan.Run(call.Actor, call.Limit, arguments, cancellationToken).ConfigureAwait(false);
+        string[]? rows = await plan.Run(call.Actor, call.Limit, arguments, call.GuestProof, cancellationToken).ConfigureAwait(false);
         return rows is not null && rows.LongLength <= call.Limit && Array.TrueForAll(rows, static row => row is not null)
             ? new DataReply(true, rows) : Refused;
     }

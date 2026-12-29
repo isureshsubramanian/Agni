@@ -44,15 +44,22 @@ internal sealed record Identified([property: JsonPropertyName("any_of")] Reason[
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
 [JsonDerivedType(typeof(ReadOne), nameof(ReadOne))]
 [JsonDerivedType(typeof(ReadMany), nameof(ReadMany))]
+[JsonDerivedType(typeof(CountRows), nameof(CountRows))]
+[JsonDerivedType(typeof(Sum), nameof(Sum))]
 [JsonDerivedType(typeof(Create), nameof(Create))]
 [JsonDerivedType(typeof(ChangeOne), nameof(ChangeOne))]
 [JsonDerivedType(typeof(RemoveOne), nameof(RemoveOne))]
 internal abstract record Effect
 {
+    internal bool IsTotal => this is CountRows or Sum;
+    internal bool IsRead => this is ReadOne or ReadMany || IsTotal;
+
     internal (Field? Key, Field[] Writes, Field[] Gives) Fields() => this switch
     {
         ReadOne one => (one.KeyFrom, [], one.Gives),
         ReadMany list => (null, [], list.Gives),
+        CountRows count => (null, [], [count.Gives]),
+        Sum sum => (null, [], [sum.Gives]),
         Create add => (null, add.Writes, add.Gives),
         ChangeOne change => (change.KeyFrom, change.Writes, change.Gives),
         RemoveOne remove => (remove.KeyFrom, [], []),
@@ -61,6 +68,8 @@ internal abstract record Effect
 }
 internal sealed record ReadOne([property: JsonPropertyName("key_from")] Field KeyFrom, Field[] Gives) : Effect;
 internal sealed record ReadMany(Field[] Gives, long Most) : Effect;
+internal sealed record CountRows(Field Gives) : Effect;
+internal sealed record Sum(Field Source, Field Gives) : Effect;
 internal sealed record Create(Field[] Writes, Field[] Gives) : Effect;
 internal sealed record ChangeOne([property: JsonPropertyName("key_from")] Field KeyFrom, Field[] Writes, Field[] Gives) : Effect;
 internal sealed record RemoveOne([property: JsonPropertyName("key_from")] Field KeyFrom) : Effect;

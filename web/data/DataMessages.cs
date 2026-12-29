@@ -3,7 +3,14 @@ using System.Text.Json.Serialization;
 
 namespace AgniWeb.Operations;
 
-internal sealed record DataCall(string Action, string CommandId, long? Actor, long Limit, JsonElement[] Values);
+internal sealed record DataCall(string Action, string CommandId, long? Actor, long Limit, JsonElement[] Values)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GuestProof { get; init; }
+
+    internal static bool HasProof(string? proof) =>
+        proof is { Length: > 0 and <= 4096 } && proof.All(static c => c is >= '!' and <= '~' and not ',');
+}
 internal sealed record DataReply(bool Completed, string[] Rows)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

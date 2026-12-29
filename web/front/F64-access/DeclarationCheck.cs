@@ -96,7 +96,7 @@ internal sealed class DeclarationCheck
             return "needs a nonempty list of actions.";
         }
 
-        bool readsOnly = route.Actions.All(static action => action.Effect is ReadOne or ReadMany);
+        bool readsOnly = route.Actions.All(static action => action.Effect.IsRead);
         if (readsOnly != (route.Address.Method == "GET"))
         {
             return "must use GET for a read and a change method for a change.";
@@ -195,6 +195,23 @@ internal sealed class DeclarationCheck
     {
         (Field? key, Field[] writes, Field[] gives) = action.Effect.Fields();
         Resource resource = action.Resource;
+        if (action.Effect.IsTotal)
+        {
+            if (inputs.Count != 0 || outputs.Count != 1 || gives[0].Kind != Field.NumberKind || !outputs.Contains(gives[0]))
+            {
+                return "must take no input and return exactly the declared number field for a total.";
+            }
+
+            if (action.Effect is Sum { Source: var source } && (source.Kind != Field.NumberKind || !SiteCheck.IsFieldName(source.Name)
+                || source.Least > source.Most || !MatchesColumn(resource, source)))
+            {
+                return "must sum a valid number field of its resource.";
+            }
+
+            returned.Add(gives[0]);
+            return null;
+        }
+
         if (key is not null)
         {
             if (key.Name != resource.Key || !inputs.Contains(key))
@@ -221,9 +238,12 @@ internal sealed class DeclarationCheck
             protectedFields.Add(owner.Field);
         }
 
-        foreach (Condition condition in action.RequireAll)
+        if (action.Effect is not Create)
         {
-            protectedFields.Add(condition.Field);
+            foreach (Condition condition in action.RequireAll)
+            {
+                protectedFields.Add(condition.Field);
+            }
         }
 
         HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
@@ -247,6 +267,11 @@ internal sealed class DeclarationCheck
             used.Add(field);
         }
 
+        if (action.Effect is Create && !CanCheckCreation(action, writes))
+        {
+            return "needs a signed-in creator and a matching proposed value for each required condition.";
+        }
+
         seen.Clear();
         foreach (Field field in gives)
         {
@@ -264,5 +289,36 @@ internal sealed class DeclarationCheck
         }
 
         return null;
+    }
+
+    internal static bool CanCheckCreation(RowAction action, Field[] writes)
+    {
+        if (action.RequireAll.Length == 0)
+        {
+            return true;
+        }
+
+        if (action.Allow is not Identified caller || !caller.AnyOf.Any(static reason => reason is Owner or Role))
+        {
+            return false;
+        }
+
+        foreach (Condition condition in action.RequireAll)
+        {
+            Field? value = Array.Find(writes, field => field.Name == condition.Field);
+            bool available = condition switch
+            {
+                IsTrue => value?.Kind == Field.YesNoKind,
+                MemberOf => value?.Kind == Field.NumberKind
+                    || action.Resource.Ownership is OwnedBy owner && condition.Field == owner.Field,
+                _ => false,
+            };
+            if (!available)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 }

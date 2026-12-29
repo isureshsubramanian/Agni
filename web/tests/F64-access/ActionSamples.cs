@@ -1,9 +1,8 @@
-using System.Text.Json;
 using AgniWeb.Front;
 
 namespace AgniWeb.Tests.Access;
 
-internal sealed class ActionSamples : IApprovedOperations, ICurrentProof
+internal sealed class ActionSamples : IApprovedOperations
 {
     internal const string Input = """{"id":12,"label":"new title"}""";
     internal const string Result = """{"label":"new title"}""";
@@ -14,15 +13,17 @@ internal sealed class ActionSamples : IApprovedOperations, ICurrentProof
     internal ActionSql? Last { get; private set; }
     internal TaskCompletionSource? Wait { get; init; }
 
-    public bool Covers(string action, string table, JsonElement key) =>
-        Current && action == "preview" && table == "entry" && key.GetInt64() == 12;
-
     public bool IsReviewed(string action, string text, bool changes) =>
-        Reviewed && action is "preview" or "rename" or "view" or "add" or "remove"
-            && text.Length > 0 && changes == (action is "rename" or "add" or "remove");
+        Reviewed && action is "preview" or "rename" or "view" or "add" or "remove" or "submit" or "count" or "sum"
+            && text.Length > 0 && changes == (action is "rename" or "add" or "remove" or "submit");
 
     public async Task<IReadOnlyList<string>?> ExecuteAsync(ActionSql command, CancellationToken cancellationToken)
     {
+        if (command.Name == "preview" && (!Current || command.GuestProof != "blue-pass" || command.Actor is not null))
+        {
+            return null;
+        }
+
         Last = command;
         if (Wait is not null)
         {

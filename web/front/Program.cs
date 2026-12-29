@@ -27,7 +27,21 @@ internal static class Program
     private static async Task<int> Main()
     {
         await using Stream input = Console.OpenStandardInput();
-        return await StartAsync(input, null, CancellationToken.None).ConfigureAwait(false);
+        DataChannel? channel;
+        try
+        {
+            channel = DataChannel.Take();
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+        {
+            await Console.Error.WriteLineAsync("Not started: the private connection to the data program is invalid.").ConfigureAwait(false);
+            return 1;
+        }
+
+        await using (channel)
+        {
+            return await StartAsync(input, channel is null ? null : channel.OpenAsync, CancellationToken.None).ConfigureAwait(false);
+        }
     }
 
     internal static async Task<int> StartAsync(Stream input, OpenReads? openReads, CancellationToken cancellationToken)

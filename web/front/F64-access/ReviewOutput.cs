@@ -89,6 +89,8 @@ internal static class ReviewOutput
     {
         ReadOne one => $"Read by {one.KeyFrom.Name}. Return {Names(one.Gives)}.",
         ReadMany list => Culture($"Read up to {list.Most}. Return {Names(list.Gives)}."),
+        CountRows count => $"Count all matching records. Return {Names([count.Gives])} as one row.",
+        Sum sum => $"Sum {Names([sum.Source])} over all matching records. Return {Names([sum.Gives])} as one row.",
         ChangeOne change => $"Change by {change.KeyFrom.Name}. Write {Names(change.Writes)}. Return {Names(change.Gives)}.",
         Create add => $"Create. Write {Names(add.Writes)}. Return {Names(add.Gives)}.",
         RemoveOne remove => $"Remove by {remove.KeyFrom.Name}.",
