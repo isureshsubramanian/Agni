@@ -50,7 +50,9 @@ public sealed partial class ReviewedAccountService
                 + " join agni_accounts a on a.account_id = m.account_id where m.event_id = @p1 and m.state = 1 and m.attempts = @p2",
             ["notice-slot"] = ReserveNoticeSlot(provider),
             ["claim"] = "update agni_messages set state = 1, attempts = attempts + 1 where event_id = @p1 and state = 0 and attempts = @p2",
-            ["outcome"] = "update agni_messages set state = @p1 where event_id = @p2 and state = 1 and attempts = @p3",
+            ["notice-prune"] = PruneNotices(provider),
+            ["outcome"] = "update agni_messages set state = @p1, confirmed_ms = case when @p1 = 2 then "
+                + DatabaseMilliseconds(provider) + " else null end where event_id = @p2 and state = 1 and attempts = @p3",
             ["pending"] = provider == RowProvider.SqlServer
                 ? "select top (1) event_id, attempts from agni_messages where state = 0 and attempts < @p1 order by at_ms, event_id"
                 : "select event_id, attempts from agni_messages where state = 0 and attempts < @p1 order by at_ms, event_id limit 1",
@@ -72,22 +74,47 @@ public sealed partial class ReviewedAccountService
         return sql.ToFrozenDictionary(StringComparer.Ordinal);
     }
 
+    private static string DatabaseMilliseconds(RowProvider provider) => provider switch
+    {
+        RowProvider.Sqlite => "(cast(strftime('%s','now') as integer) * 1000 + cast(substr(strftime('%f','now'),4,3) as integer))",
+        RowProvider.Postgres => "cast(floor(extract(epoch from statement_timestamp()) * 1000) as bigint)",
+        RowProvider.SqlServer => "datediff_big(millisecond, cast('19700101' as datetime2), sysutcdatetime())",
+        _ => throw new ArgumentOutOfRangeException(nameof(provider)),
+    };
+
+    private static string PruneNotices(RowProvider provider)
+    {
+        string eligible = " where m.state = 2 and m.confirmed_ms >= 0 and m.confirmed_ms <= "
+            + DatabaseMilliseconds(provider) + " - 7776000000"
+            + " and not exists (select 1 from agni_accounts a where a.recovery_id = m.event_id)"
+            + " order by m.confirmed_ms, m.event_id";
+        const string delete = "delete from agni_messages where event_id in (select m.event_id from agni_messages m";
+        return provider switch
+        {
+            RowProvider.Sqlite => delete + eligible + " limit 32)",
+            RowProvider.Postgres => "with expired as materialized (select m.event_id from agni_messages m"
+                + eligible + " limit 32 for update of m skip locked)"
+                + " delete from agni_messages using expired where agni_messages.event_id = expired.event_id",
+            RowProvider.SqlServer => "with expired as (select top (32) m.event_id from agni_messages m with (updlock)"
+                + eligible + ") delete from expired",
+            _ => throw new ArgumentOutOfRangeException(nameof(provider)),
+        };
+    }
+
     private static string ReserveNoticeSlot(RowProvider provider)
     {
-        const string sqlite = "(cast(strftime('%s','now') as integer) * 1000 + cast(substr(strftime('%f','now'),4,3) as integer))";
-        const string postgres = "cast(floor(extract(epoch from statement_timestamp()) * 1000) as bigint)";
-        const string sqlServer = "datediff_big(millisecond, cast('19700101' as datetime2), sysutcdatetime())";
+        string now = DatabaseMilliseconds(provider);
         const string order = " order by available_ms, slot_id";
         const string take = "update agni_notice_slots set available_ms = ";
         const string eligible = " where slot_id <= @p1 and available_ms <= ";
         return provider switch
         {
-            RowProvider.Sqlite => take + sqlite + " + 60000 where slot_id = (select slot_id from agni_notice_slots"
-                + eligible + sqlite + order + " limit 1)",
-            RowProvider.Postgres => take + postgres + " + 60000 where slot_id = (select slot_id from agni_notice_slots"
-                + eligible + postgres + order + " limit 1 for update skip locked)",
-            RowProvider.SqlServer => take + sqlServer + " + 60000 where slot_id = (select top (1) slot_id from agni_notice_slots"
-                + eligible + sqlServer + order + ") and available_ms <= " + sqlServer,
+            RowProvider.Sqlite => take + now + " + 60000 where slot_id = (select slot_id from agni_notice_slots"
+                + eligible + now + order + " limit 1)",
+            RowProvider.Postgres => take + now + " + 60000 where slot_id = (select slot_id from agni_notice_slots"
+                + eligible + now + order + " limit 1 for update skip locked)",
+            RowProvider.SqlServer => take + now + " + 60000 where slot_id = (select top (1) slot_id from agni_notice_slots"
+                + eligible + now + order + ") and available_ms <= " + now,
             _ => throw new ArgumentOutOfRangeException(nameof(provider)),
         };
     }

@@ -192,12 +192,32 @@ public sealed class AccountDelivery : IDisposable
     private sealed class Dispatcher(RowProvider provider, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> commands,
         int maximumAttempts, int perMinute, HttpClient client, TimeProvider time) : IMailStore<Attempt>, IEncryptedMailDelivery<Attempt>
     {
+        private readonly NoticeSweep sweep = new(time);
+
         private DbCommand Prepare(DbConnection db, string name, params object[] values) =>
             DatabaseCommands.Prepare(db, null, provider, commands[name], values);
 
         internal async Task<Attempt?> PendingAsync(CancellationToken cancellationToken)
         {
             await using DbConnection db = await open(null, cancellationToken).ConfigureAwait(false);
+            if (sweep.TryBegin())
+            {
+                int removed = 0;
+                try
+                {
+                    await using DbCommand prune = Prepare(db, "notice-prune");
+                    removed = await prune.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                    if (removed is < 0 or > NoticeSweep.BatchSize)
+                    {
+                        throw new InvalidDataException("Unexpected notice cleanup count.");
+                    }
+                }
+                finally
+                {
+                    sweep.Complete(removed);
+                }
+            }
+
             await using DbCommand pending = Prepare(db, "pending", (long)maximumAttempts);
             await using DbDataReader reader = await pending.ExecuteReaderAsync(CommandBehavior.SequentialAccess, cancellationToken).ConfigureAwait(false);
             if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))

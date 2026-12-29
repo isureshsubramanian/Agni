@@ -62,6 +62,22 @@ internal static class CounterTests
                 Check.Equal(accepted, valid, address);
             }
 
+            HandClock sweepClock = new();
+            NoticeSweep sweep = new(sweepClock);
+            foreach ((double seconds, bool due, int removed) in new[]
+            {
+                (0d, true, 32), (0d, true, 1), (59d, false, 0), (1d, true, 0), (0d, false, 0), (60d, true, 32),
+            })
+            {
+                sweepClock.Go(seconds);
+                Check.Equal(due, sweep.TryBegin());
+                if (due)
+                {
+                    Check.True(!sweep.TryBegin(), "Only one sweep per sender.");
+                    sweep.Complete(removed);
+                }
+            }
+
             foreach (string engine in new[] { "Sqlite", "Postgres", "SqlServer" })
             {
                 var reviewed = ReviewedNoticeService.ProposedCommands(engine);
@@ -69,9 +85,15 @@ internal static class CounterTests
                 Check.True(held is not null, engine);
                 var changed = new Dictionary<string, string>(reviewed, StringComparer.Ordinal) { ["held"] = "select 1" };
                 Check.True(ReviewedNoticeService.Open(engine, changed, static (_, _) => throw new InvalidOperationException()) is null, engine);
-                var old = new Dictionary<string, string>(ReviewedAccountService.ProposedCommands(engine), StringComparer.Ordinal);
-                Check.True(old.Remove("notice-slot"), engine);
-                Check.True(ReviewedAccountService.Open(engine, old, static (_, _) => throw new InvalidOperationException()) is null, engine);
+                foreach (string missing in new[] { "notice-slot", "notice-prune" })
+                {
+                    var old = new Dictionary<string, string>(ReviewedAccountService.ProposedCommands(engine), StringComparer.Ordinal);
+                    Check.True(old.Remove(missing), engine);
+                    Check.True(ReviewedAccountService.Open(engine, old, static (_, _) => throw new InvalidOperationException()) is null, engine);
+                }
+
+                changed = new(reviewed, StringComparer.Ordinal) { ["outcome"] = "update agni_messages set state = @p1" };
+                Check.True(ReviewedNoticeService.Open(engine, changed, static (_, _) => throw new InvalidOperationException()) is null, engine);
                 const string valid = "00000000000000000000000000000001";
                 foreach ((string reference, long attempt, NoticeResolution decision, bool stopped) in new[]
                 {
