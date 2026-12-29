@@ -57,6 +57,14 @@ internal sealed class SessionTokens
 
     public async Task<NewSession> CreateAsync(string person, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        NewSession session = Issue(person);
+        await store.PutAsync(session.Info, cancellationToken).ConfigureAwait(false);
+        return session;
+    }
+
+    internal NewSession Issue(string person)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(person);
         byte[] random = RandomNumberGenerator.GetBytes(TokenBytes);
         string token;
@@ -79,7 +87,6 @@ internal sealed class SessionTokens
         }
 
         SessionInfo info = new(fingerprint, person, now, now, idleTimeout, idle, absolute);
-        await store.PutAsync(info, cancellationToken).ConfigureAwait(false);
         return new NewSession(token, info);
     }
 

@@ -27,7 +27,7 @@ internal sealed partial class DatabaseSessionStore
         const string fields = "fingerprint, account_id, created_ms, seen_ms, idle_ms, idle_until_ms, expires_ms";
         const string output = " output inserted.fingerprint, inserted.account_id, inserted.created_ms, inserted.seen_ms,"
             + " inserted.idle_ms, inserted.idle_until_ms, inserted.expires_ms";
-        const string enabled = " and exists (select 1 from agni_accounts as a where a.account_id = agni_sessions.account_id and a.enabled = 1)";
+        const string enabled = " and exists (select 1 from agni_accounts as a where a.account_id = agni_sessions.account_id and a.enabled = 1 and a.needs_two = agni_sessions.paired)";
 
         Dictionary<string, string> commands = new(StringComparer.Ordinal)
         {
@@ -41,8 +41,8 @@ internal sealed partial class DatabaseSessionStore
                 + " session_id from agni_sessions where account_id = @p1"
                 + " order by case when idle_until_ms <= @p2 then 0 else 1 end, created_ms, session_id"
                 + (server ? ")" : " limit 1)"),
-            [Put] = "insert into agni_sessions (account_id, fingerprint, slot, created_ms, seen_ms, idle_ms, idle_until_ms, expires_ms)"
-                + " select @p1, @p2, min(candidate.slot), @p3, @p3, @p4, @p3 + @p4, @p5"
+            [Put] = "insert into agni_sessions (account_id, fingerprint, slot, created_ms, seen_ms, idle_ms, idle_until_ms, expires_ms, paired)"
+                + " select @p1, @p2, min(candidate.slot), @p3, @p3, @p4, @p3 + @p4, @p5, @p6"
                 + " from (select 1 as slot union all select slot + 1 from agni_sessions where account_id = @p1 and slot < 10) as candidate"
                 + " where not exists (select 1 from agni_sessions as used where used.account_id = @p1 and used.slot = candidate.slot)",
             [Find] = "update agni_sessions set seen_ms = case when seen_ms > @p2 then seen_ms else @p2 end,"

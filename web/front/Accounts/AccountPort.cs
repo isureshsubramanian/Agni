@@ -16,6 +16,8 @@ internal sealed record AccountCall(AccountOperation Operation)
     public StoredPasskey? Previous { get; init; }
     public StoredPasskey? Confirmation { get; init; }
     public string? Selection { get; init; }
+    public StoredPasskey? Partner { get; init; }
+    public StoredPasskey? PartnerPrevious { get; init; }
     public StoredPasskey? Verified { get; init; }
     public string? Token { get; init; }
     public long Device { get; init; }
@@ -32,6 +34,7 @@ internal sealed record AccountResult(bool Success)
     public long Person { get; init; }
     public string? Name { get; init; }
     public string? Token { get; init; }
+    public bool NeedsTwo { get; init; }
     public StoredPasskey? Key { get; init; }
     public SessionView[]? Sessions { get; init; }
     public long[]? Numbers { get; init; }

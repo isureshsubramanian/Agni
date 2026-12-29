@@ -14,20 +14,10 @@ internal sealed partial class DatabaseSessionStore(RowProvider provider, OpenDat
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(session);
         long account = Account(session.Person);
-        byte[] fingerprint = Fingerprint(session.Fingerprint);
-        long created = session.CreatedAt.ToUnixTimeMilliseconds();
-        long idle = session.IdleTimeout.Ticks / TimeSpan.TicksPerMillisecond;
-        long expires = session.AbsoluteExpiresAt.ToUnixTimeMilliseconds();
-        long now = time.GetUtcNow().ToUnixTimeMilliseconds();
-        if (created < 0 || created > now || session.LastSeenAt != session.CreatedAt || idle <= 0
-            || session.IdleExpiresAt - session.CreatedAt != session.IdleTimeout || session.IdleExpiresAt > session.AbsoluteExpiresAt
-            || session.AbsoluteExpiresAt - session.CreatedAt > CookieAlphabet.MaxLifetime || created + idle <= now)
-        {
-            throw new InvalidDataException("Invalid new session.");
-        }
-
+        session = session with { Fingerprint = Fingerprint(session.Fingerprint) };
+        Validate(session);
         await using DbConnection connection = await open(null, cancellationToken).ConfigureAwait(false);
-        await ExecuteAsync(connection, null, Prune, [now], 0, SessionTokens.MaxSessionsPerPerson, cancellationToken).ConfigureAwait(false);
+        await PruneAsync(connection, cancellationToken).ConfigureAwait(false);
         await using DbTransaction transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         await using (DbCommand command = DatabaseCommands.Prepare(connection, transaction, provider, commands[LockAccount], [account]))
         {
@@ -37,16 +27,39 @@ internal sealed partial class DatabaseSessionStore(RowProvider provider, OpenDat
             }
         }
 
-        now = time.GetUtcNow().ToUnixTimeMilliseconds();
-        if (now < created || now >= created + idle)
-        {
-            throw new InvalidDataException("The new session has expired.");
-        }
-
-        await ExecuteAsync(connection, transaction, Evict, [account, now], 0, 1, cancellationToken).ConfigureAwait(false);
-        await ExecuteAsync(connection, transaction, Put, [account, fingerprint, created, idle, expires], 1, 1, cancellationToken).ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
+        await PutLockedAsync(connection, transaction, session, false, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    internal Task<int> PruneAsync(DbConnection connection, CancellationToken cancellationToken) =>
+        ExecuteAsync(connection, null, Prune, [time.GetUtcNow().ToUnixTimeMilliseconds()], 0, SessionTokens.MaxSessionsPerPerson, cancellationToken);
+
+    internal async Task PutLockedAsync(DbConnection connection, DbTransaction transaction, SessionInfo session, bool paired,
+        CancellationToken cancellationToken)
+    {
+        long account = Account(session.Person);
+        byte[] fingerprint = Fingerprint(session.Fingerprint);
+        Validate(session);
+        long created = session.CreatedAt.ToUnixTimeMilliseconds();
+        long idle = session.IdleTimeout.Ticks / TimeSpan.TicksPerMillisecond;
+        long expires = session.AbsoluteExpiresAt.ToUnixTimeMilliseconds();
+        long now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        await ExecuteAsync(connection, transaction, Evict, [account, now], 0, 1, cancellationToken).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, Put, [account, fingerprint, created, idle, expires, paired ? 1L : 0L],
+            1, 1, cancellationToken).ConfigureAwait(false);
+    }
+
+    private void Validate(SessionInfo session)
+    {
+        long created = session.CreatedAt.ToUnixTimeMilliseconds();
+        long idle = session.IdleTimeout.Ticks / TimeSpan.TicksPerMillisecond;
+        long now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        if (created < 0 || created > now || session.LastSeenAt != session.CreatedAt || idle <= 0
+            || session.IdleExpiresAt - session.CreatedAt != session.IdleTimeout || session.IdleExpiresAt > session.AbsoluteExpiresAt
+            || session.AbsoluteExpiresAt - session.CreatedAt > CookieAlphabet.MaxLifetime || created + idle <= now)
+        {
+            throw new InvalidDataException("Invalid new session.");
+        }
     }
 
     public async Task<SessionInfo?> FindAsync(ReadOnlyMemory<byte> fingerprint, CancellationToken cancellationToken)

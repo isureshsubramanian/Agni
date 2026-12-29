@@ -62,11 +62,20 @@ internal static class AccountPage
                 <details id="invite">
                   <summary>Have an invitation?</summary>
                   <form id="enroll" autocomplete="off">
+                    <p>For a protected account, have the operator witness setup on both devices.</p>
                     <label for="invitation">Invitation code</label>
                     <input id="invitation" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
                     <button type="submit" class="needs-key"><svg aria-hidden="true"><use href="#plus"/></svg>Create passkey</button>
                   </form>
                 </details>
+              </section>
+              <section id="second-step" class="card" aria-labelledby="second-title" hidden>
+                <h1 id="second-title" tabindex="-1">Use a second device</h1>
+                <p id="second-instructions"></p>
+                <button id="second" type="button" class="primary needs-key" aria-describedby="second-instructions">
+                  <svg aria-hidden="true"><use href="#key"/></svg><span></span>
+                </button>
+                <button id="second-cancel" type="button">Cancel</button>
               </section>
               <section id="account" hidden aria-labelledby="account-title">
                 <div class="heading">
@@ -76,7 +85,8 @@ internal static class AccountPage
                 <div class="columns">
                   <section class="card" aria-labelledby="device-title">
                     <h2 id="device-title"><svg aria-hidden="true"><use href="#key"/></svg>Passkeys</h2>
-                    <p>Confirm with a passkey before adding or removing a device.</p>
+                    <p id="ordinary">Confirm with a passkey before adding or removing a device.</p>
+                    <p id="managed" hidden>This protected account requires both devices. Contact the operator to change or replace either one.</p>
                     <ul id="devices"></ul>
                     <button id="add" class="primary needs-key" type="button"><svg aria-hidden="true"><use href="#plus"/></svg>Add device</button>
                   </section>
@@ -123,6 +133,7 @@ internal static class AccountPage
         const content = byId('content');
         const invitation = byId('invitation');
         const dialog = byId('confirm');
+        const second = byId('second');
         const supported = window.isSecureContext && navigator.credentials &&
           typeof window.PublicKeyCredential?.parseCreationOptionsFromJSON === 'function' &&
           typeof PublicKeyCredential.parseRequestOptionsFromJSON === 'function' &&
@@ -140,6 +151,11 @@ internal static class AccountPage
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(data, (_, v) => typeof v === 'bigint' ? JSON.rawJSON(String(v)) : v)
           });
+          if (response.status === 200 && (operation === 'sign-in' || operation === 'enroll')) {
+            const options = await response.json();
+            if (typeof options?.challenge !== 'string' || !options.challenge) throw new Error();
+            return { enrolling: operation === 'enroll', options };
+          }
           if (response.status !== (expectJson ? 200 : 204)) throw new Error();
           if (!expectJson) return;
           if (operation !== 'status') return response.json();
@@ -164,6 +180,7 @@ internal static class AccountPage
 
         function showStatus(state) {
           if (typeof state?.signedIn !== 'boolean' ||
+              (state.protectedAccount !== undefined && typeof state.protectedAccount !== 'boolean') ||
               !Array.isArray(state.devices) || !state.devices.every(id =>
                 (Number.isSafeInteger(id) && id > 0) ||
                 (typeof id === 'bigint' && id > 0n && id <= 9223372036854775807n)) ||
@@ -176,6 +193,8 @@ internal static class AccountPage
           byId('invite').open = false;
           byId('account').hidden = !state.signedIn;
           byId('welcome').hidden = state.signedIn;
+          byId('ordinary').hidden = byId('add').hidden = state.protectedAccount === true;
+          byId('managed').hidden = !state.protectedAccount;
           byId('devices').replaceChildren();
           byId('sessions').replaceChildren();
           if (state.signedIn) {
@@ -183,9 +202,12 @@ internal static class AccountPage
               const row = byId('device-row').content.cloneNode(true);
               row.querySelector('span').textContent = 'Device ' + device;
               const button = row.querySelector('button');
-              button.setAttribute('aria-label', 'Remove device ' + device);
-              button.addEventListener('click', () => confirmAction(device));
-              if (state.devices.length === 1) button.remove();
+              if (state.protectedAccount || state.devices.length === 1) {
+                button.remove();
+              } else {
+                button.setAttribute('aria-label', 'Remove device ' + device);
+                button.addEventListener('click', () => confirmAction(device));
+              }
               byId('devices').append(row);
             }
             const local = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -210,15 +232,44 @@ internal static class AccountPage
           for (const button of document.querySelectorAll('.needs-key')) button.disabled = !supported;
         }
 
+        function clearSecond() {
+          second.onclick = null;
+          byId('second-step').hidden = true;
+        }
+
+        function askSecond({ enrolling, options }) {
+          byId('welcome').hidden = true;
+          byId('invite').open = false;
+          byId('second-instructions').textContent = enrolling
+            ? 'Create a passkey on a different device. The operator must witness setup on both devices and approve your account before you can sign in.'
+            : 'Your first passkey was accepted. Use the other device approved by the operator to finish signing in.';
+          second.querySelector('span').textContent = enrolling ? 'Create second passkey' : 'Use second device';
+          second.onclick = enrolling
+            ? () => run(async () => post('enroll-second', await create(options)),
+                'Both passkeys created. Wait for the operator’s approval before signing in.',
+                'Setup didn’t finish. Contact the operator before trying again.')
+            : () => run(async () => post('second', await verify(options)),
+                'Signed in.', 'Sign-in didn’t finish. Start again with both approved devices.');
+          notice.textContent = '';
+          byId('second-step').hidden = false;
+          content.inert = false;
+          byId('second-title').focus();
+        }
+
         async function run(action, message, failure) {
           if (content.inert) return;
           content.inert = true;
+          clearSecond();
           byId('retry').hidden = true;
           error.textContent = '';
           notice.textContent = action ? 'Working…' : 'Checking your sign-in…';
           let completed = false;
           try {
-            if (action) await action();
+            const pending = action && await action();
+            if (pending) {
+              askSecond(pending);
+              return;
+            }
             completed = true;
           } catch {
             error.textContent = failure;
@@ -270,7 +321,7 @@ internal static class AccountPage
 
         byId('sign-in').onclick = () => run(async () => {
           const proof = await verify(await post('options', {}, true));
-          await post('sign-in', proof);
+          return post('sign-in', proof);
         }, 'Signed in.', 'Sign-in didn’t finish. Try again with a passkey for this site.');
 
         byId('enroll').onsubmit = event => {
@@ -278,7 +329,7 @@ internal static class AccountPage
           run(async () => {
             const options = post('enroll-options', { invitation: invitation.value }, true);
             invitation.value = '';
-            await post('enroll', await create(await options));
+            return post('enroll', await create(await options));
           }, 'Passkey created. Sign in to continue.', 'Registration didn’t finish. Check your invitation and try again.');
         };
 
@@ -290,10 +341,12 @@ internal static class AccountPage
 
         byId('sign-out').onclick = () => run(() => post('sign-out'), 'Signed out.', 'We couldn’t sign you out. Try again.');
         byId('end-all').onclick = () => confirmAction();
+        byId('second-cancel').onclick = () => run(null, '');
         byId('cancel').onclick = () => dialog.close();
         byId('retry').onclick = () => run(null, '');
         byId('invite').ontoggle = () => { if (!byId('invite').open) invitation.value = ''; };
         window.addEventListener('pagehide', () => {
+          clearSecond();
           invitation.value = '';
           byId('account').hidden = true;
           dialog.close();
@@ -383,12 +436,13 @@ internal static class AccountPage
           color: var(--ink); background: var(--paper); border-radius: 1.25rem;
           border: 1px solid var(--line); box-shadow: var(--shadow);
         }
-        #welcome, #notice, #error, #unsupported {
+        #welcome, #second-step, #notice, #error, #unsupported {
           max-width: 28rem; margin-inline: auto; text-align: center;
         }
         #notice, #error, #unsupported { padding: .7rem 1rem; font-weight: 500; }
         #notice { background: var(--soft); color: var(--accent); border-radius: .8rem; }
         #retry { margin-inline: auto; }
+        #second-cancel { margin-top: .75rem; }
         #welcome p { max-width: 21rem; margin-inline: auto; }
         .illustration { width: min(100%, 14rem); display: block; margin: 0 auto 1rem; }
         #welcome button, input, .card > button { width: 100%; }

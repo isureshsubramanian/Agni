@@ -52,7 +52,7 @@ public sealed class AccountDelivery : IDisposable
 
         limit = new MessageLimit(perMinute, TimeSpan.FromMinutes(1), time);
         client = CreateClient(endpoint, localhostCertificate);
-        dispatcher = new Dispatcher(provider, open, commands, maximumAttempts, client);
+        dispatcher = new Dispatcher(provider, open, commands, maximumAttempts, client, time);
         outbox = new MailOutbox<Attempt>(dispatcher, dispatcher, maximumAttempts);
     }
 
@@ -124,7 +124,7 @@ public sealed class AccountDelivery : IDisposable
     private readonly record struct Attempt(string EventId, int Number);
 
     private sealed class Dispatcher(RowProvider provider, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> commands,
-        int maximumAttempts, HttpClient client) : IMailStore<Attempt>, IEncryptedMailDelivery<Attempt>
+        int maximumAttempts, HttpClient client, TimeProvider time) : IMailStore<Attempt>, IEncryptedMailDelivery<Attempt>
     {
         private DbCommand Prepare(DbConnection db, string name, params object[] values) =>
             DatabaseCommands.Prepare(db, null, provider, commands[name], values);
@@ -158,15 +158,41 @@ public sealed class AccountDelivery : IDisposable
 
         public async Task<bool> TryChangeAsync(Attempt id, MailProgress expected, MailProgress next, CancellationToken cancellationToken)
         {
+            if (next.State == MailState.Sent)
+            {
+                return await RecordSentAsync(id, expected.Attempts, cancellationToken).ConfigureAwait(false);
+            }
+
             await using DbConnection db = await open(null, cancellationToken).ConfigureAwait(false);
             await using DbCommand command = next.State switch
             {
                 MailState.Uncertain => Prepare(db, "claim", id.EventId, (long)expected.Attempts),
-                MailState.Sent => Prepare(db, "outcome", 2L, id.EventId, (long)expected.Attempts),
                 MailState.DefinitelyNotSent => Prepare(db, "outcome", 0L, id.EventId, (long)expected.Attempts),
                 _ => throw new InvalidOperationException("Unknown notice state."),
             };
             return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 1;
+        }
+
+        private async Task<bool> RecordSentAsync(Attempt id, long attempts, CancellationToken cancellationToken)
+        {
+            long delivered = time.GetUtcNow().ToUnixTimeMilliseconds();
+            await using DbConnection db = await open(null, cancellationToken).ConfigureAwait(false);
+            await using DbTransaction tx = await db.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            await using DbCommand outcome = DatabaseCommands.Prepare(db, tx, provider, commands["outcome"], [2L, id.EventId, attempts]);
+            if (await outcome.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
+            {
+                return false;
+            }
+
+            await using DbCommand accepted = DatabaseCommands.Prepare(db, tx, provider, commands["accepted"], [delivered, id.EventId]);
+            if (await accepted.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) is not (0 or 1))
+            {
+                return false;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return true;
         }
 
         public async Task<MailState> SendAsync(Attempt id, CancellationToken cancellationToken)
@@ -206,7 +232,8 @@ public sealed class AccountDelivery : IDisposable
             string kind = await ColumnReader.ReadTextAsync(reader, 2, 32, 32, cancellationToken).ConfigureAwait(false);
             string account = person.ToString(CultureInfo.InvariantCulture);
             StoredRecipientResult selected = StoredRecipient.Select(account, [new(account, address)]);
-            if (!selected.IsSelected || kind is not ("device-added" or "device-removed")
+            if (!selected.IsSelected || kind is not ("device-added" or "device-removed"
+                or "recovery-requested" or "recovery-cancelled" or "recovery-handover")
                 || await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
                 return null;

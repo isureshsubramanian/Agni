@@ -12,9 +12,17 @@ public sealed partial class ReviewedAccountService
         Dictionary<string, string> sql = new(StringComparer.Ordinal)
         {
             ["account"] = "select account_name from agni_accounts where account_id = @p1 and enabled = 1",
-            ["invitation"] = "select account_id, account_name from agni_accounts where " + eligible,
-            ["credential"] = "select a.account_id, a.account_name, d.data_json from agni_accounts a"
-                + " join agni_devices d on d.account_id = a.account_id where a.enabled = 1 and d.credential_hash = @p1",
+            ["invitation"] = "select account_id, account_name, needs_two from agni_accounts where " + eligible,
+            ["credential"] = "select a.account_id, a.account_name, a.needs_two, d.data_json from agni_accounts a"
+                + " join agni_devices d on d.account_id = a.account_id where a.enabled = 1 and d.credential_hash = @p1"
+                + " and (a.needs_two = 0 or d.physical_id > 0)",
+            ["mode"] = "select needs_two from agni_accounts where account_id = @p1 and enabled = 1",
+            ["pair"] = "select d.device_id from agni_devices d join agni_devices e on d.account_id = e.account_id"
+                + " where d.account_id = @p1 and d.credential_hash = @p2 and e.credential_hash = @p3"
+                + " and d.physical_id > 0 and e.physical_id > 0 and d.physical_id <> e.physical_id",
+            ["accepted"] = "update agni_accounts set delivered_ms = @p1 where recovery_id = @p2 and delivered_ms is null"
+                + " and exists (select 1 from agni_messages m where m.account_id = agni_accounts.account_id"
+                + " and m.event_kind = 'recovery-requested' and m.event_id = @p2)",
             ["consume"] = "update agni_accounts set invite_hash = null, invite_ms = null where account_id = @p1"
                 + " and enabled = 1 and invite_hash = @p2 and invite_ms > @p3 and invite_ms <= @p4"
                 + " and not exists (select 1 from agni_devices where account_id = @p1)",

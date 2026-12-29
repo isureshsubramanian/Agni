@@ -503,6 +503,18 @@ internal static class CookieTests
             Check.Contains(provider == RowProvider.SqlServer ? "output inserted." : "returning ", commands["session-find"]);
             Check.Contains(provider == RowProvider.SqlServer ? "top (10)" : "limit 10", commands["session-prune"]);
 
+            Check.Contains("needs_two = agni_sessions.paired", commands["session-find"]);
+            string engine = provider.ToString();
+            OpenDataConnectionAsync unavailable = static (_, _) => throw new CheckFailedException("Unconfirmed operator action reached the database.");
+            var expected = ReviewedRecoveryService.ProposedCommands(engine);
+            var recovery = ReviewedRecoveryService.Open(engine, expected, unavailable) ?? throw new CheckFailedException("Closed operator service.");
+            Dictionary<string, string> changed = new(expected, StringComparer.Ordinal) { ["witness-pair"] = "select 1" };
+            Check.True(ReviewedRecoveryService.Open(engine, changed, unavailable) is null, "changed operator command refused");
+            Check.True(await recovery.BeginAsync(17, false, cancellationToken) is null, "check in person before starting");
+            Check.True(await recovery.HandoverAsync(17, Guid.NewGuid().ToString("N"), false, cancellationToken) is null, "check in person at handover");
+            Check.True(!await recovery.WitnessPairAsync(17, 1, 2, false, cancellationToken), "witness required");
+            Check.True(!await recovery.WitnessPairAsync(17, 1, 1, true, cancellationToken), "two physical devices required");
+
             DatabaseSessionStore database = new(provider, static (_, _) =>
                 throw new CheckFailedException("Invalid session input reached the database."), clock);
             (string What, Func<CancellationToken, Task> Run)[] refusals =
