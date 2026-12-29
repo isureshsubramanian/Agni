@@ -23,7 +23,6 @@ public enum DeliveryStatus
 public sealed class AccountDelivery : IDisposable
 {
     private readonly HttpClient client;
-    private readonly MessageLimit limit;
     private readonly Dispatcher dispatcher;
     private readonly MailOutbox<Attempt> outbox;
     private bool disposed;
@@ -60,9 +59,9 @@ public sealed class AccountDelivery : IDisposable
             throw new ArgumentException("A test certificate is only for localhost.", nameof(localhostCertificate));
         }
 
-        limit = new MessageLimit(perMinute, TimeSpan.FromMinutes(1), time);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(perMinute);
         client = CreateClient(endpoint, localhostCertificate, mutual);
-        dispatcher = new Dispatcher(provider, open, commands, maximumAttempts, client, time);
+        dispatcher = new Dispatcher(provider, open, commands, maximumAttempts, perMinute, client, time);
         outbox = new MailOutbox<Attempt>(dispatcher, dispatcher, maximumAttempts);
     }
 
@@ -77,15 +76,11 @@ public sealed class AccountDelivery : IDisposable
                 return DeliveryStatus.Idle;
             }
 
-            if (!limit.TryAcquire())
-            {
-                return DeliveryStatus.Limited;
-            }
-
             MailState? state = await outbox.TrySendAsync(attempt, attempt.Number, cancellationToken).ConfigureAwait(false);
             return state switch
             {
                 null => DeliveryStatus.Idle,
+                MailState.Limited => DeliveryStatus.Limited,
                 MailState.Sent => DeliveryStatus.Sent,
                 MailState.DefinitelyNotSent => DeliveryStatus.DefinitelyNotSent,
                 _ => DeliveryStatus.Uncertain,
@@ -195,7 +190,7 @@ public sealed class AccountDelivery : IDisposable
     private readonly record struct Attempt(string EventId, int Number);
 
     private sealed class Dispatcher(RowProvider provider, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> commands,
-        int maximumAttempts, HttpClient client, TimeProvider time) : IMailStore<Attempt>, IEncryptedMailDelivery<Attempt>
+        int maximumAttempts, int perMinute, HttpClient client, TimeProvider time) : IMailStore<Attempt>, IEncryptedMailDelivery<Attempt>
     {
         private DbCommand Prepare(DbConnection db, string name, params object[] values) =>
             DatabaseCommands.Prepare(db, null, provider, commands[name], values);
@@ -227,43 +222,36 @@ public sealed class AccountDelivery : IDisposable
             return new Attempt(id, (int)attempts + 1);
         }
 
-        public async Task<bool> TryChangeAsync(Attempt id, MailProgress expected, MailProgress next, CancellationToken cancellationToken)
+        public async Task<MailClaim> TryClaimAsync(Attempt id, int attempt, CancellationToken cancellationToken)
         {
-            if (next.State == MailState.Sent)
-            {
-                return await RecordSentAsync(id, expected.Attempts, cancellationToken).ConfigureAwait(false);
-            }
-
-            await using DbConnection db = await open(null, cancellationToken).ConfigureAwait(false);
-            await using DbCommand command = next.State switch
-            {
-                MailState.Uncertain => Prepare(db, "claim", id.EventId, (long)expected.Attempts),
-                MailState.DefinitelyNotSent => Prepare(db, "outcome", 0L, id.EventId, (long)expected.Attempts),
-                _ => throw new InvalidOperationException("Unknown notice state."),
-            };
-            return await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) == 1;
-        }
-
-        private async Task<bool> RecordSentAsync(Attempt id, long attempts, CancellationToken cancellationToken)
-        {
-            long delivered = time.GetUtcNow().ToUnixTimeMilliseconds();
             await using DbConnection db = await open(null, cancellationToken).ConfigureAwait(false);
             await using DbTransaction tx = await db.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
-            await using DbCommand outcome = DatabaseCommands.Prepare(db, tx, provider, commands["outcome"], [2L, id.EventId, attempts]);
-            if (await outcome.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
+            await using DbCommand claim = DatabaseCommands.Prepare(db, tx, provider, commands["claim"], [id.EventId, attempt - 1L]);
+            if (await claim.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
             {
-                return false;
+                return MailClaim.Unavailable;
             }
 
-            await using DbCommand accepted = DatabaseCommands.Prepare(db, tx, provider, commands["accepted"], [delivered, id.EventId]);
-            if (await accepted.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) is not (0 or 1))
+            await using DbCommand slot = DatabaseCommands.Prepare(db, tx, provider, commands["notice-slot"], [(long)perMinute]);
+            if (await slot.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
             {
-                return false;
+                return MailClaim.Limited;
             }
 
             cancellationToken.ThrowIfCancellationRequested();
             await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
-            return true;
+            return MailClaim.Claimed;
+        }
+
+        public Task<bool> RecordAsync(Attempt id, int attempt, MailState result, CancellationToken cancellationToken)
+        {
+            long? acceptedAt = result switch
+            {
+                MailState.Sent => time.GetUtcNow().ToUnixTimeMilliseconds(),
+                MailState.DefinitelyNotSent => null,
+                _ => throw new InvalidOperationException("Unknown notice state."),
+            };
+            return ReviewedNoticeService.RecordAsync(provider, open, commands, id.EventId, attempt, acceptedAt, cancellationToken);
         }
 
         public async Task<MailState> SendAsync(Attempt id, CancellationToken cancellationToken)

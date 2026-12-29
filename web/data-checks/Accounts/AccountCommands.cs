@@ -48,6 +48,7 @@ public sealed partial class ReviewedAccountService
             ["notice"] = "insert into agni_messages (event_id, account_id, at_ms, event_kind, state, attempts) values (@p1, @p2, @p3, @p4, 0, 0)",
             ["recipient"] = "select a.account_id, a.recipient, m.event_kind from agni_messages m"
                 + " join agni_accounts a on a.account_id = m.account_id where m.event_id = @p1 and m.state = 1 and m.attempts = @p2",
+            ["notice-slot"] = ReserveNoticeSlot(provider),
             ["claim"] = "update agni_messages set state = 1, attempts = attempts + 1 where event_id = @p1 and state = 0 and attempts = @p2",
             ["outcome"] = "update agni_messages set state = @p1 where event_id = @p2 and state = 1 and attempts = @p3",
             ["pending"] = provider == RowProvider.SqlServer
@@ -69,5 +70,25 @@ public sealed partial class ReviewedAccountService
         }
 
         return sql.ToFrozenDictionary(StringComparer.Ordinal);
+    }
+
+    private static string ReserveNoticeSlot(RowProvider provider)
+    {
+        const string sqlite = "(cast(strftime('%s','now') as integer) * 1000 + cast(substr(strftime('%f','now'),4,3) as integer))";
+        const string postgres = "cast(floor(extract(epoch from statement_timestamp()) * 1000) as bigint)";
+        const string sqlServer = "datediff_big(millisecond, cast('19700101' as datetime2), sysutcdatetime())";
+        const string order = " order by available_ms, slot_id";
+        const string take = "update agni_notice_slots set available_ms = ";
+        const string eligible = " where slot_id <= @p1 and available_ms <= ";
+        return provider switch
+        {
+            RowProvider.Sqlite => take + sqlite + " + 60000 where slot_id = (select slot_id from agni_notice_slots"
+                + eligible + sqlite + order + " limit 1)",
+            RowProvider.Postgres => take + postgres + " + 60000 where slot_id = (select slot_id from agni_notice_slots"
+                + eligible + postgres + order + " limit 1 for update skip locked)",
+            RowProvider.SqlServer => take + sqlServer + " + 60000 where slot_id = (select top (1) slot_id from agni_notice_slots"
+                + eligible + sqlServer + order + ") and available_ms <= " + sqlServer,
+            _ => throw new ArgumentOutOfRangeException(nameof(provider)),
+        };
     }
 }

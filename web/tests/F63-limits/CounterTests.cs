@@ -14,7 +14,7 @@ internal static class CounterTests
     private static readonly Settings Small = new() { RequestsPerMinutePerson = 3, RequestsPerMinuteNetwork = 5 };
 
     [Test]
-    private static Task Requests_in_every_minute_stay_at_the_limit(CancellationToken cancellationToken)
+    private static async Task Requests_in_every_minute_stay_at_the_limit(CancellationToken cancellationToken)
     {
         {
             var eligible = DateTimeOffset.UnixEpoch;
@@ -60,6 +60,32 @@ internal static class CounterTests
                 }
 
                 Check.Equal(accepted, valid, address);
+            }
+
+            foreach (string engine in new[] { "Sqlite", "Postgres", "SqlServer" })
+            {
+                var reviewed = ReviewedNoticeService.ProposedCommands(engine);
+                var held = ReviewedNoticeService.Open(engine, reviewed, static (_, _) => throw new InvalidOperationException());
+                Check.True(held is not null, engine);
+                var changed = new Dictionary<string, string>(reviewed, StringComparer.Ordinal) { ["held"] = "select 1" };
+                Check.True(ReviewedNoticeService.Open(engine, changed, static (_, _) => throw new InvalidOperationException()) is null, engine);
+                var old = new Dictionary<string, string>(ReviewedAccountService.ProposedCommands(engine), StringComparer.Ordinal);
+                Check.True(old.Remove("notice-slot"), engine);
+                Check.True(ReviewedAccountService.Open(engine, old, static (_, _) => throw new InvalidOperationException()) is null, engine);
+                const string valid = "00000000000000000000000000000001";
+                foreach ((string reference, long attempt, NoticeResolution decision, bool stopped) in new[]
+                {
+                    ("", 1L, NoticeResolution.ConfirmedAccepted, true),
+                    (Guid.Empty.ToString("N"), 1L, NoticeResolution.ConfirmedAccepted, true),
+                    (valid, 0L, NoticeResolution.ConfirmedNotAccepted, true),
+                    (valid, 1L, NoticeResolution.Unknown, true),
+                    (valid, 1L, (NoticeResolution)99, true),
+                    (valid, 1L, NoticeResolution.ConfirmedNotAccepted, false),
+                    (valid, 1L, NoticeResolution.ConfirmedAccepted, false),
+                })
+                {
+                    Check.True(!await held!.ResolveAsync(reference, attempt, decision, stopped, cancellationToken), engine);
+                }
             }
 
             DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -211,7 +237,7 @@ internal static class CounterTests
 
         attemptsClock.Go(120);
         Check.True(brake.Get(nextVisit) is null && brake.Begin(otherVisit) is not null, "inactive slots are reused");
-        return Task.CompletedTask;
+
     }
 
     [Test]

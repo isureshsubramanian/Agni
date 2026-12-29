@@ -3,16 +3,17 @@ namespace AgniWeb.Front;
 internal enum MailState
 {
     Uncertain,
-    Saved,
+    Limited,
     Sent,
     DefinitelyNotSent,
 }
 
-internal readonly record struct MailProgress(int Attempts, MailState State);
+internal enum MailClaim { Unavailable, Limited, Claimed }
 
 internal interface IMailStore<TId> where TId : notnull
 {
-    Task<bool> TryChangeAsync(TId id, MailProgress expected, MailProgress next, CancellationToken cancellationToken);
+    Task<MailClaim> TryClaimAsync(TId id, int attempt, CancellationToken cancellationToken);
+    Task<bool> RecordAsync(TId id, int attempt, MailState result, CancellationToken cancellationToken);
 }
 
 internal interface IEncryptedMailDelivery<TId> where TId : notnull
@@ -32,17 +33,16 @@ internal sealed class MailOutbox<TId>(IMailStore<TId> store, IEncryptedMailDeliv
             return null;
         }
 
-        MailProgress expected = new(attempt - 1, attempt == 1 ? MailState.Saved : MailState.DefinitelyNotSent);
-        MailProgress claim = new(attempt, MailState.Uncertain);
-        if (!await store.TryChangeAsync(id, expected, claim, cancellationToken))
+        MailClaim claim = await store.TryClaimAsync(id, attempt, cancellationToken).ConfigureAwait(false);
+        if (claim != MailClaim.Claimed)
         {
-            return null;
+            return claim == MailClaim.Limited ? MailState.Limited : null;
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        MailState result = await delivery.SendAsync(id, cancellationToken);
+        MailState result = await delivery.SendAsync(id, cancellationToken).ConfigureAwait(false);
         if (result is MailState.Sent or MailState.DefinitelyNotSent
-            && await store.TryChangeAsync(id, claim, new(attempt, result), cancellationToken))
+            && await store.RecordAsync(id, attempt, result, cancellationToken).ConfigureAwait(false))
         {
             return result;
         }
