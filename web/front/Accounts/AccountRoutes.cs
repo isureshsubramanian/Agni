@@ -13,7 +13,6 @@ internal sealed class AccountRoutes
     private const string Pending = "__Host-AgniQuestion";
     private static readonly SiteAddress[] Routes =
     [
-        Page(Root), Page(Root + "/script"), Page(Root + "/style"),
         Post("status"), Post("enroll-options"), Post("enroll"), Post("options"), Post("sign-in"),
         Post("second"), Post("enroll-second"), Post("sign-out"), Post("fresh-options"), Post("fresh"), Post("add"), Post("end-all"), Post("end-other"),
     ];
@@ -38,7 +37,6 @@ internal sealed class AccountRoutes
         }
     }
 
-    private static SiteAddress Page(string path) => new("GET", path, SiteAddress.Everybody, [], [], 0);
     private static SiteAddress Post(string name) => new("POST", Root + "/" + name, SiteAddress.Everybody, [], [], 65536);
     internal static bool Reserved(SiteAddress address) => address.Path == Root || address.Path.StartsWith(Root + "/", StringComparison.Ordinal);
     internal static bool Own(SiteAddress? address) => address is not null && Array.Exists(Routes, item => ReferenceEquals(item, address));
@@ -56,14 +54,6 @@ internal sealed class AccountRoutes
 
         return Array.Find(Routes, item => item.Path == request.Path.Value && item.Method == request.Method);
     }
-
-    internal static string ContentType(SiteAddress address) => address.Path switch
-    {
-        Root => "text/html; charset=utf-8",
-        Root + "/script" => "text/javascript; charset=utf-8",
-        Root + "/style" => "text/css; charset=utf-8",
-        _ => "application/json; charset=utf-8",
-    };
 
     private static string? Cookie(HttpContext context, string name)
     {
@@ -121,16 +111,6 @@ internal sealed class AccountRoutes
         if (!context.Request.IsHttps || !Own(address))
         {
             return null;
-        }
-
-        if (address.Method == "GET")
-        {
-            return new(200, address.Path switch
-            {
-                Root => AccountPage.Html,
-                Root + "/script" => AccountPage.Script,
-                _ => AccountPage.Styles,
-            });
         }
 
         if (!passkeys.IsSite(context) || CookieReader.Read(context.Request).Reason is not null)

@@ -14,7 +14,7 @@ namespace AgniWeb.Front;
 internal sealed partial class Pipeline(Settings settings, AddressBook book, People people, VisitorLimits limits, CopyPool copies, Vitals vitals, TrapAlarms traps, IEventLog log, int port)
 {
     private const long WrappingOfPieces = 8;
-    private const string Letters = AccountErrors.RequestLetters;
+    private const string Letters = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
 
     internal AccountRoutes? Accounts { get; init; }
 
@@ -245,7 +245,7 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         {
             if (context.Request.Headers.ContainsKey("Authorization") || CookieReader.Read(context.Request).Reason is not null)
             {
-                return (new Refusal(401, "Use the account page to sign in.", Events.NotSignedIn), null, null);
+                return (new Refusal(401, "Sign in to continue.", Events.NotSignedIn), null, null);
             }
 
             if (!switches.KeysOff && switches.JudgeNetwork(context) is null && BrowserProtection.JudgeOrigin(context.Request, port) is null)
@@ -505,7 +505,6 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         }
 
         string text = "";
-        string? page = null;
         string detail = "";
         if (refusal is null && reply is not null && address is not null)
         {
@@ -518,8 +517,7 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         if (refusal is not null)
         {
             context.Response.StatusCode = refusal.Status;
-            page = AccountErrors.Page(context, Accounts is not null, port, refusal.Status, number);
-            text = page ?? JsonSerializer.Serialize(new Failure(refusal.Status, refusal.Sentence, number), FailureJson.Default.Failure);
+            text = JsonSerializer.Serialize(new Failure(refusal.Status, refusal.Sentence, number), FailureJson.Default.Failure);
             if (refusal.CloseConnection || context.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
             {
                 context.Response.Headers.Connection = "close";
@@ -544,19 +542,11 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         BrowserProtection.AddHeaders(context.Response, address is not null && refusal is null
             && BrowserProtection.IsPublic(address) && book.Reads?.Handles(address) != true && !AccountRoutes.Own(address)
             && !context.Request.Headers.ContainsKey("Cookie"));
-        if (AccountRoutes.Own(address) && refusal is null)
-        {
-            context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
-            context.Response.Headers["Referrer-Policy"] = "same-origin";
-            context.Response.Headers["Permissions-Policy"] = BrowserProtection.AccountFeatures;
-        }
         context.Response.Headers["X-Request-Number"] = number;
         byte[] bytes = Encoding.UTF8.GetBytes(text);
         if (bytes.Length > 0)
         {
-            context.Response.ContentType = page is not null ? "text/html; charset=utf-8"
-                : refusal is null && address is not null && AccountRoutes.Own(address)
-                ? AccountRoutes.ContentType(address) : refusal is null ? "application/json; charset=utf-8" : "application/problem+json; charset=utf-8";
+            context.Response.ContentType = refusal is null ? "application/json; charset=utf-8" : "application/problem+json; charset=utf-8";
         }
 
         if (context.Response.StatusCode is not (204 or 304))

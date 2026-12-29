@@ -136,35 +136,6 @@ internal static class DataTests
     [Test]
     private static Task Text_uses_unicode_scalars_and_refuses_bad_input(CancellationToken cancellationToken)
     {
-        {
-            var pageTextRows = new (PageTextElement Element, string Text, string? Title, string? Expected)[]
-            {
-                (PageTextElement.Paragraph, "Hello, world.", null, "<p>Hello, world.</p>"),
-                (PageTextElement.Strong, "<b>1 & 2</b>", null, "<strong>&lt;b&gt;1 &amp; 2&lt;/b&gt;</strong>"),
-                (PageTextElement.Heading1, "Grüße 東京 😀", null, "<h1>Gr&#xFC;&#xDF;e &#x6771;&#x4EAC; &#x1F600;</h1>"),
-                (PageTextElement.Span, "Note", "Say \"hi\" & 'bye'", "<span title=\"Say &quot;hi&quot; &amp; &#x27;bye&#x27;\">Note</span>"),
-                ((PageTextElement)999, "Rejected", null, null),
-            };
-
-            foreach (var row in pageTextRows)
-            {
-                string? actual;
-
-                try
-                {
-                    actual = new PageText().Append(row.Element, row.Text, row.Title).ToString();
-                }
-                catch (System.ArgumentOutOfRangeException)
-                {
-                    actual = null;
-                }
-
-                Check.True(
-                    string.Equals(row.Expected, actual, System.StringComparison.Ordinal),
-                    $"Element {row.Element}: expected '{row.Expected ?? "rejection"}', got '{actual ?? "rejection"}'.");
-            }
-        }
-
         cancellationToken.ThrowIfCancellationRequested();
         foreach (byte[] bytes in new[]
         {
@@ -187,10 +158,22 @@ internal static class DataTests
             _ = Refuse("{\"title\":\"" + text + "\",\"count\":0,\"ready\":true}", 422);
         }
 
-        foreach (string text in new[] { "🌍abc", """\uD83C\uDF0Dabc""", """a\t\r\n""" })
+        (string Text, string Expected)[] valid =
+        [
+            ("🌍abc", "🌍abc"),
+            ("""\uD83C\uDF0Dabc""", "🌍abc"),
+            ("""a\t\r\n""", "a\t\r\n"),
+            ("東京😀ß", "東京😀ß"),
+            ("""<b>&""", "<b>&"),
+            ("""\u003cb\u003e\u0026""", "<b>&"),
+            ("""\"\\'""", "\"\\'"),
+        ];
+        foreach ((string text, string expected) in valid)
         {
             DataResult result = Take("{\"title\":\"" + text + "\",\"count\":0,\"ready\":true}");
             Check.Equal<Refusal?>(null, result.Refusal);
+            Check.Equal(expected, JsonElement.Parse(result.Clean).GetProperty("title").GetString());
+            Check.Equal((result.Clean, true, ""), DataCheck.CheckGiven(result.Clean, Fields));
         }
 
         return Task.CompletedTask;

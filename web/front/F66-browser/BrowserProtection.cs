@@ -14,10 +14,6 @@ internal static class BrowserProtection
         "storage-access", "usb", "web-share", "window-management", "xr-spatial-tracking",
     ]).Select(static feature => feature + "=()"));
 
-    internal static string AccountFeatures { get; } = NoFeatures
-        .Replace("publickey-credentials-create=()", "publickey-credentials-create=(self)", StringComparison.Ordinal)
-        .Replace("publickey-credentials-get=()", "publickey-credentials-get=(self)", StringComparison.Ordinal);
-
     public static void AddHeaders(HttpResponse response, bool everybody)
     {
         ArgumentNullException.ThrowIfNull(response);

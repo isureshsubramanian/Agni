@@ -83,6 +83,22 @@ internal static class Program
             await Console.Error.WriteLineAsync("Not started: accounts require HTTPS and a private account service.".AsMemory(), cancellationToken).ConfigureAwait(false);
             return 1;
         }
+
+        string? origin = Environment.GetEnvironmentVariable("AGNIWEB_ORIGIN_PORT");
+        Environment.SetEnvironmentVariable("AGNIWEB_ORIGIN_PORT", null);
+        int? originPort = null;
+        if (origin is not null)
+        {
+            if (accounts is null || !ushort.TryParse(origin, NumberStyles.None, CultureInfo.InvariantCulture, out ushort value)
+                || value < 1024 || origin != value.ToString(CultureInfo.InvariantCulture))
+            {
+                await Console.Error.WriteLineAsync("Not started: the origin port requires HTTPS accounts and a port from 1024 to 65535.".AsMemory(), cancellationToken).ConfigureAwait(false);
+                return 1;
+            }
+
+            originPort = value;
+        }
+
         Dictionary<string, string> environment = Environment.GetEnvironmentVariables().Cast<DictionaryEntry>()
             .ToDictionary(static entry => (string)entry.Key, static entry => entry.Value as string ?? "", StringComparer.Ordinal);
         (Settings settings, IReadOnlyList<string> problems) = StartCheck.Check(order, environment);
@@ -142,7 +158,7 @@ internal static class Program
                 return 1;
             }
 
-            return await CrashNote.GuardAsync(log, () => RunAsync(order, settings, book, people, log, input, httpsFolder, accounts, cancellationToken)).ConfigureAwait(false);
+            return await CrashNote.GuardAsync(log, () => RunAsync(order, settings, book, people, log, input, httpsFolder, accounts, originPort, cancellationToken)).ConfigureAwait(false);
         }
 
         foreach (string problem in all)
@@ -189,7 +205,7 @@ internal static class Program
         }
     }
 
-    private static async Task<int> RunAsync(StartOrder order, Settings settings, AddressBook book, People people, FileEventLog log, Stream input, string? httpsFolder, AccountPort? accounts, CancellationToken cancellationToken)
+    private static async Task<int> RunAsync(StartOrder order, Settings settings, AddressBook book, People people, FileEventLog log, Stream input, string? httpsFolder, AccountPort? accounts, int? originPort, CancellationToken cancellationToken)
     {
         CrashNote.Watch(log);
         await using CertificateWatch? certificates = httpsFolder is null ? null
@@ -267,10 +283,11 @@ internal static class Program
 
                 Uri door = new(doors[0]);
                 int port = door.Port;
-                pipeline = new Pipeline(settings, book, people, limits, copies, vitals, traps, log, port)
+                int browserPort = originPort ?? port;
+                pipeline = new Pipeline(settings, book, people, limits, copies, vitals, traps, log, browserPort)
                 {
                     Switches = switches,
-                    Accounts = accounts is null ? null : new AccountRoutes(accounts, order.Site, port),
+                    Accounts = accounts is null ? null : new AccountRoutes(accounts, order.Site, browserPort),
                 };
                 vitals.Meter.Switch = () => switches.Obeyed;
                 vitals.Meter.SwitchesRead = () => switches.IsRead;
@@ -301,7 +318,7 @@ internal static class Program
                 CrashNote.TellLastRun(log.LastRun, live, log);
                 log.Write(new Happening(Events.Started) { Detail = $"Agni.Web {LibraryVersion.Text}, .NET {AgniWatch.Dotnet.DotnetCheck.VersionInside}" });
                 await using LiveWriter writer = new(vitals.Meter, live, log, () => vitals.Healthy, TimeProvider.System);
-                OwnVisit visits = new(port, vitals, () => copies.Answers, BetweenVisits, certificates);
+                OwnVisit visits = new(port, vitals, () => copies.Answers, BetweenVisits, certificates, originPort);
                 await using (visits.ConfigureAwait(false))
                 {
                     await using CancellationTokenRegistration asked = app.Lifetime.ApplicationStopping.Register(() =>
@@ -315,7 +332,7 @@ internal static class Program
                     });
                     if (accounts is not null)
                     {
-                        await Console.Out.WriteLineAsync($"Sign in at https://localhost:{port}/agni-account".AsMemory(), cancellationToken).ConfigureAwait(false);
+                        await Console.Out.WriteLineAsync($"Account API at https://localhost:{port}/agni-account".AsMemory(), cancellationToken).ConfigureAwait(false);
                     }
 
                     await TellOpenAsync(door, [.. order.Site.Addresses, Vitals.Health], people, cancellationToken).ConfigureAwait(false);

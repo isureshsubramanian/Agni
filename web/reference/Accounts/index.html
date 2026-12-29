@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Agni account</title>
+  <link rel="stylesheet" href="/agni-account/style">
+  <script defer src="/agni-account/script"></script>
+</head>
+<body>
+  <svg width="0" height="0" aria-hidden="true" class="symbols">
+    <symbol id="key" viewBox="0 0 24 24"><path d="M14 13a6 6 0 1 0-3-3l-8 8v4h4v-3h3v-2h1z"/><circle cx="17" cy="7" r="1"/></symbol>
+    <symbol id="exit" viewBox="0 0 24 24"><path d="M10 4H4v16h6m5-13 5 5-5 5M8 12h12"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  </svg>
+  <header>
+    <div class="brand">
+      <svg width="30" height="32" viewBox="0 0 30 32" aria-hidden="true">
+        <path fill="currentColor" d="M15 0c2 9-13 11-13 21 0 5 4 10 10 11-4-5 1-9 4-13 4 5 6 8 3 13 7-2 10-7 9-13C27 11 20 7 15 0Z"/>
+        <path fill="var(--paper)" opacity=".7" d="M12 13c2-2 4-4 5-7 2 6-3 8-7 11Z"/>
+      </svg>
+      Agni <span>Account</span>
+    </div>
+    <div class="site">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+      localhost
+    </div>
+  </header>
+  <main>
+    <noscript>Enable JavaScript to use this account page.</noscript>
+    <p id="notice" role="status" aria-atomic="true">Checking your sign-in…</p>
+    <p id="error" role="alert"></p>
+    <button type="button" id="retry" hidden>Try again</button>
+    <div id="content">
+      <section id="welcome" class="card" aria-labelledby="title" hidden>
+        <svg class="illustration" viewBox="0 0 220 102" aria-hidden="true">
+          <g fill="none" stroke="currentColor">
+            <ellipse cx="110" cy="51" rx="97" ry="23" transform="rotate(-12 110 51)" opacity=".24"/>
+            <circle cx="110" cy="51" r="47" stroke-dasharray="2 6" opacity=".5"/>
+            <circle cx="110" cy="51" r="38" fill="var(--soft)" stroke-opacity=".3"/>
+            <path d="M35 28h10m-5-5v10m126 43h12m-6-6v12" stroke-width="2" stroke-linecap="round"/>
+          </g>
+          <g fill="currentColor"><circle cx="61" cy="79" r="3"/><circle cx="188" cy="22" r="3"/></g>
+          <g transform="rotate(10 110 51)">
+            <path fill="currentColor" fill-rule="evenodd" d="M109 54a16 16 0 1 1 8 7l-13 13h-14V62Zm14-9a5 5 0 1 0 0-10 5 5 0 1 0 0 10"/>
+            <path d="m95 66 13-13" stroke="var(--soft)" stroke-width="2" stroke-linecap="round"/>
+          </g>
+        </svg>
+        <h1 id="title">Sign in with a passkey</h1>
+        <p>Use your device’s screen lock or a security key to sign in to this site.</p>
+        <p id="sign-in-pause" role="status" aria-atomic="true" tabindex="-1" hidden></p>
+        <button id="sign-in" type="button" class="primary needs-key" aria-describedby="sign-in-pause">
+          <svg aria-hidden="true"><use href="#key"/></svg>Sign in
+        </button>
+        <details id="invite">
+          <summary>Have an invitation?</summary>
+          <form id="enroll" autocomplete="off">
+            <p>For a protected account, have the operator witness setup on both devices.</p>
+            <label for="invitation">Invitation code</label>
+            <input id="invitation" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+            <button type="submit" class="needs-key"><svg aria-hidden="true"><use href="#plus"/></svg>Create passkey</button>
+          </form>
+        </details>
+      </section>
+      <section id="second-step" class="card" aria-labelledby="second-title" hidden>
+        <h1 id="second-title" tabindex="-1">Use a second device</h1>
+        <p id="second-instructions"></p>
+        <button id="second" type="button" class="primary needs-key" aria-describedby="second-instructions">
+          <svg aria-hidden="true"><use href="#key"/></svg><span></span>
+        </button>
+        <button id="second-cancel" type="button">Cancel</button>
+      </section>
+      <section id="account" hidden aria-labelledby="account-title">
+        <div class="heading">
+          <h1 id="account-title" tabindex="-1">Account access</h1>
+          <button id="sign-out" type="button"><svg aria-hidden="true"><use href="#exit"/></svg>Sign out</button>
+        </div>
+        <div class="columns">
+          <section class="card" aria-labelledby="device-title">
+            <h2 id="device-title"><svg aria-hidden="true"><use href="#key"/></svg>Passkeys</h2>
+            <p id="ordinary">Confirm with a passkey before adding or removing a device.</p>
+            <p id="managed" hidden>This protected account requires both devices. Contact the operator to change or replace either one.</p>
+            <ul id="devices"></ul>
+            <button id="add" class="primary needs-key" type="button"><svg aria-hidden="true"><use href="#plus"/></svg>Add device</button>
+          </section>
+          <section class="card" aria-labelledby="session-title">
+            <h2 id="session-title"><svg aria-hidden="true"><use href="#clock"/></svg>Active sessions</h2>
+            <p>Each time below shows when a session started, in your local time.</p>
+            <ul id="sessions"></ul>
+            <button id="end-all" type="button" class="danger"><svg aria-hidden="true"><use href="#exit"/></svg>Sign out everywhere</button>
+          </section>
+        </div>
+      </section>
+      <p id="unsupported" hidden>Passkeys require a compatible browser. Open this page in an up-to-date browser to continue.</p>
+    </div>
+  </main>
+  <template id="device-row">
+    <li>
+      <span></span>
+      <button type="button" class="danger needs-key"><svg aria-hidden="true"><use href="#trash"/></svg>Remove</button>
+    </li>
+  </template>
+  <template id="session-row">
+    <li>
+      <time></time>
+      <button type="button"><svg aria-hidden="true"><use href="#exit"/></svg>Sign out</button>
+    </li>
+  </template>
+  <dialog id="confirm" aria-labelledby="question" aria-describedby="consequence">
+    <h2 id="question"></h2>
+    <p id="consequence"></p>
+    <div class="actions">
+      <button id="cancel" type="button" autofocus>Cancel</button>
+      <button id="proceed" type="button" class="danger"><svg aria-hidden="true"><use/></svg><span></span></button>
+    </div>
+  </dialog>
+</body>
+</html>

@@ -20,7 +20,7 @@ internal sealed class OwnVisit : IAsyncDisposable
     private readonly Task work;
     private long seen;
 
-    public OwnVisit(int port, Vitals vitals, Func<long> answers, TimeSpan pause, CertificateWatch? certificates = null)
+    public OwnVisit(int port, Vitals vitals, Func<long> answers, TimeSpan pause, CertificateWatch? certificates = null, int? originPort = null)
     {
         this.vitals = vitals;
         this.answers = answers;
@@ -42,6 +42,11 @@ internal sealed class OwnVisit : IAsyncDisposable
             Timeout = Longest,
             MaxResponseContentBufferSize = 4096,
         };
+        if (originPort.HasValue)
+        {
+            client.DefaultRequestHeaders.Host = "localhost:" + originPort.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
         work = RunAsync(pause, stop.Token);
     }
 

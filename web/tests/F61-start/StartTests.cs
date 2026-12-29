@@ -258,6 +258,7 @@ internal static class StartTests
             ("copies = 1", "ASPNETCORE_URLS", "The environment variable ASPNETCORE_URLS must be unset."),
             ("copies = 1", "DOTNET_URLS", "The environment variable DOTNET_URLS must be unset."),
             ("copies = 1", "AGNIWEB_HTTPS_FOLDER", "localhost.pem"),
+            ("copies = 1", "AGNIWEB_ORIGIN_PORT", "origin port requires HTTPS accounts"),
             ("urls = http://0.0.0.0:5555", null, "The setting urls is unknown."),
             ("# " + new string('x', 1024 * 1024), null, "65536 UTF-8 bytes"),
             ("copies = \0", null, "copies must be"),
@@ -347,6 +348,7 @@ internal static class StartTests
         start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "agniweb-front.dll"));
         start.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
         start.Environment.Remove("AGNIWEB_HTTPS_FOLDER");
+        start.Environment.Remove("AGNIWEB_ORIGIN_PORT");
         if (certificates is not null)
         {
             start.Environment["AGNIWEB_HTTPS_FOLDER"] = certificates;

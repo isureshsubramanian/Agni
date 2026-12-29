@@ -110,6 +110,7 @@ internal static class BrowserTests
     {
         await using WebSite site = await WebSite.OpenAsync(cancellationToken, Own);
         string ann = Raw.KeyLine(site, "ann");
+        string[] navigation = ["Sec-Fetch-Mode: navigate", "Sec-Fetch-Dest: document", "Accept: text/html,application/xhtml+xml"];
         (string Method, string Path, string[] Lines, int Status, string Cache)[] rows =
         [
             ("GET", "/hello", [], 200, ""),
@@ -125,17 +126,32 @@ internal static class BrowserTests
             ("GET", "/hello", ["Sec-Fetch-Site: cross-site", "Origin: http://other.example"], 403, "no-store"),
             ("GET", "/nowhere", [], 404, "no-store"),
             ("HEAD", "/nowhere", [], 404, "no-store"),
+            ("GET", "/agni-account", navigation, 404, "no-store"),
+            ("GET", "/agni-account/script", navigation, 404, "no-store"),
+            ("GET", "/agni-account/style", navigation, 404, "no-store"),
+            ("GET", "/staff", navigation, 401, "no-store"),
             ("PUT", "/hello", [], 405, "no-store"),
             ("OPTIONS", "/hello", ["Origin: http://other.example", "Access-Control-Request-Method: POST"], 400, "no-store"),
             ("POST", "/echo", [ann, "Content-Length: 20000"], 415, "no-store"),
             ("POST", "/echo", [ann, "Content-Type: application/json", "Content-Length: 20000"], 413, "no-store"),
-            ("GET", "/end", [], 500, "no-store"),
+            ("GET", "/end", navigation, 500, "no-store"),
         ];
         foreach ((string method, string path, string[] lines, int status, string cache) in rows)
         {
             RawAnswer answer = await Raw.AskAsync(site, method, path, cancellationToken, lines);
             string what = $"{method} {path} {status}";
             Check.Equal(status, answer.Status, what);
+            if (status >= 400 && method != "HEAD")
+            {
+                Check.Equal("application/problem+json; charset=utf-8", answer.Header("Content-Type"), what);
+                JsonElement problem = JsonElement.Parse(answer.Body);
+                Check.Equal(status, problem.GetProperty("status").GetInt32(), what);
+                Check.True(problem.GetProperty("title").GetString() is { Length: > 0 }, what);
+                string number = answer.Header("X-Request-Number");
+                Check.Equal(9, number.Length, what);
+                Check.Equal(number, problem.GetProperty("request").GetString(), what);
+            }
+
             foreach ((string name, string value) in Always)
             {
                 Check.Equal(value, answer.Header(name), what + " " + name);
@@ -166,57 +182,37 @@ internal static class BrowserTests
         Check.DoesNotContain("script", failure.Body);
 
         const string root = "/agni-account";
-        const string number = "2345-ABCD";
-        const string wildcard = "*" + "/" + "*";
-        DefaultHttpContext context = new();
-        HttpRequest request = context.Request;
-        request.Scheme = "https";
-        request.Headers.Host = "localhost:4443";
-        request.Headers["X-Request-Number"] = "ZZZZ-9999";
-        (string Method, string Path, string Mode, string Destination, string Accept, bool Html)[] rows =
+        string[] operations =
         [
-            ("POST", root, "navigate", "document", "text/html", false),
-            ("POST", root + "/sign-in", "navigate", "document", "text/html", false),
-            ("GET", root + "/script", "navigate", "document", "text/html", false),
-            ("GET", root + "/style", "navigate", "document", "text/html", false),
-            ("GET", "/hello", "navigate", "document", "text/html", false),
-            ("GET", root, "cors", "document", "text/html", false),
-            ("GET", root, "navigate", "iframe", "text/html", false),
-            ("GET", root, "navigate", "document", "application/json", false),
-            ("GET", root, "navigate", "document", "text/html;q=0," + wildcard, false),
-            ("GET", root, "navigate", "document", "text/html,application/xhtml+xml," + wildcard + ";q=0.8", true),
+            "status", "enroll-options", "enroll", "options", "sign-in", "second", "enroll-second",
+            "sign-out", "fresh-options", "fresh", "add", "end-all", "end-other",
         ];
-        foreach ((string method, string path, string mode, string destination, string accept, bool html) in rows)
+        DefaultHttpContext context = new();
+        IHttpRequestFeature feature = context.Features.GetRequiredFeature<IHttpRequestFeature>();
+        foreach (string operation in operations)
         {
-            request.Method = method;
-            request.Path = path;
-            context.Features.GetRequiredFeature<IHttpRequestFeature>().RawTarget = path;
-            request.Headers["Sec-Fetch-Mode"] = mode;
-            request.Headers["Sec-Fetch-Dest"] = destination;
-            request.Headers.Accept = accept;
-            Check.Equal(html, AccountErrors.Page(context, true, 4443, 503, number) is not null, method + " " + path);
+            string path = root + "/" + operation;
+            context.Request.Path = path;
+            feature.RawTarget = path;
+            context.Request.Method = "POST";
+            SiteAddress? route = AccountRoutes.Find(context);
+            Check.Equal("POST " + path, route?.Name, operation);
+            Check.True(AccountRoutes.Own(route), operation);
+            context.Request.Method = "GET";
+            Check.Equal<SiteAddress?>(null, AccountRoutes.Find(context), path);
+            context.Request.Method = "HEAD";
+            Check.Equal<SiteAddress?>(null, AccountRoutes.Find(context), path);
         }
 
-        foreach (int status in (int[])[400, 403, 404, 429, 503])
+        foreach (string path in (string[])[root, root + "/script", root + "/style", root + "/unknown"])
         {
-            string page = AccountErrors.Page(context, true, 4443, status, number) ?? "";
-            Check.Contains("<h1>Account page unavailable</h1>", page);
-            Check.Contains("Reference number " + number, page);
-            Check.DoesNotContain("ZZZZ-9999", page);
-            Check.DoesNotContain("<script", page);
+            context.Request.Path = path;
+            feature.RawTarget = path;
+            foreach (string method in (string[])["GET", "HEAD", "POST"])
+            {
+                context.Request.Method = method;
+                Check.Equal<SiteAddress?>(null, AccountRoutes.Find(context), method + " " + path);
+            }
         }
-
-        foreach (string invalid in (string[])[Script, "2ABC-DEF0", "2345-abcd", "2345 ABCD", "2345-ABCDE"])
-        {
-            string page = AccountErrors.Page(context, true, 4443, 500, invalid) ?? "";
-            Check.Contains("<main>", page);
-            Check.DoesNotContain("Reference number", page);
-            Check.DoesNotContain(invalid, page);
-        }
-
-        Check.True(AccountErrors.Page(context, false, 4443, 503, number) is null, "accounts disabled");
-        Check.True(AccountErrors.Page(context, true, 4444, 503, number) is null, "different host port");
-        request.Scheme = "http";
-        Check.True(AccountErrors.Page(context, true, 4443, 503, number) is null, "unencrypted");
     }
 }
