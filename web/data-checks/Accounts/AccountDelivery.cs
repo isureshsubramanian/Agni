@@ -22,7 +22,6 @@ public sealed class AccountDelivery : IDisposable
 {
     private readonly HttpClient client;
     private readonly Dispatcher dispatcher;
-    private readonly MailOutbox<Attempt> outbox;
     private bool disposed;
 
     internal AccountDelivery(RowProvider provider, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> commands,
@@ -49,36 +48,12 @@ public sealed class AccountDelivery : IDisposable
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(perMinute);
         client = NoticeChannel.CreateClient(endpoint, localhostCertificate, mutual);
         dispatcher = new Dispatcher(provider, open, commands, maximumAttempts, perMinute, client, time);
-        outbox = new MailOutbox<Attempt>(dispatcher, dispatcher, maximumAttempts);
     }
 
-    public async Task<DeliveryStatus> TrySendAsync(CancellationToken cancellationToken)
+    public Task<DeliveryStatus> TrySendAsync(CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        cancellationToken.ThrowIfCancellationRequested();
-        try
-        {
-            if (await dispatcher.PendingAsync(cancellationToken).ConfigureAwait(false) is not { } attempt)
-            {
-                return DeliveryStatus.Idle;
-            }
-
-            MailState? state = await outbox.TrySendAsync(attempt, attempt.Number, cancellationToken).ConfigureAwait(false);
-            return state switch
-            {
-                null => DeliveryStatus.Idle,
-                MailState.Limited => DeliveryStatus.Limited,
-                MailState.Sent => DeliveryStatus.Sent,
-                MailState.DefinitelyNotSent => DeliveryStatus.DefinitelyNotSent,
-                _ => DeliveryStatus.Uncertain,
-            };
-        }
-        catch (Exception problem) when (problem is DbException or InvalidDataException or InvalidCastException
-            or IOException or HttpRequestException or OperationCanceledException or TimeoutException)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return DeliveryStatus.Uncertain;
-        }
+        return dispatcher.TrySendAsync(cancellationToken);
     }
 
     public void Dispose()
@@ -87,89 +62,29 @@ public sealed class AccountDelivery : IDisposable
         client.Dispose();
     }
 
-    private readonly record struct Attempt(string EventId, int Number);
-
     private sealed class Dispatcher(RowProvider provider, OpenDataConnectionAsync open, IReadOnlyDictionary<string, string> commands,
-        int maximumAttempts, int perMinute, HttpClient client, TimeProvider time) : IMailStore<Attempt>, IEncryptedMailDelivery<Attempt>
+        int maximumAttempts, int perMinute, HttpClient client, TimeProvider time)
+        : NoticeDispatcher(provider, open, commands, maximumAttempts, perMinute, client, time, 32)
     {
-        private readonly NoticeSweep sweep = new(time);
+        protected override bool ValidId(string id) => id.Length == 32 && Guid.TryParseExact(id, "N", out _);
 
-        private DbCommand Prepare(DbConnection db, string name, params object[] values) =>
-            DatabaseCommands.Prepare(db, null, provider, commands[name], values);
+        protected override string Reference(string id) => id;
 
-        internal async Task<Attempt?> PendingAsync(CancellationToken cancellationToken)
-        {
-            await using DbConnection db = await open(null, cancellationToken).ConfigureAwait(false);
-            if (sweep.TryBegin())
-            {
-                int removed = 0;
-                try
-                {
-                    await using DbCommand prune = Prepare(db, "notice-prune");
-                    removed = await prune.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-                    if (removed is < 0 or > NoticeSweep.BatchSize)
-                    {
-                        throw new InvalidDataException("Unexpected notice cleanup count.");
-                    }
-                }
-                finally
-                {
-                    sweep.Complete(removed);
-                }
-            }
-
-            await using DbCommand pending = Prepare(db, "pending", (long)maximumAttempts);
-            await using DbDataReader reader = await pending.ExecuteReaderAsync(CommandBehavior.SequentialAccess, cancellationToken).ConfigureAwait(false);
-            if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            {
-                return null;
-            }
-
-            string id = await ColumnReader.ReadTextAsync(reader, 0, 32, 32, cancellationToken).ConfigureAwait(false);
-            long attempts = await reader.GetFieldValueAsync<object>(1, cancellationToken).ConfigureAwait(false) switch
-            {
-                long count => count,
-                int count => count,
-                short count => count,
-                _ => -1,
-            };
-            if (!Guid.TryParseExact(id, "N", out _) || id.Length != 32 || attempts < 0 || attempts >= maximumAttempts
-                || await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            {
-                throw new InvalidDataException("The pending notice is invalid.");
-            }
-
-            return new Attempt(id, (int)attempts + 1);
-        }
-
-        public Task<MailClaim> TryClaimAsync(Attempt id, int attempt, CancellationToken cancellationToken) =>
-            NoticeChannel.ClaimAsync(provider, open, commands, [id.EventId, attempt - 1L], perMinute, cancellationToken);
-
-        public Task<bool> RecordAsync(Attempt id, int attempt, MailState result, CancellationToken cancellationToken)
+        public override Task<bool> RecordAsync(NoticeAttempt id, int attempt, MailState result, CancellationToken cancellationToken)
         {
             long? acceptedAt = result switch
             {
-                MailState.Sent => time.GetUtcNow().ToUnixTimeMilliseconds(),
+                MailState.Sent => Clock.GetUtcNow().ToUnixTimeMilliseconds(),
                 MailState.DefinitelyNotSent => null,
                 _ => throw new InvalidOperationException("Unknown notice state."),
             };
-            return ReviewedNoticeService.RecordAsync(provider, open, commands, id.EventId, attempt, acceptedAt, cancellationToken);
+            return ReviewedNoticeService.RecordAsync(Provider, Open, Commands, id.StorageId, attempt, acceptedAt, cancellationToken);
         }
 
-        public async Task<MailState> SendAsync(Attempt id, CancellationToken cancellationToken)
+        protected override async Task<ReadOnlyMemory<byte>?> BodyAsync(NoticeAttempt id, CancellationToken cancellationToken)
         {
-            if (await BodyAsync(id, cancellationToken).ConfigureAwait(false) is not { } body)
-            {
-                return MailState.DefinitelyNotSent;
-            }
-
-            return await NoticeChannel.PostAsync(client, id.EventId, body, cancellationToken).ConfigureAwait(false);
-        }
-
-        private async Task<ReadOnlyMemory<byte>?> BodyAsync(Attempt id, CancellationToken cancellationToken)
-        {
-            await using DbConnection db = await open(null, cancellationToken).ConfigureAwait(false);
-            await using DbCommand recipient = Prepare(db, "recipient", id.EventId, (long)id.Number);
+            await using DbConnection db = await Open(null, cancellationToken).ConfigureAwait(false);
+            await using DbCommand recipient = Prepare(db, "recipient", id.StorageId, (long)id.Number);
             await using DbDataReader reader = await recipient.ExecuteReaderAsync(CommandBehavior.SequentialAccess, cancellationToken).ConfigureAwait(false);
             if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             {
@@ -196,7 +111,7 @@ public sealed class AccountDelivery : IDisposable
             ArrayBufferWriter<byte> buffer = new();
             using Utf8JsonWriter writer = new(buffer);
             writer.WriteStartObject();
-            writer.WriteString("event_id", id.EventId);
+            writer.WriteString("event_id", id.StorageId);
             writer.WriteString("event_kind", kind);
             writer.WriteString("recipient", selected.Address);
             writer.WriteEndObject();

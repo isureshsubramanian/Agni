@@ -191,6 +191,24 @@ internal static class ProgramRows
 
         using var stale = registration.LinkWork(program, id, material, view, visitorCatalog, now, cancellationToken);
         yield return ("a revised caller rule closes an issued grant", stale is null);
+        DateTimeOffset longerEnd = now.AddDays(8);
+        await using ProgramRegistration longer = new(Plan(program, publicKey, longerEnd, view));
+        TimeSpan warning = ReviewedProgramNotices.Advance;
+        yield return ("unissued registration", !longer.NoticeDue(now.AddDays(1), warning));
+        string longerId = longer.Issue(vote with { For = longer.ReviewId }, catalog, now) ?? throw new InvalidDataException();
+        foreach ((DateTimeOffset check, bool due) in new[]
+        {
+            (now.AddDays(1).AddTicks(-1), false), (now.AddDays(1), true),
+            (longerEnd.AddTicks(-1), true), (longerEnd, false),
+        })
+        {
+            yield return ("seven days through the final tick", longer.NoticeDue(check, warning) == due);
+        }
+
+        yield return ("closed before the warning", await longer.CancelAsync(program, longerId, cancellationToken)
+            && !longer.NoticeDue(now.AddDays(1), warning));
+        yield return ("short registration due on issue", registration.NoticeDue(now, warning)
+            && !registration.NoticeDue(now.AddTicks(-1), warning));
         TimeSpan advance = TimeSpan.FromHours(1);
         yield return ("notice window", !registration.NoticeDue(now, TimeSpan.FromMinutes(59))
             && registration.NoticeDue(now, advance) && !registration.NoticeDue(end, advance));

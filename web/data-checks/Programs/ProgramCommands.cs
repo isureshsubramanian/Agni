@@ -14,7 +14,7 @@ internal sealed partial class ProgramStore
 
         const string target = " from agni_program_keys where key_id = @p1 and program_id = @p2";
         const string columns = "review_id, reviewed_by, reviewed_ticks, issued_ticks, expires_ticks, definition";
-        const string expired = " from agni_program_keys where closed = 1 and expires_ticks <= @p1 order by expires_ticks, key_id";
+        const string expired = " from agni_program_keys where closed = 1 and notice_state <> 1 and expires_ticks <= @p1 order by expires_ticks, key_id";
         string now = ReviewedAccountService.DatabaseMilliseconds(provider);
         string eligible = " from agni_program_requests where expires_ms <= " + now
             + " order by expires_ms, program_id, request_number";
@@ -37,7 +37,7 @@ internal sealed partial class ProgramStore
             ["active"] = "select 1" + target + " and closed = 0 and review_id = @p3 and issued_ticks = @p4 and expires_ticks = @p5",
             ["cancel"] = "update agni_program_keys set closed = 1 where key_id = @p1 and program_id = @p2 and closed = 0",
             ["closed"] = "select 1" + target + " and closed = 1",
-            ["prune"] = "delete from agni_program_keys where closed = 1 and expires_ticks <= @p1 and key_id in ("
+            ["prune"] = "delete from agni_program_keys where closed = 1 and notice_state <> 1 and expires_ticks <= @p1 and key_id in ("
                 + (provider == RowProvider.SqlServer ? "select top (32) key_id" + expired : "select key_id" + expired + " limit 32") + ")",
         };
         if (provider == RowProvider.Postgres)

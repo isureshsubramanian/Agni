@@ -80,6 +80,34 @@ internal static class CounterTests
 
             foreach (string engine in new[] { "Sqlite", "Postgres", "SqlServer" })
             {
+                var programSql = ReviewedProgramNotices.ProposedCommands(engine);
+                ReviewedProgramNotices? Review(IReadOnlyDictionary<string, string> sql) =>
+                    ReviewedProgramNotices.Open(engine, sql, static (_, _) => throw new InvalidOperationException());
+                var program = Review(programSql) ?? throw new InvalidDataException();
+                foreach (string command in programSql.Keys)
+                {
+                    Dictionary<string, string> proposed = new(programSql, StringComparer.OrdinalIgnoreCase);
+                    proposed.Remove(command);
+                    Check.True(Review(proposed) is null, command);
+                    proposed.Add(command.ToUpperInvariant(), programSql[command]);
+                    Check.True(Review(proposed) is null, command);
+                    proposed.Remove(command);
+                    proposed.Add(command, programSql[command] + " ");
+                    Check.True(Review(proposed) is null, command);
+                }
+
+                foreach (string cursor in new[] { "", "page", Guid.Empty.ToString("N"), new string('A', 32) })
+                {
+                    try
+                    {
+                        await program.ListAsync(cursor, cancellationToken);
+                        Check.True(false, engine);
+                    }
+                    catch (ArgumentException error) when (error.ParamName == "afterReference")
+                    {
+                    }
+                }
+
                 var reviewed = ReviewedNoticeService.ProposedCommands(engine);
                 var held = ReviewedNoticeService.Open(engine, reviewed, static (_, _) => throw new InvalidOperationException());
                 Check.True(held is not null, engine);
@@ -106,6 +134,7 @@ internal static class CounterTests
                     (valid, 1L, NoticeResolution.ConfirmedAccepted, false),
                 })
                 {
+                    Check.True(!await program.ResolveAsync(reference, attempt, decision, stopped, cancellationToken), engine);
                     Check.True(!await held!.ResolveAsync(reference, attempt, decision, stopped, cancellationToken), engine);
                 }
             }
@@ -130,6 +159,8 @@ internal static class CounterTests
             Uri endpoint = new("https://localhost/notices");
             var commands = ReviewedAccountService.ProposedCommands("Sqlite");
             ReviewedAccountService accounts = ReviewedAccountService.Open("Sqlite", commands, static (_, _) => throw new InvalidOperationException())!;
+            var expiry = ReviewedProgramNotices.Open("Sqlite", ReviewedProgramNotices.ProposedCommands("Sqlite"),
+                static (_, _) => throw new InvalidOperationException())!;
             foreach ((string what, Uri destination, X509Certificate2? identity, X509Certificate2? service, bool accepted) in
                 new (string, Uri, X509Certificate2?, X509Certificate2?, bool)[]
                 {
@@ -150,6 +181,17 @@ internal static class CounterTests
                 try
                 {
                     using AccountDelivery delivery = accounts.CreateOperatorSender(destination, 1, 1, identity!, service!);
+                }
+                catch (ArgumentException)
+                {
+                    valid = false;
+                }
+
+                Check.Equal(accepted, valid, what);
+                valid = true;
+                try
+                {
+                    using ProgramNoticeDelivery delivery = expiry.CreateSender(destination, 1, 1, identity!, service!);
                 }
                 catch (ArgumentException)
                 {

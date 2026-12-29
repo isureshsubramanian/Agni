@@ -6,7 +6,7 @@ internal sealed class ProgramRegistration : IAsyncDisposable
 {
     private readonly Lock gate = new();
     private readonly CancellationTokenSource stopped = new();
-    private const string Prefix = "agni_program_";
+    internal const string Prefix = "agni_program_";
     private readonly Guid number;
     private readonly ProgramPermissions permissions;
     private DateTimeOffset? issued;
