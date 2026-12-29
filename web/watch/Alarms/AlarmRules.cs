@@ -55,7 +55,7 @@ internal static class AlarmRules
         [Alarm.Copies] = Calm,
         [Alarm.Version] = new(ByItsLines, static (look, _) => look.VersionRecovery is not null),
         [Alarm.Screen] = new(static look => look.NotShown, static (look, _) => look.Shown),
-        [Alarm.File] = new(static look => look.NotSaved, static (look, _) => look.Saved),
+        [Alarm.File] = new(static look => look.NotSaved, static (look, _) => look.Saved && look.HistoryRead),
         [Alarm.Live] = new(static look => look.LiveTrouble, static (look, _) => look.LiveRead),
         [Alarm.Clock] = new(static look => look.ClockBack, static (look, alarm) =>
             look.TimesFit && look.Now - alarm.Last >= ShortMemory && look.Watched >= ShortMemory),

@@ -70,7 +70,7 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
             Clock => ("It looks like the clock of this computer was set back.", "Times from the future count as now.", "Check the time on this computer."),
             Version => ("Many more requests fail with the new version.", "The share of failed requests has risen sharply.", "Run agniwatch compare and check whether to go back to the previous version."),
             Screen => ("The watcher could not show an alarm on the screen.", "You may have missed a warning.", "Check the screen output and run agniwatch alarms."),
-            File => (Note.Length == 0 ? "The watcher could not save its alarms." : "The alarm file was damaged.", "The alarm history may be incomplete.", Note.Length == 0 ? "Check disk space and access to the log and alarms folders." : "Move the folder alarms inside the log folder to another place, and start agniwatch watch again."),
+            File => ("The watcher could not save its alarms.", "", "Check disk space and access to the log and alarms folders."),
             Unknown => ("The website wrote an alarm this watcher does not know.", "The website needs attention.", "Use the agniwatch that belongs to this version of the website."),
             Live => ("The watcher could not read the website's live file.", "The website's condition is unknown.", "Check the live folder and its access."),
             Dotnet => ("The .NET inside the website was reported to need an update.", "", "Run agniwatch dotnet to check the running version."),
@@ -111,6 +111,21 @@ internal sealed record Alarm(int Key, DateTimeOffset Since, DateTimeOffset Last,
 
         bool state = Key is Down or Hung or Damaged or Quiet or Screen or File or Live or Dotnet or Clock;
         string total = state ? "" : Count == 1 ? ", 1 time" : FormattableString.Invariant($", {Count} times");
+        if (Key == File)
+        {
+            string evidence = (Open, Note) switch
+            {
+                (true, "partial") => "Recent decisions were saved. Earlier alarm history is incomplete. Keep the earlier files and check the saved alarms.",
+                (true, "pending") => "The watcher could not save its alarms. Earlier alarm history is incomplete.",
+                (true, "damaged") => "The alarm file was damaged or could not be read. The watcher could not save its alarms. Preserve the files and check access.",
+                (true, _) => what + " " + next,
+                (false, "read") => "The alarm file was damaged or unreadable. The watcher could not save its alarms then. Earlier records are readable again and pending decisions were saved.",
+                (false, "saved") => what + " Pending decisions were saved.",
+                _ => "The older record does not say how much alarm history was recovered.",
+            };
+            return $"{when}. {evidence}";
+        }
+
         if (Key == Dotnet)
         {
             string[] checks = Note.Split('|', 2);

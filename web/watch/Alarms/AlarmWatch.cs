@@ -52,6 +52,9 @@ public sealed class AlarmWatch : IAsyncDisposable
     private string[]? startup;
     private bool loaded;
     private bool fileBad;
+    private bool retryHistory;
+    private bool knownEmpty;
+    private string savedMark = "";
     private bool firstRead = true;
     internal Func<CancellationToken, Task<RuntimeCheck?>>? CheckRuntime { get; init; }
     private Task<RuntimeCheck?>? asking;
@@ -141,6 +144,7 @@ public sealed class AlarmWatch : IAsyncDisposable
         if (written && book.HasPending && !await Task.Run(() => Save(cancellationToken), cancellationToken).ConfigureAwait(false))
         {
             written = false;
+            retryHistory = true;
             Judge(Alarm.File, new Look(now) { NotSaved = new(now) });
             bool seen = await ShowNoticesAsync(cancellationToken).ConfigureAwait(false);
             Judge(Alarm.Screen, new Look(now) { NotShown = seen ? null : new(now) }, tell: false);
@@ -152,7 +156,7 @@ public sealed class AlarmWatch : IAsyncDisposable
         }
 
         DateTimeOffset wall = time.GetUtcNow();
-        if (written && shown && (checkpoint != wall || savedGap != gap))
+        if (written && shown && (checkpoint != wall || savedGap != gap || savedMark != book.HistoryMark))
         {
             await Task.Run(() => SaveCheckpoint(wall), cancellationToken).ConfigureAwait(false);
         }
@@ -215,9 +219,20 @@ public sealed class AlarmWatch : IAsyncDisposable
         var replies = root ? CloseAsked(look, cancellationToken) : [];
         cancellationToken.ThrowIfCancellationRequested();
         bool written = root && !fileBad && Save(cancellationToken);
+        if (written)
+        {
+            knownEmpty = book.HistoryMark.Length == 0 && !book.Incomplete;
+        }
+
+        retryHistory = !written;
         if (written || Directory.Exists(folder) || book.HasPending)
         {
-            Judge(Alarm.File, new Look(now) { Saved = written, NotSaved = written ? null : new(now, fileBad ? "damaged" : "") });
+            string issue = fileBad && !knownEmpty ? "damaged" : book.Incomplete ? written ? "partial" : "pending" : "";
+            Judge(Alarm.File, new Look(now)
+            {
+                Saved = written, HistoryRead = !book.Incomplete && !fileBad,
+                NotSaved = written && !book.Incomplete ? null : new(now, issue),
+            });
         }
 
         return (now, replies, written);
@@ -248,13 +263,14 @@ public sealed class AlarmWatch : IAsyncDisposable
             jumpedAt = now;
         }
 
-        if (root && (!loaded || fileBad))
+        if (root && (!loaded || fileBad || retryHistory))
         {
             bool opening = !loaded;
             Load(cancellationToken);
-            if (opening)
+            if (opening && checkpoint is { } last && ComputerClock.IsAhead(last, now))
             {
-                setBack |= ReadCheckpoint(now);
+                checkpoint = null;
+                setBack = true;
             }
         }
         else if (firstRead)
@@ -369,6 +385,7 @@ public sealed class AlarmWatch : IAsyncDisposable
             {
                 string note = key switch
                 {
+                    Alarm.File => old.Note.Length > 0 ? "read" : "saved",
                     Alarm.Version => old.Note + look.VersionRecovery,
                     Alarm.Dotnet => old.Note + "|" + look.SafeDotnet?.Note,
                     Alarm.Hung when look.Ended => "stopped",
@@ -384,7 +401,14 @@ public sealed class AlarmWatch : IAsyncDisposable
     private void Load(CancellationToken cancellationToken)
     {
         AlarmBook saved = new();
-        bool bad = saved.Read(folder, time, cancellationToken) is TailResult.Broken or TailResult.Moving;
+        bool bad = saved.Read(folder, time, cancellationToken, book.HistoryMark, fileBad && !knownEmpty) is TailResult.Broken or TailResult.Moving;
+        if (!loaded)
+        {
+            checkpoint = saved.Checkpoint;
+            gap = savedGap = saved.Gap;
+        }
+
+        book.Remember(saved);
         if (!loaded || !bad)
         {
             foreach (Alarm alarm in saved.Latest.Values.Where(one => !book.Latest.ContainsKey(one.Key)))
@@ -392,7 +416,10 @@ public sealed class AlarmWatch : IAsyncDisposable
                 book.Keep(alarm);
             }
 
-            startup = bad ? NotLoaded : OpenAlarms();
+            if (!loaded || fileBad)
+            {
+                startup = bad || book.Incomplete ? NotLoaded : OpenAlarms();
+            }
         }
 
         loaded = true;
@@ -800,7 +827,7 @@ public sealed class AlarmWatch : IAsyncDisposable
             look.LogCheck ??= AlarmTail.VerifyForClose(folder, time, cancellationToken);
         }
 
-        string refused = fileBad ? "The saved alarms cannot be read. Run agniwatch alarms."
+        string refused = fileBad || book.Incomplete ? "The saved alarms cannot be read. Run agniwatch alarms."
             : rule.ClosedAs.Length == 0 ? "This alarm cannot be closed by hand. It ends when the records show that the problem is over."
             : old is not { Open: true } ? "No such alarm is open."
             : rule.StillSeen(look);
@@ -882,41 +909,6 @@ public sealed class AlarmWatch : IAsyncDisposable
 
     private string CheckpointPath { get; }
 
-    private bool ReadCheckpoint(DateTimeOffset now)
-    {
-        try
-        {
-            using FileStream source = LogFile.OpenRead(CheckpointPath);
-            if (source.Length > 1_048_576)
-            {
-                return false;
-            }
-
-            using StreamReader reader = new(source);
-            if (long.TryParse(reader.ReadLine(), CultureInfo.InvariantCulture, out long ticks) && ticks > 0 && ticks <= DateTimeOffset.MaxValue.Ticks)
-            {
-                checkpoint = new DateTimeOffset(ticks, TimeSpan.Zero);
-            }
-
-            gap = savedGap = reader.ReadLine() ?? "";
-            if (checkpoint.HasValue && !fileBad)
-            {
-                book.RestoreCoverage(reader);
-            }
-
-            if (checkpoint is { } last && ComputerClock.IsAhead(last, now))
-            {
-                checkpoint = null;
-                return true;
-            }
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-        }
-
-        return false;
-    }
-
     private void SaveCheckpoint(DateTimeOffset now)
     {
         try
@@ -925,6 +917,7 @@ public sealed class AlarmWatch : IAsyncDisposable
             AlarmBook.WritePrivate(CheckpointPath, System.Text.Encoding.UTF8.GetBytes(text), replace: true);
             checkpoint = now;
             savedGap = gap;
+            savedMark = book.HistoryMark;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -951,7 +944,7 @@ public sealed class AlarmWatch : IAsyncDisposable
         AlarmBook book = new();
         TailResult result = book.Read(folder, time, cancellationToken);
         TimeZoneInfo zone = utc ? TimeZoneInfo.Utc : time.LocalTimeZone;
-        bool damaged = result is TailResult.Broken or TailResult.Moving || result == TailResult.Missing && book.Latest.Count > 0;
+        bool damaged = book.Incomplete || result is TailResult.Broken or TailResult.Moving || result == TailResult.Missing && book.Latest.Count > 0;
         return ([.. book.Newest().Select(one => one.Text(zone))], damaged);
     }
 

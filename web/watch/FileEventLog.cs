@@ -132,18 +132,18 @@ public sealed class FileEventLog : IEventLog
         }
     }
 
-    internal bool WriteAlarm(Happening happening)
+    internal string? WriteAlarm(Happening happening)
     {
         lock (gate)
         {
             RetryOpen();
             if (!canWrite)
             {
-                return false;
+                return null;
             }
 
             Write(happening);
-            return canWrite;
+            return canWrite ? Convert.ToHexString(chain) : null;
         }
     }
 

@@ -64,5 +64,6 @@ internal sealed class Look(DateTimeOffset now)
     public Found? SafeDotnet { get; set; }
     public string? VersionRecovery { get; set; }
     public bool Saved { get; set; }
+    public bool HistoryRead { get; set; }
     public bool Shown { get; set; }
 }

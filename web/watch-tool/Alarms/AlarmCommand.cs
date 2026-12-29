@@ -33,7 +33,7 @@ internal static class AlarmCommand
         (IReadOnlyList<string> alarms, bool damaged) = await Task.Run(
             () => AlarmWatch.Read(question.Folder, time, question.Json, cancellationToken), cancellationToken).ConfigureAwait(false);
         const string broken = "Some saved alarms could not be read. Run agniwatch alarms again. If it still fails, check the alarms folder and keep the log.";
-        LogAnswer answer = new(alarms.Count == 0 ? "No saved alarms. Run agniwatch watch to look for problems."
+        LogAnswer answer = new(damaged ? "The list of saved alarms may be incomplete." : alarms.Count == 0 ? "No saved alarms. Run agniwatch watch to look for problems."
             : "The newest alarms, open ones first. Follow the advice for open alarms.", alarms.Count > 0, [], alarms)
         { NotKnown = broken, Damage = damaged ? [broken] : [] };
         if (question.Json)

@@ -15,6 +15,11 @@ internal sealed class AlarmBook
     private readonly Queue<Alarm> closures = [];
     private DateOnly copied;
 
+    public DateTimeOffset? Checkpoint { get; private set; }
+    public string Gap { get; private set; } = "";
+    public string HistoryMark { get; private set; } = "";
+    public bool Incomplete { get; private set; }
+
     public bool HasPending => pending.Count != 0 || closures.Count != 0;
 
     public HashSet<int> Fresh { get; } = [];
@@ -47,7 +52,7 @@ internal sealed class AlarmBook
         while (closures.TryPeek(out Alarm? closed))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!file.WriteAlarm(Entry(Events.AlarmEnded, closed)))
+            if (!SaveEntry(file, Events.AlarmEnded, closed))
             {
                 return false;
             }
@@ -58,7 +63,7 @@ internal sealed class AlarmBook
         foreach ((Alarm alarm, EventKind kind) in pending.Values)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!file.WriteAlarm(Entry(kind, alarm)))
+            if (!SaveEntry(file, kind, alarm))
             {
                 return false;
             }
@@ -70,12 +75,54 @@ internal sealed class AlarmBook
         return true;
     }
 
-    public TailResult Read(string folder, TimeProvider time, CancellationToken cancellationToken)
+    private bool SaveEntry(FileEventLog file, EventKind kind, Alarm alarm)
+    {
+        if (file.WriteAlarm(Entry(kind, alarm)) is not { } mark)
+        {
+            return false;
+        }
+
+        if (!Incomplete)
+        {
+            HistoryMark = mark;
+        }
+
+        return true;
+    }
+
+    public void Remember(AlarmBook saved)
+    {
+        Incomplete = saved.Incomplete;
+        HistoryMark = saved.HistoryMark;
+    }
+
+    public TailResult Read(string folder, TimeProvider time, CancellationToken cancellationToken, string expected = "", bool wasUnreadable = false)
     {
         DateTimeOffset now = time.GetUtcNow();
         Latest.Clear();
         ended.Clear();
-        return new AlarmTail(Path.Combine(folder, Folder), time, Name).Read((line, _) => Take(line, now), cancellationToken);
+        string path = Path.Combine(folder, Folder);
+        string progress = ReadProgress(Path.Combine(path, "watch.state"));
+        HistoryMark = expected.Length > 0 ? expected : HistoryMark;
+        bool found = HistoryMark.Length == 0;
+        AlarmTail tail = new(path, time, Name);
+        TailResult result = tail.Read((line, _) =>
+        {
+            found = found || line.TryGetProperty("chain", out JsonElement chain) && chain.ValueEquals(HistoryMark);
+            return Take(line, now);
+        }, cancellationToken);
+        Incomplete = !found || tail.Gap.Length > 0 || wasUnreadable && result is (TailResult.Whole or TailResult.Missing) && Latest.Count == 0;
+        if (Incomplete && HistoryMark.Length == 0 && result is TailResult.Whole or TailResult.Missing)
+        {
+            HistoryMark = "?";
+        }
+
+        if (!Incomplete && result == TailResult.Whole)
+        {
+            RestoreCoverage(progress);
+        }
+
+        return tail.Problem.Length > 0 && result == TailResult.Whole ? TailResult.Broken : result;
     }
 
     public IEnumerable<Alarm> Newest() => Latest.Values.Where(static one => one.Open).OrderByDescending(static one => one.Last)
@@ -110,6 +157,11 @@ internal sealed class AlarmBook
     public string Coverage()
     {
         StringBuilder rows = new();
+        if (HistoryMark.Length > 0)
+        {
+            rows.Append("history ").Append(HistoryMark).Append('\n');
+        }
+
         foreach (Alarm alarm in Latest.Values)
         {
             if (alarm.Open && alarm.Covered > TimeSpan.Zero && alarm.Mark.Length == 65)
@@ -127,19 +179,55 @@ internal sealed class AlarmBook
         return Checksum(data) + "\n" + data;
     }
 
-    public void RestoreCoverage(StreamReader reader)
+    private string ReadProgress(string path)
     {
-        if (reader.ReadLine() is not { Length: 64 } checksum)
+        try
         {
-            return;
-        }
+            using FileStream source = LogFile.OpenRead(path);
+            if (source.Length > 1_048_576)
+            {
+                return "";
+            }
 
-        string data = reader.ReadToEnd();
-        if (Checksum(data) != checksum)
+            using StreamReader reader = new(source);
+            if (!long.TryParse(reader.ReadLine(), CultureInfo.InvariantCulture, out long ticks) || ticks <= 0 || ticks > DateTimeOffset.MaxValue.Ticks)
+            {
+                return "";
+            }
+
+            Checkpoint = new DateTimeOffset(ticks, TimeSpan.Zero);
+            Gap = reader.ReadLine() ?? "";
+            if (reader.ReadLine() is not { Length: 64 } checksum)
+            {
+                return "";
+            }
+
+            string data = reader.ReadToEnd();
+            if (Checksum(data) != checksum)
+            {
+                return "";
+            }
+
+            int end = data.IndexOf('\n');
+            if (data.StartsWith("history ", StringComparison.Ordinal) && end > 8)
+            {
+                string value = data[8..end];
+                if (value == "?" || value.Length == 64 && value.All(char.IsAsciiHexDigit))
+                {
+                    HistoryMark = value;
+                }
+            }
+
+            return data;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return;
+            return "";
         }
+    }
 
+    private void RestoreCoverage(string data)
+    {
         foreach (string row in data.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             if (row.Split(' ', 3) is [var id, var duration, { Length: 65 } mark]

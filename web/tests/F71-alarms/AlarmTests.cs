@@ -1472,6 +1472,69 @@ internal static class AlarmTests
     [Test]
     private static async Task Each_way_reports_failure_of_the_other(CancellationToken cancellationToken)
     {
+        foreach (string replacement in new[] { "empty", "unrelated", "restored" })
+        {
+            using Place row = new();
+            row.Add(Events.TrapUsed);
+            row.Live();
+            await using (AlarmWatch first = row.Watch(new()))
+            {
+                await first.PollAsync(cancellationToken);
+            }
+
+            string saved = row.AlarmFile + ".saved";
+            File.Move(row.AlarmFile, saved);
+            using (FileStream file = LogFile.CreatePrivate(row.AlarmFile, new() { Mode = FileMode.CreateNew, Access = FileAccess.Write }))
+            {
+                await file.WriteAsync("{}\n"u8.ToArray(), cancellationToken);
+            }
+
+            Screen shown = new();
+            await using (AlarmWatch check = row.Watch(shown))
+            {
+                row.Clock.Go(2);
+                row.Live();
+                await check.PollAsync(cancellationToken);
+                Check.Contains("alarm file was damaged", shown.Messages.Single(static line => line.Contains("alarm file was damaged", StringComparison.Ordinal)));
+                File.Move(row.AlarmFile, row.AlarmFile + ".damaged");
+                if (replacement == "restored")
+                {
+                    File.Move(saved, row.AlarmFile);
+                }
+                else if (replacement == "unrelated")
+                {
+                    using Place other = new();
+                    other.Add(Events.ProgramFailed, 500);
+                    await using (AlarmWatch writer = other.Watch(new()))
+                    {
+                        await writer.PollAsync(cancellationToken);
+                    }
+
+                    File.Copy(other.AlarmFile, row.AlarmFile);
+                }
+
+                row.Clock.Go(2);
+                row.Add(Events.CopyRefused);
+                row.Live();
+                await check.PollAsync(cancellationToken);
+                bool restored = replacement == "restored";
+                var reading = AlarmWatch.Read(row.Folder, row.Clock, true, cancellationToken);
+                Check.Equal(!restored, reading.Damaged, replacement);
+                Check.True(reading.Alarms.Any(static line => line.Contains("private connection", StringComparison.Ordinal)), "new decisions were saved");
+                string expected = restored ? "Earlier records are readable again" : "Earlier alarm history is incomplete";
+                Check.True(shown.Messages.Any(line => line.Contains(expected, StringComparison.Ordinal)), replacement + " " + string.Join(" / ", shown.Messages));
+                Check.Equal(restored, shown.Messages.Any(static line => line.StartsWith("Over since", StringComparison.Ordinal)), replacement);
+            }
+
+            row.Clock.Go(2);
+            row.Live();
+            await using AlarmWatch resumed = row.Watch(new());
+            await resumed.PollAsync(cancellationToken);
+            var final = AlarmWatch.Read(row.Folder, row.Clock, true, cancellationToken);
+            Check.Equal(replacement != "restored", final.Damaged, replacement);
+            Check.Equal(replacement != "restored", final.Alarms.Any(static line => line.Contains("Earlier alarm history is incomplete", StringComparison.Ordinal)), replacement);
+        }
+
         foreach (bool screenFails in new[] { false, true })
         {
             using Place place = new();
