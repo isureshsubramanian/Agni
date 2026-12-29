@@ -84,8 +84,18 @@ internal static class VisitorTests
 
         Check.Equal(200, (await Raw.AskAsync(site, "GET", "/staff", cancellationToken, Raw.KeyLine(site, "sue"))).Status);
         Check.Contains("\"greeting\":\"ann\"", (await Raw.AskAsync(site, "GET", "/who", cancellationToken, Raw.KeyLine(site, "ann"))).Body);
-        Check.Contains("\"greeting\":\"ben\"", (await Raw.AskAsync(site, "GET", "/who", cancellationToken, Raw.KeyLine(site, "ben"))).Body);
+        RawAnswer last = await Raw.AskAsync(site, "GET", "/who", cancellationToken, Raw.KeyLine(site, "ben"));
+        Check.Contains("\"greeting\":\"ben\"", last.Body);
+        string number = last.Header("X-Request-Number");
+        Check.True(number.Length > 0, "the last answer needs a request number");
+        long begin = Stopwatch.GetTimestamp();
         IReadOnlyList<JsonElement> log = await site.LogAsync(null, cancellationToken);
+        while (!log.Any(row => row.TryGetProperty("request", out var id) && id.GetString() == number))
+        {
+            Check.True(Stopwatch.GetElapsedTime(begin) < TimeSpan.FromSeconds(7), "the last request was not logged");
+            await Task.Delay(25, cancellationToken);
+            log = await site.LogAsync(null, cancellationToken);
+        }
         Check.SameItems(["", "person 1", "person 2", "person 3"], log.Select(static line => line.GetProperty("who").GetString() ?? "").Distinct().Order(StringComparer.Ordinal));
         string whole = string.Join('\n', log);
         foreach (string secret in (string[])["\"ann\"", "\"ben\"", "\"sue\"", .. site.Keys.Values])
