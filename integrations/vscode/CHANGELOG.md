@@ -4,6 +4,7 @@
 
 - Security update. Now includes Agni 2.2.1. Please update.
 - For projects with packages: a `nuget.config` in the project is no longer used by itself. Packages come from the NuGet sources of your computer. To allow a file you trust, set the environment variable `AGNI_NUGET_CONFIG` to its full path and restart the editor.
+- Updates `minimatch`, a package inside the extension, to a version without a known security problem.
 
 ## 2.2.0
 
