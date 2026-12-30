@@ -1,5 +1,12 @@
 # What changed
 
+## 2.2.0
+
+- This extension now uses the same version number as the Agni compiler it includes. The previous extension was 0.1.10.
+- Type `clctot` to suggest `calculate_total`. Names starting with the letters you typed appear first.
+- Completion offers both the key and the value inside a map loop. It no longer suggests a variable while you are still assigning its initial value.
+- If you edit a related file during verification, the editor discards results for the older code.
+
 ## 0.1.10
 
 - Now includes Agni 2.0.0. Your own programs may need a few changes, most of them with a ready fix.

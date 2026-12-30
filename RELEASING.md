@@ -9,9 +9,9 @@ The compiler and its seven companion packages share a version.
 - `Agni.Sqlite`, `Agni.Postgres` and `Agni.SqlServer`: SQL providers. Each uses a separate .NET driver.
 - `Agni.Redis`: short-lived values and counters, with its own connection code.
 
-The 2.2.0 candidate keeps these eight packages. Agni.Money, Agni.Formats,
-Agni.Workflows and Agni.Vault remain source previews. Web packages and editor
-extensions have separate versions.
+Starting with 2.2.0, the VS Code and Visual Studio extensions use the version
+of the Agni compiler they bundle. Web packages keep their own versions.
+Agni.Money, Agni.Formats, Agni.Workflows and Agni.Vault remain source previews.
 
 Agni 2.1.0 also ships the separate 0.3.0 evaluation packages `Agni.Web`,
 `Agni.Web.Wire`, `Agni.Web.Tool` and `Agni.Watch.Tool`. Only this compiler tag
@@ -86,11 +86,11 @@ A version can be published only once on nuget.org. If a release fails part-way, 
 
 **Each version:**
 
-1. set the new version in `integrations/vscode/package.json` and `package-lock.json`, and in `integrations/visualstudio/extension/source.extension.vsixmanifest`;
-2. add its notes as `## <version>` in `integrations/vscode/CHANGELOG.md` and as `### <version>` in `integrations/visualstudio/extension/overview.md`;
-3. run the tests of both extensions on your own machines; the workflow runs none;
-4. merge to `main`, then push the tag from there, for example `git tag extensions-0.1.7` and `git push origin extensions-0.1.7`.
+1. Use the compiler version in `Directory.Build.props`. Add release notes under `## <version>` in `integrations/vscode/CHANGELOG.md` and `### <version>` in `integrations/visualstudio/extension/overview.md`.
+2. From the repository root, run `python3 eng/extension-version.py --write` to update both manifests and the VS Code lockfile. Commit those changes with the notes. Run the command without `--write` to check them.
+3. Run both extensions' tests on your own machines. The publishing workflow runs no tests.
+4. Merge to `main`. For an approved release, push the matching extension tag from there, for example `git tag extensions-2.2.0` and `git push origin extensions-2.2.0`.
 
-The workflow stops before publishing if the tag and the two versions differ, or if notes are missing. The two extensions are then published separately: if one fails, run only the failed job again. A version can be published only once.
+The workflow checks the tag, both manifests and the lockfile against the compiler version. A mismatch or missing release notes stops publication. The two extensions publish separately. If one fails, run only the failed job again. A version can be published only once.
 
 A rerun uses the original tagged commit, not a later workflow fix. If a fix is needed after one extension has already been published, publish the missing VSIX manually or prepare a new version of both extensions.
