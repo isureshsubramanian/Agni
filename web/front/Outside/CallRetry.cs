@@ -3,7 +3,7 @@ namespace AgniWeb.Front;
 internal static class CallRetry
 {
     internal static TimeSpan? Delay(
-        bool readOnly,
+        bool repeatable,
         bool transient,
         int retriesDone,
         int maxRetries,
@@ -12,7 +12,7 @@ internal static class CallRetry
         TimeSpan planned,
         TimeSpan? requested)
     {
-        if (!readOnly || !transient)
+        if (!repeatable || !transient)
         {
             return null;
         }

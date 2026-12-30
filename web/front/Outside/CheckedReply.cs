@@ -48,7 +48,7 @@ internal static class CheckedReply
         }
     }
 
-    private static bool IsJson(string? contentType)
+    internal static bool IsJson(string? contentType)
     {
         if (!MediaTypeHeaderValue.TryParse(contentType, out MediaTypeHeaderValue? parsed)
             || !string.Equals(parsed.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))

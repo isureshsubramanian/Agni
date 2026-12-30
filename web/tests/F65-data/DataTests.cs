@@ -481,6 +481,76 @@ internal static class DataTests
         Check.True(DestinationSet.Freeze([sample], static _ => false, 1, cancellationToken) is null, "all answers must be accepted");
         Check.True(DestinationSet.Freeze([sample, sample], static _ => true, 1, cancellationToken) is null, "too many answers");
 
+        await using var history = new Limits.KeptLog();
+        Field[] required = [new("value", Field.NumberKind, 1, 19, false)];
+        CallPolicy lookup = new("lookup", "https://service.example/status", "GET", [], required, 0, 24, false);
+        CallPolicy update = new("submit", "https://service.example/save", "POST", required, required, 48, 24, false);
+        CallLimits bounds = new(TimeSpan.FromSeconds(5), 1, TimeSpan.Zero, 1, TimeSpan.FromSeconds(20), 1);
+        foreach (var invalid in new[]
+        {
+            lookup with { Address = "http://service.example/status" },
+            lookup with { Address = "https://service.example/status#more" },
+            lookup with { Address = "https://localhost/status" },
+            lookup with { Address = "https://service.example/other" },
+            lookup with { Method = "POST" }, lookup with { Name = "other" },
+            lookup with { Gives = [new("value", Field.NumberKind, 1, 20, false)] },
+            lookup with { MaximumOutputBytes = 25 }, lookup with { HonorsRequestNumber = true }
+        })
+        {
+            using var denied = ReviewedCall.Open(invalid, lookup, bounds, static _ => false, history);
+            Check.True(denied is null, "call must match the exact approval");
+        }
+
+        foreach (string unavailable in new[] { "http://service.example/", "https://localhost/", "https://service.example/status#fragment" })
+        {
+            var siteRule = lookup with { Address = unavailable };
+            using var rejected = ReviewedCall.Open(siteRule, siteRule, bounds, static _ => true, history);
+            Check.True(rejected is null, "an unfit address cannot be approved");
+        }
+
+        Check.True(!ExternalAddress.Permitted(IPAddress.Loopback) && !ExternalAddress.Permitted(IPAddress.IPv6Loopback),
+            "only public networks qualify");
+        using (var transport = OutsideTransport.Create(new Uri(lookup.Address), static _ => false, bounds.Timeout))
+        {
+            Check.True(!transport.AllowAutoRedirect && !transport.UseProxy && !transport.UseCookies
+                && transport.ConnectCallback is not null, "connections stay within the approved transport");
+        }
+
+        const string good = """{"value":7}""";
+        foreach (var (policy, first, reply, retry, encoding, count, outcome) in new[]
+        {
+            (lookup, 200, good, "", "", 1, CallState.Complete),
+            (lookup, 200, """{"value":20}""", "", "", 1, CallState.Unavailable),
+            (lookup, 200, """{"value":1,"other":3}""", "", "", 1, CallState.Unavailable),
+            (lookup, 200, """{"value":1,"value":2}""", "", "", 1, CallState.Unavailable),
+            (lookup, 200, good + new string(' ', 24), "", "", 1, CallState.Unavailable),
+            (lookup, 200, good, "", "gzip", 1, CallState.Unavailable),
+            (lookup, 302, good, "", "", 1, CallState.Unavailable),
+            (lookup, 503, good, "0", "", 2, CallState.Complete),
+            (lookup, 503, good, "50", "", 1, CallState.Unavailable),
+            (lookup, 503, good, "later", "", 1, CallState.Unavailable),
+            (update, 503, good, "", "", 1, CallState.Uncertain),
+            (update with { HonorsRequestNumber = true }, 503, good, "", "", 2, CallState.Complete),
+            (update with { HonorsRequestNumber = true }, 400, good, "", "", 1, CallState.Uncertain)
+        })
+        {
+            using var responder = new CallFixture(first, reply, retry.Length == 0 ? null : retry, encoding.Length == 0 ? null : encoding);
+            using var outside = ReviewedCall.Bind(policy, policy, bounds, history, TimeProvider.System, _ => responder)
+                ?? throw new InvalidOperationException();
+            byte[] input = policy.Method == "GET" ? [] : Encoding.UTF8.GetBytes(good);
+            var result = await outside.SendAsync(input, cancellationToken);
+            Check.Equal(outcome, result.State, "reported result");
+            Check.Equal(outcome == CallState.Complete ? good : null, result.Body, "returned only validated data");
+            Check.Equal(count, responder.Sent.Count, "attempts");
+            Check.True(responder.Sent.All(item => item == responder.Sent[0])
+                && (responder.Sent[0].Key is not null) == policy.HonorsRequestNumber, "same number and body on repeat");
+            if (outcome != CallState.Complete)
+            {
+                Check.Equal(CallState.Unavailable, (await outside.SendAsync(input, cancellationToken)).State, "service paused");
+                Check.Equal(count, responder.Sent.Count, "no further attempt");
+            }
+        }
+
         string[] paths = ["nonsense", "large", "escaped-large", "bad-status", "high-status", "partial", "undefined", "no-content", "empty", "refused"];
         SiteAddress[] additions = [.. paths.Select(path => new SiteAddress("GET", "/data-" + path, SiteAddress.Everybody, [],
             path == "empty" ? [] : [new("greeting", Field.TextKind, 0, 200_000, false)], 0))];
