@@ -11,6 +11,12 @@ internal sealed record PackageSources(string? ConfigFile, string? Ignored, strin
 
     public static PackageSources For(string projectFolder)
     {
+        if (HomeIsInside(projectFolder))
+        {
+            return new PackageSources(null, null, "The home folder is inside the project, so settings that came with the project would count as yours. "
+                + "Use a home folder outside the project.");
+        }
+
         string? beside = FindBeside(projectFolder);
         if (Environment.GetEnvironmentVariable(Variable) is { Length: > 0 } named)
         {
@@ -23,10 +29,7 @@ internal sealed record PackageSources(string? ConfigFile, string? Ignored, strin
             return new PackageSources(Path.GetFullPath(named), same ? null : beside, null);
         }
 
-        return HomeIsInside(projectFolder)
-            ? new PackageSources(null, null, "The home folder is inside the project, so settings that came with the project would count as yours. "
-                + $"Use a home folder outside the project, or set {Variable} to the full path of a file with NuGet settings that you trust.")
-            : new PackageSources(null, beside, null);
+        return new PackageSources(null, beside, null);
     }
 
     public XElement Property(string privateFolder) => ConfigFile is not null
@@ -34,7 +37,7 @@ internal sealed record PackageSources(string? ConfigFile, string? Ignored, strin
         : new XElement("RestoreRootConfigDirectory", NativeProject.Escape(Path.GetPathRoot(privateFolder)!));
 
     public string? Unlocked(string package) => Ignored is null ? null
-        : $"The project brings its own list of package sources, '{ShownPaths.Slashes(Ignored)}', and Agni does not use it. "
+        : $"A list of package sources was found in or above the project, '{ShownPaths.Slashes(Ignored)}', and Agni does not use it. "
         + $"agni.lock has no entry for '{package}', so Agni cannot tell whether another source has the right package. "
         + $"If you trust that list, set {Variable} to the full path of that file and run the command again; Agni then uses that file alone. "
         + "If you do not need the file, remove it.";

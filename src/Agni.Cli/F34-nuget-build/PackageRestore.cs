@@ -214,10 +214,21 @@ internal static class PackageRestore
         {
             foreach (DirectoryInfo old in new DirectoryInfo(parent).EnumerateDirectories(FolderStart + "*"))
             {
-                if (old.LastWriteTimeUtc < before && old.LinkTarget is null)
-                {
-                    old.Delete(recursive: true);
-                }
+                RemoveOne(old, before);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private static void RemoveOne(DirectoryInfo old, DateTime before)
+    {
+        try
+        {
+            if (old.LastWriteTimeUtc < before && old.LinkTarget is null)
+            {
+                old.Delete(recursive: true);
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -502,6 +513,9 @@ internal static class PackageRestore
         {
             "restore", Path.Combine(folder, RestoreProjectName), "-nologo", "-noAutoResponse", "-nodeReuse:false", "-p:WarningsAsErrors=NU1605%3BNU1608",
             "-p:ImportDirectoryBuildProps=false", "-p:ImportDirectoryBuildTargets=false", "-p:ImportDirectoryPackagesProps=false",
+            "-p:ImportUserLocationsByWildcardBeforeMicrosoftCommonProps=false", "-p:ImportUserLocationsByWildcardAfterMicrosoftCommonProps=false",
+            "-p:ImportUserLocationsByWildcardBeforeMicrosoftCommonTargets=false", "-p:ImportUserLocationsByWildcardAfterMicrosoftCommonTargets=false",
+            "-p:ImportUserLocationsByWildcardBeforeMicrosoftCSharpTargets=false", "-p:ImportUserLocationsByWildcardAfterMicrosoftCSharpTargets=false",
         })
         {
             start.ArgumentList.Add(argument);

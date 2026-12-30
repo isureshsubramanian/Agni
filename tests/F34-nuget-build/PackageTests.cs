@@ -515,6 +515,7 @@ internal static class PackageTests
             if (home is not null)
             {
                 environment["HOME"] = home;
+                environment["CFFIXED_USER_HOME"] = home;
                 environment["DOTNET_CLI_HOME"] = null;
             }
 
@@ -539,13 +540,24 @@ internal static class PackageTests
                 string settings = Directory.CreateDirectory(Path.Combine(home, ".nuget", "NuGet")).FullName;
                 await File.WriteAllTextAsync(Path.Combine(settings, "NuGet.Config"),
                     NugetConfig(Path.Combine(kit.Folder, "source")).Replace("\"cache\"", "\"" + Path.Combine(kit.Folder, "cache") + "\"", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+                string data = Path.Combine(home, OperatingSystem.IsMacOS() ? "Library/Application Support" : ".local/share", "Microsoft", "MSBuild", "Current");
+                foreach (string place in new[] { "Microsoft.Common.targets/ImportBefore", "Imports/Microsoft.Common.props/ImportBefore" })
+                {
+                    string folder = Directory.CreateDirectory(Path.Combine(data, place)).FullName;
+                    File.Copy(Path.Combine(project, "planted.targets"), Path.Combine(folder, place.StartsWith('I') ? "planted.props" : "planted.targets"));
+                }
+
                 ProcessResult usual = await AgniAtAsync(home, null, "check", "main.agni").ConfigureAwait(false);
                 Check.Equal(0, usual.ExitCode, "the settings of the user are used from " + name + " " + usual.Output + usual.Error);
+                Check.True(!File.Exists(marker), "build files in the home folder run nothing");
             }
 
-            foreach (string home in new[] { project, Directory.CreateDirectory(Path.Combine(project, "sub", "home")).FullName })
+            foreach ((string home, string? sources) in new[]
             {
-                ProcessResult inside = await AgniAtAsync(home, null, "check", "main.agni").ConfigureAwait(false);
+                (project, null), (project, trusted), (Directory.CreateDirectory(Path.Combine(project, "sub", "home")).FullName, null),
+            })
+            {
+                ProcessResult inside = await AgniAtAsync(home, sources, "check", "main.agni").ConfigureAwait(false);
                 Check.Equal(2, inside.ExitCode, "a home folder in the project is refused " + inside.Output);
                 Check.Contains("The home folder is inside the project", inside.Error);
             }
