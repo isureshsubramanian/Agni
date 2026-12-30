@@ -2,12 +2,14 @@ name: release
 
 on:
   push:
-    tags: ['v*']
-  workflow_dispatch:
+    tags: ['publish-2.1.0-packages']
 
 jobs:
   release:
+    if: github.ref == 'refs/tags/publish-2.1.0-packages'
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: v2.1.0
     permissions:
       id-token: write
       contents: write
@@ -18,48 +20,33 @@ jobs:
           TOKEN: ${{ github.token }}
         run: |
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          git -c http.extraheader="AUTHORIZATION: basic $auth" clone --depth 2 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
+          git -c http.extraheader="AUTHORIZATION: basic $auth" clone --depth 2 --branch "$RELEASE_TAG" "https://github.com/$GITHUB_REPOSITORY.git" .
 
-      - name: Verify the release tag and approved source
+      - name: Verify the original release tag and package source
         shell: bash
         run: |
-          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
-            echo "Start the release from a tag such as v1.0.0 (choose the tag under 'Use workflow from')."
-            exit 1
-          fi
-          if [ "$GITHUB_REF_NAME" = "v2.1.0" ]; then
-            approved="3f861cc51321aea452b28dd8237c82327edafad3586eaae1c970bb916a0c7675"
-            test "$(git rev-parse HEAD)" = "$(git rev-parse "$GITHUB_SHA^{commit}")"
-            test "$(git rev-parse HEAD^)" = "$approved"
-            test "$(git cat-file -t refs/tags/v2.1.0)" = tag
-            test "$(git for-each-ref --format='%(subject)' refs/tags/v2.1.0)" = "Agni 2.1.0 approved for publication"
-            test "$(git diff --name-only "$approved" HEAD)" = ".github/workflows/release.yml"
-          else
-            bash eng/release-check.sh "$GITHUB_REF_NAME"
-          fi
+          test "$(git rev-parse refs/tags/v2.1.0)" = '71c711e7044db926b5132eafa00aa1be39e11d42da76f45c9d5711d9251ac717'
+          test "$(git rev-parse HEAD)" = '73920703045bf74b1d53bd456cb77e1784776258bd6dc62b614f5a8df2a3831d'
+          test "$(git rev-parse HEAD^)" = '3f861cc51321aea452b28dd8237c82327edafad3586eaae1c970bb916a0c7675'
+          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/release.yml"
 
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
 
-      - name: Version from the tag
-        id: version
+      - name: Pack original sources and normalize the Agni.Web license metadata
         shell: bash
         run: |
-          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
-            echo "Start the release from a tag such as v1.0.0 (choose the tag under 'Use workflow from')."
-            exit 1
-          fi
-          version="${GITHUB_REF_NAME#v}"
-          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "The tag $GITHUB_REF_NAME is not v followed by a version such as 1.0.0."
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - name: Pack
-        shell: bash
-        run: bash eng/release-pack.sh "${{ steps.version.outputs.version }}"
+          bash eng/release-pack.sh "${RELEASE_TAG#v}"
+          package=packages/Agni.Web.0.3.0.nupkg
+          stage="$(mktemp -d)"
+          unzip -q "$package" -d "$stage"
+          sed -i 's/<repository url=/<repository type="git" url=/' "$stage/Agni.Web.nuspec"
+          dotnet pack "$stage/Agni.Web.nuspec" --output packages
+          unzip -p "$package" Agni.Web.nuspec | grep -F '<licenseUrl>https://licenses.nuget.org/Apache-2.0</licenseUrl>'
+          for part in lib/net11.0/Agni.Web.dll agni/source/web.agni; do
+            unzip -p "$package" "$part" | cmp "$stage/$part" -
+          done
 
       - name: Sign in to nuget.org (Trusted Publishing)
         id: login
@@ -72,17 +59,17 @@ jobs:
         env:
           NUGET_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: |
-          dotnet nuget push "packages/*.nupkg" --api-key "$NUGET_KEY" --source https://api.nuget.org/v3/index.json --no-symbols
-          dotnet nuget push "packages/*.snupkg" --api-key "$NUGET_KEY" --source https://api.nuget.org/v3/index.json
+          dotnet nuget push "packages/*.nupkg" --skip-duplicate --api-key "$NUGET_KEY" --source https://api.nuget.org/v3/index.json --no-symbols
+          dotnet nuget push "packages/*.snupkg" --skip-duplicate --api-key "$NUGET_KEY" --source https://api.nuget.org/v3/index.json
 
       - name: GitHub release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="${{ steps.version.outputs.version }}"
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" packages/*.nupkg --clobber --repo "$GITHUB_REPOSITORY"
+          version="${RELEASE_TAG#v}"
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" packages/*.nupkg --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$GITHUB_REF_NAME" packages/*.nupkg --repo "$GITHUB_REPOSITORY" --title "Agni $version" --generate-notes --latest
+            gh release create "$RELEASE_TAG" packages/*.nupkg --repo "$GITHUB_REPOSITORY" --title "Agni $version" --verify-tag --generate-notes --latest
           fi
