@@ -130,7 +130,7 @@ internal static class ProofTests
             ("the log throws too", true, new MemoryStream(), 500),
             ("the answer cannot be written", false, new BrokenStream(), 500),
         ];
-        await A_half_sent_answer_is_cut_offAsync();
+        await Interrupted_answers_are_recordedAsync();
         foreach ((string what, bool badLog, Stream body, int status) in rows)
         {
             Site site = new(0, [new("GET", "/staff", "staff", [], [], 0)], [new("ann", ["staff"])]);
@@ -244,9 +244,9 @@ internal static class ProofTests
         }
     }
 
-    private static async Task A_half_sent_answer_is_cut_offAsync()
+    private static async Task Interrupted_answers_are_recordedAsync()
     {
-        Site site = new(0, [new("GET", "/staff", "staff", [], [], 0)], []);
+        Site site = new(0, [new("GET", "/staff", "staff", [], [], 0)], [new("ann", ["staff"])]);
         ListLog log = new(false);
         People people = new(site.People);
         await using CopyPool copies = new(new StartOrder(site, "", Path.GetTempPath(), "none", []), log);
@@ -256,8 +256,41 @@ internal static class ProofTests
         HalfSent half = new() { Body = context.Response.Body };
         context.Features.Set<IHttpResponseFeature>(half);
         context.Features.Set<IHttpRequestLifetimeFeature>(half);
-        await new Pipeline(settings, AddressBook.Read(site, settings).Book, people, limits, copies, TestVitals.Of(AddressBook.Read(site, settings).Book, log), new TrapAlarms(log), log, 80).HandleAsync(context);
+        (AddressBook book, IReadOnlyList<string> problems) = AddressBook.Read(site, settings);
+        Check.Equal(0, problems.Count, string.Join(", ", problems));
+        Pipeline pipeline = new(settings, book, people, limits, copies, TestVitals.Of(book, log), new TrapAlarms(log), log, 80);
+        await pipeline.HandleAsync(context);
         Check.True(half.CutOff, "a half-sent answer is cut off");
+
+        foreach ((string path, int status, string outcome) in new[] { (Vitals.HealthPath, 499, "cancelled"), ("/staff", 401, "refused") })
+        {
+            using var output = new MemoryStream();
+            DefaultHttpContext gone = Context("wrong", output, path);
+            if (path == Vitals.HealthPath)
+            {
+                gone.Request.Headers.Remove("Authorization");
+                gone.Request.Body = new DisconnectAtEnd(gone);
+            }
+            else
+            {
+                gone.RequestAborted = new CancellationToken(canceled: true);
+            }
+
+            using var probe = new OperationProbe("Agni.Web");
+            await pipeline.HandleAsync(gone);
+            probe.Expect(("web.request", outcome));
+            Check.Equal(status, log.Seen[^1].Status, path);
+            Check.Equal(0L, output.Length, path);
+        }
+    }
+
+    private sealed class DisconnectAtEnd(HttpContext context) : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            context.RequestAborted = new CancellationToken(canceled: true);
+            return ValueTask.FromResult(0);
+        }
     }
 
     private sealed class HalfSent : HttpResponseFeature, IHttpRequestLifetimeFeature
@@ -280,16 +313,16 @@ internal static class ProofTests
         return proof;
     }
 
-    private static DefaultHttpContext Context(string key, Stream body)
+    private static DefaultHttpContext Context(string key, Stream body, string path = "/staff")
     {
         DefaultHttpContext context = new();
         context.Request.Method = "GET";
         context.Request.Protocol = "HTTP/1.1";
         context.Request.Scheme = "http";
-        context.Request.Path = "/staff";
+        context.Request.Path = path;
         context.Request.Headers.Host = "localhost:80";
         context.Request.Headers.Authorization = "Bearer " + key;
-        context.Features.GetRequiredFeature<IHttpRequestFeature>().RawTarget = "/staff";
+        context.Features.GetRequiredFeature<IHttpRequestFeature>().RawTarget = path;
         context.Connection.RemoteIpAddress = System.Net.IPAddress.Loopback;
         context.Response.Body = body;
         return context;

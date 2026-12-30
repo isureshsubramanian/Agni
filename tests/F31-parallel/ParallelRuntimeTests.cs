@@ -80,15 +80,24 @@ internal static class ParallelRuntimeTests
         Check.True(ReferenceEquals(parent, Activity.Current), "the task leaves the caller's trace intact");
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
-        Task stopped = AgniParallel.StartAsync(() => Task.FromCanceled(cancelled.Token));
-        try
+        Func<Task>[] cancellations =
+        [
+            () => Task.FromCanceled(cancelled.Token),
+            () => throw new OperationCanceledException(cancelled.Token),
+        ];
+        foreach (Func<Task> work in cancellations)
         {
-            await stopped.ConfigureAwait(false);
-            Check.Fail("Expected cancellation.");
-        }
-        catch (OperationCanceledException exception)
-        {
-            Check.Equal(cancelled.Token, exception.CancellationToken);
+            Task stopped = AgniParallel.StartAsync(work);
+            try
+            {
+                await stopped.ConfigureAwait(false);
+                Check.Fail("Expected cancellation.");
+            }
+            catch (OperationCanceledException exception)
+            {
+                Check.True(stopped.IsCanceled, "the task was cancelled");
+                Check.Equal(cancelled.Token, exception.CancellationToken);
+            }
         }
 
         var failure = new InvalidOperationException("private failure");
@@ -103,7 +112,8 @@ internal static class ParallelRuntimeTests
         }
 
         probe.Expect(("console.write", "completed"), ("background.work", "completed"),
-            ("background.work", "completed"), ("background.work", "cancelled"), ("background.work", "failed"));
+            ("background.work", "completed"), ("background.work", "cancelled"), ("background.work", "cancelled"),
+            ("background.work", "failed"));
     }
 
     private static async Task Sync_work_runs_concurrently_and_returns_results(CancellationToken cancellationToken)

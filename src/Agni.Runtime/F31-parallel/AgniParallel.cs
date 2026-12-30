@@ -63,8 +63,13 @@ public static class AgniParallel
                 return task;
             }, null, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
-        catch
+        catch (Exception error)
         {
+            if (error is OperationCanceledException)
+            {
+                scope?.Finish(OperationOutcome.Cancelled);
+            }
+
             scope?.Dispose();
             throw;
         }

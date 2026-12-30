@@ -551,7 +551,12 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
 
     private async Task<(Refusal? Refusal, string Detail)> SendAsync(HttpContext context, SiteAddress? address, Proof proof, Refusal? refusal, Reply? reply, string number)
     {
-        if (context.RequestAborted.IsCancellationRequested || context.Response.HasStarted)
+        if (context.RequestAborted.IsCancellationRequested)
+        {
+            return (refusal ?? Left(address, proof), "");
+        }
+
+        if (context.Response.HasStarted)
         {
             return (refusal, "");
         }
