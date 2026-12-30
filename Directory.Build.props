@@ -16,14 +16,14 @@
   </PropertyGroup>
   <!-- Packages (D-504). The shared version of the release packages; the release workflow passes the tag's version instead. -->
   <PropertyGroup>
-    <Version>2.2.1</Version>
+    <Version>2.3.0</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Agni.Sql' Or '$(MSBuildProjectName)' == 'Agni.Sqlite' Or '$(MSBuildProjectName)' == 'Agni.Postgres' Or '$(MSBuildProjectName)' == 'Agni.SqlServer' Or '$(MSBuildProjectName)' == 'Agni.Redis'">
     <AgniLibraryPackage>true</AgniLibraryPackage>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Agni.Cli' Or '$(MSBuildProjectName)' == 'Agni.Runtime' Or '$(MSBuildProjectName)' == 'Agni.Sdk' Or '$(AgniLibraryPackage)' == 'true'">
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Agni.Cli' Or '$(MSBuildProjectName)' == 'Agni.Runtime' Or '$(MSBuildProjectName)' == 'Agni.Sdk' Or '$(MSBuildProjectName)' == 'Agni.Money' Or '$(AgniLibraryPackage)' == 'true'">
     <Authors>Agni contributors</Authors>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <!-- The repository's web address: nuget.org links to it as the source repository and the project website. -->

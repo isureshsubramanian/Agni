@@ -409,7 +409,8 @@ internal static class SingleFileCommands
             : await DeepWork.RunAsync(() => CodeGenerator.CheckProgram(program, allowLibrary: true), cancellationToken).ConfigureAwait(false);
         if (!HasErrors(diagnostics, problems))
         {
-            diagnostics = [.. diagnostics, .. await ProgramCommands.LockAsync(checkedProgram, program, null, cancellationToken, includeWarnings: true).ConfigureAwait(false)];
+            diagnostics = [.. diagnostics, .. await ProgramCommands.LockAsync(checkedProgram, program, null, cancellationToken, includeWarnings: true).ConfigureAwait(false),
+                .. await RequiredApprovals.MissingAsync(checkedProgram, Severity.Warning, cancellationToken).ConfigureAwait(false)];
         }
 
         if (reportPath is not null)
@@ -612,6 +613,12 @@ internal static class SingleFileCommands
             return strict;
         }
 
+        IReadOnlyList<Diagnostic> missing = await RequiredApprovals.MissingAsync(modules ?? checkedProgram, Severity.Warning, cancellationToken).ConfigureAwait(false);
+        if (!json)
+        {
+            await WriteDiagnosticsAsync(error, [.. missing], [], cancellationToken).ConfigureAwait(false);
+        }
+
         string folder = FilePaths.PrivateFolder("agni-run-");
         try
         {
@@ -638,7 +645,7 @@ internal static class SingleFileCommands
                 .ConfigureAwait(false);
             (Agni.Lock.ReReviewFlag? flag, Diagnostic? flagError) = await FailureFeedback.AfterRunAsync(source.Path, modules, code, programError.ToString(), json: true, error, cancellationToken)
                 .ConfigureAwait(false);
-            IReadOnlyList<Diagnostic> runDiagnostics = flagError is null ? result.Diagnostics : [.. result.Diagnostics, flagError];
+            IReadOnlyList<Diagnostic> runDiagnostics = flagError is null ? [.. result.Diagnostics, .. missing] : [.. result.Diagnostics, .. missing, flagError];
             await WriteJsonAsync(output, "run", source.Path, "ran", code, runDiagnostics, result.Problems, w =>
             {
                 JsonText.WriteLong(w, "output", programOutput.ToString());
@@ -660,6 +667,11 @@ internal static class SingleFileCommands
         IReadOnlyList<Diagnostic> refused = await ProgramCommands.LockAsync(program, null, null, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<Diagnostic> notApproved = await ProgramCommands.LibraryApprovalsAsync(program, cancellationToken).ConfigureAwait(false);
         refused = [.. refused, .. notApproved.Where(d => !refused.Any(r => r.Code == d.Code && r.Message == d.Message))];
+        if (command == "build")
+        {
+            refused = [.. refused, .. await RequiredApprovals.MissingAsync(program, Severity.Error, cancellationToken).ConfigureAwait(false)];
+        }
+
         if (refused.Count == 0)
         {
             return null;

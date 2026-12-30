@@ -688,8 +688,8 @@ lower verdict (`AGNI3043`), a new `foreign` binding (`AGNI3044`), more taken on 
 one `AGNI3042`. A baseline written before type facts existed has no `"typeFacts"`: it counts as
 approving no type rules, so every type rule on the sheet is reported as new (`AGNI3041`) until a
 person approves the sheet once; `--approve` lists them as added. Spacing and code inside a function do not count, except helpers that promises and type rules call (below).
-Never write, edit or delete a baseline file yourself. Put the approved promise back or ask a person to run `agni contracts name.agni --approve`, which writes the baseline and lists what changed. Only people approve. A new `foreign` binding is reported as `AGNI3044` alone.
-A refused `--approve` leaves the baseline as it was (AGNI3441 still records `--seen` marks); an unreadable or damaged one gives `AGNI3046` until a person restores the reviewed copy.
+Never write, edit or delete a baseline file yourself. Put the approved promise back or ask a person to run `agni contracts name.agni --approve`, which writes the baseline and lists what changed. Only people approve. The file carries a fingerprint of its content. When it was changed by hand or by a git merge, Agni refuses it (`AGNI3046`) until a person restores one reviewed version. A new `foreign` binding is reported as `AGNI3044` alone.
+Agni saves the name and date of the last approval and `agni audit` shows them, as in `Approved by Asha Rao on 2026-12-30 (name typed, not checked)`. Agni does not check who typed the name; the reviewed commit is the real approval. With `approvals = "required"` in `agni.toml`, a file that has promises or rules but no approval gives a warning (`AGNI3041`) in `check`, `run` and `test`, and stops `build` and `audit`. An approval file from before 2.3.0 has no fingerprint, so it needs one new approval there. A refused `--approve` leaves the baseline as it was (AGNI3441 still records `--seen` marks); an unreadable or damaged one gives `AGNI3046` until a person restores the reviewed copy.
 `agni assist` can write checked new functions with `requires`, `ensures`, `invariant` or `decreases` and new `type ... where` rules if verification finds nothing newly Broken and the lock allows the other changes.
 The baseline holds the pending marks. `agni audit` lists them as "added by assist, waiting for review" and exits 1 until a person runs `agni contracts --approve`. New or stronger contracts on existing functions still need prior approval.
 
@@ -718,7 +718,7 @@ check` then reports both: `AGNI3040` at the changed line of `pay`, and `AGNI3043
 breaks it (`Broken: fails when run as pay with account = Account(balance: 0), fee = 0` on the
 contract sheet). Put the old promise back, or fix the caller; a person approves anything lower.
 
-A person may list functions as important in the baseline (`"important": ["withdraw"]`). An
+A person marks a function as important with `agni contracts file.agni --important withdraw` and takes the mark away with `--not-important withdraw`. An
 important function needs two different names recorded by people with `--approve --by <name>`;
 fewer than two names is refused (`AGNI3100`). Its hint names the first approver when there are
 zero names and the second approver when there is one. A listed name with no function is refused
@@ -729,7 +729,7 @@ promise stops `agni run`, that promise is flagged for re-review in the baseline 
 `agni audit file.agni` lists every flag; before a baseline exists, a stop creates no baseline and leaves no flag (set `AGNI_STOP_REPORT=<file>` while running to record stops for `agni audit file.agni --stops <file>`). Only a person clears a flag with
 `agni contracts file.agni --clear <function>`; for an important function the person adds
 `--by <name>`, and the flag clears once two different names were given. Open flags block `--approve`. Never edit the important list or the flags, and never approve or
-clear a flag yourself; never pass `--by` or `--clear`; fix the code and tell the person what waits for re-review.
+clear a flag yourself; never pass `--by`, `--clear`, `--important` or `--not-important`; fix the code and tell the person what waits for re-review.
 
 Every `pub fn` needs an intent line: one plain sentence in a `//` comment on the line directly above
 it, such as `// Works out the total price in cents.` Without it the file is refused (`AGNI3080`); a

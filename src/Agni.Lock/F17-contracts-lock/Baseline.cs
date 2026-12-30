@@ -88,6 +88,10 @@ public sealed record Baseline(
 
     public bool ChecksPromiseText { get; init; }
 
+    public bool Sealed { get; init; }
+
+    public ApprovalStamp? LastApproval { get; init; }
+
     public const string Extension = ".baseline.json";
 
     public static string PathFor(string sourcePath)
@@ -158,8 +162,8 @@ public sealed record Baseline(
         }
     }
 
-    public static Task WriteTextAtomicallyAsync(string path, string text, string? readText, CancellationToken cancellationToken) =>
-        WriteBytesAtomicallyAsync(path, new System.Text.UTF8Encoding(false).GetBytes(text), readText, cancellationToken);
+    public static Task WriteTextAtomicallyAsync(string path, string text, string? readText, CancellationToken cancellationToken, bool approve = false) =>
+        WriteBytesAtomicallyAsync(path, new System.Text.UTF8Encoding(false).GetBytes(ApprovalSeal.Apply(text, approve || readText is null)), readText, cancellationToken);
 
     public static async Task WriteBytesAtomicallyAsync(string path, byte[] bytes, string? readText, CancellationToken cancellationToken)
     {
@@ -213,6 +217,7 @@ public sealed record Baseline(
             or "refines" or "providerPromises" or "checksPromiseText" or "typeFacts" or "declaredTypeRules"
             or "keeperRules" or "proofHoles" or "libraryAssumptions" or "important" or "reReview"
             or "assistReview" or "approvals" or "quality" or "rejectedExamples" or "approvedExamples" or "examplesOnly"
+            or ApprovalSeal.Field or ApprovalStamp.Field
             or JsonNameSheet.Field;
 
     internal static bool IsUnrelated(string text)
@@ -260,6 +265,15 @@ public sealed record Baseline(
             problems.Add("it is not a JSON object");
             return (null, problems);
         }
+
+        bool? seal = ApprovalSeal.Fits(root);
+        if (seal == false)
+        {
+            problems.Add(ApprovalSeal.Changed);
+            return (null, problems);
+        }
+
+        ApprovalStamp? lastApproval = ApprovalStamp.Read(root, problems);
 
         if (!root.TryGetProperty("sheetVersion", out JsonElement version) || version.ValueKind != JsonValueKind.Number
             || !version.TryGetInt32(out int number) || number != ContractSheet.SheetVersion)
@@ -373,7 +387,7 @@ public sealed record Baseline(
 
         return problems.Count > 0
             ? (null, problems)
-            : (new Baseline(functions, foreign, count) { ExamplesOnly = examplesOnly, ApprovedExamples = approvedExamples, ProviderPromises = providerPromises, ChecksPromiseText = checksPromiseText, Refines = refines, LibraryAssumptions = libraries, JsonNames = jsonNames, LibraryTexts = libraryTexts, InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, KeeperRules = keeperRules, Important = important, Flags = flags, AssistReview = assistReview, Approvals = approvals, Quality = quality, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
+            : (new Baseline(functions, foreign, count) { Sealed = seal == true, LastApproval = lastApproval, ExamplesOnly = examplesOnly, ApprovedExamples = approvedExamples, ProviderPromises = providerPromises, ChecksPromiseText = checksPromiseText, Refines = refines, LibraryAssumptions = libraries, JsonNames = jsonNames, LibraryTexts = libraryTexts, InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, KeeperRules = keeperRules, Important = important, Flags = flags, AssistReview = assistReview, Approvals = approvals, Quality = quality, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
     }
 
     private static List<AssistReviewItem> ReadAssistReview(JsonElement root, List<string> problems)

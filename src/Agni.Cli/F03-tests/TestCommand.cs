@@ -46,6 +46,12 @@ internal static class TestCommand
                 new TestBuild([.. program.AllDiagnostics, .. notApproved], [], null, [], true), input.Json, output, error, cancellationToken).ConfigureAwait(false);
         }
 
+        if (!input.Json)
+        {
+            await SingleFileCommands.WriteDiagnosticsAsync(error,
+                [.. await RequiredApprovals.MissingAsync(program, Severity.Warning, cancellationToken).ConfigureAwait(false)], [], cancellationToken).ConfigureAwait(false);
+        }
+
         if (input.Options.ContainsKey(GeneratedTestCommand.Option))
         {
             return await GeneratedTestCommand.RunAsync(source, program, input, output, error, cancellationToken).ConfigureAwait(false);

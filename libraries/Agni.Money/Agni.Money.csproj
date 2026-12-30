@@ -1,6 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <IsAotCompatible>true</IsAotCompatible>
-    <Description>Exact amounts in application-declared currency units.</Description>
+    <IsPackable>true</IsPackable>
+    <PackageId>Agni.Money</PackageId>
+    <Description>Exact amounts of money for .NET, counted in whole cents or other smallest units, with explicit rounding.</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
 </Project>

@@ -10,6 +10,7 @@ The full language reference is in [LANGUAGE.md](../skills/agni/LANGUAGE.md).
 - [Using Redis](#using-redis)
 - [Reading and writing JSON](#reading-and-writing-json)
 - [Using Agni from C# and `dotnet build`](#using-agni-from-c-and-dotnet-build)
+- [Exact amounts of money](#exact-amounts-of-money)
 - [Sharing a library](#sharing-a-library)
 - [Working with AI coding agents](#working-with-ai-coding-agents)
 - [Tracing a changed promise](#tracing-a-changed-promise)
@@ -32,6 +33,8 @@ The full language reference is in [LANGUAGE.md](../skills/agni/LANGUAGE.md).
 | Understand a result | `agni explain main.agni:7` |
 | List promises in plain words | `agni contracts main.agni` |
 | Preview changes to approved promises | `agni contracts main.agni --diff` |
+| Approve the promises, as a person | `agni contracts main.agni --approve --by "Asha Rao"` |
+| Stop builds without an approval | `approvals = "required"` in `agni.toml` |
 | Build a Native AOT executable in `bin/` | `agni build main.agni` |
 | Build a managed DLL for a debugger | `agni build main.agni --msbuild` |
 | Add a NuGet package | `agni add Humanizer --version 2.14.1` |
@@ -45,6 +48,9 @@ installation. Keep any companion files from the build with the executable.
 Run `agni <command> --help` for every option. Commands exit with `0` on success, `1` when
 something is wrong with the code (a mistake, a failed test, a broken promise) and `2` when the
 command itself was used wrongly, so they fit straight into scripts and build pipelines.
+
+The name after `--by` is typed. Agni shows it as "name typed, not checked", because it cannot
+know who typed it. The reviewed commit of the approval file is the real approval.
 
 ### What the verdicts mean
 
@@ -188,6 +194,13 @@ C# as `Pricing.orders.total_cents(...)`. Calls from C# are checked against the f
 To build with the .NET tools you already use, add an `.agniproj` project file that uses the
 `Agni.Sdk` project SDK, and reference it from your C# projects as usual. Details are in
 [`skills/agni/LANGUAGE.md`](../skills/agni/LANGUAGE.md#building-with-dotnet-build).
+
+## Exact amounts of money
+
+`Agni.Money` is a small .NET package for C# and other .NET programs. It counts money in whole cents,
+or another smallest unit, and rounds only when you say how. Add it with
+`dotnet add package Agni.Money`. The [Agni.Money page](../libraries/Agni.Money/README.md) shows how
+to use it.
 
 ## Sharing a library
 

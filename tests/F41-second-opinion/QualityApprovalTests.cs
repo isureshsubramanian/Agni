@@ -188,6 +188,7 @@ internal static class QualityApprovalTests
 
         JsonObject withoutQuality = JsonNode.Parse(before)!.AsObject();
         _ = withoutQuality.Remove("quality");
+        _ = withoutQuality.Remove("approvalFingerprint");
         before = withoutQuality.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
         await kit.WriteAsync(BaselineName, before, cancellationToken).ConfigureAwait(false);
         File.SetAttributes(baselinePath, FileAttributes.ReadOnly);

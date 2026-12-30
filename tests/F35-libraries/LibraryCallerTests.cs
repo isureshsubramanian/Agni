@@ -960,6 +960,7 @@ internal static class LibraryCallerTests
 
                     JsonNode previous = JsonNode.Parse(baselineText)!;
                     previous["libraryAssumptions"]![0]!["verdict"] = "Proved";
+                    _ = previous.AsObject().Remove("approvalFingerprint");
                     await File.WriteAllTextAsync(path, previous.ToJsonString(), ct).ConfigureAwait(false);
                     ProcessResult refused = await kit.AgniAsync(ct, "check", "main.agni").ConfigureAwait(false);
                     Check.Equal(1, refused.ExitCode, refused.Output + refused.Error);
