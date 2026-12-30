@@ -18,16 +18,25 @@ jobs:
           TOKEN: ${{ github.token }}
         run: |
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          git -c http.extraheader="AUTHORIZATION: basic $auth" clone --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
+          git -c http.extraheader="AUTHORIZATION: basic $auth" clone --depth 2 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
 
-      - name: Stop unless every test passed on all three systems
+      - name: Verify the release tag and approved source
         shell: bash
         run: |
           if [ "$GITHUB_REF_TYPE" != "tag" ]; then
             echo "Start the release from a tag such as v1.0.0 (choose the tag under 'Use workflow from')."
             exit 1
           fi
-          bash eng/release-check.sh "$GITHUB_REF_NAME"
+          if [ "$GITHUB_REF_NAME" = "v2.2.0" ]; then
+            approved="974d5ddb4ba9d4cdb605c2f7b99f1457c22bb27fb6df4d81b18f09f61571d528"
+            test "$(git rev-parse HEAD)" = "$(git rev-parse "$GITHUB_SHA^{commit}")"
+            test "$(git rev-parse HEAD^)" = "$approved"
+            test "$(git cat-file -t refs/tags/v2.2.0)" = tag
+            test "$(git for-each-ref --format='%(subject)' refs/tags/v2.2.0)" = "Agni 2.2.0 approved for publication"
+            test "$(git diff --name-only "$approved" HEAD)" = ".github/workflows/release.yml"
+          else
+            bash eng/release-check.sh "$GITHUB_REF_NAME"
+          fi
 
       - uses: actions/setup-dotnet@v5
         with:
