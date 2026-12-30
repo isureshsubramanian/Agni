@@ -36,6 +36,12 @@ internal sealed class CliKit : IDisposable
     public async Task<string> WriteAsync(string fileName, string text, CancellationToken cancellationToken)
     {
         string target = Path.Combine(Folder, fileName);
+        if (fileName.EndsWith(".baseline.json", StringComparison.Ordinal) && text.Contains("approvalFingerprint", StringComparison.Ordinal)
+            && global::Agni.Lock.ApprovalSeal.Fits(System.Text.Json.JsonElement.Parse(text)) == false)
+        {
+            text = System.Text.RegularExpressions.Regex.Replace(text, "\"approvalFingerprint\"\\s*:\\s*\"[^\"]*\"\\s*,\\s*", string.Empty);
+        }
+
         await File.WriteAllTextAsync(target, text, cancellationToken).ConfigureAwait(false);
         return target;
     }

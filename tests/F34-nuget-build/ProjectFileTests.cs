@@ -297,7 +297,7 @@ internal static class ProjectFileTests
         Check.True(!reading.Succeeded, "unknown settings are refused");
         Check.SameItems(["AGNI3601", "AGNI3601"], reading.Diagnostics.Select(static d => d.Code), "one problem for each unknown setting");
         Check.Equal(new LinePosition(2, 3), reading.Diagnostics[0].Location.Start, "position");
-        Check.Equal("'edition' is not a setting of agni.toml. The settings are name, version, target, kind, checks, authors, description, license and repository; packages go under [packages].", reading.Diagnostics[0].Message, "message");
+        Check.Equal("'edition' is not a setting of agni.toml. The settings are name, version, target, kind, checks, approvals, authors, description, license and repository; packages go under [packages].", reading.Diagnostics[0].Message, "message");
         return Task.CompletedTask;
     }
 
@@ -364,7 +364,7 @@ internal static class ProjectFileTests
         string folder = Path.Combine(kit.Folder, "shop");
         await CheckScaffoldAsync(folder, "main.agni", library: false, cancellationToken).ConfigureAwait(false);
         string projectText = await File.ReadAllTextAsync(Path.Combine(folder, "agni.toml"), cancellationToken).ConfigureAwait(false);
-        Check.Equal("name = \"shop\"\nversion = \"0.1.0\"\ntarget = \"" + TargetProfiles.Default.Moniker + "\"\n", projectText, "agni.toml");
+        Check.Equal("name = \"shop\"\nversion = \"0.1.0\"\ntarget = \"" + TargetProfiles.Default.Moniker + "\"\n# Remove the # below to stop agni build while a file has promises that no person approved.\n# approvals = \"required\"\n", projectText, "agni.toml");
         Check.Equal("bin/\nobj/\n.agni/\n", await File.ReadAllTextAsync(Path.Combine(folder, ".gitignore"), cancellationToken).ConfigureAwait(false), ".gitignore");
         Check.True(ProjectFileReader.Read("agni.toml", projectText).Succeeded, "the new project file reads");
 

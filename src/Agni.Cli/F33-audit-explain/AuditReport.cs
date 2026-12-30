@@ -121,7 +121,8 @@ internal static class AuditReport
             || d.Code == DiagnosticCodes.BaselineUnreadable.Code
             || d.Code == DiagnosticCodes.BaselineWithoutSource.Code
             || d.Code == DiagnosticCodes.ExampleRejected.Code
-            || d.Code == DiagnosticCodes.JsonNamesNotApproved.Code)]);
+            || d.Code == DiagnosticCodes.JsonNamesNotApproved.Code),
+            .. await RequiredApprovals.MissingAsync(checkedProgram, Severity.Error, cancellationToken).ConfigureAwait(false)]);
     }
 
     public static string AppendLists(string header, AuditLists lists)

@@ -32,6 +32,8 @@ The full language reference is in [LANGUAGE.md](../skills/agni/LANGUAGE.md).
 | Understand a result | `agni explain main.agni:7` |
 | List promises in plain words | `agni contracts main.agni` |
 | Preview changes to approved promises | `agni contracts main.agni --diff` |
+| Approve the promises, as a person | `agni contracts main.agni --approve --by "Asha Rao"` |
+| Stop builds without an approval | `approvals = "required"` in `agni.toml` |
 | Build a Native AOT executable in `bin/` | `agni build main.agni` |
 | Build a managed DLL for a debugger | `agni build main.agni --msbuild` |
 | Add a NuGet package | `agni add Humanizer --version 2.14.1` |
@@ -45,6 +47,9 @@ installation. Keep any companion files from the build with the executable.
 Run `agni <command> --help` for every option. Commands exit with `0` on success, `1` when
 something is wrong with the code (a mistake, a failed test, a broken promise) and `2` when the
 command itself was used wrongly, so they fit straight into scripts and build pipelines.
+
+The name after `--by` is typed. Agni shows it as "name typed, not checked", because it cannot
+know who typed it. The reviewed commit of the approval file is the real approval.
 
 ### What the verdicts mean
 

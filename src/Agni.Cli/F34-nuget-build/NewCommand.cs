@@ -28,7 +28,9 @@ internal static class NewCommand
     private static readonly UTF8Encoding Utf8NoMark = new(false, true);
 
     public static string ProjectFileText(string name) =>
-        $"name = \"{name}\"\nversion = \"{StartingVersion}\"\ntarget = \"{TargetProfiles.Default.Moniker}\"\n";
+        $"name = \"{name}\"\nversion = \"{StartingVersion}\"\ntarget = \"{TargetProfiles.Default.Moniker}\"\n" + ApprovalsHint;
+
+    public const string ApprovalsHint = "# Remove the # below to stop agni build while a file has promises that no person approved.\n# approvals = \"required\"\n";
 
     public static string MainText(string name) =>
         $"fn main() {{\n    print(\"Hello from {name}!\")\n}}\n";

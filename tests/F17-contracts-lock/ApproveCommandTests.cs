@@ -112,6 +112,79 @@ internal static class ApproveCommandTests
                 ProcessResult check = await kit.AgniAsync(rowToken, "check", "a.agni").ConfigureAwait(false);
                 Check.Equal(0, check.ExitCode, "the approved file passes: " + check.Error);
             }),
+            ("a missing, changed or older approval is noticed", static async rowToken =>
+            {
+                const string Source = "fn one() -> Int\n    ensures result == 1\n{\n    return 1\n}\n\nfn main() {\n    print(\"{one()}\")\n}\n";
+                using CliKit kit = CliKit.Open("f17-approval-required");
+                await kit.WriteAsync("a.agni", Source, rowToken).ConfigureAwait(false);
+                string path = Path.Combine(kit.Folder, "a.baseline.json");
+                ProcessResult free = await kit.AgniAsync(rowToken, "check", "a.agni").ConfigureAwait(false);
+                Check.True(!free.Error.Contains("AGNI3041", StringComparison.Ordinal), "nothing is asked without the setting: " + free.Error);
+                await kit.WriteAsync("agni.toml", "name = \"shop\"\napprovals = \"required\"\n", rowToken).ConfigureAwait(false);
+                foreach (string command in new[] { "check", "run" })
+                {
+                    ProcessResult warned = await kit.AgniAsync(rowToken, command, "a.agni").ConfigureAwait(false);
+                    Check.Equal(0, warned.ExitCode, command + " still works: " + warned.Error);
+                    Check.Contains("warning AGNI3041", warned.Error);
+                }
+
+                ProcessResult approved = await kit.AgniAsync(rowToken, "contracts", "a.agni", "--approve", "--by", "Asha Rao").ConfigureAwait(false);
+                Check.Equal(0, approved.ExitCode, approved.Error);
+                Check.Contains("Approved by Asha Rao on ", approved.Output);
+                Check.Contains("(name typed, not checked)", approved.Output);
+                ProcessResult audit = await kit.AgniAsync(rowToken, "audit", "a.agni").ConfigureAwait(false);
+                Check.Equal(0, audit.ExitCode, audit.Output + audit.Error);
+                Check.Contains("Approved by Asha Rao on ", audit.Output);
+                string good = await File.ReadAllTextAsync(path, rowToken).ConfigureAwait(false);
+
+                await File.WriteAllTextAsync(path, good.ReplaceLineEndings("\r\n"), rowToken).ConfigureAwait(false);
+                ProcessResult lines = await kit.AgniAsync(rowToken, "check", "a.agni").ConfigureAwait(false);
+                Check.Equal(0, lines.ExitCode, "other line endings are no change: " + lines.Error);
+
+                await File.WriteAllTextAsync(path, good.Replace("Asha Rao", "Ben", StringComparison.Ordinal), rowToken).ConfigureAwait(false);
+                foreach (string[] arguments in new[] { new[] { "check", "a.agni" }, ["contracts", "a.agni", "--approve"], ["contracts", "a.agni", "--important", "one"] })
+                {
+                    ProcessResult changed = await kit.AgniAsync(rowToken, arguments).ConfigureAwait(false);
+                    Check.Equal(1, changed.ExitCode, "a changed approval is refused by " + string.Join(' ', arguments));
+                    Check.Contains("AGNI3046", changed.Error);
+                    Check.Contains("changed after Agni wrote it", changed.Error);
+                }
+
+                foreach ((string label, string? text) in new[] { ("missing", null), ("older", good.Replace("approvalFingerprint", "olderField", StringComparison.Ordinal)) })
+                {
+                    File.Delete(path);
+                    if (text is not null)
+                    {
+                        await File.WriteAllTextAsync(path, text, rowToken).ConfigureAwait(false);
+                    }
+
+                    foreach (string[] arguments in new[] { new[] { "build", "a.agni", "--msbuild" }, ["audit", "a.agni"] })
+                    {
+                        ProcessResult stopped = await kit.AgniAsync(rowToken, arguments).ConfigureAwait(false);
+                        Check.Equal(1, stopped.ExitCode, label + " approval stops " + arguments[0] + ": " + stopped.Output);
+                        Check.Contains("AGNI3041", stopped.Error);
+                    }
+                }
+            }),
+            ("a person marks an important function with a command", static async rowToken =>
+            {
+                using CliKit kit = CliKit.Open("f17-important-mark");
+                await kit.WriteAsync("a.agni", "fn one() -> Int\n    ensures result == 1\n{\n    return 1\n}\n", rowToken).ConfigureAwait(false);
+                ProcessResult early = await kit.AgniAsync(rowToken, "contracts", "a.agni", "--important", "one").ConfigureAwait(false);
+                Check.Equal(1, early.ExitCode, "marking needs an approval first");
+                ProcessResult approved = await kit.AgniAsync(rowToken, "contracts", "a.agni", "--approve").ConfigureAwait(false);
+                Check.Contains("(no name given)", approved.Output);
+                ProcessResult marked = await kit.AgniAsync(rowToken, "contracts", "a.agni", "--important", "one").ConfigureAwait(false);
+                Check.Equal(0, marked.ExitCode, marked.Error);
+                ProcessResult two = await kit.AgniAsync(rowToken, "check", "a.agni").ConfigureAwait(false);
+                Check.Contains("AGNI3100", two.Error);
+                ProcessResult unknown = await kit.AgniAsync(rowToken, "contracts", "a.agni", "--important", "none").ConfigureAwait(false);
+                Check.Contains("Unknown function none", unknown.Error);
+                ProcessResult plain = await kit.AgniAsync(rowToken, "contracts", "a.agni", "--not-important", "one").ConfigureAwait(false);
+                Check.Contains("no longer important", plain.Output);
+                ProcessResult clean = await kit.AgniAsync(rowToken, "check", "a.agni").ConfigureAwait(false);
+                Check.Equal(0, clean.ExitCode, "the file is whole after both marks: " + clean.Error);
+            }),
             ("approve an assist promise", static async rowToken =>
             {
                 using CliKit kit = CliKit.Open("f17-approve-assist");

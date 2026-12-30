@@ -141,6 +141,11 @@ internal static class AuditCommand
         }
 
         string text = AuditReport.AppendLists(header, lists);
+        if (baseline?.LastApproval is { } lastApproval)
+        {
+            text = text.TrimEnd('\n') + "\n" + lastApproval.Display + ".";
+        }
+
         if (lists.LibraryChanges.Count > 0)
         {
             code = ExitCodes.Failures;
@@ -255,7 +260,7 @@ internal static class AuditCommand
                 $"{ShownPaths.Slashes(sourcePath)} has no baseline ({name}), so nothing is approved yet and no promise waits for re-review.");
         }
 
-        string namesText = string.Join("\n", baseline.Important.Select(f => f + ": " + (baseline.Approvals.TryGetValue(f, out var names) ? string.Join(", ", names) : "no names")));
+        string namesText = string.Join("\n", baseline.Important.Select(f => f + ": " + (baseline.Approvals.TryGetValue(f, out var names) && names.Count > 0 ? string.Join(", ", names) + $" ({ApprovalStamp.NotChecked})" : "no names")));
         if (baseline.Flags.Count == 0)
         {
             string header = baseline.AssistReview.Count == 0
@@ -375,6 +380,7 @@ internal static class AuditCommand
                 }
 
                 w.WriteEndObject();
+                baseline?.LastApproval?.Write(w);
                 w.WriteStartArray("reReview");
                 foreach (ReReviewFlag flag in flags)
                 {

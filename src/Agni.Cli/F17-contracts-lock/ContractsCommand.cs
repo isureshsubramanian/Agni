@@ -27,10 +27,17 @@ internal static class ContractsCommand
         + "and run refuse a changed, new or removed promise, type rule or refinement, a new .NET binding, more taken on trust, or a lower verdict until a "
         + "person approves the new sheet. Open re-review flags refuse --approve. After re-reading, a person uses --clear <function>; "
         + "important functions need current specification checks, a second opinion, and --by <name> from two different people. "
+        + "A person marks one with --important <function> and takes the mark away with --not-important <function>. "
+        + "Agni saves the name and date of an approval; the name is typed and Agni does not check who typed it. "
+        + "A baseline changed by hand is refused. "
         + "Use --seen <finding id> with --approve --by <name> after reading a finding; several ids go separated by commas, "
         + "and --seen all marks every open finding of the file except impossible requirements, which stay open. Agents never pass --clear. "
         + "The sheet also shows each database command in full, whether it reads or changes data, and the functions that use it; "
         + "agni build, run and test refuse a new or changed database command until a person approves it, also when no approval file exists yet.";
+
+    public const string ImportantOption = "--important";
+
+    public const string NotImportantOption = "--not-important";
 
     public static string? UsageProblem(CommandLineInput input)
     {
@@ -44,6 +51,13 @@ internal static class ContractsCommand
         bool clears = input.Options.ContainsKey("--clear");
         bool listsExamples = input.Options.ContainsKey("--examples");
         bool answersExamples = input.Options.ContainsKey("--answer");
+        string? mark = input.Options.ContainsKey(ImportantOption) ? ImportantOption
+            : input.Options.ContainsKey(NotImportantOption) ? NotImportantOption : null;
+        if (mark is not null && input.Options.Keys.Any(option => option != mark && option != "--json"))
+        {
+            return $"Use {mark} <function> alone or with --json. Marking and approving are separate.";
+        }
+
         if (approves && clears)
         {
             return "Clearing and approving are separate. Use --clear without --approve.";
@@ -104,6 +118,14 @@ internal static class ContractsCommand
         if (input.Options.GetValueOrDefault("--clear") is { } clear)
         {
             return await ClearAsync(source, sheet, clear, json, by, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        foreach (string option in new[] { ImportantOption, NotImportantOption })
+        {
+            if (input.Options.GetValueOrDefault(option) is { } function)
+            {
+                return await MarkAsync(source, checkedProgram.EntryFile.Tree.File, sheet, function, option == ImportantOption, json, output, error, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         if (input.Options.ContainsKey("--approve"))
@@ -201,6 +223,52 @@ internal static class ContractsCommand
         return ExitCodes.Failures;
     }
 
+    private static async Task<int> MarkAsync(
+        SingleFileCommands.SourceInput source, SourceFile file, ContractSheet sheet, string function, bool important, bool json,
+        TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        string path = Baseline.PathFor(source.Path);
+        (Baseline? baseline, string? text, Diagnostic? problem) = await ApprovalLock
+            .ReadAsync(file, path, Path.GetFileName(path), cancellationToken).ConfigureAwait(false);
+        if (problem is not null)
+        {
+            return await RefuseAsync(source, problem.Code, problem.Message, json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        string? refused = baseline is null or { ExamplesOnly: true } || text is null ? $"{ShownPaths.Slashes(source.Path)} has no approval yet. Approve it first, then mark its important functions."
+            : important && !sheet.Functions.Any(f => f.Name == function) ? $"Unknown function {function}."
+            : important == baseline.Important.Contains(function, StringComparer.Ordinal)
+                ? $"{function} is {(important ? "already" : "not")} marked as important."
+            : null;
+        if (refused is not null)
+        {
+            return await RefuseAsync(source, DiagnosticCodes.ImportantFunctionUnknown.Code, refused, json, output, error, cancellationToken).ConfigureAwait(false);
+        }
+
+        JsonNode root = JsonNode.Parse(text!)!;
+        root[Importance.ImportantProperty] = JsonSerializer.SerializeToNode(important
+            ? baseline!.Important.Append(function) : baseline!.Important.Where(name => name != function));
+        (root["approvals"] as JsonObject)?.Remove(function);
+        await WriteBaselineAsync(path, root, text, cancellationToken).ConfigureAwait(false);
+        string message = important
+            ? $"{function} is now important. It needs approval from two different names before the program builds."
+            : $"{function} is no longer important. One approval is now enough for it.";
+        if (json)
+        {
+            await SingleFileCommands.WriteJsonAsync(output, "contracts", source.Path, important ? "marked" : "unmarked", ExitCodes.Success, [], [], w =>
+            {
+                w.WriteString("function", function);
+                w.WriteString("message", message);
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await output.WriteLineAsync(message.AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
+        return ExitCodes.Success;
+    }
+
     private static async Task<int> ClearAsync(
         SingleFileCommands.SourceInput source, ContractSheet sheet, string function, bool json, string? by,
         TextWriter output, TextWriter error, CancellationToken cancellationToken)
@@ -277,7 +345,7 @@ internal static class ContractsCommand
         }
         else
         {
-            await output.WriteLineAsync((cleared ? string.Join("\n", changes.Select(c => "  " + c)) : $"Recorded {by?.Trim()} for {function}; waiting for a second different name.").AsMemory(), cancellationToken).ConfigureAwait(false);
+            await output.WriteLineAsync((cleared ? string.Join("\n", changes.Select(c => "  " + c)) : $"Recorded {by?.Trim()} for {function} ({ApprovalStamp.NotChecked}); waiting for a second different name.").AsMemory(), cancellationToken).ConfigureAwait(false);
         }
 
         return ExitCodes.Success;
@@ -318,9 +386,10 @@ internal static class ContractsCommand
 
         foreach (ApprovalUpdate update in updates)
         {
-            await WriteBaselineAsync(update.Path, update.Root, update.OldText, cancellationToken).ConfigureAwait(false);
+            await WriteBaselineAsync(update.Path, update.Root, update.OldText, cancellationToken, approve: true).ConfigureAwait(false);
         }
 
+        ApprovalStamp stamp = updates[0].Stamp;
         bool multiple = updates.Count > 1;
         ApprovalUpdate first = updates[0];
         await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
@@ -331,6 +400,7 @@ internal static class ContractsCommand
                 w.WriteString("baseline", first.Path);
                 w.WriteBoolean("hadBaseline", first.OldText is not null);
                 w.WriteNumber("assumptionCount", first.AssumptionCount);
+                stamp.Write(w);
                 if (multiple)
                 {
                     w.WriteStartArray("baselines");
@@ -361,6 +431,7 @@ internal static class ContractsCommand
         {
             string shown = candidates.Count > 1 ? ShownPaths.Relative(update.Path) : update.Path;
             report.Append(update.OldText is null ? "Approved. Wrote the first baseline " : "Approved. Wrote the baseline ").Append(shown).Append('\n');
+            report.Append(stamp.Display).Append(".\n");
             if (update.Changes.Count == 0)
             {
                 report.Append("Nothing changed since the old baseline.\n");
@@ -380,7 +451,7 @@ internal static class ContractsCommand
         return ExitCodes.Success;
     }
 
-    private sealed record ApprovalUpdate(string Path, string? OldText, JsonNode Root, IReadOnlyList<string> Changes, int AssumptionCount);
+    private sealed record ApprovalUpdate(string Path, string? OldText, JsonNode Root, IReadOnlyList<string> Changes, int AssumptionCount, ApprovalStamp Stamp);
 
     private static async Task<(ApprovalUpdate? Update, int Code)> PrepareApprovalAsync(
         SingleFileCommands.SourceInput source, SyntaxTree tree, ContractSheet sheet, CoreProgram program, Diagnostic[] diagnostics,
@@ -505,7 +576,9 @@ internal static class ContractsCommand
         root["approvedExamples"] = JsonSerializer.SerializeToNode(approvedExamples);
         root["approvals"] = JsonSerializer.SerializeToNode(approvals);
         root["reReview"] = JsonSerializer.SerializeToNode(flags.Select(f => new { function = f.Function, promise = f.Promise, stop = f.Stop }));
-        return (new ApprovalUpdate(path, oldText, root, changes, approved.AssumptionCount), ExitCodes.Success);
+        ApprovalStamp stamp = ApprovalStamp.Now(reviewer);
+        root[ApprovalStamp.Field] = stamp.ToJson();
+        return (new ApprovalUpdate(path, oldText, root, changes, approved.AssumptionCount, stamp), ExitCodes.Success);
     }
 
     private static async Task<Dictionary<string, string>> ReviewApprovedExamplesAsync(
@@ -585,12 +658,12 @@ internal static class ContractsCommand
         return remaining;
     }
 
-    private static async Task WriteBaselineAsync(string path, JsonNode root, string? readText, CancellationToken cancellationToken)
+    private static async Task WriteBaselineAsync(string path, JsonNode root, string? readText, CancellationToken cancellationToken, bool approve = false)
     {
         string text = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
         try
         {
-            await Baseline.WriteTextAtomicallyAsync(path, text, readText, cancellationToken).ConfigureAwait(false);
+            await Baseline.WriteTextAtomicallyAsync(path, text, readText, cancellationToken, approve).ConfigureAwait(false);
         }
         catch (Exception exception) when (FileWriteException.IsWriteFailure(exception))
         {
