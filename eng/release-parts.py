@@ -69,6 +69,7 @@ def main():
         "relationships": [],
     }
     needed = {}
+    released = {}
     outside = {}
     digests = []
     for path in sorted(packages):
@@ -119,6 +120,7 @@ def main():
             "copyrightText": "NOASSERTION",
         }
         if path.suffix == ".nupkg":
+            released[name.lower(), version] = package
             entry["externalRefs"] = [{
                 "referenceCategory": "PACKAGE-MANAGER",
                 "referenceType": "purl",
@@ -130,6 +132,13 @@ def main():
         for need in needs:
             needed.setdefault(need, []).append(package)
     for (name, version), users in sorted(needed.items()):
+        exact = re.fullmatch(r"\[([^,\[\]]+)\]", version)
+        own = released.get((name.lower(), exact.group(1).strip())) if exact else None
+        if own is not None:
+            for user in users:
+                document["relationships"].append(
+                    {"spdxElementId": user, "relationshipType": "DEPENDS_ON", "relatedSpdxElement": own})
+            continue
         dependency = spdx_id("Dependency", name, version)
         document["packages"].append({
             "SPDXID": dependency,
