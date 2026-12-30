@@ -116,7 +116,7 @@ internal static class ReviewOutput
                 PublicAccess => "anyone",
                 ProgramAccess => "a verified program with a separate operator grant for this action",
                 ProofForOne => "a caller with current proof for this action and record",
-                Identified identified => "a verified person with any of " + string.Join(" OR ", identified.AnyOf.Select(ReasonText)),
+                Identified identified => "a verified person who " + string.Join(" OR ", identified.AnyOf.Select(ReasonText)),
                 _ => throw new InvalidOperationException(),
             };
             Resource resource = action.Resource;
@@ -138,9 +138,9 @@ internal static class ReviewOutput
 
     private static string ReasonText(Reason reason) => reason switch
     {
-        Role role => "role " + Quote(role.Name),
-        Related related => "link via " + Link(related.Via),
-        Owner => "ownership",
+        Role role => "has the role " + Quote(role.Name),
+        Related related => "is linked to the record via " + Link(related.Via),
+        Owner => "owns the record",
         _ => throw new InvalidOperationException(),
     };
 
