@@ -77,6 +77,7 @@ internal static class ProjectFileTests
             IReadOnlyDictionary<string, string> files = NativeProject.Files(new NativeSettings("ma;in", "net11.0", system, Cultures: system == "linux-x64", ["Agni.Runtime.dll"]), "11.0.101");
             string project = files[NativeProject.FileName];
             foreach (string part in linker.Concat(["<PublishAot>true</PublishAot>", "<PublishTrimmed>true</PublishTrimmed>", "<OptimizationPreference>Speed</OptimizationPreference>",
+                $"<NativeOutputPath>bin/Release/net11.0/{system}/native/</NativeOutputPath>", "<PublishDir>$(NativeOutputPath)</PublishDir>",
                 "<TrimmerSingleWarn>false</TrimmerSingleWarn>", "<AssemblyName>ma%3Bin</AssemblyName>", "<HintPath>in/Agni.Runtime.dll</HintPath>",
                 "<InvariantGlobalization>" + (system == "linux-x64" ? "false" : "true") + "</InvariantGlobalization>"]))
             {
