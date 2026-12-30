@@ -7,12 +7,28 @@ computer where it runs.
 
 ## Security review
 
-**Agni.Web is unreleased and has not undergone an independent security review.**
+**Agni.Web 0.3.0 is for local evaluation and has not undergone an independent security review.**
 Use it only for local evaluation with test data. Do not deploy it to production
 or expose it to the public internet.
 
 If you find a security problem, follow the [private reporting instructions](../SECURITY.md#reporting-a-vulnerability).
 Please keep sensitive details out of public issues.
+
+## Install the evaluation packages
+
+Install the .NET 11 SDK. For a new installation, use the following commands.
+Use `dotnet tool update` in place of `dotnet tool install` for tools you already have.
+
+```sh
+dotnet tool install --global Agni --version 2.1.0
+dotnet tool install --global Agni.Web.Tool --version 0.3.0
+dotnet tool install --global Agni.Watch.Tool --version 0.3.0
+```
+
+To try the [hello example](example/), copy its `agni.toml` and `main.agni` into
+a new directory and run `agni run main.agni` there. The project selects
+`Agni.Web` 0.3.0. It brings in `Agni.Web.Wire` automatically. Use
+`agniwatch now` in that directory in a second terminal.
 
 ## Try the web tour
 
@@ -21,9 +37,53 @@ From the repository root, run `python3 samples/agni-web/run.py` or
 covers the interactive shop, Agni.Watch reports, permissions and service examples,
 optional component checks and the two separate reference applications.
 
-The tour builds the compiler in this checkout. The released Agni 2.0.0 rejects
+The tour builds the compiler in this checkout. Agni 2.0.0 rejects
 the package name `Agni.Web`. With this checkout, `use package "Agni.Web"`
 makes the module available as `web`.
+
+## How we tested
+
+Run `python3 samples/agni-web/run.py --interactive --components` from the
+repository root to get the guided shop and six groups of component checks.
+The [guide](../samples/agni-web/) explains what each switch runs. The generated
+HTML report links a refused request to the evidence from Agni.Watch.
+
+The [platform results](../README.md#how-we-tested-agniweb-and-agniwatch) cover
+the local evaluation builds. The broader web check selected the repository’s
+in-house groups F61 through F75 inclusive, F80, F81 and F85. These cover startup,
+request handling, limits, access, data, browser rules, logging, native builds,
+monitoring, alarms, switches, trap keys, runtime checks, addresses, HTTPS,
+secret handling and cookies. The six groups in the demo overlap this selection.
+
+| System | First pass | Failed initially | Platform skips | Passed after the individual rerun |
+|---|---:|---:|---:|---:|
+| macOS | 142 | 1 | 3 | 143 |
+| Linux | 142 | 1 | 3 | 143 |
+| Windows | 143 | 1 | 2 | 144 |
+
+- On macOS and Linux a restrictive file-creation mask made the test folder
+  private. The test now explicitly sets the intended permissions. The writer
+  refused the open folder on both systems. The three Windows-only log
+  permission tests were skipped on each of these systems.
+- On Windows a previous test issuer with the same name affected certificate
+  selection. A unique issuer name per run isolated the certificate chain.
+  The test passed for both PEM and PFX files. The two skips require Unix
+  permissions or a shell fixture.
+- The fixes changed the test fixtures. The server kept its original validation.
+  Only the failed cases were rerun.
+
+We also installed the candidate compiler and both tools into an empty tool
+directory on macOS. The packaged hello example returned HTTP 200 and
+`agniwatch now` reported a working site. A separate local database walkthrough
+submitted one change three times and observed one database change. It also
+checked revoked file access and confirmed removal before restoring capacity.
+
+The public `agniweb` package includes `build`, `switch` and `trap`. The
+attack-testing command is excluded from the package and these results.
+No penetration-test result or production certification is claimed. The
+outside security review, independent operation of the approval site and
+direct phone display of approvals remain open. The walkthrough does not
+establish hardware binding of browser sessions.
 
 ## Try the example
 
@@ -279,19 +339,6 @@ access. If others have access, the message names the command that repairs it.
 Keep the folders private. They can contain visitor numbers and network addresses.
 To see who asked a question, use `person` with their computer account name and
 point `--log` at `logs/questions`.
-
-## Check your own website
-
-Run `agniweb attack` from the folder where your website started. Type `yes` to
-begin. It reads the private live files, connects only to this computer, and may
-slow the website for a minute. It tries wrong keys and wrong data, then checks
-the security log. The private report goes in `logs/attack`. For signed-in data
-checks, use `agniweb attack --key-file keys.json`, where the private JSON file
-maps person names to their test keys. Exit code 0 means the checks that ran
-passed, 1 means a check failed, and 2 means the test could not start. A check that
-could not be made is listed as not tested with its reason, for example when the
-limit of requests a minute was reached, the security log has gaps, or an address
-takes longer texts than the test sends. The last line says how many there were.
 
 ## Build for a server
 

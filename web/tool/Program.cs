@@ -6,11 +6,13 @@ internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
+#if !AGNI_DISTRIBUTION
         if (args is ["attack"] or ["attack", "--key-file", _])
         {
             return await Attack.RunAsync(Environment.CurrentDirectory, args.Length == 3 ? args[2] : null,
                 Console.In, Console.Out, CancellationToken.None).ConfigureAwait(false);
         }
+#endif
 
         if (args is ["--version"])
         {

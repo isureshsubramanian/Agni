@@ -6,7 +6,9 @@
     <PackageId>Agni.Web.Wire</PackageId>
     <Version>0.3.0</Version>
     <Authors>Agni contributors</Authors>
-    <Description>The private connection between an Agni web program and its front program.</Description>
+    <RepositoryUrl>https://github.com/isureshsubramanian/Agni</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/isureshsubramanian/Agni/tree/main/web</PackageProjectUrl>
+    <Description>Connects Agni.Web programs to the local request server. Local evaluation with test data only. Independent security review pending.</Description>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
   </PropertyGroup>
   <ItemGroup>

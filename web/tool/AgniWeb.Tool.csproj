@@ -9,10 +9,18 @@
     <PackageId>Agni.Web.Tool</PackageId>
     <Version>0.3.0</Version>
     <Authors>Agni contributors</Authors>
-    <Description>The agniweb command: builds a website written in Agni into native files for a server.</Description>
+    <RepositoryUrl>https://github.com/isureshsubramanian/Agni</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/isureshsubramanian/Agni/tree/main/web</PackageProjectUrl>
+    <Description>Build and manage local Agni.Web sites with agniweb. Local evaluation with test data only. Independent security review pending.</Description>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <FrontPlace>$(ArtifactsPath)/bin/AgniWeb.Front/$(Configuration.ToLowerInvariant())/</FrontPlace>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(AgniDistribution)' == 'true'">
+    <DefineConstants>$(DefineConstants);AGNI_DISTRIBUTION</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(AgniDistribution)' == 'true'">
+    <Compile Remove="F76-kit/**/*.cs" />
+  </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="AgniWeb.Tests" />
     <Compile Include="../../src/Agni.Cli/F34-nuget-build/NativeTools.cs" Link="Agni/NativeTools.cs" />

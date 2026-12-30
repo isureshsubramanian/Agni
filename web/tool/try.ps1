@@ -491,7 +491,7 @@ public static class TryRun
         Set-Env AGNI_TRY_DLL $dll
         Copy-Item -LiteralPath $runner -Destination $agni
     } else {
-        $line = 'tool install agni --version 2.0.0 --tool-path "{0}" --configfile "{1}"' -f $tools, $config
+        $line = 'tool install agni --version 2.1.0 --tool-path "{0}" --configfile "{1}"' -f $tools, $config
         $answer = Invoke-Run $dotnet $line $site
         if ($answer.Code -ne 0) { throw "Could not install agni (exit code $($answer.Code)). $($answer.Text)" }
     }

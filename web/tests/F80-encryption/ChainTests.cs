@@ -17,8 +17,9 @@ internal static partial class CertificateTests
         using RSA rootKey = RSA.Create(2048);
         using RSA issuerKey = RSA.Create(2048);
         using RSA key = RSA.Create(2048);
-        using X509Certificate2 root = Issue(rootKey, "root.example", clock.Now, null, authority: true);
-        using X509Certificate2 issuer = Issue(issuerKey, "issuer.example", clock.Now, root, authority: true);
+        string run = Guid.NewGuid().ToString("N");
+        using X509Certificate2 root = Issue(rootKey, $"root-{run}.example", clock.Now, null, authority: true);
+        using X509Certificate2 issuer = Issue(issuerKey, $"issuer-{run}.example", clock.Now, root, authority: true);
         using X509Certificate2 leaf = Issue(key, Name, clock.Now, issuer, authority: false);
         (string Format, X509Certificate2? Intermediate, bool Accepted)[] rows =
         [

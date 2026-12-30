@@ -260,7 +260,8 @@ internal static class AddressTests
 
         using Place place = new();
         string live = Path.GetDirectoryName(place.Path) ?? "";
-        Directory.CreateDirectory(live, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.OtherRead);
+        Directory.CreateDirectory(live);
+        File.SetUnixFileMode(live, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.OtherRead);
         Check.True(!await AddressFiles.WriteAsync(place.Folder, place.List(Get("/hello")), cancellationToken), "an open folder must be refused");
         Check.True(!File.Exists(place.Path), "no address list may be left in an open folder");
     }

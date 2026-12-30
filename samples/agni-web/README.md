@@ -24,7 +24,7 @@ py -3 samples\agni-web\run.py
 ```
 
 The first build takes longer. The launcher builds the compiler from this
-checkout because the released Agni 2.0.0 cannot import `Agni.Web`. It uses
+checkout because Agni 2.0.0 cannot import `Agni.Web`. It uses
 a temporary local package source and leaves globally installed tools alone.
 No phone, security key, database, Docker, package token or Python packages are
 needed for the basic tour.

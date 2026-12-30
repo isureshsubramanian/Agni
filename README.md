@@ -17,14 +17,39 @@ assemblies for debuggers and for libraries that C#, F# and other .NET languages 
 
 ## Agni.Web security review
 
-[Agni.Web](web/README.md) is an unreleased web framework. **It has not undergone
-an independent security review.** Use it only for local evaluation with test data.
+[Agni.Web 0.3.0](web/README.md) is a public evaluation build for Agni 2.1.0.
+**It has not undergone an independent security review.** Use it only for local evaluation with test data.
 Do not deploy it to production or expose it to the public internet.
 
 [Try Agni.Web and Agni.Watch](samples/agni-web/). Run
 `python3 samples/agni-web/run.py` from this checkout to follow a shop request
 from an HTTP response into its security log. The tour uses the compiler in
 this repository and generates a local report.
+
+### How we tested Agni.Web and Agni.Watch
+
+The local shop sent 13 HTTP requests on each system. A visitor could read the
+catalog. Ben in sales got HTTP 403 for warehouse stock. Ann in the warehouse
+got HTTP 200. Agni.Watch matched Ben’s request number to a missing role. The
+read-only switch paused quotes with HTTP 503, kept the catalog available and
+allowed quotes again after it was turned off.
+
+| Check | macOS | Linux | Windows |
+|---|---:|---:|---:|
+| Shop and Watch walkthrough | 13/13 | 13/13 | 13/13 |
+| Focused compiler checks | 105/105 | 105/105 | 105/105 |
+| Compiler smoke checks | 35/35 | 35/35 | 35/35 |
+| Web checks passed after individual reruns | 143 | 143 | 144 |
+| Web checks skipped because they require another operating system | 3 | 3 | 2 |
+
+We selected 146 checks from 18 web groups per system. Each first run had one
+failure. We corrected two test setups and reran the affected case on each
+system. [Test details and limitations](web/README.md#how-we-tested) explain
+what changed and how to reproduce the demo.
+
+The published `agniweb` tool provides builds, emergency switches and trap-key
+management. It excludes the attack-testing command. These results cover the
+listed checks only. They are not an independent security assessment.
 
 ## Try it in two minutes
 

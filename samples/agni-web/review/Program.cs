@@ -13,7 +13,7 @@ string reference = ApplicationApprovalPolicy.ProposedReference(shop, policy)
 ApprovalRule changed = policy[0] with { PeopleRequired = 1 };
 string? different = ApplicationApprovalPolicy.ProposedReference(shop, [changed, policy[1], policy[2]]);
 ApprovalRule repeated = policy[0] with { Reviewers = [41, 41] };
-if (different is null || different == reference || ApplicationApprovalPolicy.ProposedReference(shop, [repeated]) is not null)
+if (different is null || different == reference || ApplicationApprovalPolicy.ProposedReference(shop, [repeated, policy[1], policy[2]]) is not null)
 {
     throw new InvalidOperationException("The changed review policy did not give the expected result.");
 }
