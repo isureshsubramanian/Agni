@@ -6,6 +6,6 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../data-checks/AgniWeb.Data.Checks.csproj" />
-    <EmbeddedResource Include="index.html;review.js;review.css" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="index.html;start.js;review.js;review.css" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

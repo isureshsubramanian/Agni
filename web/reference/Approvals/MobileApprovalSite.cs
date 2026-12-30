@@ -77,7 +77,7 @@ public static class MobileApprovalSite
             return;
         }
 
-        if (request.Method == "GET" && request.ContentLength is null or 0 && target is "/" or "/review.css" or "/review.js")
+        if (request.Method == "GET" && request.ContentLength is null or 0 && target is "/" or "/review.css" or "/start.js" or "/review.js")
         {
             string file = target == "/" ? "index.html" : target[1..];
             response.ContentType = file switch
