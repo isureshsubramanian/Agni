@@ -44,7 +44,7 @@ internal sealed class PermissionProposal
     {
         HashSet<string> paths = new(StringComparer.Ordinal);
         HashSet<string> publicPaths = new(StringComparer.Ordinal);
-        return rules.MostRows > 0 && rules.PublicAddresses.All(address => CompleteAddress(address)
+        return rules.MostRows > 0 && rules.Operations?.Valid() != false && rules.PublicAddresses.All(address => CompleteAddress(address)
                 && address.Access == SiteAddress.Everybody && publicPaths.Add(address.Name))
             && rules.Routes.All(route => route is not null && CompleteAddress(route.Address) && paths.Add(route.Address.Name)
                 && route.Actions.Length != 0 && route.Actions.All(CompleteAction));

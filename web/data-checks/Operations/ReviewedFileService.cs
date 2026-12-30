@@ -4,7 +4,7 @@ namespace AgniWeb.Data.Checks;
 
 public enum FileAction { Upload, Read, Remove }
 
-public sealed record FileRules(string Upload, string Read, string Remove, string Kind, int MaximumBytes, long MaximumPixels);
+internal sealed record FileRules(string Upload, string Read, string Remove, string Kind, int MaximumBytes, long MaximumPixels);
 
 public sealed record FileQuestion(Guid Application, FileAction Action, string Rule, long Person, string? FileId)
 {
@@ -42,7 +42,7 @@ public sealed class ReviewedFileService
             await scan(stream, token).ConfigureAwait(false) ? ScanVerdict.Clean : ScanVerdict.Rejected);
     }
 
-    public static ReviewedFileService? Open(ReviewedOperations operations, FileRules approved, string webRoot,
+    internal static ReviewedFileService? Open(ReviewedOperations operations, FileRules approved, string webRoot,
         IPrivateObjects objects, ScanFileAsync scan, AuthorizedOwnerAsync authorize)
     {
         ArgumentNullException.ThrowIfNull(operations);

@@ -210,3 +210,67 @@ pub async fn open_with_actions(site: Site, declarations: Declarations) -> Bool {
         }
     }
 }
+
+pub record FileOperations {
+    name: Text
+    upload: Text
+    read: Text
+    remove: Text
+    kind: Text
+    maximum_bytes: Int json "maximumBytes"
+    maximum_pixels: Int json "maximumPixels"
+}
+
+pub record SavedChange {
+    name: Text
+    operation: Text
+    address: Address
+    retention_ms: Int json "retentionMs"
+    maximum_answer_bytes: Int json "maximumAnswerBytes"
+}
+
+pub record ExternalCall {
+    name: Text
+    address: Text
+    method: Text
+    takes: List<Field>
+    gives: List<Field>
+    maximum_input_bytes: Int json "maximumInputBytes"
+    maximum_output_bytes: Int json "maximumOutputBytes"
+    honors_request_number: Bool json "honorsRequestNumber"
+}
+
+pub record Operations {
+    files: List<FileOperations>
+    changes: List<SavedChange>
+    calls: List<ExternalCall>
+}
+
+record OperationDeclarations {
+    actors: List<Actor>
+    routes: List<ActionRoute>
+    most_rows: Int
+    operations: Operations
+}
+
+record OperationSite {
+    port: Int
+    addresses: List<Address>
+    people: List<Person>
+    declarations: OperationDeclarations
+}
+
+/// Opens the site with named application operations for permission review.
+pub async fn open_with_operations(site: Site, declarations: Declarations, operations: Operations) -> Bool {
+    let plan = OperationDeclarations(actors: declarations.actors, routes: declarations.routes, most_rows: declarations.most_rows, operations: operations)
+    let combined = OperationSite(port: site.port, addresses: site.addresses, people: site.people, declarations: plan)
+    match to_json(combined) {
+        Ok(written) => {
+            return await Open(written)
+        }
+        Err(_) => {
+            Refuse("the application operations could not be written.")
+            return false
+        }
+    }
+}

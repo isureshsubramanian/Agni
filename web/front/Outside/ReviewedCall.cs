@@ -29,7 +29,7 @@ public sealed class ReviewedCall : IDisposable
         capacity = new(limits.Concurrent, limits.Concurrent);
     }
 
-    public static ReviewedCall? Open(CallPolicy requested, CallPolicy approved, CallLimits limits,
+    internal static ReviewedCall? Open(CallPolicy requested, CallPolicy approved, CallLimits limits,
         Func<IPAddress, bool> approvedNetwork, IEventLog history)
     {
         ArgumentNullException.ThrowIfNull(approvedNetwork);

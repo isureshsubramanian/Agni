@@ -13,6 +13,7 @@ internal sealed class ApprovedActions
     private ApprovedActions(Site site, Declarations declarations, string rulesId)
     {
         RulesId = rulesId;
+        Operations = declarations.Operations;
         routes = declarations.Routes.ToDictionary(static route => route.Address.Name, StringComparer.Ordinal);
         mostRows = declarations.MostRows;
         Dictionary<string, long> numbers = declarations.Actors.ToDictionary(static actor => actor.Name, static actor => actor.Number, StringComparer.Ordinal);
@@ -23,6 +24,7 @@ internal sealed class ApprovedActions
     }
 
     internal string RulesId { get; }
+    internal OperationPlan? Operations { get; }
     internal long MostRows => mostRows;
 
     internal IEnumerable<ActionRoute> Routes => routes.Values;

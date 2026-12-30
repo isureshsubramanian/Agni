@@ -1,0 +1,62 @@
+namespace AgniWeb.Front;
+
+internal sealed record FileOperations(string Name, string Upload, string Read, string Remove,
+    string Kind, int MaximumBytes, long MaximumPixels);
+
+internal sealed record SavedChange(string Name, Guid Operation, SiteAddress Address, long RetentionMs, int MaximumAnswerBytes);
+
+internal sealed record OperationPlan(FileOperations[] Files, SavedChange[] Changes, CallPolicy[] Calls)
+{
+    internal bool Valid(ActionRoute[]? routes = null)
+    {
+        long count = (long)Files.Length + Changes.Length + Calls.Length;
+        if (count is <= 0 or > 1000)
+        {
+            return false;
+        }
+
+        HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<Guid> identities = [];
+        HashSet<string> paths = new(StringComparer.Ordinal);
+        foreach (var file in Files)
+        {
+            if (file is null || !SiteCheck.IsFieldName(file.Name) || !names.Add(file.Name)
+                || !SiteCheck.IsFieldName(file.Upload) || !SiteCheck.IsFieldName(file.Read) || !SiteCheck.IsFieldName(file.Remove)
+                || file.MaximumBytes is <= 0 or > Frame.Most || file.MaximumPixels <= 0
+                || !Enum.TryParse(file.Kind, out FileKind kind) || !Enum.IsDefined(kind)
+                || kind == FileKind.Unknown || kind.ToString() != file.Kind)
+            {
+                return false;
+            }
+        }
+
+        foreach (var change in Changes)
+        {
+            if (change is null || !SiteCheck.IsFieldName(change.Name) || !names.Add(change.Name)
+                || change.Operation == Guid.Empty || !identities.Add(change.Operation)
+                || change.RetentionMs <= 0 || change.RetentionMs > TimeSpan.MaxValue.Ticks / TimeSpan.TicksPerMillisecond
+                || change.MaximumAnswerBytes is < 0 or > Frame.Most || !paths.Add(change.Address.Name)
+                || change.Address.Method is not ("POST" or "PATCH" or "PUT" or "DELETE")
+                || change.Address.Access != SiteAddress.SignedIn || change.Address.Gives.Count > 0 && change.MaximumAnswerBytes == 0
+                || SiteCheck.Judge(new Site(0, [change.Address], []), new Settings()).Count != 0)
+            {
+                return false;
+            }
+        }
+
+        foreach (var call in Calls)
+        {
+            if (call is null || !names.Add(call.Name) || call.Resource() is null || call.Snapshot(call) is null)
+            {
+                return false;
+            }
+        }
+
+        return routes is null || !routes.Any(route => route.Actions.Any(action => action is null || names.Contains(action.Name)));
+    }
+
+    internal OperationPlan Ordered() => new(
+        [.. Files.OrderBy(static f => f.Name, StringComparer.Ordinal)],
+        [.. Changes.OrderBy(static c => c.Name, StringComparer.Ordinal)],
+        [.. Calls.OrderBy(static c => c.Name, StringComparer.Ordinal)]);
+}

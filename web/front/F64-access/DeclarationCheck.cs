@@ -36,14 +36,21 @@ internal sealed class DeclarationCheck
             return ["The action declarations have a missing, unknown, repeated or invalid part."];
         }
 
-        if (declarations is null || declarations.Routes.Length == 0 || declarations.Routes.Any(static route => route is null))
+        if (declarations is null || declarations.Routes.Length == 0 && declarations.Operations is null
+            || declarations.Routes.Any(static route => route is null))
         {
             return ["Declare at least one action route and leave no route empty."];
         }
 
+        if (declarations.Operations is { } services && !services.Valid(declarations.Routes))
+        {
+            return ["Check the named services, their distinct names, approved addresses, fields and limits."];
+        }
+
         Site combined = site with
         {
-            Addresses = [.. site.Addresses, .. declarations.Routes.Select(static route => route.Address)],
+            Addresses = [.. site.Addresses, .. declarations.Routes.Select(static route => route.Address),
+                .. (declarations.Operations?.Changes ?? []).Select(static change => change.Address)],
         };
         IReadOnlyList<string> problems = AddressBook.ReadAddresses(combined, settings).Problems;
         if (problems.Count != 0)

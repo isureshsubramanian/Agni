@@ -1,18 +1,22 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
 namespace AgniWeb.Front;
 
 internal sealed record PermissionRules(long MostRows, ActionRoute[] Routes, SiteAddress[] PublicAddresses)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OperationPlan? Operations { get; init; }
+
     internal static PermissionRules From(Site site, Declarations declarations)
     {
         ActionRoute[] routes = [.. declarations.Routes.OrderBy(static r => r.Address.Name, StringComparer.Ordinal)
             .Select(static r => new ActionRoute(Sorted(r.Address), [.. r.Actions.OrderBy(static a => a.Name, StringComparer.Ordinal).Select(Sorted)]))];
         SiteAddress[] open = [.. site.Addresses.Concat(routes.Select(static r => r.Address))
             .Where(static a => a.Access == SiteAddress.Everybody).OrderBy(static a => a.Name, StringComparer.Ordinal).Select(Sorted)];
-        return new(declarations.MostRows, routes, open);
+        return new(declarations.MostRows, routes, open) { Operations = declarations.Operations?.Ordered() };
     }
 
     private static Field[] Sorted(IEnumerable<Field> fields) => [.. fields.OrderBy(static f => f.Name, StringComparer.Ordinal)];

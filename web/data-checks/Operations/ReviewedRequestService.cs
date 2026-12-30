@@ -29,7 +29,7 @@ public sealed class ReviewedRequestService
         numbers = new(protection.CreateProtector(route.Name), operations.Application, operation, TimeProvider.System);
     }
 
-    public static ReviewedRequestService? Open(ReviewedOperations operations, Guid operationId, SiteAddress approved,
+    internal static ReviewedRequestService? Open(ReviewedOperations operations, Guid operationId, SiteAddress approved,
         TimeSpan retention, int maximumAnswerBytes, IDataProtectionProvider protection, CheckChangeAsync check, ApplyChangeAsync apply)
     {
         ArgumentNullException.ThrowIfNull(operations);

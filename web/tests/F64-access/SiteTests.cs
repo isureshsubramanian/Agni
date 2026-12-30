@@ -311,6 +311,45 @@ internal static class SiteTests
             }
 
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(reviewed, DeclarationJson.Default.PermissionReview), cancellationToken);
+            var proposedFiles = new FileOperations("documents", "attach", "download", "withdraw", "Text", 5, 1);
+            var save = new SavedChange("tally", Guid.NewGuid(), Change with { Path = "/tally" }, 300000, 128);
+            var proposedServiceCall = new CallPolicy("lookup", "https://service.example/status", "GET", [], Good.Gives, 0, 256, false);
+            var proposedOperations = new OperationPlan([proposedFiles], [save], [proposedServiceCall]);
+            var extended = Sample(source with { Operations = proposedOperations });
+            Check.True(DeclarationCheck.Validate(extended, new Settings(), out var checkedPlan).Count == 0, "named operations");
+            var proposalWithServices = PermissionReview.Proposed(PermissionRules.From(extended, checkedPlan!));
+            var descriptionWithServices = PermissionProposal.Prepare(proposalWithServices.Rules, reviewed, then, cancellationToken)!;
+            Check.Contains("Upload requires attach", descriptionWithServices.ActionDescription);
+            Check.Contains("300000 milliseconds", descriptionWithServices.ActionDescription);
+            Check.Contains("https://service.example/status", descriptionWithServices.ActionDescription);
+            Check.Equal(reviewed.PublicId, proposalWithServices.PublicId);
+            Check.True(proposalWithServices.Problem(reviewed, then) is not null, "new operations need approval");
+            var acceptedPlan = proposalWithServices with
+            {
+                ActionReview = person with { For = proposalWithServices.RulesId }, PublicReview = reviewed.PublicReview,
+            };
+            foreach (var changedOperations in new[]
+            {
+                proposedOperations with { Files = [proposedFiles with { Read = "shared" }] },
+                proposedOperations with { Changes = [save with { RetentionMs = 300001 }] },
+                proposedOperations with { Calls = [proposedServiceCall with { Address = "https://service.example/changedOperations" }] }
+            })
+            {
+                var alteredRules = PermissionReview.Proposed(proposalWithServices.Rules with { Operations = changedOperations });
+                Check.True(alteredRules.Problem(acceptedPlan, then) is not null, "fresh permission required");
+            }
+
+            foreach (var invalidPlan in new[]
+            {
+                proposedOperations with { Calls = [proposedServiceCall with { Name = "Documents" }] },
+                proposedOperations with { Changes = [save with { RetentionMs = 0 }] },
+                proposedOperations with { Files = [proposedFiles with { Read = "" }] },
+                proposedOperations with { Calls = [proposedServiceCall with { Address = "http://service.example/" }] },
+            })
+            {
+                Check.True(!invalidPlan.Valid(), "incomplete service rules");
+            }
+
             var snapshot = PermissionProposal.Prepare(draft.Rules, reviewed, then, cancellationToken)!;
             Check.Contains("Unchanged", snapshot.Description);
             Check.DoesNotContain("Previously", snapshot.Description);

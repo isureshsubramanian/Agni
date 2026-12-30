@@ -36,6 +36,17 @@ internal static class ReviewOutput
         lines.AppendLine("Action permissions");
         Compare(lines, current.Routes, previous?.Routes, static route => route.Address.Name, DeclarationJson.Default.ActionRoute,
             DescribeRoute, cancellationToken);
+        if (current.Operations is not null || previous?.Operations is not null)
+        {
+            lines.AppendLine("Named application operations");
+            Compare(lines, current.Operations?.Files ?? [], previous?.Operations?.Files, static f => f.Name,
+                DeclarationJson.Default.FileOperations, DescribeFiles, cancellationToken);
+            Compare(lines, current.Operations?.Changes ?? [], previous?.Operations?.Changes, static c => c.Name,
+                DeclarationJson.Default.SavedChange, DescribeChange, cancellationToken);
+            Compare(lines, current.Operations?.Calls ?? [], previous?.Operations?.Calls, static c => c.Name,
+                DeclarationJson.Default.CallPolicy, DescribeCall, cancellationToken);
+        }
+
         StringBuilder addresses = new();
         if (current.PublicAddresses.Length != 0 || previous?.PublicAddresses.Length > 0)
         {
@@ -104,6 +115,32 @@ internal static class ReviewOutput
         };
         lines.AppendLine(Culture($"    Open to {admission}. Request body limit {address.MostBytes} bytes."));
         lines.AppendLine($"    Input fields are {Names(address.Takes)}. Output fields are {Names(address.Gives)}.");
+    }
+
+    private static void DescribeFiles(StringBuilder lines, FileOperations file)
+    {
+        lines.AppendLine(Culture($"    {file.Kind} file limit in bytes is {file.MaximumBytes}."));
+        if (file.Kind is not ("Text" or "Pdf"))
+        {
+            lines.AppendLine(Culture($"    The pixel limit is {file.MaximumPixels}."));
+        }
+        lines.AppendLine($"    Upload requires {Name(file.Upload)}. Download requires {Name(file.Read)}. Removal requires {Name(file.Remove)}.");
+    }
+
+    private static void DescribeChange(StringBuilder lines, SavedChange change)
+    {
+        lines.AppendLine($"    {Quote(change.Address.Name)} with operation {change.Operation:D}.");
+        DescribeAddress(lines, change.Address);
+        lines.AppendLine(Culture($"    Keep the answer for {change.RetentionMs} milliseconds, up to {change.MaximumAnswerBytes} bytes."));
+    }
+
+    private static void DescribeCall(StringBuilder lines, CallPolicy call)
+    {
+        lines.AppendLine($"    {call.Method} {Quote(call.Address)}.");
+        lines.AppendLine(Culture($"    Send up to {call.MaximumInputBytes} bytes for {Names(call.Takes)}."));
+        lines.AppendLine(Culture($"    Accept up to {call.MaximumOutputBytes} bytes for {Names(call.Gives)}."));
+        lines.AppendLine(call.Method == "GET" ? "    Reads may be retried." : call.HonorsRequestNumber
+            ? "    The service honors the same request number on retries." : "    Send a change only once.");
     }
 
     internal static void DescribeRoute(StringBuilder lines, ActionRoute route)

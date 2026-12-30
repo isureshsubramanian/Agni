@@ -2,7 +2,11 @@ using System.Text.Json.Serialization;
 
 namespace AgniWeb.Front;
 
-internal sealed record Declarations(Actor[] Actors, ActionRoute[] Routes, [property: JsonPropertyName("most_rows")] long MostRows);
+internal sealed record Declarations(Actor[] Actors, ActionRoute[] Routes, [property: JsonPropertyName("most_rows")] long MostRows)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OperationPlan? Operations { get; init; }
+}
 internal sealed record Actor(string Name, long Number);
 internal sealed record ActionRoute(SiteAddress Address, RowAction[] Actions);
 internal sealed record RowAction(string Name, Resource Resource, [property: JsonPropertyName("require_all")] Condition[] RequireAll, Audience Allow, Effect Effect);
