@@ -1,0 +1,4 @@
+name = "permissions"
+
+[packages]
+Agni.Web = "0.3.0"

@@ -1,0 +1,121 @@
+use package "Agni.Web"
+
+fn leave_request(id: web.Field) -> web.ActionRoute {
+    let leave = web.Resource(table: "leave_request", key: "id", ownership: web.OwnedBy(field: "requester"))
+    let link = web.Relation(table: "supervision", person: "supervisor", target: "request_id")
+    let readers = web.Identified(any_of: [web.Owner, web.Related(via: link), web.Role(name: "hr")])
+    let status = web.personal(web.text("status", least: 1, most: 40))
+    let read = web.Action(name: "leave", resource: leave, require_all: [], allow: readers, effect: web.ReadOne(key_from: id, gives: [status]))
+    let route = web.Address(method: "GET", path: "/leave/\{id\}", access: web.signed_in(), takes: [id], gives: [status], most_bytes: 0)
+    return web.ActionRoute(address: route, actions: [read])
+}
+
+fn stock() -> web.ActionRoute {
+    let items = web.Resource(table: "inventory", key: "id", ownership: web.Shared)
+    let teams = web.Identified(any_of: [web.Role(name: "sales"), web.Role(name: "warehouse")])
+    let fields = [web.text("label", least: 1, most: 60), web.number("units", least: 0, most: 1000)]
+    let active = [web.IsTrue(field: "active")]
+    let list = web.Action(name: "stock", resource: items, require_all: active, allow: teams, effect: web.ReadMany(gives: fields, most: 10))
+    let route = web.Address(method: "GET", path: "/stock", access: web.signed_in(), takes: [], gives: fields, most_bytes: 0)
+    return web.ActionRoute(address: route, actions: [list])
+}
+
+fn catalog(id: web.Field) -> web.ActionRoute {
+    let items = web.Resource(table: "inventory", key: "id", ownership: web.Shared)
+    let fields = [web.text("label", least: 1, most: 60)]
+    let visible = [web.IsTrue(field: "published")]
+    let view = web.Action(name: "catalog", resource: items, require_all: visible, allow: web.PublicAccess, effect: web.ReadOne(key_from: id, gives: fields))
+    let route = web.Address(method: "GET", path: "/item/\{id\}", access: web.everybody(), takes: [id], gives: fields, most_bytes: 0)
+    return web.ActionRoute(address: route, actions: [view])
+}
+
+fn guest_order() -> web.ActionRoute {
+    let orders = web.Resource(table: "orders", key: "id", ownership: web.Shared)
+    let input = [web.number("item_id", least: 1, most: 9999), web.number("units", least: 1, most: 5)]
+    let order_id = [web.number("id", least: 1, most: 9999)]
+    let order = web.Action(name: "order", resource: orders, require_all: [], allow: web.PublicAccess, effect: web.Create(writes: input, gives: order_id))
+    let route = web.Address(method: "POST", path: "/order", access: web.everybody(), takes: input, gives: order_id, most_bytes: 128)
+    return web.ActionRoute(address: route, actions: [order])
+}
+
+fn receipt(id: web.Field) -> web.ActionRoute {
+    let orders = web.Resource(table: "orders", key: "id", ownership: web.Shared)
+    let fields = [web.personal(web.text("delivery", least: 1, most: 80))]
+    let view = web.Action(name: "receipt", resource: orders, require_all: [], allow: web.ProofForOne, effect: web.ReadOne(key_from: id, gives: fields))
+    let route = web.Address(method: "GET", path: "/receipt/\{id\}", access: web.everybody(), takes: [id], gives: fields, most_bytes: 0)
+    return web.ActionRoute(address: route, actions: [view])
+}
+
+fn requests(id: web.Field) -> List<web.ActionRoute> {
+    let draft = web.Resource(table: "draft", key: "id", ownership: web.OwnedBy(field: "author_id"))
+    let mine = web.Identified(any_of: [web.Owner])
+    let days = web.number("days", least: 1, most: 30)
+    let team = web.number("team_id", least: 1, most: 99)
+    let members = web.Relation(table: "membership", person: "person_id", target: "team_id")
+    let conditions = [web.MemberOf(field: "team_id", via: members)]
+    let total = web.number("total", least: 0, most: 30000)
+    let add = web.Action(name: "start", resource: draft, require_all: conditions, allow: mine, effect: web.Create(writes: [team, days], gives: [days]))
+    let edit = web.Action(name: "revise", resource: draft, require_all: conditions, allow: mine, effect: web.ChangeOne(key_from: id, writes: [days], gives: [days]))
+    let drop = web.Action(name: "discard", resource: draft, require_all: conditions, allow: mine, effect: web.RemoveOne(key_from: id))
+    let count = web.Action(name: "count", resource: draft, require_all: conditions, allow: mine, effect: web.CountRows(gives: total))
+    let sum = web.Action(name: "days", resource: draft, require_all: conditions, allow: mine, effect: web.Sum(source: days, gives: total))
+    let who = web.signed_in()
+    return [
+        web.ActionRoute(address: web.Address(method: "POST", path: "/draft", access: who, takes: [team, days], gives: [days], most_bytes: 128), actions: [add]),
+        web.ActionRoute(address: web.Address(method: "PATCH", path: "/draft", access: who, takes: [id, days], gives: [days], most_bytes: 128), actions: [edit]),
+        web.ActionRoute(address: web.Address(method: "DELETE", path: "/draft", access: who, takes: [id], gives: [], most_bytes: 128), actions: [drop]),
+        web.ActionRoute(address: web.Address(method: "GET", path: "/count", access: who, takes: [], gives: [total], most_bytes: 0), actions: [count]),
+        web.ActionRoute(address: web.Address(method: "GET", path: "/days", access: who, takes: [], gives: [total], most_bytes: 0), actions: [sum]),
+    ]
+}
+
+async fn serve() {
+    var open = true
+    while open {
+        match await web.next() {
+            Asked(address, _, _) => {
+                if address == "GET /leave/\{id\}" {
+                    await web.answer_from("leave")
+                } else if address == "GET /stock" {
+                    await web.answer_from("stock")
+                } else if address == "GET /item/\{id\}" {
+                    await web.answer_from("catalog")
+                } else if address == "GET /receipt/\{id\}" {
+                    await web.answer_from("receipt")
+                } else if address == "POST /order" {
+                    await web.answer_from("order")
+                } else if address == "POST /draft" {
+                    await web.answer_from("start")
+                } else if address == "PATCH /draft" {
+                    await web.answer_from("revise")
+                } else if address == "DELETE /draft" {
+                    await web.answer_from("discard")
+                } else if address == "GET /count" {
+                    await web.answer_from("count")
+                } else if address == "GET /days" {
+                    await web.answer_from("days")
+                } else {
+                    await web.answer(404, "")
+                }
+            }
+            Closed => {
+                open = false
+            }
+        }
+    }
+}
+
+async fn main() {
+    let id = web.number("id", least: 1, most: 9999)
+    let people = [web.Person(name: "ann", roles: ["warehouse"]), web.Person(name: "ben", roles: ["sales"]), web.Person(name: "dee", roles: ["hr"])]
+    let actors = [web.Actor(name: "ann", number: 41), web.Actor(name: "ben", number: 42), web.Actor(name: "dee", number: 43)]
+    let site = web.Site(port: 0, addresses: [], people: people)
+    var routes = [leave_request(id), stock(), catalog(id), guest_order(), receipt(id)]
+    for route in requests(id) {
+        mut routes.push(route)
+    }
+    let declarations = web.Declarations(actors: actors, routes: routes, most_rows: 10)
+    if await web.open_with_actions(site, declarations) {
+        await serve()
+    }
+}

@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>agniwatch</AssemblyName>
+    <RootNamespace>AgniWatch.Tool</RootNamespace>
+    <IsPackable>true</IsPackable>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>agniwatch</ToolCommandName>
+    <PackageId>Agni.Watch.Tool</PackageId>
+    <Version>0.3.0</Version>
+    <Authors>Agni contributors</Authors>
+    <RepositoryUrl>https://github.com/isureshsubramanian/Agni</RepositoryUrl>
+    <PackageProjectUrl>https://github.com/isureshsubramanian/Agni/tree/main/web</PackageProjectUrl>
+    <Description>Read Agni.Web logs and monitor a local site with agniwatch. Local evaluation with test data only. Independent security review pending.</Description>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgniWeb.Tests" />
+    <ProjectReference Include="../watch/AgniWatch.csproj" />
+  </ItemGroup>
+</Project>

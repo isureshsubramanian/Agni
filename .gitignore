@@ -8,3 +8,12 @@ obj/
 /REVIEW*.md
 /BRIEF*.md
 /FIX-BRIEF*.md
+
+# Web libraries: local package feed and files made by pack.sh
+web/feed/
+web/packages/
+web/**/nuget.config
+web/**/.agni/
+web/**/logs/
+web/library/agni.lock
+web/example/agni.lock

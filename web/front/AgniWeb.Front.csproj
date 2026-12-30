@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>agniweb-front</AssemblyName>
+    <RootNamespace>AgniWeb.Front</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Version>0.3.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../core/AgniWeb.Core.csproj" />
+    <ProjectReference Include="../watch/AgniWatch.csproj" />
+    <Compile Include="../data/DataMessages.cs" Link="Shared/DataMessages.cs" />
+    <InternalsVisibleTo Include="AgniWeb.Tests" />
+    <InternalsVisibleTo Include="AgniWeb.Data.Checks" />
+  </ItemGroup>
+</Project>

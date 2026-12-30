@@ -1,0 +1,75 @@
+use package "Agni.Web"
+
+record Greeting {
+    greeting: Text
+}
+
+record Note {
+    title: Text
+    count: Int
+}
+
+async fn greet() {
+    match to_json(Greeting(greeting: "Hello from Agni")) {
+        Ok(text) => {
+            await web.answer(200, text)
+        }
+        Err(_) => {
+            await web.answer(500, "")
+        }
+    }
+}
+
+async fn echo(body: Text) {
+    let note: Result<Note, JsonError> = from_json(body)
+    match note {
+        Ok(right) => {
+            match to_json(right) {
+                Ok(text) => {
+                    await web.answer(200, text)
+                }
+                Err(_) => {
+                    await web.answer(500, "")
+                }
+            }
+        }
+        Err(_) => {
+            await web.answer(500, "")
+        }
+    }
+}
+
+async fn serve() {
+    var going = true
+    while going {
+        match await web.next() {
+            Asked(address, _, body) => {
+                if address == "GET /hello" {
+                    await greet()
+                } else if address == "POST /echo" {
+                    await echo(body)
+                } else {
+                    await web.answer(404, "")
+                }
+            }
+            Closed => {
+                going = false
+            }
+        }
+    }
+}
+
+async fn main() {
+    let note = [web.text("title", least: 1, most: 100), web.number("count", least: 0, most: 1_000)]
+    let site = web.Site(
+        port: 5180,
+        addresses: [
+            web.Address(method: "GET", path: "/hello", access: web.everybody(), takes: [], gives: [web.text("greeting", least: 0, most: 200)], most_bytes: 0),
+            web.Address(method: "POST", path: "/echo", access: web.signed_in(), takes: note, gives: note, most_bytes: 10_000),
+        ],
+        people: [web.Person(name: "ann", roles: []), web.Person(name: "ben", roles: [])]
+    )
+    if await web.open(site) {
+        await serve()
+    }
+}

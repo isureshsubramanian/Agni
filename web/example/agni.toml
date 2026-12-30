@@ -1,0 +1,4 @@
+name = "hello_web"
+
+[packages]
+Agni.Web = "0.3.0"

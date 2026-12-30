@@ -1,6 +1,6 @@
 # Releasing Agni
 
-Agni's NuGet packages share the same version:
+The compiler and its seven companion packages share a version.
 
 - `Agni`: the `agni` command, installed with `dotnet tool install -g Agni`.
 - `Agni.Runtime`: the support library used by managed builds and linked into native programs.
@@ -8,6 +8,12 @@ Agni's NuGet packages share the same version:
 - `Agni.Sql`: shared database types, checked SQL and transactions.
 - `Agni.Sqlite`, `Agni.Postgres` and `Agni.SqlServer`: SQL providers. Each uses a separate .NET driver.
 - `Agni.Redis`: short-lived values and counters, with its own connection code.
+
+Agni 2.1.0 also ships the separate 0.3.0 evaluation packages `Agni.Web`,
+`Agni.Web.Wire`, `Agni.Web.Tool` and `Agni.Watch.Tool`. Only this compiler tag
+includes that web release. New web releases need fresh version numbers and a
+new explicit selection in `eng/release-pack.sh`. Keep the independent review
+notice until it has been completed. Public packages are for local evaluation.
 
 The five libraries are packed separately and bundled with the Agni tool, the SDK and the
 editors. Each has a runtime assembly and a checking assembly.
@@ -30,7 +36,7 @@ nuget.org **Trusted Publishing**. Instead of a stored password (an "API key"), G
 
 ## Choosing the version
 
-The version lives in one place, `Version` in `Directory.Build.props` (now `2.0.0`). A release uses the version in the tag instead, so `v1.0.0` publishes 1.0.0 and `v1.1.0-preview.1` publishes 1.1.0-preview.1. Keep `Directory.Build.props` in step with the last release so local builds report the same version. Libraries packed with `agni build --pack` depend on `Agni.Runtime` at this same version.
+The version lives in one place, `Version` in `Directory.Build.props` (now `2.1.0`). A release uses the version in the tag instead, so `v1.0.0` publishes 1.0.0 and `v1.1.0-preview.1` publishes 1.1.0-preview.1. Keep `Directory.Build.props` in step with the last release so local builds report the same version. Libraries packed with `agni build --pack` depend on `Agni.Runtime` at this same version.
 
 ## Starting a release
 
@@ -46,8 +52,8 @@ eng/release-tests.sh <linux host> <windows host>
 
 It copies the commit to each machine, builds it there and runs all tests. When every test passes on all three, it writes a record: one line per system with the counts and the commit. Then either:
 
-- push a tag that carries the record: `git tag -a v2.0.0 -F <record file>` then `git push origin v2.0.0`; or
-- start it by hand: on GitHub open **Actions → release → Run workflow** and pick the tag (for example `v2.0.0`) under "Use workflow from". Starting it from a branch stops with a message; a release always comes from a tag.
+- push a tag that carries the record: `git tag -a v2.1.0 -F <record file>` then `git push origin v2.1.0`; or
+- start it by hand: on GitHub open **Actions → release → Run workflow** and pick the tag (for example `v2.1.0`) under "Use workflow from". Starting it from a branch stops with a message; a release always comes from a tag.
 
 The workflow then:
 

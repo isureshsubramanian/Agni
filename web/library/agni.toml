@@ -1,0 +1,10 @@
+name = "Agni.Web"
+version = "0.3.0"
+kind = "library"
+authors = "Agni contributors"
+description = "Build HTTP services with Agni 2.1.0. Local evaluation with test data only. Independent security review pending."
+license = "Apache-2.0"
+repository = "https://github.com/isureshsubramanian/Agni"
+
+[packages]
+Agni.Web.Wire = "0.3.0"

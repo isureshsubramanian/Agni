@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>AgniWeb.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../src/Agni.TestRunner/Agni.TestRunner.csproj" />
+    <ProjectReference Include="../core/AgniWeb.Core.csproj" />
+    <ProjectReference Include="../watch/AgniWatch.csproj" />
+    <ProjectReference Include="../data/AgniWeb.Data.csproj" />
+    <ProjectReference Include="../data-checks/AgniWeb.Data.Checks.csproj" />
+    <ProjectReference Include="../front/AgniWeb.Front.csproj" />
+    <ProjectReference Include="../watch-tool/AgniWatch.Tool.csproj" />
+    <ProjectReference Include="../tool/AgniWeb.Tool.csproj" />
+    <Compile Include="../wire/FrontFile.cs" Link="Shared/FrontFile.cs" />
+    <ProjectReference Include="../wire/AgniWeb.Wire.csproj" Aliases="wire" />
+  </ItemGroup>
+</Project>

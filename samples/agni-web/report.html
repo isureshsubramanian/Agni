@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Agni.Web · Local evaluation</title>
+<style>
+:root {color-scheme:light dark;--bg:#f4f5f8;--paper:#fff;--text:#172338;--muted:#4b5c70;--edge:#dce1e9;--brand:#4839b3;--ok:#006754;--deny:#923e14;--hold:#6746aa}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1421;--paper:#141f30;--text:#f2f5fb;--muted:#b2c1d7;--edge:#31415a;--brand:#baafff;--ok:#69dfbc;--deny:#ffb289;--hold:#c9aaff}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,sans-serif}
+main{max-width:1080px;margin:auto;padding:0 24px 60px}header,nav,.brand{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+header{justify-content:space-between;padding:24px 0;border-bottom:1px solid var(--edge);font-size:14px}
+.brand{font-size:20px;font-weight:750;gap:10px}a,summary,b{color:var(--brand)}a{text-underline-offset:4px}
+h1,h2,p{margin:0}h1{font-size:clamp(32px,5vw,54px);letter-spacing:-.045em;line-height:1.13;margin:14px 0}
+h2{font-size:24px;letter-spacing:-.03em;margin-bottom:8px}p{color:var(--muted);max-width:75ch}
+.lead{padding:40px 0 28px}.eyebrow{font-size:12px;font-weight:720;letter-spacing:.11em;text-transform:uppercase}
+section{background:var(--paper);border:1px solid var(--edge);border-radius:16px;margin:16px 0;padding:26px}
+.scroll{overflow:auto}table{width:100%;text-align:left;border-collapse:collapse;white-space:nowrap;font-size:14px;margin-top:18px}
+td,th{padding:12px 10px;border-bottom:1px solid var(--edge)}th{color:var(--muted);font-weight:580}
+td span{padding:3px 8px;border-radius:5px;font-weight:740;background:color-mix(in srgb,currentColor 10%,transparent)}
+.allowed{color:var(--ok)}.refused{color:var(--deny)}.paused{color:var(--hold)}
+code,pre{font:14px/1.65 ui-monospace,Consolas,monospace}pre{overflow:auto;padding:18px;background:var(--bg);border-radius:9px}
+.trace{background:#14213b;padding:22px;border-radius:12px;margin:18px 0;color:#ecf3ff}
+.trace pre{background:none;margin:8px 0 0;padding:0}.trace code{color:#78e3ce}
+details{border-top:1px solid var(--edge);margin-top:10px}summary{cursor:pointer;padding:13px 0 3px;font-weight:610}
+:focus-visible{outline:3px solid var(--brand);outline-offset:4px}
+footer{font-size:14px;margin:26px 0}footer strong{display:block;margin-bottom:6px}
+@media(max-width:650px){main{padding:0 12px 30px}section{padding:16px}.lead{padding:24px 4px}nav{gap:15px}.trace{padding:14px}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand"><svg width="26" height="31" viewBox="0 0 28 32" aria-hidden="true"><path fill="#e45423" d="M14 0C17 11 1 11 2 22a12 11 0 0 0 24-1C26 12 20 5 14 0Z"/><path fill="#ffc464" d="M16 13c1 6-8 7-7 13 1 6 10 6 11 0 1-5-1-9-4-13Z"/></svg> Agni.Web</div>
+<nav aria-label="Report"><a href="#shop">Shop</a><a href="#watch">Agni.Watch</a><a href="#review">Permissions</a><a href="#data">Services</a></nav></header>
+<div class="lead"><b class="eyebrow">Local evaluation · {{time}}</b>
+<h1>One shop, two roles</h1><p>Ann works in the warehouse. Ben works in sales. Both can ask for a quote. Only Ann can see the stock count. Follow Ben’s request number into Agni.Watch to see why the site refused it.</p></div>
+<section id="shop"><h2>{{count}} requests matched expectations</h2><p>HTTP 200 indicates success. The other codes show where the shop stopped a request. Read-only mode temporarily pauses quotes while the catalog stays available.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Request results"><table><thead><tr><th>Status</th><th>Person</th><th>Request</th><th>Outcome</th><th>Number</th></tr></thead><tbody>{{rows}}</tbody></table></div></section>
+<section id="watch"><h2>Agni.Watch</h2><p>The site returned HTTP 403 to Ben. This entry comes from the security log for the same visit. Person 2 is Ben. {{monitor}}</p>
+<div class="trace"><code>agniwatch {{trace}}</code><pre>{{evidence}}</pre></div>
+<p>Expand a command to see its output. The incident excerpt omits operator identities. Network addresses on this computer are shown as localhost.</p>{{views}}</section>
+<section id="review"><h2>Two sites stayed closed</h2><p>Agni.Web generated these proposals and stopped for human review. No database rows changed, files moved or outside services were contacted by either site.</p>{{records}}{{services}}</section>
+<section id="data"><h2>What would each service need?</h2><p>All three providers declined to open the account service with an empty command list. A policy requiring two reviewers rejected the same person listed twice. The command names below come from the framework. No database connection was opened.</p>{{providers}}</section>
+{{groups}}
+<footer><strong>Local preview · Independent security review pending</strong><p>This report covers one run with invented data. It does not verify passkeys, hardware binding, production storage or deployment security. Use Agni.Web only for local evaluation.</p></footer>
+</main>
+</body>
+</html>

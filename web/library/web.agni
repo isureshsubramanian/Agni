@@ -1,0 +1,298 @@
+use package "Agni.Web.Wire"
+
+foreign "AgniWeb.Wire" {
+    async fn Open(site: Text) -> Bool
+    fn Refuse(reason: Text)
+    async fn Next() -> Bool
+    fn AskedAddress() -> Text
+    fn AskedPerson() -> Text
+    fn AskedBody() -> Text
+    async fn Answer(status: Int, body: Text)
+    async fn AnswerFrom(action: Text)
+}
+
+/// One field of the data that an address takes or gives.
+pub record Field {
+    name: Text
+    kind: Text
+    least: Int
+    most: Int
+    personal: Bool
+}
+
+/// One address of the website, who may use it, and the data it takes and gives.
+pub record Address {
+    method: Text
+    path: Text
+    access: Text
+    takes: List<Field>
+    gives: List<Field>
+    most_bytes: Int json "mostBytes"
+}
+
+/// An invented person for trying the website on this computer.
+pub record Person {
+    name: Text
+    roles: List<Text>
+}
+
+/// The whole website: its port, its addresses and its invented people.
+pub record Site {
+    port: Int
+    addresses: List<Address>
+    people: List<Person>
+}
+
+/// What a copy of the program gets next: a checked request, or the end.
+pub choice Visit {
+    Asked(address: Text, person: Text, body: Text)
+    Closed
+}
+
+/// The access word for an address that everybody may use.
+pub fn everybody() -> Text {
+    return "everybody"
+}
+
+/// The access word for an address that every signed-in person may use.
+pub fn signed_in() -> Text {
+    return "signed-in"
+}
+
+/// A text field with its shortest and longest length.
+pub fn text(name: Text, least: Int, most: Int) -> Field {
+    return Field(name: name, kind: "text", least: least, most: most, personal: false)
+}
+
+/// A whole number field with its smallest and largest value.
+pub fn number(name: Text, least: Int, most: Int) -> Field {
+    return Field(name: name, kind: "number", least: least, most: most, personal: false)
+}
+
+/// A yes or no field.
+pub fn yes_no(name: Text) -> Field {
+    return Field(name: name, kind: "yes-no", least: 0, most: 0, personal: false)
+}
+
+/// The same field, marked as personal, so that it never reaches a log.
+pub fn personal(field: Field) -> Field {
+    return Field(name: field.name, kind: field.kind, least: field.least, most: field.most, personal: true)
+}
+
+/// Opens the website. True in each copy that serves visitors; false when the website has ended.
+pub async fn open(site: Site) -> Bool {
+    match to_json(site) {
+        Ok(written) => {
+            return await Open(written)
+        }
+        Err(_) => {
+            Refuse("the description of the website has a number outside -9007199254740991 to 9007199254740991, or a text with a letter that is not allowed.")
+            return false
+        }
+    }
+}
+
+/// Waits for the next request that passed every check.
+pub async fn next() -> Visit {
+    if await Next() {
+        return Asked(address: AskedAddress(), person: AskedPerson(), body: AskedBody())
+    }
+    return Closed
+}
+
+/// Sends the answer, a JSON text with the declared fields, to the visitor.
+pub async fn answer(status: Int, body: Text) {
+    await Answer(status, body)
+}
+
+/// Ask the front program to return the result of a named action approved for this route.
+pub async fn answer_from(action: Text) {
+    await AnswerFrom(action)
+}
+
+/// How rows in a declared table are assigned.
+pub choice Ownership {
+    OwnedBy(field: Text)
+    Shared
+}
+
+/// A table and the key that identifies one row.
+pub record Resource {
+    table: Text
+    key: Text
+    ownership: Ownership
+}
+
+/// One current link from a verified person to a target.
+pub record Relation {
+    table: Text
+    person: Text
+    target: Text
+}
+
+/// Every condition in an action must hold.
+pub choice Condition {
+    MemberOf(field: Text, via: Relation)
+    IsTrue(field: Text)
+}
+
+/// One complete reason for an identified caller to act.
+pub choice Reason {
+    Owner
+    Related(via: Relation)
+    Role(name: Text)
+}
+
+/// Who can perform this particular action.
+pub choice Audience {
+    PublicAccess
+    ProofForOne
+    Identified(any_of: List<Reason>)
+}
+
+/// The key input selects a row and never changes the key.
+pub choice Effect {
+    ReadOne(key_from: Field, gives: List<Field>)
+    ReadMany(gives: List<Field>, most: Int)
+    CountRows(gives: Field)
+    Sum(source: Field, gives: Field)
+    Create(writes: List<Field>, gives: List<Field>)
+    ChangeOne(key_from: Field, writes: List<Field>, gives: List<Field>)
+    RemoveOne(key_from: Field)
+}
+
+/// The action name stays independent of business terminology.
+pub record Action {
+    name: Text
+    resource: Resource
+    require_all: List<Condition>
+    allow: Audience
+    effect: Effect
+}
+
+/// The actions available through an existing address.
+pub record ActionRoute {
+    address: Address
+    actions: List<Action>
+}
+
+/// A stable number for a person in a local example.
+pub record Actor {
+    name: Text
+    number: Int
+}
+
+/// The data reviewed before this site can use its declared actions.
+pub record Declarations {
+    actors: List<Actor>
+    routes: List<ActionRoute>
+    most_rows: Int
+}
+
+record ActionSite {
+    port: Int
+    addresses: List<Address>
+    people: List<Person>
+    declarations: Declarations
+}
+
+/// Checks the site's ordinary addresses together with the additional action routes.
+/// Action sites cannot serve until approval and enforcement are available.
+pub async fn open_with_actions(site: Site, declarations: Declarations) -> Bool {
+    let combined = ActionSite(port: site.port, addresses: site.addresses, people: site.people, declarations: declarations)
+    match to_json(combined) {
+        Ok(written) => {
+            return await Open(written)
+        }
+        Err(_) => {
+            Refuse("the website or its action declarations could not be written.")
+            return false
+        }
+    }
+}
+
+pub record FileOperations {
+    name: Text
+    upload: Text
+    read: Text
+    remove: Text
+    kind: Text
+    maximum_bytes: Int json "maximumBytes"
+    maximum_pixels: Int json "maximumPixels"
+    upload_path: Text json "uploadPath"
+    read_path: Text json "readPath"
+    remove_path: Text json "removePath"
+}
+
+pub record SavedChange {
+    name: Text
+    operation: Text
+    address: Address
+    retention_ms: Int json "retentionMs"
+    maximum_answer_bytes: Int json "maximumAnswerBytes"
+    prepare_path: Text json "preparePath"
+}
+
+pub record ExternalCall {
+    name: Text
+    address: Text
+    method: Text
+    takes: List<Field>
+    gives: List<Field>
+    maximum_input_bytes: Int json "maximumInputBytes"
+    maximum_output_bytes: Int json "maximumOutputBytes"
+    honors_request_number: Bool json "honorsRequestNumber"
+}
+
+pub record Operations {
+    files: List<FileOperations>
+    changes: List<SavedChange>
+    calls: List<ExternalCall>
+}
+
+pub record CallRoute {
+    address: Address
+    calls: List<Text>
+}
+
+record LinkedOperations {
+    files: List<FileOperations>
+    changes: List<SavedChange>
+    calls: List<ExternalCall>
+    call_routes: List<CallRoute> json "callRoutes"
+}
+
+record OperationDeclarations {
+    actors: List<Actor>
+    routes: List<ActionRoute>
+    most_rows: Int
+    operations: LinkedOperations
+}
+
+record OperationSite {
+    port: Int
+    addresses: List<Address>
+    people: List<Person>
+    declarations: OperationDeclarations
+}
+
+/// Opens the site with named application operations for permission review.
+pub async fn open_with_operations(site: Site, declarations: Declarations, operations: Operations) -> Bool {
+    return await open_with_call_routes(site, declarations, operations, [])
+}
+
+/// Opens signed-in routes whose handlers may select an approved outside call by name.
+pub async fn open_with_call_routes(site: Site, declarations: Declarations, operations: Operations, call_routes: List<CallRoute>) -> Bool {
+    let linked = LinkedOperations(files: operations.files, changes: operations.changes, calls: operations.calls, call_routes: call_routes)
+    let plan = OperationDeclarations(actors: declarations.actors, routes: declarations.routes, most_rows: declarations.most_rows, operations: linked)
+    let combined = OperationSite(port: site.port, addresses: site.addresses, people: site.people, declarations: plan)
+    match to_json(combined) {
+        Ok(written) => {
+            return await Open(written)
+        }
+        Err(_) => {
+            Refuse("the application operations could not be written.")
+            return false
+        }
+    }
+}

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>AgniWeb.Data</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../core/AgniWeb.Core.csproj" />
+    <InternalsVisibleTo Include="AgniWeb.Tests" />
+    <InternalsVisibleTo Include="AgniWeb.Data.Checks" />
+  </ItemGroup>
+</Project>

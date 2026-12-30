@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Agni · Operator approval</title>
+  <link rel="stylesheet" href="/review.css">
+  <script type="module" src="/start.js"></script>
+</head>
+<body>
+<main>
+  <header><svg viewBox="0 0 32 32" width="32" height="32" fill="none" aria-hidden="true"><path d="M16 2 28 7v8c0 7-6 12-12 15C10 27 4 22 4 15V7z" stroke="currentColor" stroke-width="2.4"/><path d="m11 16 3 3 7-8" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>Agni <span>Operator approval</span></header>
+  <section aria-labelledby="title">
+    <p id="stage">Private request</p>
+    <h1 id="title" tabindex="-1">Review a change</h1>
+    <p id="message" role="status">Use your passkey to read the request. Approval requires a separate confirmation with your passkey.</p>
+    <pre id="details" hidden></pre>
+    <button id="next" type="button" disabled>View request</button>
+    <button id="cancel" type="button" hidden>Close without approving</button>
+  </section>
+  <footer>Local trial · Only approve changes you recognize.</footer>
+</main>
+</body>
+</html>

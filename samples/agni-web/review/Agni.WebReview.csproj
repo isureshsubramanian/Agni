@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../web/data-checks/AgniWeb.Data.Checks.csproj" />
+    <ProjectReference Include="../../../web/reference/Accounts/Agni.AccountDemo.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../../web/reference/Approvals/Agni.ApprovalDemo.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>
