@@ -1,5 +1,13 @@
 # What changed
 
+## 2.3.0
+
+- Now includes Agni 2.3.0.
+- Agni refuses an approval file that was changed by hand or by a git merge. Restore one reviewed version, then approve again if something is missing.
+- With `approvals = "required"` in `agni.toml`, the editor warns about a file that has promises but no approval.
+- Approvals keep the name and date, and Agni says that the name was typed and not checked.
+- Everyone who approves in a project should use Agni 2.3.0. A change made with an older version can look like a change by hand.
+
 ## 2.2.1
 
 - Security update. Now includes Agni 2.2.1. Please update.
