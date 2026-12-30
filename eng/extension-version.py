@@ -16,14 +16,17 @@ mode.add_argument("--write", action="store_true", help="sync manifests from Dire
 mode.add_argument("--tag", help="also verify the Marketplace release tag")
 args = parser.parse_args()
 
-version = ET.parse(root / "Directory.Build.props").findtext("./PropertyGroup/Version")
-if not version or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+version = ET.parse(root / "Directory.Build.props").findtext("./PropertyGroup/Version", "")
+parts = version.split(".")
+if len(parts) != 3 or not all(re.fullmatch(r"0|[1-9][0-9]*", part) for part in parts):
     raise SystemExit("Expected a three-part Agni release version in Directory.Build.props.")
 if args.tag is not None and args.tag != f"extensions-{version}":
     raise SystemExit(f"Expected tag extensions-{version} for the bundled compiler.")
 
+
 def studio_version(text):
     return ET.fromstring(text).find("./{*}Metadata/{*}Identity").attrib["Version"]
+
 
 for filename in ("package.json", "package-lock.json"):
     path = code / filename
