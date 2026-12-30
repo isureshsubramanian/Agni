@@ -58,6 +58,12 @@ internal static class AddCommand
                 return await SuccessAsync(version, alreadyListed: true).ConfigureAwait(false);
             }
 
+            PackageSources sources = PackageSources.For(folder);
+            if ((sources.Problem ?? PackageRestore.LinkProblem(folder) ?? sources.Unlocked(name)) is { } refused)
+            {
+                return await RefuseAsync([lines.Section(DiagnosticCodes.PackageRestoreFailed, refused)]).ConfigureAwait(false);
+            }
+
             string text = Utf8.GetString(original);
             string workspace = Path.Combine(folder, ".agni", "add-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(workspace);
@@ -66,7 +72,7 @@ internal static class AddCommand
                 if (version is null)
                 {
                     ProjectFile probe = project with { Packages = [new ProjectPackage(name, "*")] };
-                    RestoreOutcome discovery = await PackageRestore.RestoreInAsync(probe, workspace, shown, text, name, null, cancellationToken).ConfigureAwait(false);
+                    RestoreOutcome discovery = await PackageRestore.RestoreInAsync(probe, null, sources, shown, text, name, null, cancellationToken).ConfigureAwait(false);
                     if (discovery.Problems.Count > 0)
                     {
                         return await RefuseAsync(discovery.Problems).ConfigureAwait(false);
@@ -99,7 +105,7 @@ internal static class AddCommand
                     return await RefuseAsync(locked.Problems).ConfigureAwait(false);
                 }
 
-                RestoreOutcome restored = await PackageRestore.RestoreInAsync(candidate, workspace, shown, updated.TrimStart('\uFEFF'), null, text.TrimStart('\uFEFF'), cancellationToken).ConfigureAwait(false);
+                RestoreOutcome restored = await PackageRestore.RestoreInAsync(candidate, null, sources, shown, updated.TrimStart('\uFEFF'), null, text.TrimStart('\uFEFF'), cancellationToken).ConfigureAwait(false);
                 if (restored.Problems.Count > 0)
                 {
                     return await RefuseAsync(restored.Problems).ConfigureAwait(false);
@@ -244,6 +250,7 @@ internal static class AddCommand
         await File.WriteAllBytesAsync(backup, original, cancellationToken).ConfigureAwait(false);
 
         string guard = Path.Combine(Path.GetDirectoryName(workspace)!, "add.lock");
+        ProjectLinks.Refuse(guard);
         using var commit = new FileStream(guard, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
         byte[] currentProject = File.ReadAllBytes(path);
         byte[]? currentLock = File.Exists(lockPath) ? File.ReadAllBytes(lockPath) : null;

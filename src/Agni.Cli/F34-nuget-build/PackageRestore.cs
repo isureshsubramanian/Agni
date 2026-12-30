@@ -30,6 +30,8 @@ internal static class PackageRestore
 
     public const string RestoreProjectName = "agni-restore.csproj";
 
+    private const string FolderStart = "agni-restore-";
+
     private const string Placeholder = "_._";
 
     private static readonly UTF8Encoding Utf8NoMark = new(false, true);
@@ -40,7 +42,7 @@ internal static class PackageRestore
 
     private static readonly string[] TargetCodes = ["NU1202", "NU1212", "NU1213"];
 
-    public static string ProjectText(ProjectFile project, string? floatingPackage = null)
+    public static string ProjectText(ProjectFile project, string? floatingPackage = null, XElement? sources = null)
     {
         ArgumentNullException.ThrowIfNull(project);
         var references = new XElement("ItemGroup");
@@ -55,13 +57,20 @@ internal static class PackageRestore
             new XElement("PropertyGroup",
                 new XElement("TargetFramework", project.Target.Moniker),
                 new XElement("EnableDefaultItems", "false"),
-                new XElement("ManagePackageVersionsCentrally", "false")),
+                new XElement("ManagePackageVersionsCentrally", "false"),
+                sources),
             references);
         return document.ToString().ReplaceLineEndings("\n") + "\n";
     }
 
-    public static Task<RestoreOutcome> RestoreAsync(ProjectFile project, string projectFolder, string shownProject, string projectText, CancellationToken cancellationToken) =>
-        RestoreInAsync(project, Path.Combine(projectFolder, RestoreFolder), shownProject, projectText, null, null, cancellationToken);
+    public static Task<RestoreOutcome> RestoreAsync(ProjectFile project, string projectFolder, PackageSources sources, string shownProject, string projectText, CancellationToken cancellationToken) =>
+        RestoreInAsync(project, Path.Combine(projectFolder, RestoreFolder), sources, shownProject, projectText, null, null, cancellationToken);
+
+    public static string? LinkProblem(string projectFolder) =>
+        new[] { ".agni", RestoreFolder, RestoreFolder + "/obj", RestoreFolder + "/" + RestoreProjectName, RestoreFolder + "/obj/project.assets.json", PackageLock.FileName }
+            .Where(name => ProjectLinks.IsLink(Path.Combine(projectFolder, name)))
+            .Select(static name => $"'{name}' in the project is a link to another place, and Agni writes only inside the project. Remove the link and run the command again.")
+            .FirstOrDefault();
 
     internal static async Task<RestoreOutcome> ReadLocalAsync(ProjectFile project, string projectFolder, string shownProject,
         string projectText, IReadOnlyList<LockedPackage> locked, CancellationToken cancellationToken)
@@ -131,49 +140,105 @@ internal static class PackageRestore
         }
     }
 
-    public static async Task<RestoreOutcome> RestoreInAsync(ProjectFile project, string folder, string shownProject, string projectText,
+    public static async Task<RestoreOutcome> RestoreInAsync(ProjectFile project, string? recordFolder, PackageSources sources, string shownProject, string projectText,
         string? floatingPackage, string? fileText, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(project);
-        string restoreProject = Path.Combine(folder, RestoreProjectName);
-        string assetsPath = Path.Combine(folder, "obj", "project.assets.json");
+        ArgumentNullException.ThrowIfNull(sources);
         var lines = new PackageLines(shownProject, projectText, fileText) { Target = project.Target.Moniker };
+        RemoveOld(Path.GetTempPath(), DateTime.UtcNow.AddDays(-1));
+        string folder = FilePaths.PrivateFolder(FolderStart);
         try
         {
-            Directory.CreateDirectory(folder);
-            string wanted = ProjectText(project, floatingPackage);
-            string? existing = File.Exists(restoreProject) ? await File.ReadAllTextAsync(restoreProject, cancellationToken).ConfigureAwait(false) : null;
-            if (!string.Equals(existing, wanted, StringComparison.Ordinal))
+            string text = ProjectText(project, floatingPackage);
+            string restoreText = ProjectText(project, floatingPackage, sources.Property(folder));
+            foreach ((string name, string content) in new[]
             {
-                await File.WriteAllTextAsync(restoreProject, wanted, Utf8NoMark, cancellationToken).ConfigureAwait(false);
+                (RestoreProjectName, restoreText),
+                ("Directory.Build.props", "<Project />\n"),
+                ("Directory.Build.targets", "<Project />\n"),
+                ("Directory.Packages.props", "<Project />\n"),
+                ("Directory.Build.rsp", string.Empty),
+                ("global.json", "{}\n"),
+            })
+            {
+                await File.WriteAllTextAsync(Path.Combine(folder, name), content, Utf8NoMark, cancellationToken).ConfigureAwait(false);
             }
 
-            if (File.Exists(assetsPath))
+            (int exitCode, string output) = await RunRestoreAsync(folder, floatingPackage is not null, cancellationToken).ConfigureAwait(false);
+            string assetsPath = Path.Combine(folder, "obj", "project.assets.json");
+            if (!File.Exists(assetsPath))
             {
-                File.Delete(assetsPath);
+                bool sdkUnavailable = exitCode == -1
+                    || output.Contains("No .NET SDKs were found", StringComparison.OrdinalIgnoreCase)
+                    || output.Contains("A compatible .NET SDK was not found", StringComparison.OrdinalIgnoreCase)
+                    || output.Contains("The application 'restore' does not exist", StringComparison.OrdinalIgnoreCase)
+                    || output.Contains("NETSDK1045", StringComparison.Ordinal);
+                string message = sdkUnavailable
+                    ? "A working .NET SDK is needed for projects with packages. The .NET host reported: "
+                    : "The .NET SDK could not download the packages. It said: ";
+                return Failed(lines.Section(DiagnosticCodes.PackageRestoreFailed, message + LastLines(output)));
             }
+
+            byte[] assets = await File.ReadAllBytesAsync(assetsPath, cancellationToken).ConfigureAwait(false);
+            RestoreOutcome outcome = await ReadAssetsAsync(assets, exitCode, output, project, lines, floatingPackage, cancellationToken).ConfigureAwait(false);
+            if (recordFolder is not null && outcome.Problems.Count == 0)
+            {
+                Directory.CreateDirectory(Path.Combine(recordFolder, "obj"));
+                await File.WriteAllTextAsync(Path.Combine(recordFolder, RestoreProjectName), text, Utf8NoMark, cancellationToken).ConfigureAwait(false);
+                await File.WriteAllBytesAsync(Path.Combine(recordFolder, "obj", "project.assets.json"), assets, cancellationToken).ConfigureAwait(false);
+            }
+
+            return outcome;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             return Failed(lines.Section(DiagnosticCodes.PackageRestoreFailed,
-                $"Agni could not write the restore project in '{folder}': {exception.Message}"));
+                $"Agni could not read or write the files of the package restore: {exception.Message}"));
         }
-
-        (int exitCode, string output) = await RunRestoreAsync(restoreProject, folder, floatingPackage is not null, cancellationToken).ConfigureAwait(false);
-        if (!File.Exists(assetsPath))
+        finally
         {
-            bool sdkUnavailable = exitCode == -1
-                || output.Contains("No .NET SDKs were found", StringComparison.OrdinalIgnoreCase)
-                || output.Contains("A compatible .NET SDK was not found", StringComparison.OrdinalIgnoreCase)
-                || output.Contains("The application 'restore' does not exist", StringComparison.OrdinalIgnoreCase)
-                || output.Contains("NETSDK1045", StringComparison.Ordinal);
-            string message = sdkUnavailable
-                ? "A working .NET SDK is needed for projects with packages. The .NET host reported: "
-                : "The .NET SDK could not download the packages. It said: ";
-            return Failed(lines.Section(DiagnosticCodes.PackageRestoreFailed, message + LastLines(output)));
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+            }
         }
+    }
 
-        byte[] assets = await File.ReadAllBytesAsync(assetsPath, cancellationToken).ConfigureAwait(false);
+    internal static void RemoveOld(string parent, DateTime before)
+    {
+        try
+        {
+            foreach (DirectoryInfo old in new DirectoryInfo(parent).EnumerateDirectories(FolderStart + "*"))
+            {
+                RemoveOne(old, before);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private static void RemoveOne(DirectoryInfo old, DateTime before)
+    {
+        try
+        {
+            if (old.LastWriteTimeUtc < before && old.LinkTarget is null)
+            {
+                old.Delete(recursive: true);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private static async Task<RestoreOutcome> ReadAssetsAsync(byte[] assets, int exitCode, string output, ProjectFile project, PackageLines lines,
+        string? floatingPackage, CancellationToken cancellationToken)
+    {
         try
         {
             using JsonDocument document = JsonDocument.Parse(assets);
@@ -195,7 +260,7 @@ internal static class PackageRestore
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         {
             return Failed(lines.Section(DiagnosticCodes.PackageRestoreFailed,
-                $"Agni could not read what the .NET SDK wrote in '{ShownPaths.Slashes(assetsPath)}': {exception.Message}"));
+                $"Agni could not read what the .NET SDK wrote about the packages: {exception.Message}"));
         }
     }
 
@@ -431,7 +496,7 @@ internal static class PackageRestore
         && !path.Contains(':', StringComparison.Ordinal)
         && path.Split('/').All(static segment => segment is not ("" or "." or ".."));
 
-    private static async Task<(int ExitCode, string Output)> RunRestoreAsync(string restoreProject, string folder, bool refresh, CancellationToken cancellationToken)
+    private static async Task<(int ExitCode, string Output)> RunRestoreAsync(string folder, bool refresh, CancellationToken cancellationToken)
     {
         var start = new ProcessStartInfo(DotnetHost.Executable(DotnetHost.Root()))
         {
@@ -446,8 +511,11 @@ internal static class PackageRestore
         };
         foreach (string argument in new[]
         {
-            "restore", restoreProject, "-nologo", "-nodeReuse:false", "-p:WarningsAsErrors=NU1605%3BNU1608",
+            "restore", Path.Combine(folder, RestoreProjectName), "-nologo", "-noAutoResponse", "-nodeReuse:false", "-p:WarningsAsErrors=NU1605%3BNU1608",
             "-p:ImportDirectoryBuildProps=false", "-p:ImportDirectoryBuildTargets=false", "-p:ImportDirectoryPackagesProps=false",
+            "-p:ImportUserLocationsByWildcardBeforeMicrosoftCommonProps=false", "-p:ImportUserLocationsByWildcardAfterMicrosoftCommonProps=false",
+            "-p:ImportUserLocationsByWildcardBeforeMicrosoftCommonTargets=false", "-p:ImportUserLocationsByWildcardAfterMicrosoftCommonTargets=false",
+            "-p:ImportUserLocationsByWildcardBeforeMicrosoftCSharpTargets=false", "-p:ImportUserLocationsByWildcardAfterMicrosoftCSharpTargets=false",
         })
         {
             start.ArgumentList.Add(argument);

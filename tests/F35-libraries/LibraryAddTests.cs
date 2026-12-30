@@ -38,7 +38,7 @@ internal static class LibraryAddTests
         string project = await kit.WriteAsync("agni.toml", original, cancellationToken).ConfigureAwait(false);
         string lockPath = Path.Combine(kit.Folder, "agni.lock");
         ProcessResult added = await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [Tooling.Agni.Program, "add", Package, "--version", "1.0.0"],
-            child, CliKit.NoModelEnvironment, cancellationToken).ConfigureAwait(false);
+            child, kit.Environment, cancellationToken).ConfigureAwait(false);
         Check.Equal(0, added.ExitCode, added.Error);
         string wanted = original + "[packages]\r\n" + Package + " = \"1.0.0\"\r\n";
         Check.True((await File.ReadAllBytesAsync(project, cancellationToken).ConfigureAwait(false)).AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(wanted)),

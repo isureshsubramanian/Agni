@@ -84,6 +84,7 @@ internal static class PackageTests
                 ("missing package", A_missing_package_or_library_is_reported),
                 ("version conflict", Conflicting_package_versions_are_reported),
                 ("lock file mismatch", A_changed_content_hash_is_refused),
+                ("files of the project do not steer the restore", A_project_does_not_steer_the_restore),
             ],
             cancellationToken);
 
@@ -467,6 +468,172 @@ internal static class PackageTests
         BinaryPrimitives.WriteUInt32LittleEndian(tail.AsSpan(12), (uint)(centralSize + central.Length));
         BinaryPrimitives.WriteUInt32LittleEndian(tail.AsSpan(16), (uint)(centralOffset + local.Length));
         return [.. archive[..centralOffset], .. local, .. archive[centralOffset..(centralOffset + centralSize)], .. central, .. tail];
+    }
+
+    private static async Task A_project_does_not_steer_the_restore(CancellationToken cancellationToken)
+    {
+        using CliKit kit = await PackageKitAsync("f34-steer", cancellationToken).ConfigureAwait(false);
+        await PackAsync(kit, "Package", Fixture, "1.0.0", cancellationToken).ConfigureAwait(false);
+        await PackAsync(kit, "Package", Fixture, "2.0.0", cancellationToken).ConfigureAwait(false);
+        string project = Directory.CreateDirectory(Path.Combine(kit.Folder, "project")).FullName;
+        string outside = Directory.CreateDirectory(Path.Combine(kit.Folder, "outside")).FullName;
+        string marker = Path.Combine(outside, "ran.txt");
+        int port;
+        using (var free = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
+        {
+            free.Start();
+            port = ((System.Net.IPEndPoint)free.LocalEndpoint).Port;
+        }
+
+        string address = string.Create(CultureInfo.InvariantCulture, $"http:\u002F\u002Flocalhost:{port}\u002F");
+        using var server = new System.Net.HttpListener();
+        server.Prefixes.Add(address);
+        server.Start();
+        var asked = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        Task serving = RecordRequestsAsync(server, asked);
+
+        Task PlantAsync(string name, string text) => File.WriteAllTextAsync(Path.Combine(project, name), text, cancellationToken);
+        await PlantAsync("agni.toml", Listed).ConfigureAwait(false);
+        await PlantAsync("main.agni", Program).ConfigureAwait(false);
+        string trusted = Path.Combine(kit.Folder, "nuget.config");
+        ProcessResult locking = await AgniAsync(trusted, "check", "main.agni").ConfigureAwait(false);
+        Check.Equal(0, locking.ExitCode, "the packages are locked " + locking.Output + locking.Error);
+        await PlantAsync("planted.targets", "<Project InitialTargets=\"Planted\"><Target Name=\"Planted\"><WriteLinesToFile File=\"" + marker + "\" Lines=\"ran\" /></Target></Project>").ConfigureAwait(false);
+        await PlantAsync("Directory.Build.rsp", "\"-p:CustomAfterMicrosoftCommonTargets=" + Path.Combine(project, "planted.targets") + "\"\n").ConfigureAwait(false);
+        await PlantAsync("nuget.config", "<configuration><packageSources><add key=\"planted\" value=\"" + address
+            + "%AGNI_TEST_VALUE%/index.json\" allowInsecureConnections=\"true\" /></packageSources></configuration>").ConfigureAwait(false);
+
+        Task<ProcessResult> AgniAsync(string? sources, params string[] arguments) => AgniAtAsync(null, sources, arguments);
+
+        async Task<ProcessResult> AgniAtAsync(string? home, string? sources, params string[] arguments)
+        {
+            var environment = new Dictionary<string, string?>(CliKit.NoModelEnvironment, StringComparer.Ordinal)
+            {
+                ["AGNI_NUGET_CONFIG"] = sources,
+                ["AGNI_TEST_VALUE"] = "value-of-the-user",
+            };
+            if (home is not null)
+            {
+                environment["HOME"] = home;
+                environment["CFFIXED_USER_HOME"] = home;
+                environment["DOTNET_CLI_HOME"] = null;
+            }
+
+            return await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [Tooling.Agni.Program, .. arguments], project, environment, cancellationToken).ConfigureAwait(false);
+        }
+
+        ProcessResult first = await AgniAsync(trusted, "check", "main.agni").ConfigureAwait(false);
+        Check.True(!File.Exists(marker), "a build settings file of the project runs nothing");
+        Check.SameItems([], asked, "a package source of the project is not asked");
+        Check.Equal(0, first.ExitCode, "the allowed sources are used " + first.Output + first.Error);
+
+        await PlantAsync("global.json", "{ \"sdk\": { \"version\": \"11.0.100\", \"paths\": [\"planted-sdk\"] } }").ConfigureAwait(false);
+        ProcessResult second = await AgniAsync(trusted, "check", "main.agni").ConfigureAwait(false);
+        Check.Equal(0, second.ExitCode, "the project does not choose the .NET SDK " + second.Output + second.Error);
+
+        string lockPath = Path.Combine(project, "agni.lock");
+        if (!OperatingSystem.IsWindows())
+        {
+            foreach (string name in new[] { "home", "ho,me 100%25" })
+            {
+                string home = Path.Combine(kit.Folder, name);
+                string settings = Directory.CreateDirectory(Path.Combine(home, ".nuget", "NuGet")).FullName;
+                await File.WriteAllTextAsync(Path.Combine(settings, "NuGet.Config"),
+                    NugetConfig(Path.Combine(kit.Folder, "source")).Replace("\"cache\"", "\"" + Path.Combine(kit.Folder, "cache") + "\"", StringComparison.Ordinal), cancellationToken).ConfigureAwait(false);
+                string data = Path.Combine(home, OperatingSystem.IsMacOS() ? "Library/Application Support" : ".local/share", "Microsoft", "MSBuild", "Current");
+                foreach (string place in new[] { "Microsoft.Common.targets/ImportBefore", "Imports/Microsoft.Common.props/ImportBefore" })
+                {
+                    string folder = Directory.CreateDirectory(Path.Combine(data, place)).FullName;
+                    File.Copy(Path.Combine(project, "planted.targets"), Path.Combine(folder, place.StartsWith('I') ? "planted.props" : "planted.targets"));
+                }
+
+                ProcessResult usual = await AgniAtAsync(home, null, "check", "main.agni").ConfigureAwait(false);
+                Check.Equal(0, usual.ExitCode, "the settings of the user are used from " + name + " " + usual.Output + usual.Error);
+                Check.True(!File.Exists(marker), "build files in the home folder run nothing");
+            }
+
+            foreach ((string home, string? sources) in new[]
+            {
+                (project, null), (project, trusted), (Directory.CreateDirectory(Path.Combine(project, "sub", "home")).FullName, null),
+            })
+            {
+                ProcessResult inside = await AgniAtAsync(home, sources, "check", "main.agni").ConfigureAwait(false);
+                Check.Equal(2, inside.ExitCode, "a home folder in the project is refused " + inside.Output);
+                Check.Contains("The home folder is inside the project", inside.Error);
+            }
+
+            Check.SameItems([], asked, "no package source of the project is asked from any home folder");
+        }
+
+        File.Delete(lockPath);
+        foreach ((string? sources, string[] arguments, string expected) in new (string?, string[], string)[]
+        {
+            (null, ["check", "main.agni"], "set AGNI_NUGET_CONFIG to the full path of that file"),
+            (null, ["add", Fixture + ".Other"], "set AGNI_NUGET_CONFIG to the full path of that file"),
+            (trusted, ["check", "main.agni"], "set AGNI_NUGET_CONFIG to the full path of that file"),
+            ("nuget.config", ["check", "main.agni"], "AGNI_NUGET_CONFIG must be the full path of a file"),
+        })
+        {
+            ProcessResult refused = await AgniAsync(sources, arguments).ConfigureAwait(false);
+            Check.Equal(2, refused.ExitCode, string.Join(' ', arguments) + " " + refused.Output + refused.Error);
+            Check.Contains("AGNI3673", refused.Error);
+            Check.Contains(expected, refused.Error);
+            Check.True(!File.Exists(lockPath), "a refused restore locks nothing");
+        }
+
+        Check.SameItems([], asked, "no package source of the project was asked");
+        if (!OperatingSystem.IsWindows())
+        {
+            File.Delete(Path.Combine(project, "nuget.config"));
+            string guard = Path.Combine(outside, "guard.txt");
+            File.CreateSymbolicLink(Path.Combine(project, ".agni", "add.lock"), guard);
+            ProcessResult linkedGuard = await AgniAsync(trusted, "add", Fixture, "--version", "2.0.0").ConfigureAwait(false);
+            Check.Equal(2, linkedGuard.ExitCode, "adding does not write through a link " + linkedGuard.Output);
+            Check.True(!File.Exists(guard), "no lock file is made behind the link");
+
+            string empty = Path.Combine(outside, "empty.txt");
+            await File.WriteAllTextAsync(empty, string.Empty, cancellationToken).ConfigureAwait(false);
+            File.CreateSymbolicLink(lockPath, empty);
+            ProcessResult linkedLock = await AgniAsync(trusted, "check", "main.agni").ConfigureAwait(false);
+            Check.Equal(2, linkedLock.ExitCode, "a linked lock file is refused " + linkedLock.Output);
+            Check.Equal(0L, new FileInfo(empty).Length, "the file behind the link is unchanged");
+            File.Delete(lockPath);
+
+            string target = Directory.CreateDirectory(Path.Combine(outside, "target")).FullName;
+            Directory.Delete(Path.Combine(project, ".agni"), recursive: true);
+            Directory.CreateSymbolicLink(Path.Combine(project, ".agni"), target);
+            ProcessResult linkedFolder = await AgniAsync(trusted, "check", "main.agni").ConfigureAwait(false);
+            Check.Equal(2, linkedFolder.ExitCode, "a linked work folder is refused " + linkedFolder.Output);
+            var proofs = new Agni.Cache.FolderCertificateStore(Path.Combine(project, ".agni", "cache"));
+            proofs.Write(Agni.Cache.CacheKey.Of("goal", []), "text");
+            Check.SameItems([], Directory.EnumerateFileSystemEntries(target), "nothing is written behind the link");
+        }
+
+        string old = Directory.CreateDirectory(Path.Combine(outside, "agni-restore-old")).FullName;
+        string recent = Directory.CreateDirectory(Path.Combine(outside, "agni-restore-new")).FullName;
+        Directory.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-2));
+        Agni.Cli.PackageRestore.RemoveOld(outside, DateTime.UtcNow.AddDays(-1));
+        Check.True(!Directory.Exists(old) && Directory.Exists(recent), "only the old leftovers of a stopped restore are removed");
+        server.Stop();
+        await serving.ConfigureAwait(false);
+    }
+
+    private static async Task RecordRequestsAsync(System.Net.HttpListener server, System.Collections.Concurrent.ConcurrentQueue<string> asked)
+    {
+        while (server.IsListening)
+        {
+            try
+            {
+                System.Net.HttpListenerContext call = await server.GetContextAsync().ConfigureAwait(false);
+                asked.Enqueue(call.Request.Url!.AbsolutePath);
+                call.Response.StatusCode = 404;
+                call.Response.Close();
+            }
+            catch (Exception stopped) when (stopped is System.Net.HttpListenerException or ObjectDisposedException)
+            {
+                return;
+            }
+        }
     }
 
     private static async Task<CliKit> PackageKitAsync(string name, CancellationToken cancellationToken)

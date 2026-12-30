@@ -120,7 +120,7 @@ internal static class NativeProject
 
     private static XElement Property(string name, string value) => new(name, value);
 
-    private static string Escape(string text)
+    internal static string Escape(string text)
     {
         var escaped = new StringBuilder(text.Length);
         foreach (char c in text)

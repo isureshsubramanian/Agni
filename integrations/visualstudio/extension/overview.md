@@ -63,6 +63,11 @@ server offers completion and hover for `get`, `set`, `add` and `remove` on a
 
 ## What's new
 
+### 2.2.1
+
+- Security update. Now includes Agni 2.2.1. Please update.
+- For projects with packages: a `nuget.config` in the project is no longer used by itself. Packages come from the NuGet sources of your computer. To allow a file you trust, set the environment variable `AGNI_NUGET_CONFIG` to its full path and restart the editor.
+
 ### 2.2.0
 
 - This extension now uses the same version number as the Agni compiler it includes. The previous extension was 0.1.10.

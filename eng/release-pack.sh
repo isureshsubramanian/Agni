@@ -31,7 +31,7 @@ if [ "$version" = 2.1.0 ]; then
 XML
   (
     cd "$stage"
-    export NUGET_PACKAGES="$stage/cache" NUGET_HTTP_CACHE_PATH="$stage/http"
+    export NUGET_PACKAGES="$stage/cache" NUGET_HTTP_CACHE_PATH="$stage/http" AGNI_NUGET_CONFIG="$stage/nuget.config"
     dotnet "$root/artifacts/bin/Agni.Cli/release/agni.dll" build web.agni --pack
   )
   cp "$stage/bin/Agni.Web.0.3.0.nupkg" packages/

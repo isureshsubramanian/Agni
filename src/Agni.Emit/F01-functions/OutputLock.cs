@@ -72,6 +72,7 @@ public static class OutputLock
     public static async Task<IDisposable> TakeAsync(string lockPath, Action? waiting, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(lockPath);
+        ProjectLinks.Refuse(lockPath);
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(lockPath)!);

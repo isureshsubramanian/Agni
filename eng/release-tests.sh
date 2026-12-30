@@ -39,10 +39,12 @@ on_linux() {
 }
 
 on_windows() {
-  ssh -o BatchMode=yes "$windows" "powershell -NoProfile -Command \"if (Test-Path \$HOME\\$name) { Remove-Item -Recurse -Force \$HOME\\$name }; New-Item -ItemType Directory \$HOME\\$name | Out-Null\"" 2> "$work/windows.errors"
-  scp -q "$work/code.tgz" "$windows:$name/code.tgz" 2>> "$work/windows.errors"
-  ssh -o BatchMode=yes "$windows" "powershell -NoProfile -Command \"Set-Location \$HOME\\$name; tar xzf code.tgz; $build; exit \$LASTEXITCODE\"" > "$work/windows.build" 2>&1
-  ssh -o BatchMode=yes "$windows" "powershell -NoProfile -Command \"Set-Location \$HOME\\$name; $run; exit \$LASTEXITCODE\"" > "$work/windows.json" 2>> "$work/windows.errors"
+  folder="agni-test\\$name"
+  start="\$env:TEMP = \$env:TMP = \\\"\$HOME\\agni-test\\temp\\\"; Set-Location \$HOME\\$folder"
+  ssh -o BatchMode=yes "$windows" "powershell -NoProfile -Command \"if (Test-Path \$HOME\\$folder) { Remove-Item -Recurse -Force \$HOME\\$folder }; New-Item -ItemType Directory -Force \$HOME\\$folder, \$HOME\\agni-test\\temp | Out-Null\"" 2> "$work/windows.errors"
+  scp -q "$work/code.tgz" "$windows:agni-test/$name/code.tgz" 2>> "$work/windows.errors"
+  ssh -o BatchMode=yes "$windows" "powershell -NoProfile -Command \"$start; tar xzf code.tgz; $build; exit \$LASTEXITCODE\"" > "$work/windows.build" 2>&1
+  ssh -o BatchMode=yes "$windows" "powershell -NoProfile -Command \"$start; $run; exit \$LASTEXITCODE\"" > "$work/windows.json" 2>> "$work/windows.errors"
 }
 
 echo "Full test run of $commit on macOS, Linux and Windows. Output: $work"
