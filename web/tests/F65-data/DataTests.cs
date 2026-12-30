@@ -1,3 +1,4 @@
+using System.Net;
 using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Text;
@@ -97,6 +98,27 @@ internal static class DataTests
     [Test]
     private static Task Json_structure_and_whole_numbers_are_checked(CancellationToken cancellationToken)
     {
+        foreach (var row in FilesRows.All)
+        {
+            ReservedBytes? reserved = ReservedBytes.TryReserve(row.Stored, row.Requested, row.Limit);
+            Check.Equal(row.Released, reserved?.ReleaseAfter(row.Actual), "reserved and released bytes");
+        }
+
+        foreach (var row in JsonRows.All)
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(row.Body);
+            string? value = CheckedReply.Read(row.Status, row.Media, bytes, bytes.Length, static json =>
+                json.TryGetProperty("n", out JsonElement field) && field.ValueKind == JsonValueKind.String
+                    ? field.GetString() : null, cancellationToken);
+            Check.Equal(row.Result, value, "external answer");
+        }
+
+        foreach (var row in ApprovalRows.All)
+        {
+            var names = ReviewedDestinations.Select(row.Requested, row.Reviewed.ToHashSet(StringComparer.Ordinal), row.Maximum, cancellationToken);
+            Check.Equal(row.Accepted, names is not null, "reviewed destinations");
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         foreach (string broken in new[]
         {
@@ -198,6 +220,71 @@ internal static class DataTests
     [Test]
     private static async Task Media_type_is_checked_before_reading_the_body(CancellationToken cancellationToken)
     {
+        byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQUDAAAACkAGE0Zn1yAAAAAElFTkSuQmCC");
+        byte[] gif = Convert.FromBase64String("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7");
+        byte[] jpeg = Convert.FromBase64String("/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAAPwA//9k=");
+        byte[] webp = Convert.FromHexString("524946461A000000574542505650384C0D0000002F000000000710FD8FFE07000000");
+
+        byte[] chunk = Convert.FromHexString("0000000B744558744E6F74650073616D706C653B73FD51");
+        byte[] taggedPng = [.. png[..33], .. chunk, .. png[33..]];
+        byte[] taggedGif = [.. gif[..^1], 33, 254, 6, .. "sample"u8, 0, 59];
+        string webRoot = Path.GetFullPath("site");
+        string generated = StoredName.Create();
+        Check.True(StoredName.Valid(generated), "generated ID");
+        Check.True(StoredName.Place(webRoot, webRoot, generated) is null, "same directory");
+        Check.True(StoredName.Place(Path.Join(webRoot, "x"), webRoot, generated) is null, "nested directory");
+        Check.True(StoredName.Place(webRoot, Path.Join(webRoot, "x"), generated) is null, "parent directory");
+        Check.True(!StoredName.Valid("readme.txt"), "no supplied name");
+        foreach (var (kind, input, expected) in new[]
+        {
+            (FileKind.Png, taggedPng, png), (FileKind.Gif, taggedGif, gif),
+            (FileKind.Jpeg, jpeg, new byte[] { 255, 216 }.Concat(jpeg.Skip(20)).ToArray()),
+            (FileKind.Webp, webp, webp)
+        })
+        {
+            byte[]? scanned = null;
+            FileClearance scanner = new(async (stream, token) =>
+            {
+                using MemoryStream captured = new();
+                await stream.CopyToAsync(captured, token);
+                scanned = captured.ToArray();
+                return ScanVerdict.Clean;
+            });
+            using MemoryStream source = new(input);
+            await using var upload = await StagedUpload.PrepareAsync(source, input.Length, new(input.Length, 0, input.Length),
+                input.Length, 1, kind, scanner, webRoot, cancellationToken);
+            Check.True(upload is not null && scanned is not null && scanned.AsSpan().SequenceEqual(expected), kind + " scan and clean");
+            Check.Equal((long)input.Length - expected.Length, upload!.BytesToRelease);
+            Check.True(await upload.DownloadAsync(new(upload.Name, FileDownloadDecision.Denied), cancellationToken) is null, "denied");
+            Check.True(await upload.DownloadAsync(new("different", FileDownloadDecision.Allowed), cancellationToken) is null, "different file");
+            var download = await upload.DownloadAsync(new(upload.Name, FileDownloadDecision.Allowed), cancellationToken);
+            Check.True(download is not null && download.Content.AsSpan().SequenceEqual(expected), kind + " exact delivery");
+            Check.Contains("attachment", download!.Headers["Content-Disposition"]);
+        }
+
+        foreach (string scenario in new[] { "wrong kind", "too large", "incomplete", "pixels", "partial scan", "pending", "offline" })
+        {
+            FileClearance scanner = new(async (stream, token) =>
+            {
+                if (scenario != "partial scan")
+                {
+                    await stream.CopyToAsync(Stream.Null, token);
+                }
+
+                return scenario switch
+                {
+                    "pending" => ScanVerdict.Pending,
+                    "offline" => ScanVerdict.Unavailable,
+                    _ => ScanVerdict.Clean,
+                };
+            });
+            using MemoryStream source = new(png);
+            await using var upload = await StagedUpload.PrepareAsync(source, scenario == "incomplete" ? png.Length + 1 : null,
+                new(1000, 0, 1000), scenario == "too large" ? png.Length - 1 : 1000, scenario == "pixels" ? 0 : 1,
+                scenario == "wrong kind" ? FileKind.Jpeg : FileKind.Png, scanner, webRoot, cancellationToken);
+            Check.True(upload is null, scenario);
+        }
+
         await using WebSite site = await WebSite.OpenAsync(cancellationToken);
         foreach ((string? type, int status) in new (string?, int)[]
         {
@@ -241,6 +328,36 @@ internal static class DataTests
     [Test]
     private static Task Given_checks_the_fields_and_drops_extras(CancellationToken cancellationToken)
     {
+        foreach (var row in RepeatsRows.All)
+        {
+            Check.Equal(row.Expected, RequestClaim.Decide(row.State, row.Current, row.Accepted, row.Allowed));
+        }
+
+        RequestIdentity identity = new("a", "1");
+        byte[] response = [4, 5];
+        RecordedAnswer stored = new(identity, "one", response, response.Length);
+        response[0] = 0;
+        foreach (var (person, number, content, state, authorized, maximum, match) in new[]
+        {
+            ("a", "1", "one", ClaimState.Completed, true, 2, true),
+            ("b", "1", "one", ClaimState.Completed, true, 2, false),
+            ("a", "2", "one", ClaimState.Completed, true, 2, false),
+            ("a", "1", "two", ClaimState.Completed, true, 2, false),
+            ("a", "1", "one", ClaimState.Completed, false, 2, false),
+            ("a", "1", "one", ClaimState.Pending, true, 2, false),
+            ("a", "1", "one", ClaimState.Completed, true, 1, false),
+        })
+        {
+            byte[]? returned = stored.CopyIfMatch(new(person, number), content, state, authorized, maximum);
+            Check.Equal(match, returned is not null);
+            if (returned is not null)
+            {
+                Check.Equal((byte)4, returned[0]);
+                returned[0] = 0;
+                Check.Equal((byte)4, stored.CopyIfMatch(identity, content, state, authorized, maximum)![0]);
+            }
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         (string clean, bool right, string detail) = DataCheck.CheckGiven("""{"ready":true,"extra":{"value":"inside"},"count":3,"title":"a"}""", Fields);
         Check.Equal(("""{"title":"a","count":3,"ready":true}""", true, "unknown field"), (clean, right, detail));
@@ -270,6 +387,41 @@ internal static class DataTests
     [Test]
     private static async Task Replies_only_send_checked_text(CancellationToken cancellationToken)
     {
+        ExampleClock clock = new();
+        ServicePause pause = new(clock, 1, TimeSpan.FromSeconds(2));
+        using var older = pause.TryBegin()!;
+        using var failed = pause.TryBegin()!;
+        failed.Failure();
+        older.Success();
+        Check.True(pause.TryBegin() is null, "a late success cannot close the pause");
+        clock.Seconds = 2;
+        using var cancelled = pause.TryBegin()!;
+        Check.True(pause.TryBegin() is null, "only one trial at a time");
+        cancelled.Dispose();
+        using var recovered = pause.TryBegin()!;
+        recovered.Success();
+        using var available = pause.TryBegin();
+        Check.True(available is not null, "a successful current trial restores service");
+
+        foreach (var (readOnly, transient, done, requested, expected) in new[]
+        {
+            (true, true, 0, 2, 2), (true, true, 0, 4, -1), (false, true, 0, 1, -1),
+            (true, true, 1, 1, -1), (true, false, 0, 1, -1)
+        })
+        {
+            TimeSpan? delay = CallRetry.Delay(readOnly, transient, done, 1, TimeSpan.FromSeconds(1),
+                TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(requested));
+            Check.Equal(expected == -1 ? null : TimeSpan.FromSeconds(expected), delay);
+        }
+
+        IPAddress sample = new(IPAddress.IPv6Loopback.GetAddressBytes(), 2);
+        var frozen = DestinationSet.Freeze([sample], static a => a.ScopeId == 2, 1, cancellationToken)!;
+        sample.ScopeId = 3;
+        frozen[0].ScopeId = 4;
+        Check.Equal(2L, frozen[0].ScopeId);
+        Check.True(DestinationSet.Freeze([sample], static _ => false, 1, cancellationToken) is null, "all answers must be accepted");
+        Check.True(DestinationSet.Freeze([sample, sample], static _ => true, 1, cancellationToken) is null, "too many answers");
+
         string[] paths = ["nonsense", "large", "escaped-large", "bad-status", "high-status", "partial", "undefined", "no-content", "empty", "refused"];
         SiteAddress[] additions = [.. paths.Select(path => new SiteAddress("GET", "/data-" + path, SiteAddress.Everybody, [],
             path == "empty" ? [] : [new("greeting", Field.TextKind, 0, 200_000, false)], 0))];
