@@ -1,6 +1,6 @@
 namespace AgniWeb.Data.Checks;
 
-internal interface IPrivateObjects
+public interface IPrivateObjects
 {
     Task<bool> CreateAsync(Guid application, string name, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken);
 

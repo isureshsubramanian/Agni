@@ -34,64 +34,64 @@ internal sealed partial class OperationStore
         }
 
         Entry entry = new(person, upload.Name, bytes.Content.Length, SHA256.HashData(bytes.Content), 0);
-        if (!await ChangeFileAsync(entry, "stage", cancellationToken).ConfigureAwait(false)
+        if (!await ChangeFileAsync(person, entry, "stage", cancellationToken).ConfigureAwait(false)
             || !await objects.CreateAsync(application, entry.Name, bytes.Content, cancellationToken).ConfigureAwait(false)
+            || await ReadStoredAsync(entry, entry.Size, objects, cancellationToken).ConfigureAwait(false) is null
             || !await authorized(cancellationToken).ConfigureAwait(false))
         {
             return false;
         }
 
-        return await ChangeFileAsync(entry, "publish", cancellationToken).ConfigureAwait(false);
+        return await ChangeFileAsync(person, entry, "publish", cancellationToken).ConfigureAwait(false);
     }
 
-    internal async Task<StagedUpload.Attachment?> FetchAsync(long owner, string name, int maximum, IPrivateObjects objects,
+    internal async Task<StagedUpload.Attachment?> FetchAsync(long actor, long owner, string name, int maximum, IPrivateObjects objects,
         Func<CancellationToken, Task<FileDownloadAuthorization>> authorize, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (System.Transactions.Transaction.Current is not null || owner <= 0 || !StoredName.Valid(name)
+        if (System.Transactions.Transaction.Current is not null || actor <= 0 || owner <= 0 || !StoredName.Valid(name)
             || FileDownload.GetHeaders(name, await authorize(cancellationToken).ConfigureAwait(false)) is not { } headers
-            || await FindAsync(owner, name, cancellationToken).ConfigureAwait(false) is not { State: 1 } entry
+            || await FindAsync(actor, owner, name, cancellationToken).ConfigureAwait(false) is not { State: 1 } entry
             || entry.Size > maximum)
         {
             return null;
         }
 
-        byte[]? bytes;
-        await using (Stream? source = await objects.OpenReadAsync(application, name, cancellationToken).ConfigureAwait(false))
-        {
-            if (source is null || !source.CanRead)
-            {
-                return null;
-            }
-
-            bytes = await StoredContent.ReadAsync(source, entry.Size, maximum, entry.Digest, cancellationToken).ConfigureAwait(false);
-        }
-
-        return bytes is not null && entry.Matches(await FindAsync(owner, name, cancellationToken).ConfigureAwait(false))
+        byte[]? bytes = await ReadStoredAsync(entry, maximum, objects, cancellationToken).ConfigureAwait(false);
+        return bytes is not null && entry.Matches(await FindAsync(actor, owner, name, cancellationToken).ConfigureAwait(false))
             && FileDownload.GetHeaders(name, await authorize(cancellationToken).ConfigureAwait(false)) is not null
             ? new(headers, bytes) : null;
     }
 
-    internal async Task<bool> RemoveAsync(long owner, string name, IPrivateObjects objects,
+    private async Task<byte[]?> ReadStoredAsync(Entry entry, int maximum, IPrivateObjects objects, CancellationToken cancellationToken)
+    {
+        await using Stream? source = await objects.OpenReadAsync(application, entry.Name, cancellationToken).ConfigureAwait(false);
+        return source is { CanRead: true }
+            ? await StoredContent.ReadAsync(source, entry.Size, maximum, entry.Digest, cancellationToken).ConfigureAwait(false)
+            : null;
+    }
+
+    internal async Task<bool> RemoveAsync(long actor, long owner, string name, IPrivateObjects objects,
         Func<CancellationToken, Task<bool>> authorized, bool abandoned, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (System.Transactions.Transaction.Current is not null || owner <= 0 || !StoredName.Valid(name)
+        if (System.Transactions.Transaction.Current is not null || actor <= 0 || owner <= 0 || !StoredName.Valid(name)
             || !await authorized(cancellationToken).ConfigureAwait(false)
-            || await FindAsync(owner, name, cancellationToken).ConfigureAwait(false) is not { } entry
+            || await FindAsync(actor, owner, name, cancellationToken).ConfigureAwait(false) is not { } entry
+            || !await authorized(cancellationToken).ConfigureAwait(false)
             || entry.State != 2 && (entry.State != (abandoned ? 0 : 1)
-                || !await ChangeFileAsync(entry, "withdraw", cancellationToken).ConfigureAwait(false)))
+                || !await ChangeFileAsync(actor, entry, "withdraw", cancellationToken).ConfigureAwait(false)))
         {
             return false;
         }
 
         return await objects.RemoveAsync(application, name, cancellationToken).ConfigureAwait(false)
-            && await ChangeFileAsync(entry with { State = 2 }, "forget", cancellationToken).ConfigureAwait(false);
+            && await ChangeFileAsync(actor, entry with { State = 2 }, "forget", cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<bool> ChangeFileAsync(Entry entry, string action, CancellationToken cancellationToken)
+    private async Task<bool> ChangeFileAsync(long actor, Entry entry, string action, CancellationToken cancellationToken)
     {
-        await using DbConnection db = await open(entry.Person, cancellationToken).ConfigureAwait(false);
+        await using DbConnection db = await open(actor, cancellationToken).ConfigureAwait(false);
         await using DbTransaction tx = await db.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         object[] key = entry.Values(application);
         object[] quota = [key[0], entry.Person, (long)entry.Size];
@@ -107,9 +107,9 @@ internal sealed partial class OperationStore
         return true;
     }
 
-    private async Task<Entry?> FindAsync(long owner, string name, CancellationToken cancellationToken)
+    private async Task<Entry?> FindAsync(long actor, long owner, string name, CancellationToken cancellationToken)
     {
-        await using DbConnection db = await open(owner, cancellationToken).ConfigureAwait(false);
+        await using DbConnection db = await open(actor, cancellationToken).ConfigureAwait(false);
         await using DbCommand read = Command(db, null, "entry", [application.ToString("N"), owner, name]);
         await using DbDataReader row = await read.ExecuteReaderAsync(CommandBehavior.SequentialAccess, cancellationToken).ConfigureAwait(false);
         if (!await row.ReadAsync(cancellationToken).ConfigureAwait(false))

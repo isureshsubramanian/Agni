@@ -34,13 +34,13 @@ internal static class ResultPruneSql
 {
     internal const string Standard = """
         DELETE FROM agni_request_results
-        WHERE answer IS NOT NULL
-          AND expires_ms <= @p1
+        WHERE app_id = @p1 AND answer IS NOT NULL
+          AND expires_ms <= @now
           AND (app_id, person_id, operation_id, number_id) IN (
               SELECT app_id, person_id, operation_id, number_id
               FROM agni_request_results
-              WHERE answer IS NOT NULL
-                AND expires_ms <= @p1
+              WHERE app_id = @p1 AND answer IS NOT NULL
+                AND expires_ms <= @now
               ORDER BY expires_ms, app_id, person_id, operation_id, number_id
               LIMIT 32
           );
@@ -50,8 +50,8 @@ internal static class ResultPruneSql
         WITH expired AS (
             SELECT TOP (32) app_id, person_id, operation_id, number_id, expires_ms
             FROM agni_request_results
-            WHERE answer IS NOT NULL
-              AND expires_ms <= @p1
+            WHERE app_id = @p1 AND answer IS NOT NULL
+              AND expires_ms <= @now
             ORDER BY expires_ms, app_id, person_id, operation_id, number_id
         )
         DELETE FROM expired;
@@ -128,7 +128,7 @@ internal static class OperationSql
             ["claim"] = ms ? ResultClaimSql.SqlServer : ResultClaimSql.Standard,
             ["save"] = "update agni_request_results set answer=@p7" + request + " and answer is null and expires_ms > " + now,
             ["read"] = "select answer from agni_request_results" + request + " and answer is not null and expires_ms > " + now,
-            ["prune"] = (ms ? ResultPruneSql.SqlServer : ResultPruneSql.Standard).Replace("@p1", now, StringComparison.Ordinal),
+            ["prune"] = (ms ? ResultPruneSql.SqlServer : ResultPruneSql.Standard).Replace("@now", now, StringComparison.Ordinal),
             ["reserve"] = QuotaSql.Reserve,
             ["release"] = QuotaSql.Release,
             ["stage"] = FileEntrySql.Insert,

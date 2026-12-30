@@ -6,6 +6,7 @@ using System.Text.Json;
 using Agni.TestRunner;
 using AgniWeb.Data.Checks;
 using AgniWeb.Front;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 
 namespace AgniWeb.Tests.Data;
@@ -99,6 +100,38 @@ internal static class DataTests
     [Test]
     private static Task Json_structure_and_whole_numbers_are_checked(CancellationToken cancellationToken)
     {
+        ExampleClock issued = new() { Seconds = 100 };
+        var protection = new EphemeralDataProtectionProvider();
+        var application = Guid.NewGuid();
+        var operation = new OperationStore.Operation(Guid.NewGuid(), TimeSpan.FromSeconds(10), 256);
+        RequestNumbers numbers = new(protection, application, operation, issued);
+        var ticket = numbers.Issue(41) ?? throw new InvalidOperationException();
+        var original = numbers.Verify(41, ticket) ?? throw new InvalidOperationException();
+        Check.True(original.Person == 41 && original.Number != Guid.Empty && original.Issued == issued.GetUtcNow(), "issued by Agni");
+        Check.True(numbers.Issue(0) is null && numbers.Issue(41) != ticket, "valid person and unique number");
+        foreach (var (app, rule, person, seconds, valid) in new[]
+        {
+            (application, operation, 41, 100, true),
+            (application, operation, 41, 109, true),
+            (application, operation, 41, 110, false),
+            (application, operation, 41, 99, false),
+            (application, operation, 42, 100, false),
+            (Guid.NewGuid(), operation, 41, 100, false),
+            (application, operation with { Id = Guid.NewGuid() }, 41, 100, false),
+            (application, operation with { Retention = TimeSpan.FromDays(1) }, 41, 100, false),
+            (application, operation with { MostBytes = 512 }, 41, 100, false)
+        })
+        {
+            issued.Seconds = seconds;
+            RequestNumbers reopened = new(protection, app, rule, issued);
+            Check.Equal(valid ? original : null, reopened.Verify(person, ticket), "request number scope");
+        }
+
+        foreach (string invalid in new[] { "", "bad", ticket + "=", new string('x', 4096) })
+        {
+            Check.True(numbers.Verify(41, invalid) is null, "invalid number");
+        }
+
         foreach (var row in FilesRows.All)
         {
             ReservedBytes? reserved = ReservedBytes.TryReserve(row.Stored, row.Requested, row.Limit);
@@ -225,7 +258,7 @@ internal static class DataTests
         foreach (var (contents, expectedSize, maximumSize, accepted) in new[]
         {
             ("abc", 3, 3, true), ("abd", 3, 3, false), ("abcd", 3, 4, false),
-            ("ab", 3, 3, false), ("abc", 3, 2, false)
+            ("ab", 3, 3, false), ("abc", 3, 2, false), ("", 3, 3, false), ("aba", 3, 3, false)
         })
         {
             using MemoryStream stored = new(Encoding.UTF8.GetBytes(contents));

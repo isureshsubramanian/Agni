@@ -49,7 +49,10 @@ internal sealed partial class OperationStore
 
     internal sealed record Operation(Guid Id, TimeSpan Retention, int MostBytes);
 
-    internal sealed record VerifiedRequest(long Person, Guid Number, DateTimeOffset Issued);
+    internal sealed record VerifiedRequest(long Person, Guid Number, DateTimeOffset Issued)
+    {
+        public override string ToString() => nameof(VerifiedRequest);
+    }
 
     internal async Task<byte[]?> OnceAsync(Operation operation, VerifiedRequest request, ReadOnlyMemory<byte> content,
         Func<DbTransaction, CancellationToken, Task<bool>> authorized,
@@ -120,7 +123,7 @@ internal sealed partial class OperationStore
     {
         cancellationToken.ThrowIfCancellationRequested();
         await using DbConnection db = await open(null, cancellationToken).ConfigureAwait(false);
-        await using DbCommand command = Command(db, null, "prune", []);
+        await using DbCommand command = Command(db, null, "prune", [application.ToString("N")]);
         int count = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         return count is >= 0 and <= 32 ? count : throw new InvalidDataException();
     }

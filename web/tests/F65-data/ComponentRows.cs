@@ -6,6 +6,8 @@ internal sealed class ExampleClock : TimeProvider
 {
     internal long Seconds { get; set; }
 
+    public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch.AddSeconds(Seconds);
+
     public override long TimestampFrequency => 1;
     public override long GetTimestamp() => Seconds;
 }
