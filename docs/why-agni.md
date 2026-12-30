@@ -29,9 +29,8 @@ projects. So most code ships on trust.
   and proved, the body is right.
 - **AI can write code that you can trust.** An AI agent's output is held to the same proofs,
   so a confident but wrong answer is caught before it lands, with the failing input to fix it.
-- **Proofs you do not have to take on faith.** Every proof is re-checked by a small,
-  separate proof kernel, and a second, independently written checker keeps that kernel honest
-  in Agni's own test suite.
+- **Proofs you do not have to take on faith.** Every proof is checked again by two small,
+  separately written checkers. Agni says `Proved` only when both accept it.
 - **No new world to move to.** Agni compiles to ordinary .NET, uses NuGet packages and .NET
   libraries, builds with `dotnet build` and is callable from C#. You can start with one
   library inside an existing system.

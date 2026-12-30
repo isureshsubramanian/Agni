@@ -3,6 +3,7 @@ using Agni.Cache;
 using Agni.Core;
 using Agni.Diagnostics;
 using Agni.Kernel;
+using Agni.Kernel.Second;
 using Agni.Prover;
 
 namespace Agni.Obligations;
@@ -725,22 +726,28 @@ public static partial class Verifier
         obligation.Assumptions.Prepend(obligation.Goal).SelectMany(Logic.TermsOf).Any(static t =>
             Logic.IsProduct(t) || (t.Kind is TermKind.Divide or TermKind.Remainder && !t.Args[1].IsNumber));
 
-    public static ObligationResult Judge(Obligation obligation, string certificate, int stepBudget)
+    public const string CheckersDisagree = "Agni's two proof checkers disagree about this proof, so it does not count. Please report it as an Agni problem";
+
+    public static ObligationResult Judge(Obligation obligation, string certificate, int stepBudget) =>
+        Judge(obligation, certificate, stepBudget, SecondChecker.Check);
+
+    internal static ObligationResult Judge(Obligation obligation, string certificate, int stepBudget,
+        Func<string, IReadOnlyList<string>, string, int, SecondResult> secondCheck)
     {
         ArgumentNullException.ThrowIfNull(obligation);
         ArgumentNullException.ThrowIfNull(certificate);
-        KernelResult checkedResult = ProofKernel.Check(
-            obligation.Goal.Text,
-            [.. obligation.Assumptions.Select(static a => a.Text)],
-            certificate,
-            stepBudget);
-        return checkedResult.IsAccepted
+        string[] assumptions = [.. obligation.Assumptions.Select(static a => a.Text)];
+        KernelResult first = ProofKernel.Check(obligation.Goal.Text, assumptions, certificate, stepBudget);
+        if (!first.IsAccepted)
+        {
+            return new ObligationResult(obligation, false, AutoProver.KernelRefused(first), certificate);
+        }
+
+        SecondResult second = secondCheck(obligation.Goal.Text, assumptions, certificate, stepBudget);
+        return second.Accepted
             ? new ObligationResult(obligation, true, ProvedReason, certificate)
-            : new ObligationResult(
-                obligation,
-                false,
-                AutoProver.KernelRefused(checkedResult),
-                certificate);
+            : new ObligationResult(obligation, false,
+                string.Create(CultureInfo.InvariantCulture, $"{CheckersDisagree} (second checker, step {second.Step}: {second.Reason})"), certificate);
     }
 
     private static List<PromiseVerdict> Promises(CoreProgram program, IReadOnlyList<FunctionSummary> functions, IReadOnlyList<FunctionSummary> tests, List<ObligationResult> results, List<LoopVerdict> loops, IReadOnlySet<string>? only, CancellationToken cancellationToken)
