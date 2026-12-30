@@ -1,9 +1,10 @@
-using System.Net;
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Agni.TestRunner;
+using AgniWeb.Data.Checks;
 using AgniWeb.Front;
 using Microsoft.AspNetCore.Http;
 
@@ -220,6 +221,18 @@ internal static class DataTests
     [Test]
     private static async Task Media_type_is_checked_before_reading_the_body(CancellationToken cancellationToken)
     {
+        byte[] digest = System.Security.Cryptography.SHA256.HashData("abc"u8);
+        foreach (var (contents, expectedSize, maximumSize, accepted) in new[]
+        {
+            ("abc", 3, 3, true), ("abd", 3, 3, false), ("abcd", 3, 4, false),
+            ("ab", 3, 3, false), ("abc", 3, 2, false)
+        })
+        {
+            using MemoryStream stored = new(Encoding.UTF8.GetBytes(contents));
+            var result = await StoredContent.ReadAsync(stored, expectedSize, maximumSize, digest, cancellationToken);
+            Check.Equal(accepted, result is not null, "confirmed stored content");
+        }
+
         byte[] png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGMQUDAAAACkAGE0Zn1yAAAAAElFTkSuQmCC");
         byte[] gif = Convert.FromBase64String("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7");
         byte[] jpeg = Convert.FromBase64String("/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQAAPwA//9k=");
@@ -328,6 +341,19 @@ internal static class DataTests
     [Test]
     private static Task Given_checks_the_fields_and_drops_extras(CancellationToken cancellationToken)
     {
+        DateTimeOffset issued = DateTimeOffset.UnixEpoch.AddDays(2);
+        foreach (var (keep, age, valid) in new[]
+        {
+            (500, 499, true), (500, 500, false), (500, 501, false), (500, -1, false), (0, 0, false),
+        })
+        {
+            long? due = SavedLifetime.End(issued, TimeSpan.FromMilliseconds(keep), issued.AddMilliseconds(age));
+            Check.Equal(valid ? issued.ToUnixTimeMilliseconds() + keep : null, due, "request retention");
+        }
+
+        Check.True(SavedLifetime.End(issued, TimeSpan.FromTicks(1), issued) is null, "no fractional milliseconds");
+        Check.True(SavedLifetime.End(issued, TimeSpan.MaxValue, issued) is null, "no overflow");
+
         foreach (var row in RepeatsRows.All)
         {
             Check.Equal(row.Expected, RequestClaim.Decide(row.State, row.Current, row.Accepted, row.Allowed));
