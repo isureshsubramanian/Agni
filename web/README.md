@@ -3,7 +3,16 @@
 Agni.Web is a set of tools for writing websites in Agni. Your program says which
 requests it accepts and what data it takes and gives. A request is a message
 asking the website to do something. Today the website answers only on the
-computer where it runs. Agni.Web is unreleased and is not ready for public use.
+computer where it runs.
+
+## Security review
+
+**Agni.Web is unreleased and has not undergone an independent security review.**
+Use it only for local evaluation with test data. Do not deploy it to production
+or expose it to the public internet.
+
+If you find a security problem, follow the [private reporting instructions](../SECURITY.md#reporting-a-vulnerability).
+Please keep sensitive details out of public issues.
 
 ## Try the example
 

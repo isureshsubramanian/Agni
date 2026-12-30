@@ -15,6 +15,12 @@ it shows the input. A promise the prover cannot establish can remain `not sure`.
 `agni build` makes a native program that runs without .NET installed. Agni also builds .NET
 assemblies for debuggers and for libraries that C#, F# and other .NET languages can use.
 
+## Agni.Web security review
+
+[Agni.Web](web/README.md) is an unreleased web framework. **It has not undergone
+an independent security review.** Use it only for local evaluation with test data.
+Do not deploy it to production or expose it to the public internet.
+
 ## Try it in two minutes
 
 ```sh
