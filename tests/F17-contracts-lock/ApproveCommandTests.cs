@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Agni.Cli;
+using Agni.Diagnostics;
 using Agni.Lock;
 using Agni.SpecQuality;
 using Agni.Tests.Tooling;
@@ -22,6 +24,58 @@ internal static class ApproveCommandTests
     {
         (string Label, Func<CancellationToken, Task> CheckCase)[] scenarios =
         [
+            ("compare two promises without approving either", static rowToken =>
+            {
+                rowToken.ThrowIfCancellationRequested();
+                const string Initial = "fn total(n: Int) -> Int\n    ensures result >= 0\n{\n    return n\n}\n";
+                string changed = Initial.Replace(">= 0", ">= -100", StringComparison.Ordinal);
+                var file = new SourceFile("total.agni", changed);
+                Baseline baseline = Approved(BaselineJson(CheckedSheet(Initial)));
+                ContractSheet sheet = CheckedSheet(changed);
+                var diff = BaselineChanges.Review(sheet, baseline);
+                Check.Equal(1, diff.Count, "one changed promise");
+                Check.SameItems(BaselineChanges.Describe(sheet, baseline), diff.Select(c => c.Description));
+                PromisePreview preview = PromisePreview.Create(diff[0], file);
+                Check.Equal(2, preview.Position!.Value.Line);
+                Check.Equal("ensures result >= 0", preview.Before!.Text);
+                Check.Equal("ensures result >= -100", preview.After!.Text);
+                Check.SameItems(["IntegerLiteral"], preview.Before.Tokens.Where(t => t.Changed).Select(t => t.Kind));
+                Check.SameItems(["Minus", "IntegerLiteral"], preview.After.Tokens.Where(t => t.Changed).Select(t => t.Kind));
+                string display = preview.Text("total");
+                Check.Contains("- ensures result >= 0", display);
+                Check.Contains("+ ensures result >= -100", display);
+                Check.Contains("^^^^", display);
+                using var buffer = new MemoryStream();
+                using (var writer = new Utf8JsonWriter(buffer))
+                {
+                    writer.WriteStartObject();
+                    preview.Write(writer);
+                    writer.WriteEndObject();
+                }
+
+                using var json = JsonDocument.Parse(buffer.ToArray());
+                Check.True(json.RootElement.GetProperty("complete").GetBoolean(), "complete preview");
+                JsonElement after = json.RootElement.GetProperty("after");
+                Check.Equal(preview.After.Text, after.GetProperty("text").GetString());
+                var highlighted = after.GetProperty("tokens").EnumerateArray()
+                    .Where(t => t.GetProperty("changed").GetBoolean())
+                    .Select(t => preview.After.Text.Substring(t.GetProperty("startUtf16").GetInt32(), t.GetProperty("lengthUtf16").GetInt32()));
+                Check.SameItems(["-", "100"], highlighted);
+                var tooLong = diff[0] with { Before = diff[0].Before! with { Text = new string('x', 5000) } };
+                var incomplete = PromisePreview.Create(tooLong, file);
+                Check.True(!incomplete.Complete && incomplete.Text("total").Contains("incomplete", StringComparison.Ordinal),
+                    "large comparisons cannot look unchanged");
+                Check.True(ApprovalLock.Compare(sheet, baseline, file).Count != 0, "review leaves the approval in force");
+                Check.Equal(0, BaselineChanges.Review(CheckedSheet(Initial), baseline).Count, "unchanged");
+                var added = PromisePreview.Create(BaselineChanges.Review(sheet, null).First(c => c.After is not null), file);
+                Check.True(added.Before is null && added.After!.Tokens.All(t => t.Changed), "new promise");
+                var removed = PromisePreview.Create(BaselineChanges.Review(CheckedSheet(Halving), baseline)
+                    .Single(c => c.Function == "total"), file);
+                Check.True(removed.Before is not null && removed.After is null && removed.Position is null, "removed promise");
+                Check.Equal(@"🛒\u{001B}\u{202E}\u{000A}", PromisePreview.Visible("🛒\u001b\u202e\n"));
+                return Task.CompletedTask;
+            }),
+            ("visible callers in a read-only comparison", CallerRows.CompareAsync),
             ("first approval", static async rowToken =>
             {
                 using CliKit kit = CliKit.Open("f17-approve-first");
@@ -107,6 +161,14 @@ internal static class ApproveCommandTests
                 Check.Equal(1, refused.ExitCode, refused.Output + refused.Error);
                 Check.Contains("AGNI3046: The baseline a.baseline.json cannot be used:", refused.Error);
                 Check.Contains("Nothing is approved until a person restores it.", refused.Error);
+                string[][] previews = [["--diff"], ["--diff", "--json"]];
+                foreach (string[] options in previews)
+                {
+                    ProcessResult preview = await kit.AgniAsync(rowToken, ["contracts", "a.agni", .. options]).ConfigureAwait(false);
+                    Check.Equal(1, preview.ExitCode, string.Join(' ', options));
+                    Check.Contains("AGNI3046", preview.Output + preview.Error);
+                }
+
                 Check.SameItems(before, await File.ReadAllBytesAsync(path, rowToken).ConfigureAwait(false), "baseline bytes");
             }),
         ];
@@ -180,6 +242,17 @@ internal static class ApproveCommandTests
             {
                 using CliKit kit = CliKit.Open("f17-approve-json");
                 await kit.WriteAsync("a.agni", Clamp, rowToken).ConfigureAwait(false);
+                ProcessResult first = await kit.AgniAsync(rowToken, "contracts", "a.agni", "--diff", "--json").ConfigureAwait(false);
+                Check.Equal(0, first.ExitCode, "diff without a baseline: " + first.Error);
+                using JsonDocument firstDoc = JsonDocument.Parse(first.Output);
+                JsonElement missing = firstDoc.RootElement.GetProperty("comparisons").EnumerateArray().Single();
+                Check.True(!missing.GetProperty("hadBaseline").GetBoolean(), "no baseline yet");
+                Check.Equal(2, missing.GetProperty("changes").GetArrayLength(), "two new promises");
+                Check.Equal(1, missing.GetProperty("callers").GetArrayLength(), "one caller list per function");
+                ProcessResult firstText = await kit.AgniAsync(rowToken, "contracts", "a.agni", "--diff").ConfigureAwait(false);
+                Check.Equal(0, firstText.ExitCode, "text diff without a baseline: " + firstText.Error);
+                Check.Contains("+ requires low <= high", firstText.Output);
+                Check.True(!File.Exists(Path.Combine(kit.Folder, "a.baseline.json")), "diff writes no baseline");
                 ProcessResult result = await kit.AgniAsync(rowToken, "contracts", "a.agni", "--approve", "--json").ConfigureAwait(false);
                 Check.Equal(0, result.ExitCode, "exit code: " + result.Error);
                 using JsonDocument doc = JsonDocument.Parse(result.Output);
@@ -190,6 +263,54 @@ internal static class ApproveCommandTests
                 ProcessResult bad = await kit.AgniAsync(rowToken, "contracts", "bad.agni", "--approve").ConfigureAwait(false);
                 Check.Equal(1, bad.ExitCode, "refused");
                 Check.True(!File.Exists(Path.Combine(kit.Folder, "bad.baseline.json")), "no baseline for a file with mistakes");
+
+                const string Old = "ensures result >= low and result <= high";
+                const string New = "ensures result >= low";
+                string path = await kit.WriteAsync("a.baseline.json", BaselineJson(CheckedSheet(Clamp, "a.agni")), rowToken).ConfigureAwait(false);
+                byte[] before = await File.ReadAllBytesAsync(path, rowToken).ConfigureAwait(false);
+                (string Source, int Changes)[] versions = [(Clamp, 0), (Clamp.Replace(Old, New, StringComparison.Ordinal), 1)];
+                foreach ((string source, int changes) in versions)
+                {
+                    await kit.WriteAsync("a.agni", source, rowToken).ConfigureAwait(false);
+                    ProcessResult text = await kit.AgniAsync(rowToken, "contracts", "a.agni", "--diff").ConfigureAwait(false);
+                    Check.Equal(0, text.ExitCode, "text diff: " + text.Error);
+                    Check.Equal(changes == 1, text.Output.Contains("- " + Old, StringComparison.Ordinal), "old line");
+                    Check.Equal(changes == 1, text.Output.Contains("+ " + New, StringComparison.Ordinal), "new line");
+                    ProcessResult json = await kit.AgniAsync(rowToken, "contracts", "a.agni", "--diff", "--json").ConfigureAwait(false);
+                    Check.Equal(0, json.ExitCode, "JSON diff: " + json.Error);
+                    using JsonDocument diff = JsonDocument.Parse(json.Output);
+                    Check.Equal("diff", diff.RootElement.GetProperty("status").GetString(), "status");
+                    Check.True(diff.RootElement.GetProperty("complete").GetBoolean(), "complete diff");
+                    JsonElement comparison = diff.RootElement.GetProperty("comparisons").EnumerateArray().Single();
+                    Check.Contains("a.baseline.json", comparison.GetProperty("baseline").GetString()!);
+                    Check.True(comparison.GetProperty("hadBaseline").GetBoolean(), "baseline found");
+                    Check.Equal(changes, comparison.GetProperty("changes").GetArrayLength(), "changed promises");
+                    Check.Equal(changes, comparison.GetProperty("callers").GetArrayLength(), "only changed functions");
+                    foreach (JsonElement change in comparison.GetProperty("changes").EnumerateArray())
+                    {
+                        Check.Equal("clamp", change.GetProperty("function").GetString());
+                        Check.Contains(New, change.GetProperty("description").GetString()!);
+                        Check.Equal(Old, change.GetProperty("before").GetProperty("text").GetString());
+                        Check.Equal(New, change.GetProperty("after").GetProperty("text").GetString());
+                        foreach (string side in (string[])["before", "after"])
+                        {
+                            Check.True(!string.IsNullOrEmpty(change.GetProperty(side).GetProperty("verdict").GetString()), side + " verdict");
+                            Check.True(change.GetProperty(side).GetProperty("tokens").GetArrayLength() > 0, side + " tokens");
+                        }
+                    }
+
+                    string[][] mixed = [["--approve", "--diff"], ["--clear", "clamp", "--diff"]];
+                    foreach (string[] options in mixed)
+                    {
+                        ProcessResult refused = await kit.AgniAsync(rowToken, ["contracts", "a.agni", .. options]).ConfigureAwait(false);
+                        Check.True(refused.ExitCode != 0, string.Join(' ', options));
+                        Check.Contains("--diff", refused.Error);
+                    }
+
+                    Check.SameItems(before, await File.ReadAllBytesAsync(path, rowToken).ConfigureAwait(false), "baseline bytes");
+                    Check.Equal(source, await File.ReadAllTextAsync(Path.Combine(kit.Folder, "a.agni"), rowToken).ConfigureAwait(false), "source unchanged");
+                    Check.Equal(changes, (await kit.AgniAsync(rowToken, "check", "a.agni").ConfigureAwait(false)).ExitCode, "the same approval stays in force");
+                }
             }),
         ];
         foreach (var row in scenarios)

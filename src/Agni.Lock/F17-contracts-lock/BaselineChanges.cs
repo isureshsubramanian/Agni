@@ -3,11 +3,21 @@ using Agni.SpecQuality;
 
 namespace Agni.Lock;
 
+public sealed record ContractChange(string Description, string? Function = null, BaselinePromise? Before = null, SheetPromise? After = null);
+
 public static class BaselineChanges
 {
     public static IReadOnlyList<string> Describe(ContractSheet sheet, Baseline? old) => Describe(sheet, old, static _ => "accepted");
 
-    internal static IReadOnlyList<string> Describe(ContractSheet sheet, Baseline? old, Func<SheetPromise, string> lowerVerdictOutcome)
+    public static IReadOnlyList<ContractChange> Review(ContractSheet sheet, Baseline? old)
+    {
+        var details = new Dictionary<int, ContractChange>();
+        IReadOnlyList<string> lines = Describe(sheet, old, static _ => "reported", details);
+        return [.. lines.Select((line, index) => details.GetValueOrDefault(index) ?? new ContractChange(line))];
+    }
+
+    internal static IReadOnlyList<string> Describe(ContractSheet sheet, Baseline? old, Func<SheetPromise, string> lowerVerdictOutcome,
+        Dictionary<int, ContractChange>? details = null)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         var lines = new List<string>();
@@ -20,8 +30,8 @@ public static class BaselineChanges
                 : $"changed refinement: was 'refines {oldRefines}', now 'refines {nowRefines}'");
         }
 
-        Entries(ApprovalLock.EntriesForComparison(sheet, old), old?.Functions ?? [], lines, lowerVerdictOutcome, interfaceMembers: false);
-        Entries(sheet.Interfaces.SelectMany(iface => iface.Members), old?.InterfaceMembers ?? [], lines, lowerVerdictOutcome, interfaceMembers: true);
+        Entries(ApprovalLock.EntriesForComparison(sheet, old), old?.Functions ?? [], lines, lowerVerdictOutcome, details, interfaceMembers: false);
+        Entries(sheet.Interfaces.SelectMany(iface => iface.Members), old?.InterfaceMembers ?? [], lines, lowerVerdictOutcome, details, interfaceMembers: true);
 
         TypeFacts(sheet, old, lines);
         KeeperRules(sheet, old, lines);
@@ -57,7 +67,8 @@ public static class BaselineChanges
     }
 
     private static void Entries(
-        IEnumerable<SheetFunction> entries, IReadOnlyList<BaselineFunction> priorEntries, List<string> lines, Func<SheetPromise, string> lowerVerdictOutcome, bool interfaceMembers)
+        IEnumerable<SheetFunction> entries, IReadOnlyList<BaselineFunction> priorEntries, List<string> lines,
+        Func<SheetPromise, string> lowerVerdictOutcome, Dictionary<int, ContractChange>? details, bool interfaceMembers)
     {
         string promiseLabel = interfaceMembers ? "interface promise" : "promise";
         string declaration = interfaceMembers ? "interface member" : "function";
@@ -78,7 +89,7 @@ public static class BaselineChanges
 
             if (interfaceMembers)
             {
-                Order(function.Name, function.Promises, before, lines, "interface promises");
+                Order(function.Name, function.Promises, before, lines, "interface promises", details);
             }
 
             foreach (string kind in (string[])["requires", "ensures"])
@@ -87,19 +98,24 @@ public static class BaselineChanges
                 List<BaselinePromise> prior = [.. before.Where(p => p.Kind == kind)];
                 foreach (var (now, approvedKind) in ApprovalLock.ByPromiseKind(current, prior, kind))
                 {
-                    Promises(function.Name, now, approvedKind, lines, promiseLabel, lowerVerdictOutcome);
+                    Promises(function.Name, now, approvedKind, lines, promiseLabel, lowerVerdictOutcome, details);
                 }
 
                 if (!interfaceMembers)
                 {
-                    Order(function.Name, current, prior, lines, kind + " promises");
+                    Order(function.Name, current, prior, lines, kind + " promises", details);
                 }
             }
         }
 
         foreach (BaselineFunction gone in approved.Values)
         {
-            lines.AddRange(gone.Promises.Select(p => $"removed {promiseLabel} of {gone.Name} (the {declaration} is gone): {p.Text}"));
+            foreach (BaselinePromise promise in gone.Promises)
+            {
+                string line = $"removed {promiseLabel} of {gone.Name} (the {declaration} is gone): {promise.Text}";
+                details?.Add(lines.Count, new(line, gone.Name, promise));
+                lines.Add(line);
+            }
         }
     }
 
@@ -201,7 +217,8 @@ public static class BaselineChanges
         }
     }
 
-    private static void Promises(string function, List<SheetPromise> now, List<BaselinePromise> before, List<string> lines, string promiseLabel, Func<SheetPromise, string> lowerVerdictOutcome)
+    private static void Promises(string function, List<SheetPromise> now, List<BaselinePromise> before, List<string> lines,
+        string promiseLabel, Func<SheetPromise, string> lowerVerdictOutcome, Dictionary<int, ContractChange>? details)
     {
         var unmatched = new List<BaselinePromise>(before);
         var added = new List<SheetPromise>();
@@ -218,33 +235,47 @@ public static class BaselineChanges
             unmatched.RemoveAt(index);
             if (BoundedVerdicts.IsLower(promise.Verdict, promise.Bound, match.Verdict, match.Bound))
             {
-                lines.Add($"lower verdict {lowerVerdictOutcome(promise)} for {function}: {promise.Text} ({BoundedVerdicts.Name(match.Verdict, match.Bound)} before, {BoundedVerdicts.Name(promise.Verdict, promise.Bound)} now)");
+                string line = $"lower verdict {lowerVerdictOutcome(promise)} for {function}: {promise.Text} ({BoundedVerdicts.Name(match.Verdict, match.Bound)} before, {BoundedVerdicts.Name(promise.Verdict, promise.Bound)} now)";
+                details?.Add(lines.Count, new(line, function, match, promise));
+                lines.Add(line);
             }
 
             foreach ((string helper, bool isNew) in ApprovalLock.HelperChanges(promise, match))
             {
-                lines.Add(isNew
+                string line = isNew
                     ? $"added helper {helper} called by {promiseLabel} of {function}: {promise.Text}"
-                    : $"changed helper {helper} called by {promiseLabel} of {function}: {promise.Text}");
+                    : $"changed helper {helper} called by {promiseLabel} of {function}: {promise.Text}";
+                details?.Add(lines.Count, new(line, function));
+                lines.Add(line);
             }
         }
 
         for (int i = 0; i < added.Count; i++)
         {
-            lines.Add(i < unmatched.Count
+            string line = i < unmatched.Count
                 ? $"changed {promiseLabel} of {function}: was '{unmatched[i].Text}', now '{added[i].Text}'"
-                : $"added {promiseLabel} of {function}: {added[i].Text}");
+                : $"added {promiseLabel} of {function}: {added[i].Text}";
+            details?.Add(lines.Count, new(line, function, i < unmatched.Count ? unmatched[i] : null, added[i]));
+            lines.Add(line);
         }
 
-        lines.AddRange(unmatched.Skip(added.Count).Select(p => $"removed {promiseLabel} of {function}: {p.Text}"));
+        foreach (BaselinePromise removed in unmatched.Skip(added.Count))
+        {
+            string line = $"removed {promiseLabel} of {function}: {removed.Text}";
+            details?.Add(lines.Count, new(line, function, removed));
+            lines.Add(line);
+        }
     }
 
     private static void Order(
-        string function, IReadOnlyList<SheetPromise> now, IReadOnlyList<BaselinePromise> before, List<string> lines, string description)
+        string function, IReadOnlyList<SheetPromise> now, IReadOnlyList<BaselinePromise> before, List<string> lines, string description,
+        Dictionary<int, ContractChange>? details)
     {
         if (ApprovalLock.OrderChange(now, before) is { } moved)
         {
-            lines.Add($"changed order of {description} of {function}: '{moved.Now.Text}' now comes after '{moved.Before.Text}'");
+            string line = $"changed order of {description} of {function}: '{moved.Now.Text}' now comes after '{moved.Before.Text}'";
+            details?.Add(lines.Count, new(line, function));
+            lines.Add(line);
         }
     }
 }

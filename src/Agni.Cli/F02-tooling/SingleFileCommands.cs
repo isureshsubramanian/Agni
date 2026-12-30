@@ -329,7 +329,8 @@ internal static class SingleFileCommands
         {
             try
             {
-                program = await ProgramCommands.LoadAsync(source.Path, source.Text, cancellationToken).ConfigureAwait(false);
+                bool preview = command.Name == "contracts" && input.Options.ContainsKey("--diff");
+                program = await ProgramCommands.LoadAsync(source.Path, source.Text, preview, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
@@ -368,7 +369,7 @@ internal static class SingleFileCommands
             "audit" => await AuditCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
             "test" => await TestCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
             "contracts" when ExampleCommand.Wanted(input) => await ExampleCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
-            "contracts" => await ContractsCommand.RunAsync(source, program!, input.Json, input.Options.ContainsKey("--approve"), input.Options.GetValueOrDefault("--clear"), input.Options.GetValueOrDefault("--by"), input.Options.GetValueOrDefault("--seen"), output, error, cancellationToken).ConfigureAwait(false),
+            "contracts" => await ContractsCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
             "verify" => await VerifyCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
             "doc" => await DocCommand.RunAsync(source, program!, input, output, error, cancellationToken).ConfigureAwait(false),
             "explain" => await ExplainCommand.RunAsync(source, subject!, input.Json, output, error, cancellationToken).ConfigureAwait(false),

@@ -7,6 +7,7 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../../src/Agni.Cli/F02-tooling/NameRanking.cs" Link="Tooling/NameRanking.cs" />
     <InternalsVisibleTo Include="Agni.Extension.Tests" />
     <ProjectReference Include="../../../src/Agni.Cli/Agni.Cli.csproj" />
     <ProjectReference Include="../../../src/Agni.Cache/Agni.Cache.csproj" />

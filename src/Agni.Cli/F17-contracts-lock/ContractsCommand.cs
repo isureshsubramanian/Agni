@@ -18,7 +18,10 @@ internal static class ContractsCommand
     public const string Detail =
         "Lists every function's first line and promises, each with a plain reading, every .NET binding, which Agni takes on trust, "
         + "and the rules of the range types the functions use, also in plain words. "
-        + "The code inside the functions is not shown. With --json the sheet is written as JSON. --approve writes the sheet as "
+        + "The code inside the functions is not shown. With --json the sheet is written as JSON. "
+        + "Use --diff to compare the current source with the saved approval, with optional --json. "
+        + "The preview lists direct and indirect callers of changed promises in the current file and flags incomplete results. "
+        + "It leaves approvals untouched and uses only locally restored packages. --approve writes the sheet as "
         + "name.baseline.json next to the file and lists what changed since the old baseline; it is the person's approval, so an AI "
         + "agent never runs it, and the reviewed commit stays the real approval. While that file exists, agni check, build "
         + "and run refuse a changed, new or removed promise, type rule or refinement, a new .NET binding, more taken on trust, or a lower verdict until a "
@@ -32,6 +35,11 @@ internal static class ContractsCommand
     public static string? UsageProblem(CommandLineInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
+        if (input.Options.ContainsKey("--diff") && input.Options.Count != 1)
+        {
+            return "Use --diff alone or with --json. Review and approval are separate operations.";
+        }
+
         bool approves = input.Options.ContainsKey("--approve");
         bool clears = input.Options.ContainsKey("--clear");
         bool listsExamples = input.Options.ContainsKey("--examples");
@@ -57,10 +65,13 @@ internal static class ContractsCommand
     }
 
     public static async Task<int> RunAsync(
-        SingleFileCommands.SourceInput source, CheckedProgram checkedProgram, bool json, bool approve, string? clear, string? by, string? seen, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+        SingleFileCommands.SourceInput source, CheckedProgram checkedProgram, CommandLineInput input,
+        TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(checkedProgram);
+        ArgumentNullException.ThrowIfNull(input);
+        bool json = input.Json;
         Diagnostic[] diagnostics = [.. checkedProgram.AllDiagnostics];
         if (checkedProgram.HasErrors)
         {
@@ -83,13 +94,21 @@ internal static class ContractsCommand
         CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
         VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: false, cancellationToken).ConfigureAwait(false);
         ContractSheet sheet = Sheet(checkedProgram, checkedProgram.EntryFile, program, report);
-        if (clear is not null)
+        if (input.Options.ContainsKey("--diff"))
+        {
+            return await DiffAsync(source, checkedProgram.EntryFile, sheet, diagnostics, json, output, error, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        string? by = input.Options.GetValueOrDefault("--by");
+        if (input.Options.GetValueOrDefault("--clear") is { } clear)
         {
             return await ClearAsync(source, sheet, clear, json, by, output, error, cancellationToken).ConfigureAwait(false);
         }
 
-        if (approve)
+        if (input.Options.ContainsKey("--approve"))
         {
+            string? seen = input.Options.GetValueOrDefault("--seen");
             return await ApproveAsync(source, checkedProgram.EntryFile.Tree, sheet, program, diagnostics, json, by, seen, output, error, cancellationToken).ConfigureAwait(false);
         }
 
@@ -101,6 +120,64 @@ internal static class ContractsCommand
 
         await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
         await output.WriteLineAsync(SheetOutput.Text(sheet).AsMemory(), cancellationToken).ConfigureAwait(false);
+        return ExitCodes.Success;
+    }
+
+    private static async Task<int> DiffAsync(SingleFileCommands.SourceInput source, CheckedFile entry, ContractSheet sheet,
+        Diagnostic[] diagnostics, bool json, TextWriter output, TextWriter error, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<string> candidates = Baseline.PathsFor(source.Path);
+        SourceFile file = entry.Tree.File;
+        CallerIndex? index = null;
+        var sections = new List<DiffSection>();
+        int remaining = 256;
+        long characters = 65536;
+        foreach (string path in candidates.Where(ApprovalLock.BaselineMayExist).DefaultIfEmpty(candidates[^1]))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string name = ApprovalLock.BaselineName(path, candidates.Count > 1);
+            var (prior, text, problem) = await ApprovalLock.ReadAsync(file, path, name, cancellationToken).ConfigureAwait(false);
+            problem ??= prior is null ? null : ApprovalLock.CheckLegacyText(sheet, prior, file, name);
+            if (problem is not null || (prior is null && text is not null))
+            {
+                return await RefuseAsync(source, problem?.Code ?? DiagnosticCodes.BaselineUnreadable.Code,
+                    PromisePreview.Visible(problem?.Message ?? $"The file {name} is not an Agni approval."),
+                    json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
+            var current = await LibraryTextApprovals.KeepUsedElsewhereAsync(sheet, prior, source.Path, cancellationToken)
+                .ConfigureAwait(false);
+            var changes = BaselineChanges.Review(current, prior);
+            remaining -= changes.Count;
+            characters -= changes.Sum(static c => (long)c.Description.Length);
+            if (remaining < 0 || characters < 0)
+            {
+                return await RefuseAsync(source, DiagnosticCodes.BaselineUnreadable.Code,
+                    "Comparison incomplete. The changes exceed the preview limit of 256 entries or 65,536 characters.",
+                    json, output, error, cancellationToken).ConfigureAwait(false);
+            }
+
+            var callers = new Dictionary<string, CallerImpact>(StringComparer.Ordinal);
+            foreach (string function in changes.Select(change => change.Function).OfType<string>().Distinct(StringComparer.Ordinal))
+            {
+                index ??= CallerIndex.Build(entry, sheet, cancellationToken);
+                callers.Add(function, index.Of(function, cancellationToken));
+            }
+
+            sections.Add(new(name, prior is not null, changes, callers));
+        }
+
+        if (json)
+        {
+            await SingleFileCommands.WriteJsonAsync(output, "contracts", source.Path, "diff", ExitCodes.Success, diagnostics, [],
+                writer => ContractDiffOutput.Write(writer, sections, file), cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await SingleFileCommands.WriteDiagnosticsAsync(error, diagnostics, [], cancellationToken).ConfigureAwait(false);
+            await output.WriteAsync(ContractDiffOutput.Text(sections, file).AsMemory(), cancellationToken).ConfigureAwait(false);
+        }
+
         return ExitCodes.Success;
     }
 
