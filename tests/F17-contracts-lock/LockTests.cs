@@ -149,6 +149,21 @@ internal static class LockTests
                 Check.Equal(2, again.AcceptedLowerCount, "the acceptance carries over while the verdict stays low");
                 Check.Equal(0, ApprovalLock.Compare(sheet, written, Parser.Parse(new SourceFile("f17.agni", Maths + Clamp)).File).Count, "no error against the lowered baseline");
             }),
+            ("preview counts only previously accepted lower verdicts still in effect", static rowToken =>
+            {
+                rowToken.ThrowIfCancellationRequested();
+                ContractSheet guarded = Sheet(Clamp);
+                ContractSheet proved = Sheet(Clamp, Verdict.Proved);
+                Baseline original = Approved(BaselineJson(proved));
+                Baseline lowered = Approved(BaselineJson(ApprovalLock.Accept(guarded, original)));
+                Check.Equal(0, BaselineChanges.Review(guarded, lowered).Count, "an unchanged approval still counts both lower verdicts");
+                Check.Equal("assumption count: 2 before, 0 now", BaselineChanges.Review(proved, lowered).Single().Description);
+                var pending = BaselineChanges.Review(guarded, original);
+                Check.Equal(2, pending.Count, "a preview reports both drops without counting them as accepted");
+                Check.True(pending.All(static change => change.Description.StartsWith("lower verdict reported", StringComparison.Ordinal)),
+                    "both lower verdicts await approval");
+                return Task.CompletedTask;
+            }),
         ];
         foreach (var row in scenarios)
         {

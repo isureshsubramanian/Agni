@@ -730,7 +730,7 @@ public static class ApprovalLock
         return null;
     }
 
-    private static int LiveCount(ContractSheet sheet, Baseline baseline)
+    internal static int LiveCount(ContractSheet sheet, Baseline baseline)
     {
         int carried = 0;
         foreach (SheetFunction function in sheet.Functions)

@@ -76,6 +76,23 @@ internal static class ApproveCommandTests
                 return Task.CompletedTask;
             }),
             ("visible callers in a read-only comparison", CallerRows.CompareAsync),
+            ("a broken promise has one verdict throughout the preview", static async rowToken =>
+            {
+                const string Initial = "fn small(b: Byte) -> Int\n    ensures result < 200\n{\n    return 0\n}\n";
+                using CliKit kit = CliKit.Open("f17-diff-broken");
+                await kit.WriteAsync("a.agni", Initial.Replace("return 0", "return b.to_int()", StringComparison.Ordinal), rowToken).ConfigureAwait(false);
+                string saved = BaselineJson(Sheet(Initial, Verdict.Proved));
+                string path = await kit.WriteAsync("a.baseline.json", saved, rowToken).ConfigureAwait(false);
+                ProcessResult result = await kit.AgniAsync(rowToken, "contracts", "a.agni", "--diff", "--json").ConfigureAwait(false);
+                Check.Equal(0, result.ExitCode, result.Error);
+                using JsonDocument document = JsonDocument.Parse(result.Output);
+                JsonElement comparison = document.RootElement.GetProperty("comparisons").EnumerateArray().Single();
+                JsonElement change = comparison.GetProperty("changes").EnumerateArray().Single();
+                Check.Equal("Proved", change.GetProperty("before").GetProperty("verdict").GetString());
+                Check.Equal("Broken", change.GetProperty("after").GetProperty("verdict").GetString());
+                Check.Contains("Proved before, Broken now", change.GetProperty("description").GetString()!);
+                Check.Equal(saved, await File.ReadAllTextAsync(path, rowToken).ConfigureAwait(false), "no approval recorded");
+            }),
             ("first approval", static async rowToken =>
             {
                 using CliKit kit = CliKit.Open("f17-approve-first");

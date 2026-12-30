@@ -57,10 +57,11 @@ public static class BaselineChanges
         JsonApprovals.Describe(sheet, old, lines);
         LibraryTextApprovals.Describe(sheet, old, lines);
 
-        int before2 = old?.AssumptionCount ?? 0;
-        if (sheet.AssumptionCount != before2)
+        int previousCount = old?.AssumptionCount ?? 0;
+        int currentCount = details is not null && old is not null ? ApprovalLock.LiveCount(sheet, old) : sheet.AssumptionCount;
+        if (currentCount != previousCount)
         {
-            lines.Add(string.Create(CultureInfo.InvariantCulture, $"assumption count: {before2} before, {sheet.AssumptionCount} now"));
+            lines.Add(string.Create(CultureInfo.InvariantCulture, $"assumption count: {previousCount} before, {currentCount} now"));
         }
 
         return lines;
@@ -235,7 +236,8 @@ public static class BaselineChanges
             unmatched.RemoveAt(index);
             if (BoundedVerdicts.IsLower(promise.Verdict, promise.Bound, match.Verdict, match.Bound))
             {
-                string line = $"lower verdict {lowerVerdictOutcome(promise)} for {function}: {promise.Text} ({BoundedVerdicts.Name(match.Verdict, match.Bound)} before, {BoundedVerdicts.Name(promise.Verdict, promise.Bound)} now)";
+                string current = details is not null && promise.Broken is not null ? "Broken" : BoundedVerdicts.Name(promise.Verdict, promise.Bound);
+                string line = $"lower verdict {lowerVerdictOutcome(promise)} for {function}: {promise.Text} ({BoundedVerdicts.Name(match.Verdict, match.Bound)} before, {current} now)";
                 details?.Add(lines.Count, new(line, function, match, promise));
                 lines.Add(line);
             }
