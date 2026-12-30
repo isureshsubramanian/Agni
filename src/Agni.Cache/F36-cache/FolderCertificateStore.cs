@@ -25,6 +25,11 @@ public sealed class FolderCertificateStore : ICertificateStore
     public string? Read(CacheKey key)
     {
         ArgumentNullException.ThrowIfNull(key);
+        if (IsLinked())
+        {
+            return null;
+        }
+
         string path = EntryPath(key);
         try
         {
@@ -56,7 +61,7 @@ public sealed class FolderCertificateStore : ICertificateStore
     {
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(certificate);
-        if (certificate.Length > ProofKernel.MaxCertificateChars)
+        if (certificate.Length > ProofKernel.MaxCertificateChars || IsLinked())
         {
             return;
         }
@@ -99,12 +104,16 @@ public sealed class FolderCertificateStore : ICertificateStore
 
     public string Folder => folder;
 
+    private bool IsLinked() =>
+        new DirectoryInfo(folder).LinkTarget is not null
+        || (Path.GetDirectoryName(folder) is { } parent && new DirectoryInfo(parent).LinkTarget is not null);
+
     public void Trim(long maxBytes)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxBytes);
         try
         {
-            if (!Directory.Exists(folder))
+            if (!Directory.Exists(folder) || IsLinked())
             {
                 return;
             }

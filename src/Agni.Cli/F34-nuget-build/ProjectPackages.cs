@@ -103,6 +103,12 @@ internal sealed class ProjectPackages
         string folder = Path.GetDirectoryName(FullPath) ?? ".";
         string lockPath = Path.Combine(folder, PackageLock.FileName);
         string shownLock = ShownPaths.Slashes(Path.Join(Path.GetDirectoryName(ShownPath) ?? string.Empty, PackageLock.FileName));
+        PackageSources sources = preview ? new PackageSources(null, null, null) : PackageSources.For(folder);
+        if (!preview && (PackageRestore.LinkProblem(folder) ?? sources.Problem) is { } unsafeProblem)
+        {
+            return Refused(PackageLock.Problem(DiagnosticCodes.PackageRestoreFailed, ShownPath, 1, unsafeProblem));
+        }
+
         string? lockText = null;
         try
         {
@@ -122,13 +128,10 @@ internal sealed class ProjectPackages
             return new PackagePreparation(locked.Problems, []);
         }
 
-        PackageSources sources = preview ? new PackageSources(null, null, null) : PackageSources.For(folder);
-        string? unsafeProblem = preview ? null : sources.Problem ?? PackageRestore.LinkProblem(folder)
-            ?? Project.Packages.Where(p => !locked.Packages.Any(l => string.Equals(l.Name, p.Name, StringComparison.OrdinalIgnoreCase)))
-                .Select(p => sources.Unlocked(p.Name)).FirstOrDefault();
-        if (unsafeProblem is not null)
+        if (Project.Packages.Where(p => !locked.Packages.Any(l => string.Equals(l.Name, p.Name, StringComparison.OrdinalIgnoreCase)))
+            .Select(p => sources.Unlocked(p.Name)).FirstOrDefault() is { } unknown)
         {
-            return Refused(PackageLock.Problem(DiagnosticCodes.PackageRestoreFailed, ShownPath, 1, unsafeProblem));
+            return Refused(PackageLock.Problem(DiagnosticCodes.PackageRestoreFailed, ShownPath, 1, unknown));
         }
 
         RestoreOutcome restored = preview

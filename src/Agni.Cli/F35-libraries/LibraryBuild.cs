@@ -97,6 +97,7 @@ internal static class LibraryBuild
         string operation = $"Packing into '{folder}' could not start";
         try
         {
+            ProjectLinks.Refuse(Path.Combine(state, "pack.lock"));
             Directory.CreateDirectory(state);
             using var guard = new FileStream(Path.Combine(state, "pack.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
             if (ClearPackLeftovers(folder, staging) is { } leftover)
@@ -136,6 +137,7 @@ internal static class LibraryBuild
         FileStream guard;
         try
         {
+            ProjectLinks.Refuse(Path.Combine(state, "pack.lock"));
             Directory.CreateDirectory(state);
             guard = new FileStream(Path.Combine(state, "pack.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
         }

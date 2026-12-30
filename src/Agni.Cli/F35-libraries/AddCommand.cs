@@ -250,6 +250,7 @@ internal static class AddCommand
         await File.WriteAllBytesAsync(backup, original, cancellationToken).ConfigureAwait(false);
 
         string guard = Path.Combine(Path.GetDirectoryName(workspace)!, "add.lock");
+        ProjectLinks.Refuse(guard);
         using var commit = new FileStream(guard, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
         byte[] currentProject = File.ReadAllBytes(path);
         byte[]? currentLock = File.Exists(lockPath) ? File.ReadAllBytes(lockPath) : null;

@@ -30,6 +30,8 @@ internal static class PackageRestore
 
     public const string RestoreProjectName = "agni-restore.csproj";
 
+    private const string FolderStart = "agni-restore-";
+
     private const string Placeholder = "_._";
 
     private static readonly UTF8Encoding Utf8NoMark = new(false, true);
@@ -40,7 +42,7 @@ internal static class PackageRestore
 
     private static readonly string[] TargetCodes = ["NU1202", "NU1212", "NU1213"];
 
-    public static string ProjectText(ProjectFile project, string? floatingPackage = null)
+    public static string ProjectText(ProjectFile project, string? floatingPackage = null, XElement? sources = null)
     {
         ArgumentNullException.ThrowIfNull(project);
         var references = new XElement("ItemGroup");
@@ -55,7 +57,8 @@ internal static class PackageRestore
             new XElement("PropertyGroup",
                 new XElement("TargetFramework", project.Target.Moniker),
                 new XElement("EnableDefaultItems", "false"),
-                new XElement("ManagePackageVersionsCentrally", "false")),
+                new XElement("ManagePackageVersionsCentrally", "false"),
+                sources),
             references);
         return document.ToString().ReplaceLineEndings("\n") + "\n";
     }
@@ -65,7 +68,7 @@ internal static class PackageRestore
 
     public static string? LinkProblem(string projectFolder) =>
         new[] { ".agni", RestoreFolder, RestoreFolder + "/obj", RestoreFolder + "/" + RestoreProjectName, RestoreFolder + "/obj/project.assets.json", PackageLock.FileName }
-            .Where(name => FilePaths.IsLink(Path.Combine(projectFolder, name)))
+            .Where(name => ProjectLinks.IsLink(Path.Combine(projectFolder, name)))
             .Select(static name => $"'{name}' in the project is a link to another place, and Agni writes only inside the project. Remove the link and run the command again.")
             .FirstOrDefault();
 
@@ -143,13 +146,15 @@ internal static class PackageRestore
         ArgumentNullException.ThrowIfNull(project);
         ArgumentNullException.ThrowIfNull(sources);
         var lines = new PackageLines(shownProject, projectText, fileText) { Target = project.Target.Moniker };
-        string folder = FilePaths.PrivateFolder("agni-restore-");
+        RemoveOld(Path.GetTempPath(), DateTime.UtcNow.AddDays(-1));
+        string folder = FilePaths.PrivateFolder(FolderStart);
         try
         {
             string text = ProjectText(project, floatingPackage);
+            string restoreText = ProjectText(project, floatingPackage, sources.Property(folder));
             foreach ((string name, string content) in new[]
             {
-                (RestoreProjectName, text),
+                (RestoreProjectName, restoreText),
                 ("Directory.Build.props", "<Project />\n"),
                 ("Directory.Build.targets", "<Project />\n"),
                 ("Directory.Packages.props", "<Project />\n"),
@@ -160,7 +165,7 @@ internal static class PackageRestore
                 await File.WriteAllTextAsync(Path.Combine(folder, name), content, Utf8NoMark, cancellationToken).ConfigureAwait(false);
             }
 
-            (int exitCode, string output) = await RunRestoreAsync(folder, sources, floatingPackage is not null, cancellationToken).ConfigureAwait(false);
+            (int exitCode, string output) = await RunRestoreAsync(folder, floatingPackage is not null, cancellationToken).ConfigureAwait(false);
             string assetsPath = Path.Combine(folder, "obj", "project.assets.json");
             if (!File.Exists(assetsPath))
             {
@@ -200,6 +205,23 @@ internal static class PackageRestore
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
             }
+        }
+    }
+
+    internal static void RemoveOld(string parent, DateTime before)
+    {
+        try
+        {
+            foreach (DirectoryInfo old in new DirectoryInfo(parent).EnumerateDirectories(FolderStart + "*"))
+            {
+                if (old.LastWriteTimeUtc < before && old.LinkTarget is null)
+                {
+                    old.Delete(recursive: true);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
         }
     }
 
@@ -463,7 +485,7 @@ internal static class PackageRestore
         && !path.Contains(':', StringComparison.Ordinal)
         && path.Split('/').All(static segment => segment is not ("" or "." or ".."));
 
-    private static async Task<(int ExitCode, string Output)> RunRestoreAsync(string folder, PackageSources sources, bool refresh, CancellationToken cancellationToken)
+    private static async Task<(int ExitCode, string Output)> RunRestoreAsync(string folder, bool refresh, CancellationToken cancellationToken)
     {
         var start = new ProcessStartInfo(DotnetHost.Executable(DotnetHost.Root()))
         {
@@ -483,17 +505,6 @@ internal static class PackageRestore
         })
         {
             start.ArgumentList.Add(argument);
-        }
-
-        if (sources.ConfigFile is { } config)
-        {
-            start.ArgumentList.Add("--configfile");
-            start.ArgumentList.Add(config);
-        }
-        else
-        {
-            start.ArgumentList.Add("-p:RestoreRootConfigDirectory=" + PackageSources.SearchRoot(folder)
-                .Replace("%", "%25", StringComparison.Ordinal).Replace(";", "%3B", StringComparison.Ordinal));
         }
 
         if (refresh)
