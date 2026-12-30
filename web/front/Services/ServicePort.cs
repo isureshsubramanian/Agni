@@ -22,11 +22,18 @@ internal sealed class ServicePort(DataChannel channel, ApprovedActions approved)
         return reply.Span is [1];
     }
 
-    internal ServiceMessage? Request(ServiceRoute route, TestPerson? person, IHeaderDictionary headers, int size)
+    internal ServiceMessage? Request(ServiceRoute route, TestPerson? person, IHeaderDictionary headers, int size, string? selection)
     {
         if (person is null || approved.NumberFor(person) is not > 0)
         {
             return null;
+        }
+
+        if (route.Verb == ServiceVerb.Call)
+        {
+            return selection is not null && approved.AllowsCall(route.Name, selection)
+                ? new(approved.RulesId, ServiceVerb.Call, selection, person.Name, approved.NumberFor(person), route.Name)
+                : null;
         }
 
         bool file = route.Verb is ServiceVerb.Read or ServiceVerb.Remove;
@@ -47,6 +54,14 @@ internal sealed class ServicePort(DataChannel channel, ApprovedActions approved)
     {
         var answer = await channel.ExchangeAsync(request.Pack(body), cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
+        if (route.Verb == ServiceVerb.Call && answer.Span is [2] or [3])
+        {
+            return answer.Span[0] == 3
+                ? (new Refusal(502, "The change may have been made. Check with the service before trying again.",
+                    Events.ProgramFailed, "outside result uncertain"), null)
+                : (new Refusal(502, "The service did not complete the request.", Events.ProgramFailed, "outside request unavailable"), null);
+        }
+
         if (answer.Span is [0])
         {
             return (Denied, null);
@@ -72,6 +87,7 @@ internal sealed class ServicePort(DataChannel channel, ApprovedActions approved)
         string value = Strict.GetString(result.Span);
         return route.Verb switch
         {
+            ServiceVerb.Call when DataCheck.CheckTaken(result, route.Address.Gives).Refusal is null => (null, new Reply(200, value)),
             ServiceVerb.Upload when StoredName.Valid(value) => (null, new Reply(201, $"{{\"file_id\":\"{value}\"}}")),
             ServiceVerb.Prepare when ServiceMessage.IsNumber(value) => (null, new Reply(200, $"{{\"request_number\":\"{value}\"}}")),
             ServiceVerb.Submit => (null, new Reply(value.Length == 0 ? 204 : 200, value)),

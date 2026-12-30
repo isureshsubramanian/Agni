@@ -40,13 +40,33 @@ public sealed class ReviewedServices
     }
 
     public ReviewedServiceEndpoint? Connect(IReadOnlyDictionary<string, PrivateFiles> fileHandlers,
-        IReadOnlyDictionary<string, PrivateChange> changeHandlers)
+        IReadOnlyDictionary<string, PrivateChange> changeHandlers, IReadOnlyDictionary<string, ReviewedCall>? callHandlers = null)
     {
         ArgumentNullException.ThrowIfNull(fileHandlers);
         ArgumentNullException.ThrowIfNull(changeHandlers);
         if (files.Count != fileHandlers.Count || changes.Count != changeHandlers.Count)
         {
             return null;
+        }
+
+        HashSet<string> required = new((approved.Operations?.CallRoutes ?? []).SelectMany(static route => route.Calls), StringComparer.Ordinal);
+        if (required.Count != (callHandlers?.Count ?? 0))
+        {
+            return null;
+        }
+
+        Dictionary<string, ReviewedCall> clients = new(StringComparer.Ordinal);
+        if (callHandlers is not null)
+        {
+            foreach (var (name, client) in callHandlers)
+            {
+                if (client is null || !required.Remove(name) || !client.Matches(calls[name], operations.History))
+                {
+                    return null;
+                }
+
+                clients.Add(name, client);
+            }
         }
 
         Dictionary<string, ReviewedFileService> storage = new(StringComparer.Ordinal);
@@ -69,8 +89,8 @@ public sealed class ReviewedServices
             }
         }
 
-        return storage.Count == files.Count && requests.Count == changes.Count
-            ? new(approved, operations.Store.Provider, storage, requests) : null;
+        return required.Count == 0 && storage.Count == files.Count && requests.Count == changes.Count
+            ? new(approved, operations.Store.Provider, storage, requests, clients) : null;
     }
 
     public ReviewedFileService? Files(string name, string webRoot, IPrivateObjects storage, ScanFileAsync scan,

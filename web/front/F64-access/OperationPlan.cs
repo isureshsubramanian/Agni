@@ -1,4 +1,8 @@
+using System.Text.Json.Serialization;
+
 namespace AgniWeb.Front;
+
+internal sealed record CallRoute(SiteAddress Address, string[] Calls);
 
 internal sealed record FileOperations(string Name, string Upload, string Read, string Remove,
     string Kind, int MaximumBytes, long MaximumPixels, string UploadPath, string ReadPath, string RemovePath);
@@ -7,6 +11,9 @@ internal sealed record SavedChange(string Name, Guid Operation, SiteAddress Addr
 
 internal sealed record OperationPlan(FileOperations[] Files, SavedChange[] Changes, CallPolicy[] Calls)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CallRoute[]? CallRoutes { get; init; }
+
     internal IEnumerable<ServiceRoute> Endpoints()
     {
         foreach (var file in Files)
@@ -25,12 +32,17 @@ internal sealed record OperationPlan(FileOperations[] Files, SavedChange[] Chang
                 [new("request_number", Field.TextKind, 1, ServiceMessage.NumberLimit, true)], 0), ServiceMessage.NumberLimit);
             yield return new(change.Name, ServiceVerb.Submit, change.Address, change.MaximumAnswerBytes);
         }
+
+        foreach (var route in CallRoutes ?? [])
+        {
+            yield return new(route.Address.Name, ServiceVerb.Call, route.Address, ServiceMessage.BodyLimit);
+        }
     }
 
     internal bool Valid(ActionRoute[]? routes = null)
     {
         long count = (long)Files.Length + Changes.Length + Calls.Length;
-        if (count is <= 0 or > 1000)
+        if (count is <= 0 or > 1000 || CallRoutes is { Length: > 1000 })
         {
             return false;
         }
@@ -70,7 +82,12 @@ internal sealed record OperationPlan(FileOperations[] Files, SavedChange[] Chang
             }
         }
 
-        if (Files.Length + Changes.Length > 0
+        if (CallRoutes is { Length: > 0 } && !ValidCallRoutes(CallRoutes))
+        {
+            return false;
+        }
+
+        if (Files.Length + Changes.Length + (CallRoutes?.Length ?? 0) > 0
             && SiteCheck.Judge(new Site(0, [.. Endpoints().Select(static e => e.Address)], []),
                 new Settings { BodyBytes = ServiceMessage.BodyLimit, AnswerBytes = ServiceMessage.BodyLimit }).Count != 0)
         {
@@ -80,8 +97,40 @@ internal sealed record OperationPlan(FileOperations[] Files, SavedChange[] Chang
         return routes is null || !routes.Any(route => route.Actions.Any(action => action is null || names.Contains(action.Name)));
     }
 
+    private bool ValidCallRoutes(CallRoute[] routes)
+    {
+        var known = Calls.ToDictionary(static call => call.Name, StringComparer.Ordinal);
+        foreach (var route in routes)
+        {
+            if (route is null || route.Address.Access != SiteAddress.SignedIn || route.Address.Name.Length > ServiceMessage.RouteLimit
+                || route.Calls.Length == 0 || route.Calls.Length > Calls.Length)
+            {
+                return false;
+            }
+
+            HashSet<string> selected = new(StringComparer.Ordinal);
+            foreach (string name in route.Calls)
+            {
+                if (name is null || !selected.Add(name) || !known.TryGetValue(name, out var call)
+                    || route.Address.Method != call.Method || route.Address.MostBytes > call.MaximumInputBytes
+                    || !route.Address.Takes.SequenceEqual(call.Takes) || !route.Address.Gives.SequenceEqual(call.Gives))
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     internal OperationPlan Ordered() => new(
         [.. Files.OrderBy(static f => f.Name, StringComparer.Ordinal)],
         [.. Changes.OrderBy(static c => c.Name, StringComparer.Ordinal)],
-        [.. Calls.OrderBy(static c => c.Name, StringComparer.Ordinal)]);
+        [.. Calls.OrderBy(static c => c.Name, StringComparer.Ordinal)])
+    {
+        CallRoutes = CallRoutes is { Length: > 0 }
+            ? [.. CallRoutes.OrderBy(static r => r.Address.Name, StringComparer.Ordinal)
+                .Select(static r => r with { Calls = [.. r.Calls.Order(StringComparer.Ordinal)] })]
+            : null,
+    };
 }

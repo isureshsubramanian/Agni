@@ -48,6 +48,9 @@ public sealed class ReviewedCall : IDisposable
             ? new(policy, resource, limits, create(resource), history, clock) : null;
     }
 
+    internal bool Matches(CallPolicy expected, IEventLog log) =>
+        ReferenceEquals(history, log) && policy.Snapshot(expected) is not null;
+
     public async Task<CallResult> SendAsync(ReadOnlyMemory<byte> body, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

@@ -100,10 +100,20 @@ internal static class DataTests
     [Test]
     private static Task Json_structure_and_whole_numbers_are_checked(CancellationToken cancellationToken)
     {
+        foreach (string engine in new[] { "Sqlite", "Postgres", "SqlServer" })
+        {
+            string listing = ReviewedOperations.ProposedCommands(engine)["unfinished"];
+            Check.Contains("ready in (0,2)", listing);
+            Check.Contains("order by file_id", listing);
+            Check.Contains(engine == "SqlServer" ? "top (32)" : "limit 32", listing);
+            Check.Contains(engine == "Postgres" ? "person_id=$2" : "person_id=@p2", listing);
+        }
+
         string exampleId = new('a', 32);
         foreach ((ServiceVerb verb, string? value, int size, bool allowed) in new (ServiceVerb, string?, int, bool)[]
         {
             (ServiceVerb.Prepare, null, 0, true), (ServiceVerb.Prepare, "extra", 0, false),
+            (ServiceVerb.Call, "GET /lookup", 0, true), (ServiceVerb.Call, null, 0, false),
             (ServiceVerb.Upload, null, 3, true), (ServiceVerb.Upload, null, 0, false),
             (ServiceVerb.Read, exampleId, 0, true), (ServiceVerb.Read, exampleId, 1, false),
             (ServiceVerb.Remove, exampleId, 0, true), (ServiceVerb.Remove, null, 0, false),

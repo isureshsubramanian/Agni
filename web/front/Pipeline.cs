@@ -444,29 +444,6 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
             return (unavailable, null);
         }
 
-        if (route is not null && book.Services is { } services)
-        {
-            if (services.Request(route, person, context.Request.Headers, body.WrittenCount) is not { } request)
-            {
-                return (new Refusal(400, "Check the file or request number.", Events.WrongData, "operation input"), null);
-            }
-
-            if (Accounts is not null && person is not null
-                && !await Accounts.ActiveAsync(AccountRoutes.SessionFingerprint(context), person, cancellationToken).ConfigureAwait(false))
-            {
-                return (AccountDenied, null);
-            }
-
-            if (JudgeBeforeWork(context, address, person, proof) is { } prohibited)
-            {
-                return (prohibited, null);
-            }
-
-            proof.WasAsked = true;
-            var answer = await services.AnswerAsync(route, request, body.WrittenMemory, proof, cancellationToken).ConfigureAwait(false);
-            return JudgeBeforeWork(context, address, person, proof) is { } blocked ? (blocked, null) : answer;
-        }
-
         if (ReferenceEquals(address, Vitals.Health))
         {
             return await TellHealthAsync(vitals.IsOwnVisit(context.Request), cancellationToken).ConfigureAwait(false);
@@ -482,20 +459,53 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
 
         try
         {
-            Reply? answer = await copies.AskAsync(new Question(address.Name, person?.Name ?? "", data.Clean), MayAsk, cancellationToken).ConfigureAwait(false);
+            Reply? answer = null;
+            if (route is null or { Verb: ServiceVerb.Call })
+            {
+                answer = await copies.AskAsync(new Question(address.Name, person?.Name ?? "", data.Clean), MayAsk, cancellationToken).ConfigureAwait(false);
+                if (answer is null or { Action: null, Status: >= 400 })
+                {
+                    return (null, answer);
+                }
+            }
+
+            if (route is not null && book.Services is { } services)
+            {
+                if (route.Verb == ServiceVerb.Call && answer is not { Action: not null, Status: 200, Body.Length: 0 })
+                {
+                    return (ActionReads.InvalidAnswer, null);
+                }
+
+                if (services.Request(route, person, context.Request.Headers, body.WrittenCount, answer?.Action) is not { } request)
+                {
+                    return route.Verb == ServiceVerb.Call ? (ActionReads.InvalidAnswer, null)
+                        : (new Refusal(400, "Check the file or request number.", Events.WrongData, "operation input"), null);
+                }
+
+                if (Accounts is not null && person is not null
+                    && !await Accounts.ActiveAsync(AccountRoutes.SessionFingerprint(context), person, cancellationToken).ConfigureAwait(false))
+                {
+                    return (AccountDenied, null);
+                }
+
+                if (JudgeBeforeWork(context, address, person, proof) is { } prohibited)
+                {
+                    return (prohibited, null);
+                }
+
+                proof.WasAsked = true;
+                var serviceReply = await services.AnswerAsync(route, request, body.WrittenMemory, proof, cancellationToken).ConfigureAwait(false);
+                return JudgeBeforeWork(context, address, person, proof) is { } closed ? (closed, null) : serviceReply;
+            }
+
             if (answer is null)
             {
-                return (null, null);
+                return (ActionReads.InvalidAnswer, null);
             }
 
             if (book.Reads is not { } reads || !reads.Handles(address))
             {
                 return answer.Action is null ? (null, answer) : (ActionReads.InvalidAnswer, null);
-            }
-
-            if (answer is { Action: null, Status: >= 400 })
-            {
-                return (null, answer);
             }
 
             if (JudgeBeforeWork(context, address, person, proof) is { } blocked)

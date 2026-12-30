@@ -105,7 +105,7 @@ pub async fn answer(status: Int, body: Text) {
     await Answer(status, body)
 }
 
-/// Ask the front program to send one approved record directly to the visitor.
+/// Ask the front program to return the result of a named action approved for this route.
 pub async fn answer_from(action: Text) {
     await AnswerFrom(action)
 }
@@ -250,11 +250,23 @@ pub record Operations {
     calls: List<ExternalCall>
 }
 
+pub record CallRoute {
+    address: Address
+    calls: List<Text>
+}
+
+record LinkedOperations {
+    files: List<FileOperations>
+    changes: List<SavedChange>
+    calls: List<ExternalCall>
+    call_routes: List<CallRoute> json "callRoutes"
+}
+
 record OperationDeclarations {
     actors: List<Actor>
     routes: List<ActionRoute>
     most_rows: Int
-    operations: Operations
+    operations: LinkedOperations
 }
 
 record OperationSite {
@@ -266,7 +278,13 @@ record OperationSite {
 
 /// Opens the site with named application operations for permission review.
 pub async fn open_with_operations(site: Site, declarations: Declarations, operations: Operations) -> Bool {
-    let plan = OperationDeclarations(actors: declarations.actors, routes: declarations.routes, most_rows: declarations.most_rows, operations: operations)
+    return await open_with_call_routes(site, declarations, operations, [])
+}
+
+/// Opens signed-in routes whose handlers may select an approved outside call by name.
+pub async fn open_with_call_routes(site: Site, declarations: Declarations, operations: Operations, call_routes: List<CallRoute>) -> Bool {
+    let linked = LinkedOperations(files: operations.files, changes: operations.changes, calls: operations.calls, call_routes: call_routes)
+    let plan = OperationDeclarations(actors: declarations.actors, routes: declarations.routes, most_rows: declarations.most_rows, operations: linked)
     let combined = OperationSite(port: site.port, addresses: site.addresses, people: site.people, declarations: plan)
     match to_json(combined) {
         Ok(written) => {

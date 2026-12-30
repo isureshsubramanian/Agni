@@ -9,11 +9,14 @@ internal sealed class ApprovedActions
     private readonly Dictionary<string, ActionRoute> routes;
     private readonly Dictionary<TestPerson, long> actors = new(ReferenceEqualityComparer.Instance);
     private readonly long mostRows;
+    private readonly HashSet<(string Route, string Call)> permittedCalls;
 
     private ApprovedActions(Site site, Declarations declarations, string rulesId)
     {
         RulesId = rulesId;
         Operations = declarations.Operations;
+        permittedCalls = [.. (Operations?.CallRoutes ?? []).SelectMany(static route =>
+            route.Calls.Select(call => (route.Address.Name, call)))];
         routes = declarations.Routes.ToDictionary(static route => route.Address.Name, StringComparer.Ordinal);
         mostRows = declarations.MostRows;
         Dictionary<string, long> numbers = declarations.Actors.ToDictionary(static actor => actor.Name, static actor => actor.Number, StringComparer.Ordinal);
@@ -33,6 +36,8 @@ internal sealed class ApprovedActions
 
     internal bool MatchesActor(string name, long number) =>
         number > 0 && actors.Any(item => item.Value == number && item.Key.Name == name);
+
+    internal bool AllowsCall(string route, string name) => permittedCalls.Contains((route, name));
 
     internal bool HasRoute(string address) => routes.ContainsKey(address);
 

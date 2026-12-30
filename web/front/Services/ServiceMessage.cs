@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 
 namespace AgniWeb.Front;
 
-internal enum ServiceVerb { Ready = 1, Upload, Read, Remove, Prepare, Submit }
+internal enum ServiceVerb { Ready = 1, Upload, Read, Remove, Prepare, Submit, Call }
 
 internal sealed record ServiceRoute(string Name, ServiceVerb Verb, SiteAddress Address, int MaximumReply);
 
@@ -13,6 +13,7 @@ internal sealed record ServiceMessage(string Review, ServiceVerb Verb, string Na
     private const int MetadataLimit = 8192;
     internal const int BodyLimit = Frame.Most - TaggedFrame.TagBytes - sizeof(int) - MetadataLimit;
     internal const int NumberLimit = 2731;
+    internal const int RouteLimit = 4096;
 
     public override string ToString() => Verb.ToString();
 
@@ -23,6 +24,7 @@ internal sealed record ServiceMessage(string Review, ServiceVerb Verb, string Na
         && (Verb == ServiceVerb.Ready ? Actor.Length == 0 && Person == 0 && size == 0 && Value is null
             : Actor.Length > 0 && Person > 0 && Verb switch
             {
+                ServiceVerb.Call => Value is { Length: > 0 and <= RouteLimit },
                 ServiceVerb.Prepare => size == 0 && Value is null,
                 ServiceVerb.Submit => IsNumber(Value),
                 ServiceVerb.Upload => size > 0 && Value is null,

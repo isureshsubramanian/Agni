@@ -45,6 +45,8 @@ internal static class ReviewOutput
                 DeclarationJson.Default.SavedChange, DescribeChange, cancellationToken);
             Compare(lines, current.Operations?.Calls ?? [], previous?.Operations?.Calls, static c => c.Name,
                 DeclarationJson.Default.CallPolicy, DescribeCall, cancellationToken);
+            Compare(lines, current.Operations?.CallRoutes ?? [], previous?.Operations?.CallRoutes, static r => r.Address.Name,
+                DeclarationJson.Default.CallRoute, DescribeCallRoute, cancellationToken);
         }
 
         StringBuilder addresses = new();
@@ -134,6 +136,12 @@ internal static class ReviewOutput
         lines.AppendLine($"    {Quote(change.Address.Name)} with operation {change.Operation:D}.");
         DescribeAddress(lines, change.Address);
         lines.AppendLine(Culture($"    Keep the answer for {change.RetentionMs} milliseconds, up to {change.MaximumAnswerBytes} bytes."));
+    }
+
+    private static void DescribeCallRoute(StringBuilder lines, CallRoute route)
+    {
+        DescribeAddress(lines, route.Address);
+        lines.AppendLine($"    The handler can select an outside call from {string.Join(", ", route.Calls.Select(Name))}.");
     }
 
     private static void DescribeCall(StringBuilder lines, CallPolicy call)

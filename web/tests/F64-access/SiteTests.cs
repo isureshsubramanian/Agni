@@ -314,12 +314,15 @@ internal static class SiteTests
             var proposedFiles = new FileOperations("documents", "attach", "download", "withdraw", "Text", 5, 1, "/upload", "/file", "/file");
             var save = new SavedChange("tally", Guid.NewGuid(), Change with { Path = "/tally" }, 300000, 128, "/prepare");
             var proposedServiceCall = new CallPolicy("lookup", "https://service.example/status", "GET", [], Good.Gives, 0, 256, false);
-            var proposedOperations = new OperationPlan([proposedFiles], [save], [proposedServiceCall]);
+            var approvedLookup = new CallRoute(Good with { Path = "/lookup", Access = SiteAddress.SignedIn }, ["lookup"]);
+            var proposedOperations = new OperationPlan([proposedFiles], [save], [proposedServiceCall]) { CallRoutes = [approvedLookup] };
             var extended = Sample(source with { Operations = proposedOperations });
             Check.True(DeclarationCheck.Validate(extended, new Settings(), out var checkedPlan).Count == 0, "named operations");
             var proposalWithServices = PermissionReview.Proposed(PermissionRules.From(extended, checkedPlan!));
             var descriptionWithServices = PermissionProposal.Prepare(proposalWithServices.Rules, reviewed, then, cancellationToken)!;
             Check.Contains("/prepare", descriptionWithServices.ActionDescription);
+            Check.Contains("GET /lookup", descriptionWithServices.ActionDescription);
+            Check.Contains("select an outside call from lookup", descriptionWithServices.ActionDescription);
             Check.Contains("/upload", descriptionWithServices.ActionDescription);
             Check.Contains("Upload requires attach", descriptionWithServices.ActionDescription);
             Check.Contains("300000 milliseconds", descriptionWithServices.ActionDescription);
@@ -332,6 +335,7 @@ internal static class SiteTests
             };
             foreach (var changedOperations in new[]
             {
+                proposedOperations with { CallRoutes = null },
                 proposedOperations with { Files = [proposedFiles with { Read = "shared" }] },
                 proposedOperations with { Files = [proposedFiles with { RemovePath = "/withdraw" }] },
                 proposedOperations with { Changes = [save with { PreparePath = "/number" }] },
@@ -345,6 +349,13 @@ internal static class SiteTests
 
             foreach (var invalidPlan in new[]
             {
+                proposedOperations with { CallRoutes = [approvedLookup with { Calls = [] }] },
+                proposedOperations with { CallRoutes = [approvedLookup with { Calls = ["Lookup"] }] },
+                proposedOperations with { CallRoutes = [approvedLookup with { Calls = ["lookup", "lookup"] }] },
+                proposedOperations with { CallRoutes = [approvedLookup with { Address = Good }] },
+                proposedOperations with { CallRoutes = [approvedLookup with { Address = Change }] },
+                proposedOperations with { CallRoutes = [approvedLookup, approvedLookup] },
+                proposedOperations with { Calls = [proposedServiceCall with { Gives = [Good.Gives[0] with { Personal = true }] }] },
                 proposedOperations with { Calls = [proposedServiceCall with { Name = "Documents" }] },
                 proposedOperations with { Changes = [save with { RetentionMs = 0 }] },
                 proposedOperations with { Changes = [save with { PreparePath = "/upload" }] },

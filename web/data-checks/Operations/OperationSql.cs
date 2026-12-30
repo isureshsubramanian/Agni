@@ -135,6 +135,10 @@ internal static class OperationSql
             ["publish"] = FileEntrySql.Confirm,
             ["withdraw"] = "update agni_file_entries set ready=2" + match + " and ready=@p6",
             ["forget"] = FileEntrySql.Forget,
+            ["unfinished"] = (ms ? "select top (32) " : "select ")
+                + "file_id,byte_count,content_id,ready from agni_file_entries"
+                + " where app_id=@p1 and person_id=@p2 and ready in (0,2) and file_id>@p3 order by file_id"
+                + (ms ? "" : " limit 32"),
             ["entry"] = "select byte_count,content_id,ready from agni_file_entries" + file,
         };
         return statements.ToFrozenDictionary(pair => pair.Key, pair => provider == RowProvider.Postgres
