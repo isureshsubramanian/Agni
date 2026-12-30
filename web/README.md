@@ -48,7 +48,7 @@ repository root to get the guided shop and six groups of component checks.
 The [guide](../samples/agni-web/) explains what each switch runs. The generated
 HTML report links a refused request to the evidence from Agni.Watch.
 
-The [platform results](../README.md#how-we-tested-agniweb-and-agniwatch) cover
+The [platform results](../docs/testing.md#how-we-tested-agniweb-and-agniwatch) cover
 the local evaluation builds. The broader web check selected the repository’s
 in-house groups F61 through F75 inclusive, F80, F81 and F85. These cover startup,
 request handling, limits, access, data, browser rules, logging, native builds,
