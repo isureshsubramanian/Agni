@@ -1,11 +1,3 @@
-'use strict';
-const stage = document.querySelector('#stage');
-const privateStage = stage.textContent;
-const title = document.querySelector('#title');
-const message = document.querySelector('#message');
-const details = document.querySelector('#details');
-const next = document.querySelector('#next');
-const cancel = document.querySelector('#cancel');
 const changes = new Map([
   ['program-key', {
     stage:'Program key', heading:'Check these permissions',
@@ -29,77 +21,123 @@ const changes = new Map([
     complete:'All required approvals for these public addresses have been recorded.'
   }]
 ]);
-let question;
-let review;
-let revision = 0;
-function show(heading, text, label, description) {
-  stage.textContent = review?.stage ?? privateStage;
-  title.textContent = heading;
-  message.textContent = text;
-  details.textContent = description ?? '';
-  details.hidden = !description;
-  next.textContent = label ?? '';
-  next.hidden = !label;
-  cancel.hidden = !question;
-  title.focus();
-}
-function clear() {
-  revision++;
-  question = undefined;
-  review = undefined;
-  next.disabled = false;
-  cancel.disabled = false;
-  show('Review closed', 'Use your passkey to open the current request.', 'View request');
-}
-window.addEventListener('pagehide', clear);
-cancel.addEventListener('click', clear);
+
 async function post(path, input) {
   const response = await fetch(path, {method:'POST', credentials:'same-origin', cache:'no-store',
-    redirect:'error', headers:{'Content-Type':'application/json'}, body:JSON.stringify(input)});
-  if (!response.ok) throw new Error();
+    redirect:'error', headers:{'Content-Type':'application/json'}, body:JSON.stringify(input),
+    signal:AbortSignal.timeout(30000)});
+  if (!response.ok) return null;
   return response.json();
 }
-async function answer(item, current) {
-  const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(item.options);
-  const credential = await navigator.credentials.get({publicKey});
-  if (current !== revision) return;
-  return post('/finish', {step:item.step, handle:item.handle, credential:credential.toJSON()});
-}
-next.addEventListener('click', async () => {
-  const current = ++revision;
-  next.disabled = true;
-  cancel.disabled = true;
-  try {
-    const item = question ?? await post('/start', {});
-    if (current !== revision) return;
-    if (!question && item.step !== 'view') throw new Error();
-    const reply = await answer(item, current);
-    if (current !== revision) return;
-    question = undefined;
-    if ((item.step === 'view' || item.step === 'view-second') && reply.step === 'approve') {
-      review = changes.get(reply.change);
-      if (!review || typeof reply.description !== 'string' || !reply.description.trim()) throw new Error();
-      question = reply;
-      show(review.heading, review.message, review.approve, reply.description);
-    } else if ((item.step === 'view' && reply.step === 'view-second')
-      || (item.step === 'approve' && reply.step === 'approve-second')) {
-      question = reply;
-      show('Use your second device', 'Your account requires both devices. Together they count as one person.',
-        review?.confirm ?? 'Continue review', review && details.textContent);
-    } else if (review && reply.step === 'complete') {
-      show('Review complete', review.complete);
-    } else if (review && reply.step === 'recorded') {
-      show('Your approval is recorded', review.recorded);
-    } else throw new Error();
-  } catch {
-    if (current !== revision) return;
+
+export function startReview(phoneKey) {
+  const stage = document.querySelector('#stage');
+  const privateStage = stage.textContent;
+  const title = document.querySelector('#title');
+  const message = document.querySelector('#message');
+  const details = document.querySelector('#details');
+  const next = document.querySelector('#next');
+  const cancel = document.querySelector('#cancel');
+  let question;
+  let review;
+  let revision = 0;
+  let expiry;
+
+  function show(heading, text, label, description) {
+    stage.textContent = review?.stage ?? privateStage;
+    title.textContent = heading;
+    message.textContent = text;
+    details.textContent = description ?? '';
+    details.hidden = !description;
+    next.textContent = label ?? '';
+    next.hidden = !label;
+    cancel.hidden = !question;
+    title.focus();
+  }
+
+  function clear() {
+    clearTimeout(expiry);
+    revision++;
     question = undefined;
     review = undefined;
-    show('Review interrupted', 'The result could not be confirmed. Check with the operator before trying again.', 'View request');
-  } finally {
-    if (current === revision) {
-      next.disabled = false;
-      cancel.disabled = false;
-    }
+    next.disabled = false;
+    cancel.disabled = false;
+    show('Review closed', 'Use your passkey to open the current request.', 'View request');
   }
-});
+
+  function pending(reply) {
+    question = reply;
+    expiry = setTimeout(() => {
+      clear();
+      show('Review timed out', 'The two-minute limit passed before confirmation. Read the request again before deciding.', 'Reopen request');
+    }, 120000);
+  }
+
+  window.addEventListener('pagehide', clear);
+  cancel.addEventListener('click', clear);
+  next.disabled = false;
+  next.addEventListener('click', async () => {
+    if (next.disabled || next.hidden) return;
+    const current = ++revision;
+    clearTimeout(expiry);
+    next.disabled = true;
+    cancel.disabled = true;
+    const approval = Boolean(review);
+    const stopped = approval ? 'Confirmation stopped' : 'Request did not open';
+    let reason = 'The review service did not open the request. Check with the operator.';
+    try {
+      const item = question ?? await post('/start', {});
+      if (current !== revision) return;
+      if (!item || (!question && item.step !== 'view')) throw new Error();
+      reason = 'The browser could not prepare the passkey request.';
+      const publicKey = PublicKeyCredential.parseRequestOptionsFromJSON(item.options);
+      if (phoneKey && !item.step.endsWith('-second') && !publicKey.allowCredentials?.length) {
+        publicKey.allowCredentials = [{type:'public-key', id:phoneKey}];
+        publicKey.hints = ['hybrid'];
+      }
+      message.textContent = approval ? 'Confirm this change with your passkey.' : 'Use your passkey to open the request.';
+      reason = 'The passkey prompt did not finish. No approval was sent.';
+      const credential = await navigator.credentials.get({publicKey});
+      if (current !== revision) return;
+      if (!credential) throw new Error();
+      const answer = {step:item.step, handle:item.handle, credential:credential.toJSON()};
+      reason = approval ? 'The connection ended without a confirmed result. Check the result with the operator before retrying.'
+        : 'The service did not confirm access to this request.';
+      const reply = await post('/finish', answer);
+      if (current !== revision) return;
+      if (!reply) {
+        reason = approval ? 'The service did not confirm approval. Check with the operator. Each passkey request lasts two minutes.'
+          : 'The service did not accept the viewing passkey request. Check the passkey and the two-minute limit.';
+        throw new Error();
+      }
+      question = undefined;
+      if ((item.step === 'view' || item.step === 'view-second') && reply.step === 'approve') {
+        review = changes.get(reply.change);
+        if (!review || typeof reply.description !== 'string' || !reply.description.trim()) throw new Error();
+        pending(reply);
+        show(review.heading, review.message + ' Use the button below and confirm with your passkey within two minutes.',
+          review.approve, reply.description);
+      } else if ((item.step === 'view' && reply.step === 'view-second')
+        || (item.step === 'approve' && reply.step === 'approve-second')) {
+        pending(reply);
+        show('Use your second device', 'Your account requires both devices. Together they count as one person.',
+          review?.confirm ?? 'Continue review', review && details.textContent);
+      } else if (approval && reply.step === 'complete') {
+        show('Review complete', review.complete);
+      } else if (approval && reply.step === 'recorded') {
+        show('Your approval is recorded', review.recorded);
+      } else throw new Error();
+    } catch {
+      if (current !== revision) return;
+      clearTimeout(expiry);
+      question = undefined;
+      review = undefined;
+      show(stopped, reason);
+    } finally {
+      if (current === revision) {
+        next.disabled = false;
+        cancel.disabled = false;
+      }
+    }
+  });
+}

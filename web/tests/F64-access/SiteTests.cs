@@ -316,6 +316,22 @@ internal static class SiteTests
             Check.DoesNotContain("Previously", snapshot.Description);
             Check.DoesNotContain(person.Reviewer, snapshot.Description);
             Check.Contains("owner field owner_id", snapshot.Description);
+            Check.Contains("a verified person who owns the record OR is linked to the record via editor", snapshot.ActionDescription);
+            foreach ((Reason reason, string meaning) in new (Reason, string)[]
+            {
+                (new Owner(), "owns the record"),
+                (new Role("reader"), "has the role \"reader\""),
+            })
+            {
+                ActionRoute routeToReview = source.Routes[1];
+                var actionToReview = routeToReview.Actions[0] with { Allow = new Identified([reason]) };
+                var single = routeToReview with { Actions = [actionToReview] };
+                var text = new System.Text.StringBuilder();
+                ReviewOutput.DescribeRoute(text, single);
+                Check.Contains("a verified person who " + meaning + ".", text.ToString());
+                Check.DoesNotContain(" OR ", text.ToString());
+            }
+
             Check.Contains("membership for space_id", snapshot.Description);
             Check.Contains("Write label [text length 1 to 80]", snapshot.Description);
             Check.Contains("label (personal)", snapshot.Description);
