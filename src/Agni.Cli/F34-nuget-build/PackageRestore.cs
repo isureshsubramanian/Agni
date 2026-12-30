@@ -63,6 +63,74 @@ internal static class PackageRestore
     public static Task<RestoreOutcome> RestoreAsync(ProjectFile project, string projectFolder, string shownProject, string projectText, CancellationToken cancellationToken) =>
         RestoreInAsync(project, Path.Combine(projectFolder, RestoreFolder), shownProject, projectText, null, null, cancellationToken);
 
+    internal static async Task<RestoreOutcome> ReadLocalAsync(ProjectFile project, string projectFolder, string shownProject,
+        string projectText, IReadOnlyList<LockedPackage> locked, CancellationToken cancellationToken)
+    {
+        string folder = Path.Combine(projectFolder, RestoreFolder);
+        var lines = new PackageLines(shownProject, projectText) { Target = project.Target.Moniker };
+        RestoreOutcome Unavailable() => Failed(lines.Section(DiagnosticCodes.PackageRestoreFailed,
+            "This comparison needs locally restored packages matching agni.lock. Run agni check separately before using --diff."));
+
+        if (locked.Count == 0)
+        {
+            return Unavailable();
+        }
+
+        try
+        {
+            string existing = await File.ReadAllTextAsync(Path.Combine(folder, RestoreProjectName), Utf8NoMark, cancellationToken)
+                .ConfigureAwait(false);
+            if (!string.Equals(existing, ProjectText(project), StringComparison.Ordinal))
+            {
+                return Unavailable();
+            }
+
+            byte[] assets = await File.ReadAllBytesAsync(Path.Combine(folder, "obj", "project.assets.json"), cancellationToken)
+                .ConfigureAwait(false);
+            using var document = JsonDocument.Parse(assets, new JsonDocumentOptions { AllowDuplicateProperties = false });
+            JsonElement root = document.RootElement;
+            if (LogProblems(root, lines, null).Count != 0 || !root.GetProperty("targets").TryGetProperty(project.Target.Moniker, out var graph))
+            {
+                return Unavailable();
+            }
+
+            var expected = locked.ToDictionary(p => PackageLock.Key(p.Name, p.Version), StringComparer.OrdinalIgnoreCase);
+            foreach (JsonProperty item in graph.EnumerateObject())
+            {
+                if (Text(item.Value, "type") != "package")
+                {
+                    continue;
+                }
+
+                if (!expected.Remove(item.Name, out var package))
+                {
+                    return Unavailable();
+                }
+
+                var library = root.GetProperty("libraries").GetProperty(item.Name);
+                if (Text(library, "sha512") != package.Hash || Text(library, "path") != PackageLock.Key(package.Name, package.Version))
+                {
+                    return Unavailable();
+                }
+            }
+
+            if (expected.Count != 0)
+            {
+                return Unavailable();
+            }
+
+            var result = await ReadPackagesAsync(root, project.Target.Moniker, lines, cancellationToken).ConfigureAwait(false);
+            var names = result.Packages.Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return result.Packages.Count == names.Count && result.Packages.All(p => File.Exists(p.Archive))
+                && project.Packages.All(p => names.Contains(p.Name)) ? result : Unavailable();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException
+            or ArgumentException or KeyNotFoundException or FormatException)
+        {
+            return Unavailable();
+        }
+    }
+
     public static async Task<RestoreOutcome> RestoreInAsync(ProjectFile project, string folder, string shownProject, string projectText,
         string? floatingPackage, string? fileText, CancellationToken cancellationToken)
     {

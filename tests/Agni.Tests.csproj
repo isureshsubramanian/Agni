@@ -5,6 +5,10 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../observability/tests/OperationProbe.cs" Link="Observability/OperationProbe.cs" />
+    <ProjectReference Include="../libraries/Agni.Formats/Agni.Formats.csproj" />
+    <ProjectReference Include="../libraries/Agni.Money/Agni.Money.csproj" />
+    <ProjectReference Include="../libraries/Agni.Workflows/Agni.Workflows.csproj" />
     <!-- Fixture projects are separate programs that the tests start. Their source is not part of this project. -->
     <Compile Remove="_fixtures/**" />
     <Compile Remove="F34-nuget-build/**/*.cs" />

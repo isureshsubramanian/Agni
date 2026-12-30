@@ -94,12 +94,30 @@ internal static class PackageTests
         await kit.WriteAsync("agni.toml", Listed, cancellationToken).ConfigureAwait(false);
         await kit.WriteAsync("main.agni", Program, cancellationToken).ConfigureAwait(false);
 
+        string lockPath = Path.Combine(kit.Folder, "agni.lock");
+        string restore = Path.Combine(kit.Folder, ".agni", "restore");
+        ProcessResult cold = await kit.AgniAsync(cancellationToken, "contracts", "main.agni", "--diff").ConfigureAwait(false);
+        Check.True(cold.ExitCode != 0 && cold.Error.Contains("--diff", StringComparison.Ordinal), "no implicit restore");
+        Check.True(!File.Exists(lockPath) && !Directory.Exists(restore), "preview creates no package files");
         ProcessResult ran = await kit.AgniAsync(cancellationToken, "run", "main.agni").ConfigureAwait(false);
         Check.Equal(0, ran.ExitCode, "agni run " + ran.Error);
         Check.Equal("Hello, Ana!\n42\n", ran.Output, "agni run output");
         string hash = Convert.ToBase64String(SHA512.HashData(await File.ReadAllBytesAsync(nupkg, cancellationToken).ConfigureAwait(false)));
         string[] locked = [.. (await File.ReadAllLinesAsync(Path.Combine(kit.Folder, "agni.lock"), cancellationToken).ConfigureAwait(false)).Where(static l => !l.StartsWith('#'))];
         Check.SameItems([$"{Fixture} 1.0.0 sha512-{hash}"], locked, "agni.lock holds the package with the hash of its .nupkg");
+
+        string assets = Path.Combine(restore, "obj", "project.assets.json");
+        DateTime assetTime = File.GetLastWriteTimeUtc(assets);
+        byte[] snapshot = await File.ReadAllBytesAsync(lockPath, cancellationToken).ConfigureAwait(false);
+        ProcessResult warm = await kit.AgniAsync(cancellationToken, "contracts", "main.agni", "--diff", "--json").ConfigureAwait(false);
+        Check.Equal(0, warm.ExitCode, warm.Output + warm.Error);
+        using (var preview = JsonDocument.Parse(warm.Output))
+        {
+            Check.Equal("diff", preview.RootElement.GetProperty("status").GetString());
+        }
+
+        Check.SameItems(snapshot, await File.ReadAllBytesAsync(lockPath, cancellationToken).ConfigureAwait(false), "package lock preserved");
+        Check.Equal(assetTime, File.GetLastWriteTimeUtc(assets), "no restore when reviewing packages");
 
         ProcessResult built = await kit.AgniAsync(cancellationToken, "build", "main.agni", "--msbuild").ConfigureAwait(false);
         Check.Equal(0, built.ExitCode, "agni build " + built.Error);

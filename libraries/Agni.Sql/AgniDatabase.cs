@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Diagnostics;
+using Agni.Observability;
 using Agni.Runtime;
 
 namespace Agni.Sql;
@@ -225,6 +226,7 @@ public sealed partial class AgniDatabase : LibraryHandle
 
     private async Task<T> Timed<T>(Func<CancellationToken, Task<T>> work, Func<LibraryFailure, T> failure)
     {
+        using var measurement = Signals.DatabaseWork?.Begin();
         TimeSpan limit = TimeSpan.FromSeconds(seconds);
         if (binding is { } bound)
         {
@@ -242,13 +244,29 @@ public sealed partial class AgniDatabase : LibraryHandle
             clock.CancelAfter(limit);
         }
 
+        T result;
         try
         {
-            return await Engine.Run(work, clock.Token).ConfigureAwait(false);
+            result = await Engine.Run(work, clock.Token).ConfigureAwait(false);
         }
         catch (Exception error) when (DatabaseErrors.Known(error))
         {
-            return failure(DatabaseErrors.From(Engine, error, clock.Token));
+            result = failure(DatabaseErrors.From(Engine, error, clock.Token));
         }
+
+        measurement?.Finish(result switch
+        {
+            LibraryAnswer answer => Outcome(answer.FailureKind),
+            LibraryOpening opening => Outcome(opening.FailureKind),
+            _ => OperationOutcome.Failed,
+        });
+        return result;
     }
+
+    private static OperationOutcome Outcome(string kind) => kind switch
+    {
+        "" => OperationOutcome.Completed,
+        "Refused" or "NotAllowed" => OperationOutcome.Refused,
+        _ => OperationOutcome.Failed,
+    };
 }

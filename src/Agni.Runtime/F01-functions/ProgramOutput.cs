@@ -1,4 +1,5 @@
 using System.Text;
+using Agni.Observability;
 
 namespace Agni.Runtime;
 
@@ -24,11 +25,17 @@ public static class ProgramOutput
 
     public static void Print(string text)
     {
-        Console.Out.Write(string.Concat(text, LineEnd));
-        if (IsClosed(Console.Out))
+        using (var measurement = Signals.ConsoleWrite?.Begin())
         {
-            Environment.Exit(ClosedExitCode);
+            Console.Out.Write(string.Concat(text, LineEnd));
+            if (!IsClosed(Console.Out))
+            {
+                measurement?.Finish();
+                return;
+            }
         }
+
+        Environment.Exit(ClosedExitCode);
     }
 
     public static bool IsStandard(TextWriter writer) => standard is not null && ReferenceEquals(writer, standardWriter);

@@ -92,6 +92,30 @@ internal static class NavigationTests
             Check.SameItems(["x", "y"], found!.AsArray().Select(static item => (string)item!["label"]!), line);
         }
 
+        const string Suggest = "fn go() {\n    let calculate_total = 1\n    let clctot_sum = 2\n    ";
+        foreach (string line in new[] { "let q = clctot|", "let q = \"clctot|\"", "let q = 1 // clctot|" })
+        {
+            string text = Suggest + line.Replace("|", string.Empty, StringComparison.Ordinal) + "\n    let clctot_hidden = 3\n}\n";
+            await editor.ChangeAsync("main.agni", text, cancellationToken).ConfigureAwait(false);
+            JsonNode? found = await editor.RequestAsync("textDocument/completion", editor.At("main.agni", text, line), cancellationToken).ConfigureAwait(false);
+            string[] expected = line == "let q = clctot|" ? ["00:clctot_sum", "01:calculate_total"] : [];
+            Check.SameItems(expected, found!.AsArray().Select(static item => (string?)item!["sortText"] + ":" + (string?)item["label"]), line);
+        }
+
+        foreach ((string line, string[] expected) in new (string, string[])[]
+        {
+            ("let calculate_total = clctot|", []),
+            ("var calculate_total = clctot|", []),
+            ("for (key, calculate_total) in [1: 2] { let q = clctot| }", ["calculate_total"]),
+            ("for (key, calculate_total) in clctot| { print(key) }", []),
+        })
+        {
+            string text = "fn go() {\n    " + line.Replace("|", string.Empty, StringComparison.Ordinal) + "\n}\n";
+            await editor.ChangeAsync("main.agni", text, cancellationToken).ConfigureAwait(false);
+            JsonNode? found = await editor.RequestAsync("textDocument/completion", editor.At("main.agni", text, line), cancellationToken).ConfigureAwait(false);
+            Check.SameItems(expected, found!.AsArray().Select(static item => (string)item!["label"]!), line);
+        }
+
         await using EditorSession shop = await EditorSession.StartAsync("shop", cancellationToken).ConfigureAwait(false);
         string program = await shop.OpenAsync("main.agni", cancellationToken).ConfigureAwait(false);
         program = program.Replace("    let order_id = 101\n", "    let order_id = 101\n    let more = await db.\n", StringComparison.Ordinal);
@@ -143,6 +167,7 @@ internal static class NavigationTests
         foreach ((string line, bool only, string[] expected) in new (string, bool, string[])[]
         {
             ("let k = error.|", true, ["kind", "problems"]),
+            ("let k = error.prbl|", true, ["problems"]),
             ("for problem in error.problems {\n        print(problem.|)\n    }", true, ["place", "message"]),
             ("let q = |1", false, ["from_json", "to_json", "JsonError", "JsonProblem"]),
         })

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Agni.Cli;
 using Agni.TestRunner;
 using Agni.Tests.Functions;
+using Agni.Tooling;
 
 namespace Agni.Tests.Tooling;
 
@@ -362,12 +363,25 @@ internal static class AgniCommandTests
         Check.Equal(4, CommandCatalog.EditDistance("", "test"), "empty");
         Check.Equal("check", CommandCatalog.Suggest("chek"), "suggestion");
         Check.True(CommandCatalog.Suggest("x") is null, "no suggestion for a short unrelated word");
+        Check.Equal("contracts", CommandCatalog.Suggest("cntrcts"), "two missing letters");
+        Check.Equal("contracts", CommandCatalog.Suggest("cntrs"), "several missing letters");
+        Check.True(CommandCatalog.Suggest(new string('x', 65)) is null, "limit before edit distance");
+        string[] names = ["calculate_total", "clctot_sum", "clctot", "other"];
+        Check.SameItems(["clctot", "clctot_sum", "calculate_total"],
+            NameRanking.Matches("clctot", names, static name => name));
+        Check.Equal(32, NameRanking.Matches("a", Enumerable.Repeat("alpha", 100), static name => name).Count());
+        Check.True(!NameRanking.Matches("z", Enumerable.Repeat("a", 1024).Append("z"), static name => name).Any(),
+            "stop at the candidate limit");
     }
 
     private static async Task Invalid_options_report_usage_errors(CancellationToken cancellationToken)
     {
         (string Label, string[] Args, int ExitCode, Action<string, string>? CheckOutput)[] rows =
         [
+            ("suggestions in help require an exact choice", ["--help", "cntrcts"], ExitCodes.Usage,
+                static (_, error) => Check.Contains("Did you mean 'contracts'?", error)),
+            ("an abbreviation never runs a command", ["cntrcts", "main.agni", "--approve"], ExitCodes.Usage,
+                static (_, error) => Check.Contains("Unknown command 'cntrcts'", error)),
             ("unknown option is a usage error", ["build", "--fast"], ExitCodes.Usage, static (_, error) =>
             {
                 Check.Contains("The command 'build' has no option '--fast'", error);

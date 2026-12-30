@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Bounded checks of application-defined workflow models.</Description>
+  </PropertyGroup>
+</Project>

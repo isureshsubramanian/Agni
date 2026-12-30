@@ -4,6 +4,8 @@
     <Description>Shared database types and command runtime for Agni.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../observability/OperationMeasurements.cs" Link="Observability/OperationMeasurements.cs" />
+    <Compile Include="../../observability/LocalOperation.cs" Link="Observability/LocalOperation.cs" />
     <ProjectReference Include="../../src/Agni.Runtime/Agni.Runtime.csproj" />
   </ItemGroup>
 </Project>

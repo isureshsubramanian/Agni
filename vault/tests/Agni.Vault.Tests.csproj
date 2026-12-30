@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The disposable HTTPS receiver exists only inside the local trial. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../core/Agni.Vault.csproj" />
+    <ProjectReference Include="../../src/Agni.TestRunner/Agni.TestRunner.csproj" />
+  </ItemGroup>
+</Project>

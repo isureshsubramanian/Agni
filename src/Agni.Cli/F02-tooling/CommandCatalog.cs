@@ -1,3 +1,5 @@
+using Agni.Tooling;
+
 namespace Agni.Cli;
 
 public static class ExitCodes
@@ -55,6 +57,7 @@ public static class CommandCatalog
             [new(LibraryVerification.Option, null, "re-verify the used Agni libraries from their packaged sources"), new("--bounded", "<n>", "also follow every loop up to n times and recursive calls up to n deep (Bounded verdict), n from 1 to 1,000"), new("--compiled", null, "confirm Broken inputs in the compiled program"), new("--save", null, "save Broken inputs as tests; implies --compiled"), new("--all-proved", null, "exit 1 unless everything is Proved (not sure, no caller yet, Bounded, Broken and a function that may never finish all fail)"), Report, ProofCache.NoCache], "<file.agni>"),
         new("contracts", "list the promises of the code", "F17",
             [
+                new("--diff", null, "review changes since approval without writing anything"),
                 new("--clear", "<function>", "clear one function after a person re-reads its flagged promises"),
                 new("--by", "name", "record the approving person"),
                 new("--seen", "<ids|all>", "mark specification findings as seen with --approve --by <name>: finding ids separated by commas, or all for every open one"),
@@ -80,9 +83,15 @@ public static class CommandCatalog
 
     public static string? Suggest(string typed)
     {
+        ArgumentNullException.ThrowIfNull(typed);
+        if (typed.Length is < 2 or > NameRanking.MaxQuery)
+        {
+            return null;
+        }
+
         string? best = null;
         int bestDistance = int.MaxValue;
-        foreach (CommandInfo command in All)
+        foreach (CommandInfo command in All.Take(NameRanking.MaxCandidates))
         {
             int distance = EditDistance(typed, command.Name);
             if (distance < bestDistance)
@@ -92,7 +101,12 @@ public static class CommandCatalog
             }
         }
 
-        return bestDistance <= 2 && bestDistance < typed.Length ? best : null;
+        if (bestDistance <= 2 && bestDistance < typed.Length)
+        {
+            return best;
+        }
+
+        return typed.Length < 3 ? null : NameRanking.Matches(typed, All, static item => item.Name).FirstOrDefault()?.Name;
     }
 
     public static int EditDistance(string a, string b)

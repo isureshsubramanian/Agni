@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Agni.Observability;
 using AgniWatch;
 using AgniWatch.Live;
 using Microsoft.AspNetCore.Http;
@@ -25,6 +26,7 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         ArgumentNullException.ThrowIfNull(context);
         VisitorLimits.Arrived(context);
         bool own = vitals.IsOwnVisit(context.Request);
+        using var measurement = own ? null : Signals.Request?.Begin();
         string number = RandomNumberGenerator.GetString(Letters, 4) + "-" + RandomNumberGenerator.GetString(Letters, 4);
         long begin = Stopwatch.GetTimestamp();
         Happening happening = new(Events.Answered) { Request = number, From = context.Connection.RemoteIpAddress?.ToString() ?? "" };
@@ -130,6 +132,14 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         {
             traps.Tell(happening with { Kind = Events.TrapUsed, Address = (address ?? book.Find(context.Request))?.Name ?? "", Detail = trap });
         }
+
+        measurement?.Finish(outcome.Status switch
+        {
+            499 => OperationOutcome.Cancelled,
+            >= 500 => OperationOutcome.Failed,
+            >= 400 => OperationOutcome.Refused,
+            _ => OperationOutcome.Completed,
+        });
     }
 
     private void Measure(Happening happening, SiteAddress? address, Proof proof, Refusal? refusal)
@@ -541,7 +551,12 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
 
     private async Task<(Refusal? Refusal, string Detail)> SendAsync(HttpContext context, SiteAddress? address, Proof proof, Refusal? refusal, Reply? reply, string number)
     {
-        if (context.RequestAborted.IsCancellationRequested || context.Response.HasStarted)
+        if (context.RequestAborted.IsCancellationRequested)
+        {
+            return (refusal ?? Left(address, proof), "");
+        }
+
+        if (context.Response.HasStarted)
         {
             return (refusal, "");
         }

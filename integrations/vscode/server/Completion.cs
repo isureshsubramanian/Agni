@@ -1,12 +1,13 @@
 using Agni.Diagnostics;
 using Agni.Semantics;
 using Agni.Syntax;
+using Agni.Tooling;
 
 namespace Agni.LanguageServer;
 
 internal sealed record CompletionEdit(Range Range, string NewText);
 
-internal sealed record CompletionItem(string Label, int Kind, string? Detail, CompletionEdit? TextEdit = null);
+internal sealed record CompletionItem(string Label, int Kind, string? Detail, CompletionEdit? TextEdit = null, string? SortText = null);
 
 internal static class Completion
 {
@@ -41,6 +42,11 @@ internal static class Completion
         int start = offset;
         while (start > 0 && (char.IsAsciiLetterOrDigit(text[start - 1]) || text[start - 1] == '_'))
         {
+            if (offset - start == NameRanking.MaxQuery)
+            {
+                return [];
+            }
+
             start--;
         }
 
@@ -65,14 +71,19 @@ internal static class Completion
             return [];
         }
 
+        IReadOnlyList<CompletionItem> Ranked(IEnumerable<CompletionItem> visible) => start == offset
+            ? [.. visible]
+            : [.. NameRanking.Matches(text[start..offset], visible, static item => item.Label)
+                .Select(static (item, position) => item with { SortText = position.ToString("D2", System.Globalization.CultureInfo.InvariantCulture) })];
+
         if (start == 0 || text[start - 1] != '.')
         {
-            return RequiredLabel(index, start, offset) is { } label ? [label] : Named(index, start);
+            return RequiredLabel(index, start, offset) is { } label ? [label] : Ranked(Named(index, start));
         }
 
         if (start > 1 && text[start - 2] == '.')
         {
-            return Named(index, start);
+            return Ranked(Named(index, start));
         }
 
         int dot = start - 1;
@@ -88,7 +99,7 @@ internal static class Completion
             Analysis before = await workspace.LoadAsync(without, cancellationToken).ConfigureAwait(false);
             if (before.Entry is { } receivers && AfterDot(receivers, before, dot) is { Count: > 0 } items)
             {
-                return items;
+                return Ranked(items);
             }
         }
 
@@ -320,37 +331,40 @@ internal static class Completion
         }
     }
 
-    private static List<CompletionItem> Named(FileIndex index, int offset)
+    private static IEnumerable<CompletionItem> Named(FileIndex index, int offset)
     {
-        var items = new List<CompletionItem>();
+        var locals = new List<CompletionItem>();
+        var foreignNames = new List<CompletionItem>();
         foreach (SyntaxNode node in index.Nodes)
         {
             IEnumerable<Symbol?> declared = index.File.LetPatternSymbols.TryGetValue(node, out IReadOnlyList<Symbol?>? parts) ? parts : [index.File.SymbolOf(node)];
             foreach (Symbol symbol in declared.OfType<Symbol>())
             {
-                if (symbol is LocalSymbol or ParameterSymbol && (parts is not null || ReferenceEquals(symbol.Declaration, node))
-                    && symbol.NameSpan.End <= offset && ScopeOf(index, node) is { } scope && scope.Span.Start <= offset && offset <= scope.Span.End)
+                if (symbol is LocalSymbol or ParameterSymbol && symbol.NameSpan.End <= offset
+                    && InScope(index, node, symbol, parts is not null, offset))
                 {
-                    items.Insert(0, new CompletionItem(symbol.Name, VariableItem, symbol.Type.ToString()));
+                    locals.Add(new CompletionItem(symbol.Name, VariableItem, symbol.Type.ToString()));
                 }
 
                 if (symbol is FunctionSymbol { Foreign: not null } foreign && ReferenceEquals(symbol.Declaration, node))
                 {
-                    items.Add(new CompletionItem(foreign.Name, FunctionItem, Describe.Signature(foreign)));
+                    foreignNames.Add(new CompletionItem(foreign.Name, FunctionItem, Describe.Signature(foreign)));
                 }
             }
         }
 
-        items.AddRange(index.File.Functions.Select(static function => new CompletionItem(function.Name, FunctionItem, Describe.Signature(function))));
-        items.AddRange(TypesOf(index.File, publicOnly: false));
-        items.AddRange(index.Imports().Select(static name => new CompletionItem(name, ModuleItem, "module")));
-        items.AddRange(index.LibraryModules.Select(static library => new CompletionItem(library.Name, ModuleItem, library.Package)));
-        items.AddRange(BuiltIns.Functions.Select(static function => new CompletionItem(function.Name, FunctionItem, Describe.Signature(function))));
-        items.AddRange(AgniType.Named.Select(static type => new CompletionItem(type.Name, TypeItem, "built-in type")));
-        items.AddRange(BuiltInTypeNames.Select(static name => new CompletionItem(name, TypeItem, "built-in type")));
-        items.AddRange(BuiltInCases.Select(static name => new CompletionItem(name, CaseItem, "built-in value")));
-        items.AddRange(TokenFacts.ReservedWords.Concat(TokenFacts.BuiltInNames).Select(static word => new CompletionItem(word, KeywordItem, null)));
-        return [.. items.DistinctBy(static item => item.Label)];
+        locals.Reverse();
+        return locals.Concat(foreignNames)
+            .Concat(index.File.Functions.Select(static function => new CompletionItem(function.Name, FunctionItem, Describe.Signature(function))))
+            .Concat(TypesOf(index.File, publicOnly: false))
+            .Concat(index.Imports().Select(static name => new CompletionItem(name, ModuleItem, "module")))
+            .Concat(index.LibraryModules.Select(static library => new CompletionItem(library.Name, ModuleItem, library.Package)))
+            .Concat(BuiltIns.Functions.Select(static function => new CompletionItem(function.Name, FunctionItem, Describe.Signature(function))))
+            .Concat(AgniType.Named.Select(static type => new CompletionItem(type.Name, TypeItem, "built-in type")))
+            .Concat(BuiltInTypeNames.Select(static name => new CompletionItem(name, TypeItem, "built-in type")))
+            .Concat(BuiltInCases.Select(static name => new CompletionItem(name, CaseItem, "built-in value")))
+            .Concat(TokenFacts.ReservedWords.Concat(TokenFacts.BuiltInNames).Select(static word => new CompletionItem(word, KeywordItem, null)))
+            .DistinctBy(static item => item.Label);
     }
 
     private static IEnumerable<CompletionItem> PublicOf(CheckedFile module) =>
@@ -383,9 +397,27 @@ internal static class Completion
         }
     }
 
+    private static bool InScope(FileIndex index, SyntaxNode node, Symbol symbol, bool pattern, int offset)
+    {
+        if (symbol.Declaration is { Kind: SyntaxKind.ForStatement } loop)
+        {
+            var syntax = new ForSyntax(loop);
+            return (ReferenceEquals(loop, node) || ReferenceEquals(syntax.Pair, node))
+                && syntax.Source.Span.End < offset && offset <= loop.Span.End;
+        }
+
+        if (!pattern && !ReferenceEquals(symbol.Declaration, node)
+            || node.Kind is SyntaxKind.LetStatement or SyntaxKind.VarStatement && offset <= node.Span.End)
+        {
+            return false;
+        }
+
+        return ScopeOf(index, node) is { } scope && scope.Span.Start <= offset && offset <= scope.Span.End;
+    }
+
     private static SyntaxNode? ScopeOf(FileIndex index, SyntaxNode declaration)
     {
-        for (SyntaxNode? node = declaration.Kind == SyntaxKind.ForStatement ? declaration : index.ParentOf(declaration); node is not null; node = index.ParentOf(node))
+        for (SyntaxNode? node = index.ParentOf(declaration); node is not null; node = index.ParentOf(node))
         {
             if (node.Kind is SyntaxKind.Block or SyntaxKind.MatchArm or SyntaxKind.ForStatement or SyntaxKind.FunctionDeclaration or SyntaxKind.FunctionExpression
                 or SyntaxKind.ParallelForExpression or SyntaxKind.QuantifierExpression or SyntaxKind.InterfaceMember)

@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Text;
@@ -20,6 +22,7 @@ internal static class ParallelRuntimeTests
     private static Task Started_work_runs_and_first_stop_wins(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
             [
+                ("local measurements keep the parent and omit program text", Measurements),
                 ("sync work runs concurrently and returns results", Sync_work_runs_concurrently_and_returns_results),
                 ("async work runs concurrently and unwraps tasks", Async_work_runs_concurrently_and_unwraps_tasks),
                 ("first stop across threads prints once and blocks later callers", First_stop_across_threads_prints_once_and_blocks_later_callers),
@@ -27,6 +30,91 @@ internal static class ParallelRuntimeTests
                 ("redirected stop keeps its per-call test behaviour", Redirected_stop_keeps_its_per_call_test_behaviour),
             ],
             cancellationToken);
+
+    private static async Task Measurements(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        using (var faulty = new MeterListener())
+        {
+            faulty.InstrumentPublished = static (instrument, listener) =>
+            {
+                if (instrument.Name == "agni.background.work.count")
+                {
+                    listener.EnableMeasurementEvents(instrument);
+                }
+            };
+            bool called = false;
+            faulty.SetMeasurementEventCallback<long>((_, _, _, _) =>
+            {
+                called = true;
+                throw new InvalidOperationException("test observer failed");
+            });
+            faulty.Start();
+            Check.Equal(7, await AgniParallel.Start(() => 7).ConfigureAwait(false));
+            Check.True(called, "local observers cannot change a completed operation");
+        }
+
+        using var probe = new OperationProbe("Agni.Runtime");
+        TextWriter previous = Console.Out;
+        using var output = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
+        try
+        {
+            Console.SetOut(output);
+            await AgniParallel.Start(() => ProgramOutput.Print("private value")).ConfigureAwait(false);
+        }
+        finally
+        {
+            Console.SetOut(previous);
+        }
+
+        Check.Equal("private value\n", output.ToString());
+        var traces = probe.Traces.ToArray();
+        Check.Equal(2, traces.Length);
+        Check.Equal(traces[1].SpanId, traces[0].ParentSpanId);
+        var parent = Activity.Current;
+        Check.Equal(42, await AgniParallel.StartAsync(async () =>
+        {
+            await Task.Yield();
+            return 42;
+        }).ConfigureAwait(false));
+        Check.True(ReferenceEquals(parent, Activity.Current), "the task leaves the caller's trace intact");
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        Func<Task>[] cancellations =
+        [
+            () => Task.FromCanceled(cancelled.Token),
+            () => throw new OperationCanceledException(cancelled.Token),
+        ];
+        foreach (Func<Task> work in cancellations)
+        {
+            Task stopped = AgniParallel.StartAsync(work);
+            try
+            {
+                await stopped.ConfigureAwait(false);
+                Check.Fail("Expected cancellation.");
+            }
+            catch (OperationCanceledException exception)
+            {
+                Check.True(stopped.IsCanceled, "the task was cancelled");
+                Check.Equal(cancelled.Token, exception.CancellationToken);
+            }
+        }
+
+        var failure = new InvalidOperationException("private failure");
+        try
+        {
+            await AgniParallel.Start<int>(() => throw failure).ConfigureAwait(false);
+            Check.Fail("Expected failure.");
+        }
+        catch (InvalidOperationException error)
+        {
+            Check.True(ReferenceEquals(failure, error), "the original error is preserved");
+        }
+
+        probe.Expect(("console.write", "completed"), ("background.work", "completed"),
+            ("background.work", "completed"), ("background.work", "cancelled"), ("background.work", "cancelled"),
+            ("background.work", "failed"));
+    }
 
     private static async Task Sync_work_runs_concurrently_and_returns_results(CancellationToken cancellationToken)
     {

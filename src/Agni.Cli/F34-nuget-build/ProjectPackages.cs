@@ -90,12 +90,15 @@ internal sealed class ProjectPackages
         ArgumentNullException.ThrowIfNull(used);
         lock (_gate)
         {
-            _prepared ??= RestoreAsync(used, cancellationToken);
+            _prepared ??= RestoreAsync(used, false, cancellationToken);
             return _prepared;
         }
     }
 
-    private async Task<PackagePreparation> RestoreAsync(IReadOnlyList<string> used, CancellationToken cancellationToken)
+    public Task<PackagePreparation> PreparePreviewAsync(IReadOnlyList<string> used, CancellationToken cancellationToken) =>
+        RestoreAsync(used, true, cancellationToken);
+
+    private async Task<PackagePreparation> RestoreAsync(IReadOnlyList<string> used, bool preview, CancellationToken cancellationToken)
     {
         string folder = Path.GetDirectoryName(FullPath) ?? ".";
         string lockPath = Path.Combine(folder, PackageLock.FileName);
@@ -119,7 +122,9 @@ internal sealed class ProjectPackages
             return new PackagePreparation(locked.Problems, []);
         }
 
-        RestoreOutcome restored = await PackageRestore.RestoreAsync(Project, folder, ShownPath, Text, cancellationToken).ConfigureAwait(false);
+        RestoreOutcome restored = preview
+            ? await PackageRestore.ReadLocalAsync(Project, folder, ShownPath, Text, locked.Packages, cancellationToken).ConfigureAwait(false)
+            : await PackageRestore.RestoreAsync(Project, folder, ShownPath, Text, cancellationToken).ConfigureAwait(false);
         if (restored.Problems.Count > 0)
         {
             return new PackagePreparation(restored.Problems, []);
@@ -130,6 +135,11 @@ internal sealed class ProjectPackages
         if (changed.Count > 0)
         {
             return new PackagePreparation(changed, []);
+        }
+
+        if (preview)
+        {
+            return await ChooseLibrariesAsync(restored.Packages, used, cancellationToken).ConfigureAwait(false);
         }
 
         string newLock = PackageLock.Write(restored.Packages.Select(static p => (p.Name, p.Version, p.Hash)));

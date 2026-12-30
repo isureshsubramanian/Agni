@@ -10,7 +10,10 @@ namespace Agni.Cli;
 
 internal static class ProgramCommands
 {
-    public static async Task<CheckedProgram> LoadAsync(string path, string text, CancellationToken cancellationToken)
+    public static Task<CheckedProgram> LoadAsync(string path, string text, CancellationToken cancellationToken) =>
+        LoadAsync(path, text, false, cancellationToken);
+
+    public static async Task<CheckedProgram> LoadAsync(string path, string text, bool preview, CancellationToken cancellationToken)
     {
         LibrarySettings? librarySettings = ProjectTarget.LibrarySettings;
         var entry = new SourceFile(path, text);
@@ -31,7 +34,9 @@ internal static class ProgramCommands
         }
 
         string[] used = [.. uses.Select(static use => use.Name!).Concat(needed).Distinct(StringComparer.OrdinalIgnoreCase)];
-        PackagePreparation prepared = await project.PrepareAsync(used, cancellationToken).ConfigureAwait(false);
+        PackagePreparation prepared = preview
+            ? await project.PreparePreviewAsync(used, cancellationToken).ConfigureAwait(false)
+            : await project.PrepareAsync(used, cancellationToken).ConfigureAwait(false);
         if (prepared.Problems.Count > 0)
         {
             throw new PackageProblemsException(prepared.Problems);

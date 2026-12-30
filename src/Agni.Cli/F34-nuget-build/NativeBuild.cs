@@ -125,7 +125,7 @@ internal static class NativeBuild
         }
 
         (int exit, string output) = await NativeTools.RunAsync(Path.Combine(root, OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"),
-            ["publish", NativeProject.FileName, "-c", "Release", "-o", NativeProject.OutputFolder, "-nologo", "-noAutoResponse", "-nodeReuse:false", "-m:1", "-tl:off", "-v:minimal", "-clp:NoSummary;ForceNoAlign"],
+            ["publish", NativeProject.FileName, "-c", "Release", "-nologo", "-noAutoResponse", "-nodeReuse:false", "-m:1", "-tl:off", "-v:minimal", "-clp:NoSummary;ForceNoAlign"],
             folder, environment, cancellationToken).ConfigureAwait(false);
         string[] managed = [.. linked.Keys.Append(program + ".dll").Select(name => Path.Combine(input, name))];
         IReadOnlyList<NativeWarning> warnings = NativeWarnings.Read(output, managed);
@@ -135,7 +135,7 @@ internal static class NativeBuild
             return Refused(result, [.. problems]);
         }
 
-        string built = Path.Combine(folder, NativeProject.OutputFolder, NativeOutput.FileName(program));
+        string built = Path.Combine(folder, settings.NativeFolder, NativeOutput.FileName(program));
         if (exit != 0 || !File.Exists(built))
         {
             return Refused(result, Failure(output, folder));

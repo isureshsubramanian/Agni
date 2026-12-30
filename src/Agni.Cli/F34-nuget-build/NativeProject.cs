@@ -5,6 +5,8 @@ namespace Agni.Cli;
 
 internal sealed record NativeSettings(string Program, string Moniker, string System, bool Cultures, IReadOnlyList<string> References)
 {
+    public string NativeFolder => $"bin/Release/{Moniker}/{System}/native";
+
     public bool Windows => System.StartsWith("win-", StringComparison.Ordinal);
 
     public bool Mac => System.StartsWith("osx-", StringComparison.Ordinal);
@@ -15,8 +17,6 @@ internal static class NativeProject
     public const string FileName = "native.csproj";
 
     public const string InputFolder = "in";
-
-    public const string OutputFolder = "out";
 
     public const string PackageSource = "https://api.nuget.org/v3/index.json";
 
@@ -63,6 +63,8 @@ internal static class NativeProject
                 Property("StripSymbols", "false"),
                 Property("SatelliteResourceLanguages", "en"),
                 Property("PublishAot", "true"),
+                Property("NativeOutputPath", settings.NativeFolder + "/"),
+                Property("PublishDir", "$(NativeOutputPath)"),
                 Property("PublishTrimmed", "true"),
                 Property("OptimizationPreference", "Speed"),
                 Property("InvariantGlobalization", settings.Cultures ? "false" : "true"),

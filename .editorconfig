@@ -43,3 +43,7 @@ dotnet_diagnostic.CA1031.severity = none
 # CA1031 (do not catch general exceptions): the live view must never stop the website, whatever goes wrong in it.
 [web/watch/Live/LiveWriter.cs]
 dotnet_diagnostic.CA1031.severity = none
+
+# A local listener can throw any exception. Keep failures outside application operations.
+[observability/OperationMeasurements.cs]
+dotnet_diagnostic.CA1031.severity = none

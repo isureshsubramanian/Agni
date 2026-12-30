@@ -329,7 +329,9 @@ internal static class DatabaseRuntimeTests
                 provider.Events.Clear();
                 provider.Commands.Clear();
                 provider.Change = _ => error is null ? changed : throw error;
+                using var probe = new OperationProbe("Agni.Sql");
                 LibraryAnswer answer = await database.Change(Insert, new LibraryValues().AddInt(3), 1).ConfigureAwait(false);
+                probe.Expect(("database.operation", kind switch { "" => "completed", "Refused" => "refused", _ => "failed" }));
                 Check.Equal(kind, answer.FailureKind);
                 Check.DoesNotContain("private value", answer.FailureMessage);
                 Check.SameItems(new[] { "open", "begin", terminal, "close" }, provider.Events);
