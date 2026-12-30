@@ -623,9 +623,18 @@ Every message has a code such as `AGNI2005`, the place in the file, and a sugges
 and `agni explain` shows what Agni knew when it judged a line. Add `--json` to most commands
 for output a tool can read.
 
+## Trying the 2.2.0 candidate
+
+The compiler includes read-only contract comparisons, caller lists and command
+suggestions. The runtime and SQL libraries expose local measurements. These
+changes are available in this checkout. The eight release packages keep their
+existing names. The web and editor releases are unchanged.
+
 ## Previews in a source build
 
-These features are available in the checkout and are outside the 2.1.0 release.
+Agni.Money, Agni.Formats, Agni.Workflows and Agni.Vault are available from
+source only. Use a .NET 11 project reference to try the libraries below.
+The editor suggestions and web measurements also require a source build.
 
 **Split an amount.** Reference [Agni.Money](libraries/Agni.Money/Agni.Money.csproj)
 from a .NET project. Half of five cents falls between two whole cents. The
