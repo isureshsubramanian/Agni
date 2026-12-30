@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using AgniWatch;
 
 namespace AgniWeb.Tool;
 
@@ -11,38 +12,24 @@ internal static partial class PackageInventory
     private const string Missing = "This program does not use the package agniweb, so agni build is enough for it.";
     private static readonly UTF8Encoding Strict = new(false, true);
 
-    internal static async Task<IReadOnlyList<PackagePart>> ReadAsync(string folder, CancellationToken cancellationToken)
+    internal static string ProjectFolder(string folder)
     {
-        cancellationToken.ThrowIfCancellationRequested();
         string? project = folder;
         while (project is not null && !File.Exists(Path.Combine(project, "agni.toml")))
         {
             project = Path.GetDirectoryName(project);
         }
 
-        string path = Path.Combine(project ?? folder, "agni.lock");
+        return project ?? folder;
+    }
+
+    internal static async Task<IReadOnlyList<PackagePart>> ReadAsync(string folder, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string path = Path.Combine(ProjectFolder(folder), "agni.lock");
         try
         {
-            if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-            {
-                throw new NotBuiltException(Unreadable);
-            }
-
-            await using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096,
-                FileOptions.Asynchronous | FileOptions.SequentialScan);
-            long size = stream.Length;
-            if (size > Frame.Most)
-            {
-                throw new NotBuiltException(Unreadable);
-            }
-
-            byte[] bytes = new byte[(int)size];
-            await stream.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
-            if (stream.Length != size)
-            {
-                throw new NotBuiltException(Unreadable);
-            }
-
+            byte[] bytes = await ReadRecordAsync(path, Unreadable, privateFile: false, cancellationToken).ConfigureAwait(false);
             return Parse(Strict.GetString(bytes), cancellationToken);
         }
         catch (FileNotFoundException)
@@ -53,6 +40,27 @@ internal static partial class PackageInventory
         {
             throw new NotBuiltException(Unreadable, error);
         }
+    }
+
+    internal static async Task<byte[]> ReadRecordAsync(string path, string error, bool privateFile, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
+        {
+            throw new NotBuiltException(error);
+        }
+
+        await using FileStream file = privateFile ? SecretFileHandle.Open(path)
+            : OperatingSystem.IsWindows() ? new(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096,
+                FileOptions.Asynchronous | FileOptions.SequentialScan) : SecretFileHandle.OpenUnix(path);
+        if (!file.CanSeek || file.Length > Frame.Most)
+        {
+            throw new NotBuiltException(error);
+        }
+
+        byte[] bytes = new byte[(int)file.Length];
+        await file.ReadExactlyAsync(bytes, cancellationToken).ConfigureAwait(false);
+        return file.Length == bytes.Length ? bytes : throw new NotBuiltException(error);
     }
 
     private static System.Collections.ObjectModel.ReadOnlyCollection<PackagePart> Parse(string text, CancellationToken cancellationToken)

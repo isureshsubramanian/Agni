@@ -6,7 +6,7 @@ using AgniWeb.Tool;
 
 namespace AgniWeb.Tests.Native;
 
-internal static class NativeTests
+internal static partial class NativeTests
 {
     private const UnixFileMode Runnable = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
     private const string Before = "agniweb-front=old main=old";
@@ -131,6 +131,9 @@ internal static class NativeTests
             }
 
             PackagePart[] locked = [new("Agni.Web.Wire", LibraryVersion.Text, content), new("Other", "1.2.3", content)];
+            await PackageAssetRowsAsync(root, locked, cancellationToken);
+            await ReleaseFileRowsAsync(root, cancellationToken);
+
             const string more = ". If a repaired version exists, 'agni add Other' brings it.";
             foreach ((string level, string link, string expected) in new[]
             {

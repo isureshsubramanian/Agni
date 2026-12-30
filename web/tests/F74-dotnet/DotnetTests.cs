@@ -11,7 +11,7 @@ using AgniWeb.Tool;
 
 namespace AgniWeb.Tests.Dotnet;
 
-internal static class DotnetTests
+internal static partial class DotnetTests
 {
     private static readonly DateTimeOffset Now = new(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
 
@@ -356,6 +356,7 @@ internal static class DotnetTests
     [Test]
     private static async Task Build_warns_when_packed_dotnet_has_problems_and_still_succeeds(CancellationToken cancellationToken)
     {
+        await ReviewRowsAsync(cancellationToken);
         string updateJson = ReleasesJson("11.0.2",
             ("11.0.2", "2026-12-10", true, ["CVE-2026-99004"]),
             ("11.0.1", "2026-11-10", false, []));
@@ -412,6 +413,48 @@ internal static class DotnetTests
             Check.Equal("Agni.Web.Wire", built.Packages.Single().Name);
             Check.Equal(LibraryVersion.Text, built.Packages.Single().Version);
             Check.Contains("moderate severity", built.Warnings.Single());
+            Check.Equal(0, built.Reviews.Count);
+            Check.Equal(2, built.Files.Count);
+            using var records = AgniWeb.PrivateFolder.Create("agni-operator-");
+            string review = Path.Combine(records.Place, "operator.json");
+            PackagePart part = built.Packages.Single();
+            string key = part.Name + "/" + part.Version;
+            string restore = Directory.CreateDirectory(Path.Combine(project, ".agni", "restore", "obj")).FullName;
+            var assets = new
+            {
+                version = 4,
+                targets = new Dictionary<string, object>(StringComparer.Ordinal)
+                {
+                    ["net11.0"] = new Dictionary<string, object>(StringComparer.Ordinal) { [key] = new { type = "package" } },
+                },
+                libraries = new Dictionary<string, object>(StringComparer.Ordinal)
+                {
+                    [key] = new { type = "package", sha512 = part.Content[7..], files = new[] { "lib/net11.0/wire.dll" } },
+                },
+            };
+            await File.WriteAllTextAsync(Path.Combine(restore, "project.assets.json"), JsonSerializer.Serialize(assets), cancellationToken);
+            var approved = Approved(part) with { PublishedAt = "2020-01-01T00:00:00Z", ApprovedAt = "2020-01-10T00:00:00Z" };
+            await WriteReviewAsync(review, Records(approved), cancellationToken);
+            BuiltProgram reviewed = await Website.BuildAsync(Path.Combine(project, "main.agni"), new AgniCommand(agni, buildPlace.Folder),
+                _ => Task.FromResult(front), review, cancellationToken);
+            Check.Equal(approved, reviewed.Reviews.Single());
+            Check.Contains("moderate severity", reviewed.Warnings.Single());
+            async Task<string> ChangedReviewAsync(CancellationToken stop)
+            {
+                await WriteReviewAsync(review, Records(approved with { Reviewer = "another" }), stop);
+                return front;
+            }
+
+            try
+            {
+                await Website.BuildAsync(Path.Combine(project, "main.agni"), new AgniCommand(agni, buildPlace.Folder),
+                    ChangedReviewAsync, review, cancellationToken);
+                Check.True(false, "a changed package review must stop the build");
+            }
+            catch (NotBuiltException refused)
+            {
+                Check.Contains("review changed", refused.Message);
+            }
         }
     }
 

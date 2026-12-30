@@ -7,6 +7,8 @@ namespace AgniWeb.Tool;
 internal sealed record BuiltProgram(string File, IReadOnlyList<string> Beside)
 {
     internal IReadOnlyList<string> Warnings { get; init; } = [];
+    internal IReadOnlyList<ReleaseFile> Files { get; init; } = [];
+    internal IReadOnlyList<PackageReview> Reviews { get; init; } = [];
     internal IReadOnlyList<PackagePart> Packages { get; init; } = [];
 }
 
@@ -95,6 +97,15 @@ internal sealed class AgniCommand(string file, string temporary)
             all[name] = temporary;
         }
 
+        foreach (string name in all.Keys.Where(static name =>
+            name.Equals("ImportProjectExtensionProps", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("ImportProjectExtensionTargets", StringComparison.OrdinalIgnoreCase)).ToArray())
+        {
+            all.Remove(name);
+        }
+
+        all["ImportProjectExtensionProps"] = "false";
+        all["ImportProjectExtensionTargets"] = "false";
         return all;
     }
 

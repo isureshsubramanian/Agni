@@ -14,7 +14,8 @@ internal static class TrapCommand
         agniweb builds a website written in Agni into native files for a server and manages trap keys.
 
         Usage:
-          agniweb build <file.agni>
+          agniweb build <file.agni>      local build without package approval
+          agniweb build <file.agni> --package-review <full-path>   check release packages against a private operator record
           agniweb attack [--key-file <file>]   tests the website of this folder on this computer
           agniweb switch                 shows and sets the emergency switches
           agniweb trap "<name>"
