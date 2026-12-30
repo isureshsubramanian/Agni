@@ -18,6 +18,7 @@ internal static class CheckedIntTests
     private static Task Checked_arithmetic_results_and_stops(CancellationToken cancellationToken) =>
         CaseRows.RunAsync(
             [
+                ("exact amounts preserve units and reject unsafe arithmetic", AmountRows.CheckAmounts),
                 ("checked arithmetic returns representable results", Checked_arithmetic_returns_representable_results),
                 ("checked arithmetic stops with documented messages", Checked_arithmetic_stops_with_documented_messages),
             ],

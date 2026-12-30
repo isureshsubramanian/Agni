@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Agni.Diagnostics;
 using Agni.Emit;
+using Agni.Formats;
 using Agni.Obligations;
 using Agni.Runtime;
 using Agni.Tests.Foundation;
@@ -112,9 +113,60 @@ internal static class TextFunctionTests
         }
     }
 
+    [FieldPattern("INV-[A-Z]{2}-[0-9]{4}")]
+    private sealed class Invoice;
+
+    [FieldPattern(@"[a-f]{2}\.[1-8]")]
+    private sealed class Section;
+
+    [FieldPattern("[a-Z]")]
+    private sealed class MixedRange;
+
+    [FieldPattern("[0-9]+")]
+    private sealed class VariableLength;
+
+    [FieldPattern("X{0}")]
+    private sealed class Zero;
+
+    [FieldPattern("X{256}")]
+    private sealed class Maximum;
+
+    [FieldPattern("X{256}Y")]
+    private sealed class OverWidth;
+
+    [FieldPattern("X{999999999999999999999}")]
+    private sealed class OverCount;
+
     [Test]
     private static Task Types_are_known_and_misuse_is_refused(CancellationToken cancellationToken)
     {
+        DeclaredDataRows.CsvRows(cancellationToken);
+        DeclaredDataRows.SettingsRows(cancellationToken);
+        (Func<string?, FormatResult> CheckField, string? Value, FormatResult Result)[] formats =
+        [
+            (FieldFormat.Check<Invoice>, "INV-AB-0012", FormatResult.Match),
+            (FieldFormat.Check<Invoice>, "INV-ab-0012", FormatResult.NoMatch),
+            (FieldFormat.Check<Invoice>, "INV-AB-0012\n", FormatResult.NoMatch),
+            (FieldFormat.Check<Invoice>, "INV-AB-001\u0662", FormatResult.NoMatch),
+            (FieldFormat.Check<Invoice>, null, FormatResult.InvalidInput),
+            (FieldFormat.Check<Section>, "fa.8", FormatResult.Match),
+            (FieldFormat.Check<Section>, "fax8", FormatResult.NoMatch),
+            (FieldFormat.Check<Section>, "fa.9", FormatResult.NoMatch),
+            (FieldFormat.Check<MixedRange>, "a", FormatResult.InvalidPattern),
+            (FieldFormat.Check<VariableLength>, "1", FormatResult.InvalidPattern),
+            (FieldFormat.Check<Zero>, "", FormatResult.InvalidPattern),
+            (FieldFormat.Check<object>, "x", FormatResult.InvalidPattern),
+            (FieldFormat.Check<Maximum>, new string('X', 256), FormatResult.Match),
+            (FieldFormat.Check<Maximum>, new string('X', 257), FormatResult.LimitExceeded),
+            (FieldFormat.Check<OverWidth>, "", FormatResult.LimitExceeded),
+            (FieldFormat.Check<OverCount>, "", FormatResult.LimitExceeded),
+        ];
+        foreach (var row in formats)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Check.Equal(row.Result, row.CheckField(row.Value));
+        }
+
         Accepted(CheckText(
             "fn use_all(t: Text, parts: List<Text>) -> Text {\n    let pieces: List<Text> = t.split(separator: \",\")\n    let rows: List<Text> = t.lines()\n    let place: Int? = t.find(part: \"=\")\n"
             + "    let whole: Result<Int, Text> = t.to_int()\n    let decimal: Result<Float, Text> = t.to_float()\n"

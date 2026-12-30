@@ -22,6 +22,9 @@
     <Project Path="src/Agni.TestRunner/Agni.TestRunner.csproj" />
   </Folder>
   <Folder Name="/libraries/">
+    <Project Path="libraries/Agni.Formats/Agni.Formats.csproj" />
+    <Project Path="libraries/Agni.Money/Agni.Money.csproj" />
+    <Project Path="libraries/Agni.Workflows/Agni.Workflows.csproj" />
     <Project Path="libraries/Agni.Redis/Agni.Redis.csproj" />
     <Project Path="libraries/Agni.Redis.Checks/Agni.Redis.Checks.csproj" />
     <Project Path="libraries/Agni.Sql/Agni.Sql.csproj" />

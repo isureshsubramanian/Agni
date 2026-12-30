@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Exact amounts in application-declared currency units.</Description>
+  </PropertyGroup>
+</Project>

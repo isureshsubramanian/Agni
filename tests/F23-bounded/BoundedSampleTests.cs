@@ -15,6 +15,7 @@ internal static class BoundedSampleTests
     [Test(Smoke = true)]
     private static async Task A_loop_that_cannot_be_proved_is_Bounded_with_its_bound(CancellationToken cancellationToken)
     {
+        WorkflowRows.CheckBounds(cancellationToken);
         string source = await SampleAsync("countdown", cancellationToken).ConfigureAwait(false);
         VerificationReport plain = await PlainAsync(source, cancellationToken).ConfigureAwait(false);
         ProvedKit.NotSure(plain, "count_down", "ensures result == 0", "decreases");

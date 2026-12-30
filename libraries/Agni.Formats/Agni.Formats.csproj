@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+    <Description>Whole-field checks, declared CSV tables and application settings.</Description>
+  </PropertyGroup>
+</Project>
