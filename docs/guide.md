@@ -10,6 +10,7 @@ The full language reference is in [LANGUAGE.md](../skills/agni/LANGUAGE.md).
 - [Using Redis](#using-redis)
 - [Reading and writing JSON](#reading-and-writing-json)
 - [Using Agni from C# and `dotnet build`](#using-agni-from-c-and-dotnet-build)
+- [Exact amounts of money](#exact-amounts-of-money)
 - [Sharing a library](#sharing-a-library)
 - [Working with AI coding agents](#working-with-ai-coding-agents)
 - [Tracing a changed promise](#tracing-a-changed-promise)
@@ -193,6 +194,13 @@ C# as `Pricing.orders.total_cents(...)`. Calls from C# are checked against the f
 To build with the .NET tools you already use, add an `.agniproj` project file that uses the
 `Agni.Sdk` project SDK, and reference it from your C# projects as usual. Details are in
 [`skills/agni/LANGUAGE.md`](../skills/agni/LANGUAGE.md#building-with-dotnet-build).
+
+## Exact amounts of money
+
+`Agni.Money` is a small .NET package for C# and other .NET programs. It counts money in whole cents,
+or another smallest unit, and rounds only when you say how. Add it with
+`dotnet add package Agni.Money`. The [Agni.Money page](../libraries/Agni.Money/README.md) shows how
+to use it.
 
 ## Sharing a library
 

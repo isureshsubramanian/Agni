@@ -33,7 +33,7 @@ to nuget.org and the advisory is made public with credit to you, unless you pref
 - **The tools harming your machine.** `agni` or `Agni.Sdk` writing, deleting or exposing files
   outside the project and its output folders, running code it should not, or sending data
   anywhere.
-- **The packages themselves.** A problem in `Agni`, `Agni.Runtime`, `Agni.Sdk`
+- **The packages themselves.** A problem in `Agni`, `Agni.Runtime`, `Agni.Sdk`, `Agni.Money`
   or a bundled library (`Agni.Sql`, `Agni.Sqlite`, `Agni.Postgres`, `Agni.SqlServer`
   or `Agni.Redis`), including its compiler checks.
 - **Database or Redis protections failing.** Examples include a SQL command bypassing its

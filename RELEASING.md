@@ -1,6 +1,6 @@
 # Releasing Agni
 
-The compiler and its seven companion packages share a version.
+The compiler and its eight companion packages share a version.
 
 - `Agni`: the `agni` command, installed with `dotnet tool install -g Agni`.
 - `Agni.Runtime`: the support library used by managed builds and linked into native programs.
@@ -8,10 +8,11 @@ The compiler and its seven companion packages share a version.
 - `Agni.Sql`: shared database types, checked SQL and transactions.
 - `Agni.Sqlite`, `Agni.Postgres` and `Agni.SqlServer`: SQL providers. Each uses a separate .NET driver.
 - `Agni.Redis`: short-lived values and counters, with its own connection code.
+- `Agni.Money`: exact amounts of money for C# and other .NET programs. It stands alone and is not bundled with the compiler. Published from 2.3.0.
 
 Starting with 2.2.0, the VS Code and Visual Studio extensions use the version
 of the Agni compiler they bundle. Web packages keep their own versions.
-Agni.Money, Agni.Formats, Agni.Workflows and Agni.Vault remain source previews.
+Agni.Formats, Agni.Workflows and Agni.Vault remain source previews.
 
 Agni 2.1.0 also ships the separate 0.3.0 evaluation packages `Agni.Web`,
 `Agni.Web.Wire`, `Agni.Web.Tool` and `Agni.Watch.Tool`. Only this compiler tag
@@ -19,7 +20,7 @@ includes that web release. New web releases need fresh version numbers and a
 new explicit selection in `eng/release-pack.sh`. Keep the independent review
 notice until it has been completed. Public packages are for local evaluation.
 
-The five libraries are packed separately and bundled with the Agni tool, the SDK and the
+The four SQL libraries and `Agni.Redis` are packed separately and bundled with the Agni tool, the SDK and the
 editors. Each has a runtime assembly and a checking assembly.
 
 The NuGet packages are published to nuget.org by one GitHub Actions workflow, `.github/workflows/release.yml`. It runs only when you start a release. Ordinary pushes, branches and pull requests never run it. No tests run on GitHub. GitHub's own code scanning (CodeQL), dependency updates and Copilot review run separately from the repository's workflows.

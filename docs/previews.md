@@ -2,29 +2,7 @@
 
 [Back to the README](../README.md)
 
-Agni.Money, Agni.Formats, Agni.Workflows and Agni.Vault are available from
-source only. Use a .NET 11 project reference to try the libraries below.
-
-**Split an amount.** Reference [Agni.Money](../libraries/Agni.Money/Agni.Money.csproj)
-from a .NET project. Half of five cents falls between two whole cents. The
-application decides what to do about that fraction.
-
-```csharp
-using Agni.Money;
-
-var price = Amount.Parse("USD", 2, "0.05");
-if (price.Success)
-{
-    Console.WriteLine(price.Value.Scale(1, 2, Rounding.Exact).Error);             // RoundingRequired
-    Console.WriteLine(price.Value.Scale(1, 2, Rounding.NearestEven).Value);       // USD 0.02
-    Console.WriteLine(price.Value.Scale(1, 2, Rounding.NearestAwayFromZero).Value); // USD 0.03
-}
-```
-
-The application supplies three uppercase ASCII letters and 0–18 decimal places.
-Agni stores a signed 64-bit count of the smallest unit. It does no currency
-lookup or conversion. `Add` and `Subtract` require both declarations to match.
-Check `Success` before using `Value`. Excess precision and overflow return errors.
+Agni.Formats, Agni.Workflows and Agni.Vault are available from source only. Use a .NET 11 project reference to try the libraries below.
 
 **Check CSV and settings.** Reference [Agni.Formats](../libraries/Agni.Formats/Agni.Formats.csproj).
 Declare fields once and pass each reader the text to validate.

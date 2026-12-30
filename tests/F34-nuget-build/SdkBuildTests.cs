@@ -401,7 +401,7 @@ internal static class SdkBuildTests
             string configuration = string.Equals(Path.GetFileName(AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)), "release", StringComparison.OrdinalIgnoreCase)
                 ? "Release"
                 : "Debug";
-            foreach ((string parent, string project) in new[] { ("src", "Agni.Cli"), ("src", "Agni.Runtime"), ("src", "Agni.Sdk") }
+            foreach ((string parent, string project) in new[] { ("src", "Agni.Cli"), ("src", "Agni.Runtime"), ("src", "Agni.Sdk"), ("libraries", "Agni.Money") }
                 .Concat(LibraryPackages.Select(static name => ("libraries", name))))
             {
                 ProcessResult packed = await ProcessRun.RunAsync(ProcessRun.DotnetPath(),
@@ -412,7 +412,7 @@ internal static class SdkBuildTests
             }
 
             string version = typeof(Agni.Runtime.SourceLocation).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];
-            string[] ids = ["Agni", "Agni.Runtime", "Agni.Sdk", .. LibraryPackages];
+            string[] ids = ["Agni", "Agni.Runtime", "Agni.Sdk", "Agni.Money", .. LibraryPackages];
             string[] bundled = [.. LibraryPackages.SelectMany(static name => new[] { name + ".dll", name + ".Checks.dll" })
                 .Order(StringComparer.Ordinal)];
             Check.SameItems(ids.Select(id => id + "." + version + ".nupkg").Order(StringComparer.Ordinal),
@@ -471,6 +471,11 @@ internal static class SdkBuildTests
                     Check.Equal("[" + version + "]", (string?)dependency.Attribute("version"));
                     using ZipArchive symbols = ZipFile.OpenRead(Path.Combine(folder, id + "." + version + ".snupkg"));
                     Check.True(symbols.GetEntry("lib/net11.0/" + id + ".pdb") is not null, id + " ships debug symbols");
+                }
+                else if (id == "Agni.Money")
+                {
+                    Check.True(entries.Contains("lib/net11.0/Agni.Money.dll"), "Agni.Money holds its library");
+                    Check.True(!all.Any(static e => e.Name.LocalName == "dependency"), "Agni.Money stands alone");
                 }
                 else
                 {
