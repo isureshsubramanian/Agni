@@ -24,7 +24,7 @@ public static class CodeGenerator
         string.IsNullOrEmpty(projectName) ? null : char.ToUpperInvariant(projectName[0]) + projectName[1..];
 
     public static bool IsNamespaceName(string name) =>
-        name is { Length: > 0 } && (char.IsAsciiLetter(name[0]) || name[0] == '_') && name.All(static c => char.IsAsciiLetterOrDigit(c) || c == '_');
+        name == PackageContractModule.WebLibrary || name is { Length: > 0 } && (char.IsAsciiLetter(name[0]) || name[0] == '_') && name.All(static c => char.IsAsciiLetterOrDigit(c) || c == '_');
 
     public static string? LibraryNameClash(string programName, ReferenceCatalog references)
     {

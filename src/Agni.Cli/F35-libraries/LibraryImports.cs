@@ -19,10 +19,10 @@ internal static class LibraryImports
     {
         var problems = new List<string>();
         var found = new Dictionary<string, (RestoredPackage Package, string Dll, LibraryContract Contract)>(StringComparer.Ordinal);
-        var available = new Dictionary<string, RestoredPackage>(StringComparer.Ordinal);
+        var available = new Dictionary<string, RestoredPackage>(StringComparer.OrdinalIgnoreCase);
         foreach (RestoredPackage package in reached ?? [])
         {
-            available.TryAdd(package.Name.ToLowerInvariant(), package);
+            available.TryAdd(package.Name, package);
         }
 
         var pending = new Queue<RestoredPackage>(packages);
@@ -47,7 +47,7 @@ internal static class LibraryImports
                     throw new InvalidDataException($"Another library already uses the alias '{alias}'.");
                 }
 
-                foreach (string used in DependencyAliases(package))
+                foreach (string used in package.Dependencies.Where(static d => IsAlias(PackageContractModule.AliasFor(d))))
                 {
                     if (available.TryGetValue(used, out RestoredPackage? dependency) && !seen.Contains(dependency.Name))
                     {
@@ -162,7 +162,7 @@ internal static class LibraryImports
     }
 
     private static IEnumerable<string> DependencyAliases(RestoredPackage package) =>
-        package.Dependencies.Select(static d => d.ToLowerInvariant()).Where(IsAlias).Distinct(StringComparer.Ordinal);
+        package.Dependencies.Select(PackageContractModule.AliasFor).Where(IsAlias).Distinct(StringComparer.Ordinal);
 
     private static bool IsAlias(string alias) =>
         alias.Length > 0 && char.IsAsciiLetterLower(alias[0]) && alias.All(static c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c == '_')
@@ -170,7 +170,7 @@ internal static class LibraryImports
 
     internal static string Alias(string package)
     {
-        string alias = package.ToLowerInvariant();
+        string alias = PackageContractModule.AliasFor(package);
         if (alias.Length == 0 || !char.IsAsciiLetterLower(alias[0]) || alias.Any(static c => !char.IsAsciiLetterLower(c) && !char.IsAsciiDigit(c) && c != '_')
             || alias.Contains("__", StringComparison.Ordinal) || alias.EndsWith('_'))
         {

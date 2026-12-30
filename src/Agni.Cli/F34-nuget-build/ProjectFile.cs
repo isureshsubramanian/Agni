@@ -130,6 +130,11 @@ public static partial class ProjectFileReader
         }
 
         LibrarySection? library = ReadLibrary(state, state.Values.GetValueOrDefault("kind") == LibraryKind);
+        if (state.WebName is var (start, end) && state.Values.GetValueOrDefault("kind") != LibraryKind)
+        {
+            AddWrongName(state, PackageContractModule.WebLibrary, start, end);
+        }
+
         if (state.Diagnostics.Count > 0)
         {
             return new ProjectFileReading(null, state.Diagnostics);
@@ -514,9 +519,11 @@ public static partial class ProjectFileReader
         state.KeyLines[key] = state.File.GetPosition(keyStart).Line;
         switch (key)
         {
+            case "name" when value == PackageContractModule.WebLibrary:
+                state.WebName = (valueStart, valueEnd);
+                break;
             case "name" when !IsProjectName(value):
-                state.Add(DiagnosticCodes.ProjectNameInvalid, valueStart, valueEnd,
-                    $"'{value}' is not a project name. Start with an English letter and use only English letters, digits and underscores, at most 64 characters, as in shop.");
+                AddWrongName(state, value, valueStart, valueEnd);
                 return;
             case "version" when !IsProjectVersion(value):
                 state.Add(DiagnosticCodes.ProjectVersionInvalid, valueStart, valueEnd,
@@ -573,6 +580,10 @@ public static partial class ProjectFileReader
 
         state.Values[key] = value;
     }
+
+    private static void AddWrongName(ReadState state, string value, int start, int end) =>
+        state.Add(DiagnosticCodes.ProjectNameInvalid, start, end,
+            $"'{value}' is not a project name. Start with an English letter and use only English letters, digits and underscores, at most 64 characters, as in shop.");
 
     private static void AddPackage(ReadState state, string name, int keyStart, int keyEnd, string version, int valueStart, int valueEnd)
     {
@@ -640,6 +651,8 @@ public static partial class ProjectFileReader
         public List<ProjectPackage> Packages { get; } = [];
 
         public TargetProfile Target { get; set; } = TargetProfiles.Default;
+
+        public (int Start, int End)? WebName { get; set; }
 
         public bool InPackages { get; set; }
 
