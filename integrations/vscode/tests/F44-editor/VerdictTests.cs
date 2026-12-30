@@ -80,7 +80,6 @@ internal static class VerdictTests
         string used = await editor.OpenAsync("a.agni", cancellationToken).ConfigureAwait(false);
         await editor.WaitForHintsAsync("b.agni", Both, cancellationToken).ConfigureAwait(false);
         Task<JsonNode?> verify = editor.RequestAsync("agni/verify", editor.Document("b.agni"), cancellationToken);
-        await editor.HintsAsync("b.agni", cancellationToken).ConfigureAwait(false);
         await editor.ChangeAsync("a.agni", used + "\n", cancellationToken).ConfigureAwait(false);
         Check.Contains("A file changed", (string)(await verify.ConfigureAwait(false))!["summary"]!);
         Check.SameItems([], await editor.HintsAsync("b.agni", cancellationToken).ConfigureAwait(false), "verdicts");

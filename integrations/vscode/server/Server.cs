@@ -179,7 +179,9 @@ internal sealed class Server(Connection connection) : IDisposable
         var stop = CancellationTokenSource.CreateLinkedTokenSource(_session.Token);
         string key = id.GetRawText();
         _requests[key] = stop;
-        _ = Task.Run(() => AnswerAsync(id, key, method, parameters, stop), CancellationToken.None);
+        _ = method == "agni/verify"
+            ? AnswerAsync(id, key, method, parameters, stop)
+            : Task.Run(() => AnswerAsync(id, key, method, parameters, stop), CancellationToken.None);
     }
 
     private async Task AnswerAsync(JsonElement id, string key, string method, JsonElement parameters, CancellationTokenSource stop)
@@ -308,6 +310,7 @@ internal sealed class Server(Connection connection) : IDisposable
     private async Task<object?> VerifyAsync(OpenDocument document, CancellationToken cancellationToken)
     {
         long version = VersionOf(document.Path);
+        await Task.Yield();
         FullResult result = await Verdicts.FullAsync(document, cancellationToken).ConfigureAwait(false);
         if (!TryStore(document, version, result.Verdicts, result.Findings, full: true))
         {

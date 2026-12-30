@@ -340,8 +340,8 @@ internal static class Completion
             IEnumerable<Symbol?> declared = index.File.LetPatternSymbols.TryGetValue(node, out IReadOnlyList<Symbol?>? parts) ? parts : [index.File.SymbolOf(node)];
             foreach (Symbol symbol in declared.OfType<Symbol>())
             {
-                if (symbol is LocalSymbol or ParameterSymbol && (parts is not null || ReferenceEquals(symbol.Declaration, node))
-                    && symbol.NameSpan.End <= offset && ScopeOf(index, node) is { } scope && scope.Span.Start <= offset && offset <= scope.Span.End)
+                if (symbol is LocalSymbol or ParameterSymbol && symbol.NameSpan.End <= offset
+                    && InScope(index, node, symbol, parts is not null, offset))
                 {
                     locals.Add(new CompletionItem(symbol.Name, VariableItem, symbol.Type.ToString()));
                 }
@@ -397,9 +397,27 @@ internal static class Completion
         }
     }
 
+    private static bool InScope(FileIndex index, SyntaxNode node, Symbol symbol, bool pattern, int offset)
+    {
+        if (symbol.Declaration is { Kind: SyntaxKind.ForStatement } loop)
+        {
+            var syntax = new ForSyntax(loop);
+            return (ReferenceEquals(loop, node) || ReferenceEquals(syntax.Pair, node))
+                && syntax.Source.Span.End < offset && offset <= loop.Span.End;
+        }
+
+        if (!pattern && !ReferenceEquals(symbol.Declaration, node)
+            || node.Kind is SyntaxKind.LetStatement or SyntaxKind.VarStatement && offset <= node.Span.End)
+        {
+            return false;
+        }
+
+        return ScopeOf(index, node) is { } scope && scope.Span.Start <= offset && offset <= scope.Span.End;
+    }
+
     private static SyntaxNode? ScopeOf(FileIndex index, SyntaxNode declaration)
     {
-        for (SyntaxNode? node = declaration.Kind == SyntaxKind.ForStatement ? declaration : index.ParentOf(declaration); node is not null; node = index.ParentOf(node))
+        for (SyntaxNode? node = index.ParentOf(declaration); node is not null; node = index.ParentOf(node))
         {
             if (node.Kind is SyntaxKind.Block or SyntaxKind.MatchArm or SyntaxKind.ForStatement or SyntaxKind.FunctionDeclaration or SyntaxKind.FunctionExpression
                 or SyntaxKind.ParallelForExpression or SyntaxKind.QuantifierExpression or SyntaxKind.InterfaceMember)
