@@ -34,6 +34,7 @@ internal static class LibraryPackTests
             ("what the package holds", Package_holds_the_library_sources_and_certificates),
             ("the contract read back from the built library", Contract_reads_back_from_the_built_library),
             ("a library without main builds", Library_without_main_builds),
+            ("the web library is called Agni.Web and used as web", The_web_library_is_used_as_web),
             ("same sources in two folders give identical packages", Same_sources_in_two_folders_give_identical_packages),
             ("a Broken promise refuses the library build", Broken_promise_refuses_the_library_build),
             ("only range fits outside tests can refuse a library build", async token =>
@@ -810,6 +811,37 @@ internal static class LibraryPackTests
         ProcessResult built = await kit.AgniAsync(cancellationToken, "build", "shop.agni", "--pack").ConfigureAwait(false);
         Check.Equal(0, built.ExitCode, "a library whose requires is not proved still builds: " + built.Error);
         Check.True(File.Exists(Path.Combine(bin, "shop.1.2.0.nupkg")), "the package is written once nothing is Broken");
+    }
+
+    private static async Task The_web_library_is_used_as_web(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("web-name");
+        await LibraryCallerTests.PrepareAsync(kit, "1.0.0", Note + " Gives the number back.\npub fn same(n: Int) -> Int { return n }\n", cancellationToken).ConfigureAwait(false);
+        const string about = "version = \"1.0.0\"\nauthors = \"Agni tests\"\ndescription = \"A library for the Agni tests.\"\nkind = \"library\"\n";
+        await kit.WriteAsync("agni.toml", "name = \"Agni.Web\"\n" + about, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("web.agni", Note + " Holds a status.\npub record Page { status: Int }\n"
+            + Note + " Makes a page.\npub fn page(status: Int) -> Page\n    ensures result.status == status\n{ return Page(status: status) }\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult packed = await kit.AgniAsync(cancellationToken, "build", "web.agni", "--pack").ConfigureAwait(false);
+        Check.Equal(0, packed.ExitCode, packed.Output + packed.Error);
+        Check.True(File.Exists(Path.Combine(kit.Folder, "bin", "Agni.Web.dll")), "the library DLL has the full name");
+        string archive = Path.Combine(kit.Folder, "bin", LibraryPackages.FileName("Agni.Web", "1.0.0"));
+        File.Move(archive, Path.Combine(kit.Folder, "feed", Path.GetFileName(archive)));
+        File.Delete(Path.Combine(kit.Folder, "web.agni"));
+
+        await kit.WriteAsync("agni.toml", "name = \"middle\"\n" + about + "\n[packages]\nAgni.Web = \"1.0.0\"\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("middle.agni", "use package \"Agni.Web\"\n" + Note + " Makes a good page.\npub fn good() -> web.Page { return web.page(200) }\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult middle = await kit.AgniAsync(cancellationToken, "build", "middle.agni", "--pack").ConfigureAwait(false);
+        Check.Equal(0, middle.ExitCode, middle.Output + middle.Error);
+        archive = Path.Combine(kit.Folder, "bin", LibraryPackages.FileName("middle", "1.0.0"));
+        File.Move(archive, Path.Combine(kit.Folder, "feed", Path.GetFileName(archive)));
+        File.Delete(Path.Combine(kit.Folder, "middle.agni"));
+
+        await kit.WriteAsync("agni.toml", "name = \"buyer\"\n\n[packages]\nAgni.Web = \"1.0.0\"\nmiddle = \"1.0.0\"\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("main.agni", "use package \"Agni.Web\"\nuse package \"middle\"\nfn status(page: web.Page) -> Int { return page.status }\nfn main() { print(\"{status(web.page(404))} {status(middle.good())}\") }\n", cancellationToken).ConfigureAwait(false);
+        ProcessResult run = await kit.AgniAsync(cancellationToken, "run", "main.agni").ConfigureAwait(false);
+        Check.Equal((0, "404 200"), (run.ExitCode, run.Output.Trim()), run.Error);
+        ProcessResult contracts = await kit.AgniAsync(cancellationToken, "contracts", "main.agni").ConfigureAwait(false);
+        Check.Contains("Agni.Web 1.0.0, page, ensures result.status == status (Proved)", contracts.Output);
     }
 
     private static async Task Library_without_main_builds(CancellationToken cancellationToken)
