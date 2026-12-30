@@ -20,24 +20,8 @@ jobs:
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
           git -c http.extraheader="AUTHORIZATION: basic $auth" clone --depth 1 --branch "$GITHUB_REF_NAME" "https://github.com/$GITHUB_REPOSITORY.git" .
 
-      - name: The tag, the versions and the notes agree
-        shell: bash
-        run: |
-          version="${GITHUB_REF_NAME#extensions-}"
-          code=$(jq -r .version integrations/vscode/package.json)
-          studio=$(sed -n 's/.*<Identity .*Version="\([^"]*\)".*/\1/p' integrations/visualstudio/extension/source.extension.vsixmanifest)
-          if [ "$version" != "$code" ] || [ "$version" != "$studio" ]; then
-            echo "The tag says $version, the VS Code extension $code and the Visual Studio extension $studio."
-            exit 1
-          fi
-          if ! grep -qxF "## $version" integrations/vscode/CHANGELOG.md; then
-            echo "integrations/vscode/CHANGELOG.md has no notes for $version."
-            exit 1
-          fi
-          if ! grep -qxF "### $version" integrations/visualstudio/extension/overview.md; then
-            echo "integrations/visualstudio/extension/overview.md has no notes for $version."
-            exit 1
-          fi
+      - name: Check Agni, both extension versions and release notes
+        run: python3 eng/extension-version.py --tag "$GITHUB_REF_NAME"
 
   vscode:
     needs: check
