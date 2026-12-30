@@ -142,7 +142,9 @@ internal static class ProofTests
             using VisitorLimits limits = new(settings, TimeProvider.System, log);
             Pipeline pipeline = new(settings, AddressBook.Read(site, settings).Book, people, limits, copies, TestVitals.Of(AddressBook.Read(site, settings).Book, log), new TrapAlarms(log), log, 80);
             DefaultHttpContext context = Context(people.Keys[0].Key, body);
+            using var probe = new OperationProbe("Agni.Web");
             await pipeline.HandleAsync(context);
+            probe.Expect(("web.request", "failed"));
             Check.Equal(status, context.Response.StatusCode, what);
             Check.Equal("no-store", context.Response.Headers.CacheControl.ToString(), what);
             if (body is not BrokenStream && body is MemoryStream written)

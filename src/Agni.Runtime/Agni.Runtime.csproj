@@ -9,6 +9,8 @@
     <Description>The runtime library that compiled Agni programs and libraries reference.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../observability/OperationMeasurements.cs" Link="Observability/OperationMeasurements.cs" />
+    <Compile Include="../../observability/LocalOperation.cs" Link="Observability/LocalOperation.cs" />
     <InternalsVisibleTo Include="Agni.Tests" />
     <None Include="README.md" Pack="true" PackagePath="/" />
   </ItemGroup>

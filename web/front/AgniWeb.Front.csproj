@@ -8,6 +8,8 @@
     <Version>0.3.0</Version>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../observability/OperationMeasurements.cs" Link="Observability/OperationMeasurements.cs" />
+    <Compile Include="../../observability/LocalOperation.cs" Link="Observability/LocalOperation.cs" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../core/AgniWeb.Core.csproj" />
     <ProjectReference Include="../watch/AgniWatch.csproj" />

@@ -4,6 +4,7 @@
     <RootNamespace>AgniWeb.Tests</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../observability/tests/OperationProbe.cs" Link="Observability/OperationProbe.cs" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../src/Agni.TestRunner/Agni.TestRunner.csproj" />
     <ProjectReference Include="../core/AgniWeb.Core.csproj" />
