@@ -43,7 +43,8 @@ public static class ProofCache
 
         try
         {
-            return new FolderCertificateStore(FolderFor(sourcePath));
+            string folder = FolderFor(sourcePath);
+            return FilePaths.IsLink(folder) || FilePaths.IsLink(Path.GetDirectoryName(folder)!) ? null : new FolderCertificateStore(folder);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
         {

@@ -480,6 +480,7 @@ public static class TryRun
     $feedXml = [Security.SecurityElement]::Escape($feed)
     $sources = '<configuration><packageSources><clear /><add key="here" value="{0}" /><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources><fallbackPackageFolders><clear /></fallbackPackageFolders></configuration>'
     [IO.File]::WriteAllText($config, ($sources -f $feedXml), $utf8)
+    Set-Env AGNI_NUGET_CONFIG $config
     Copy-Item -LiteralPath (Join-Path $top 'web\example\agni.toml') -Destination $site
     $good = [IO.File]::ReadAllText((Join-Path $top 'web\example\main.agni')) -replace 'port: 51[0-9]*', 'port: 5182'
     [IO.File]::WriteAllText($source, $good, $utf8)

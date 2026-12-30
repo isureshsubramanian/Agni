@@ -122,9 +122,18 @@ internal sealed class ProjectPackages
             return new PackagePreparation(locked.Problems, []);
         }
 
+        PackageSources sources = preview ? new PackageSources(null, null, null) : PackageSources.For(folder);
+        string? unsafeProblem = preview ? null : sources.Problem ?? PackageRestore.LinkProblem(folder)
+            ?? Project.Packages.Where(p => !locked.Packages.Any(l => string.Equals(l.Name, p.Name, StringComparison.OrdinalIgnoreCase)))
+                .Select(p => sources.Unlocked(p.Name)).FirstOrDefault();
+        if (unsafeProblem is not null)
+        {
+            return Refused(PackageLock.Problem(DiagnosticCodes.PackageRestoreFailed, ShownPath, 1, unsafeProblem));
+        }
+
         RestoreOutcome restored = preview
             ? await PackageRestore.ReadLocalAsync(Project, folder, ShownPath, Text, locked.Packages, cancellationToken).ConfigureAwait(false)
-            : await PackageRestore.RestoreAsync(Project, folder, ShownPath, Text, cancellationToken).ConfigureAwait(false);
+            : await PackageRestore.RestoreAsync(Project, folder, sources, ShownPath, Text, cancellationToken).ConfigureAwait(false);
         if (restored.Problems.Count > 0)
         {
             return new PackagePreparation(restored.Problems, []);
@@ -140,6 +149,12 @@ internal sealed class ProjectPackages
         if (preview)
         {
             return await ChooseLibrariesAsync(restored.Packages, used, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (restored.Packages.Where(p => !locked.Packages.Any(l => string.Equals(PackageLock.Key(l.Name, l.Version), PackageLock.Key(p.Name, p.Version), StringComparison.OrdinalIgnoreCase)))
+            .Select(p => sources.Unlocked(p.Name)).FirstOrDefault() is { } unlocked)
+        {
+            return Refused(PackageLock.Problem(DiagnosticCodes.PackageRestoreFailed, ShownPath, 1, unlocked));
         }
 
         string newLock = PackageLock.Write(restored.Packages.Select(static p => (p.Name, p.Version, p.Hash)));

@@ -25,6 +25,8 @@ internal static class FilePaths
         }
     }
 
+    public static bool IsLink(string path) => new FileInfo(path).LinkTarget is not null;
+
     public static string Resolve(string path)
     {
         string openedPath = Path.GetFullPath(path);

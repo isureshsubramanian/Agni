@@ -1702,7 +1702,7 @@ public static class DiagnosticCodes
         "AGNI3672",
         "Package not found",
         "The .NET SDK found no package with this name and exact version in the package sources this machine is set up with. "
-        + "Correct the name or version in agni.toml, or add the package source to nuget.config.");
+        + "Correct the name or version in agni.toml, or add the package source to the NuGet settings of this computer (dotnet nuget add source).");
 
     public static readonly DiagnosticCodeInfo PackageRestoreFailed = new(
         "AGNI3673",
