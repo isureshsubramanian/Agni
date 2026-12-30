@@ -1,0 +1,8 @@
+copies = 3
+connections = 100
+connections_per_network = 50
+body_bytes = 4096
+request_seconds = 10
+log_days = 1
+log_megabytes = 100
+version = sample-1

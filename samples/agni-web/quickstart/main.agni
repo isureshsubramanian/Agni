@@ -1,0 +1,84 @@
+use package "Agni.Web"
+
+record Item {
+    name: Text
+    available: Bool
+}
+
+record Stock {
+    units: Int
+}
+
+record Quote {
+    contact: Text
+    units: Int
+}
+
+record Price {
+    total: Int
+}
+
+async fn reply(data: Result<Text, JsonError>) {
+    match data {
+        Ok(text) => {
+            await web.answer(200, text)
+        }
+        Err(_) => {
+            await web.answer(500, "")
+        }
+    }
+}
+
+async fn quote(body: Text) {
+    let input: Result<Quote, JsonError> = from_json(body)
+    match input {
+        Ok(order) => {
+            await reply(to_json(Price(total: order.units * 12)))
+        }
+        Err(_) => {
+            await web.answer(400, "")
+        }
+    }
+}
+
+async fn serve() {
+    var open = true
+    while open {
+        match await web.next() {
+            Asked(address, _, body) => {
+                if address == "GET /catalog" {
+                    await reply(to_json(Item(name: "Notebook", available: true)))
+                } else if address == "GET /stock" {
+                    await reply(to_json(Stock(units: 42)))
+                } else if address == "POST /quote" {
+                    await quote(body)
+                } else {
+                    await web.answer(404, "")
+                }
+            }
+            Closed => {
+                open = false
+            }
+        }
+    }
+}
+
+async fn main() {
+    let item = [web.text("name", least: 1, most: 60), web.yes_no("available")]
+    let stock = [web.number("units", least: 0, most: 500)]
+    let customer = web.personal(web.text("contact", least: 1, most: 40))
+    let order = [customer, web.number("units", least: 1, most: 5)]
+    let price = [web.number("total", least: 12, most: 60)]
+    let site = web.Site(
+        port: 0,
+        addresses: [
+            web.Address(method: "GET", path: "/catalog", access: web.everybody(), takes: [], gives: item, most_bytes: 0),
+            web.Address(method: "POST", path: "/quote", access: web.signed_in(), takes: order, gives: price, most_bytes: 128),
+            web.Address(method: "GET", path: "/stock", access: "warehouse", takes: [], gives: stock, most_bytes: 0),
+        ],
+        people: [web.Person(name: "ann", roles: ["warehouse"]), web.Person(name: "ben", roles: ["sales"])]
+    )
+    if await web.open(site) {
+        await serve()
+    }
+}

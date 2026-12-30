@@ -14,19 +14,31 @@ or expose it to the public internet.
 If you find a security problem, follow the [private reporting instructions](../SECURITY.md#reporting-a-vulnerability).
 Please keep sensitive details out of public issues.
 
+## Try the web tour
+
+From the repository root, run `python3 samples/agni-web/run.py` or
+`py -3 samples\agni-web\run.py` on Windows. The [evaluation guide](../samples/agni-web/)
+covers the interactive shop, Agni.Watch reports, permissions and service examples,
+optional component checks and the two separate reference applications.
+
+The tour builds the compiler in this checkout. The released Agni 2.0.0 rejects
+the package name `Agni.Web`. With this checkout, `use package "Agni.Web"`
+makes the module available as `web`.
+
 ## Try the example
 
 Start with [`web/example/main.agni`](example/main.agni). Its
 [`agni.toml`](example/agni.toml) tells Agni which package to use. A package is a
-bundle of code. Use the Agni command and a local build of the Agni.Web packages.
+bundle of code. Use the compiler from this checkout and a local build of the Agni.Web packages.
 The repository's [`web/pack.sh`](pack.sh) prepares those packages and the example.
 
 From the repository's top folder, run:
 
 ```sh
+bash web/pack.sh
 export NUGET_PACKAGES="$PWD/web/packages"
 cd web/example
-agni run main.agni
+dotnet ../../artifacts/bin/Agni.Cli/release/agni.dll run main.agni
 ```
 
 Open `http://localhost:5180/hello` in a browser. `localhost` means this computer.
@@ -306,8 +318,12 @@ close when stopped. If a process stays open unexpectedly, look for its name,
 number, and command line in the failure. The script still runs checks that
 have what they need.
 
-## What is missing
+## Evaluation limits
 
-There is no real sign-in, no built-in database protection, and no encrypted web
-connection. The framework sends data and has no support for serving web pages or
-files. Use it for local experiments only.
+The basic example uses HTTP on localhost and invented identities. Separate
+[account](reference/Accounts/) and [approval](reference/Approvals/) applications
+demonstrate how a presentation layer can use the headless services. They need
+an operator, local HTTPS, and the corresponding service configuration. The
+[reviewed database and file services](data-checks/) also require explicit
+permissions and infrastructure. The local tour never grants those permissions.
+Keep all trials local while independent security review is outstanding.

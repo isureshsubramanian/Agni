@@ -21,6 +21,11 @@ assemblies for debuggers and for libraries that C#, F# and other .NET languages 
 an independent security review.** Use it only for local evaluation with test data.
 Do not deploy it to production or expose it to the public internet.
 
+[Try Agni.Web and Agni.Watch](samples/agni-web/). Run
+`python3 samples/agni-web/run.py` from this checkout to follow a shop request
+from an HTTP response into its security log. The tour uses the compiler in
+this repository and generates a local report.
+
 ## Try it in two minutes
 
 ```sh
@@ -441,9 +446,9 @@ promises, and `agni verify --libraries` re-checks the library from its packaged 
 
 ## Samples
 
-The [`samples/`](samples/) folder has five projects. Start with the invoice library and its C# caller,
+The [`samples/`](samples/) folder has six examples. Start with the invoice library and its C# caller,
 the inventory service or the config-file parser. The database shop uses local SQLite, and Redis visits
-uses a Redis server.
+uses a Redis server. The [web tour](samples/agni-web/) needs only Python and the .NET 11 SDK.
 
 ## Working with AI coding agents
 

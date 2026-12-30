@@ -1,0 +1,62 @@
+use package "Agni.Web"
+
+record Health {
+    alive: Bool
+}
+
+async fn serve() {
+    var going = true
+    while going {
+        match await web.next() {
+            Asked(address, person, _) => {
+                if address == "GET /status" {
+                    match to_json(Health(alive: true)) {
+                        Ok(text) => {
+                            await web.answer(200, text)
+                        }
+                        Err(_) => {
+                            await web.answer(500, "")
+                        }
+                    }
+                } else if address == "GET /lookup" {
+                    if person == "ann" {
+                        await web.answer_from("lookup")
+                    } else {
+                        await web.answer(403, "")
+                    }
+                } else if address == "POST /send" {
+                    await web.answer_from("send")
+                } else if address == "POST /once" {
+                    await web.answer_from("once")
+                } else {
+                    await web.answer(404, "")
+                }
+            }
+            Closed => {
+                going = false
+            }
+        }
+    }
+}
+
+async fn main() {
+    let people = [web.Person(name: "ann", roles: []), web.Person(name: "ben", roles: [])]
+    let status = web.Address(method: "GET", path: "/status", access: web.signed_in(), takes: [], gives: [web.yes_no("alive")], most_bytes: 0)
+    let tally = web.Address(method: "POST", path: "/tally", access: web.signed_in(), takes: [web.number("add", least: 1, most: 3), web.yes_no("ok")], gives: [web.yes_no("done")], most_bytes: 128)
+    let site = web.Site(port: 0, addresses: [status], people: people)
+    let declarations = web.Declarations(actors: [web.Actor(name: "ann", number: 41), web.Actor(name: "ben", number: 42)], routes: [], most_rows: 1)
+    let files = web.FileOperations(name: "documents", upload: "attach", read: "download", remove: "withdraw", kind: "Text", maximum_bytes: 5, maximum_pixels: 1, upload_path: "/files", read_path: "/files", remove_path: "/files")
+    let change = web.SavedChange(name: "tally", operation: "22222222-2222-2222-2222-222222222222", address: tally, retention_ms: 300000, maximum_answer_bytes: 128, prepare_path: "/prepare")
+    let lookup = web.ExternalCall(name: "lookup", address: "https://service.example/status", method: "GET", takes: [], gives: [web.number("value", least: 1, most: 19)], maximum_input_bytes: 0, maximum_output_bytes: 24, honors_request_number: false)
+    let values = [web.number("value", least: 1, most: 19)]
+    let send = web.ExternalCall(name: "send", address: "https://service.example/send", method: "POST", takes: values, gives: values, maximum_input_bytes: 24, maximum_output_bytes: 24, honors_request_number: true)
+    let once = web.ExternalCall(name: "once", address: "https://service.example/once", method: "POST", takes: values, gives: values, maximum_input_bytes: 24, maximum_output_bytes: 24, honors_request_number: false)
+    let lookup_route = web.Address(method: "GET", path: "/lookup", access: web.signed_in(), takes: [], gives: values, most_bytes: 0)
+    let send_route = web.Address(method: "POST", path: "/send", access: web.signed_in(), takes: values, gives: values, most_bytes: 24)
+    let once_route = web.Address(method: "POST", path: "/once", access: web.signed_in(), takes: values, gives: values, most_bytes: 24)
+    let linked = [web.CallRoute(address: lookup_route, calls: ["lookup"]), web.CallRoute(address: send_route, calls: ["send"]), web.CallRoute(address: once_route, calls: ["once"])]
+    let operations = web.Operations(files: [files], changes: [change], calls: [lookup, send, once])
+    if await web.open_with_call_routes(site, declarations, operations, linked) {
+        await serve()
+    }
+}
