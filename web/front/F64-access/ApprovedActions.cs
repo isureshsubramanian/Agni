@@ -29,6 +29,11 @@ internal sealed class ApprovedActions
 
     internal IEnumerable<ActionRoute> Routes => routes.Values;
 
+    internal long NumberFor(TestPerson verified) => actors.GetValueOrDefault(verified);
+
+    internal bool MatchesActor(string name, long number) =>
+        number > 0 && actors.Any(item => item.Value == number && item.Key.Name == name);
+
     internal bool HasRoute(string address) => routes.ContainsKey(address);
 
     internal RowAction? Find(string address, string name) =>

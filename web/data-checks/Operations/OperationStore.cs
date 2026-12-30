@@ -10,6 +10,7 @@ internal sealed partial class OperationStore
 {
     private readonly Guid application;
     private readonly RowProvider provider;
+    internal RowProvider Provider => provider;
     private readonly OpenDataConnectionAsync open;
     private readonly FrozenDictionary<string, string> sql;
     private readonly TimeProvider clock;

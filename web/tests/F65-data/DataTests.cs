@@ -100,6 +100,30 @@ internal static class DataTests
     [Test]
     private static Task Json_structure_and_whole_numbers_are_checked(CancellationToken cancellationToken)
     {
+        string exampleId = new('a', 32);
+        foreach ((ServiceVerb verb, string? value, int size, bool allowed) in new (ServiceVerb, string?, int, bool)[]
+        {
+            (ServiceVerb.Prepare, null, 0, true), (ServiceVerb.Prepare, "extra", 0, false),
+            (ServiceVerb.Upload, null, 3, true), (ServiceVerb.Upload, null, 0, false),
+            (ServiceVerb.Read, exampleId, 0, true), (ServiceVerb.Read, exampleId, 1, false),
+            (ServiceVerb.Remove, exampleId, 0, true), (ServiceVerb.Remove, null, 0, false),
+            (ServiceVerb.Submit, "ab-C_1", 4, true), (ServiceVerb.Submit, "two, values", 4, false),
+        })
+        {
+            ServiceMessage sample = new("review", verb, "item", "actor", 41, value);
+            Check.Equal(allowed, sample.Valid(size));
+            Check.True(!(sample with { Person = 0 }).Valid(size), "verified actor required");
+            if (allowed)
+            {
+                byte[] binary = [0, 255, 3, 128];
+                byte[] packed = sample.Pack(binary.AsMemory(0, size));
+                var decoded = ServiceMessage.Read(packed);
+                Check.Equal(sample, decoded.Message);
+                Check.True(decoded.Body.Span.SequenceEqual(binary.AsSpan(0, size)), "unaltered binary data");
+                Check.True(ServiceMessage.Read(packed.AsMemory(0, 5)).Message is null, "incomplete metadata");
+            }
+        }
+
         ExampleClock issued = new() { Seconds = 100 };
         var protection = new EphemeralDataProtectionProvider();
         var application = Guid.NewGuid();

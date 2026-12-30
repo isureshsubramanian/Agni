@@ -359,7 +359,15 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
 
     private async Task<(Refusal? Refusal, Reply? Reply)> WorkAsync(HttpContext context, SiteAddress address, TestPerson? person, Proof proof, CancellationToken cancellationToken)
     {
-        if (DataCheck.JudgeType(context.Request) is { } wrongType)
+        ServiceRoute? route = book.Services?.Find(address);
+        bool upload = route?.Verb == ServiceVerb.Upload;
+        if (upload && !string.Equals(context.Request.ContentType, "application/octet-stream", StringComparison.OrdinalIgnoreCase))
+        {
+            return (LeaveBodyUnread(context, new Refusal(415, "Send one file as application/octet-stream.",
+                Events.WrongData, "file type", CloseConnection: true)), null);
+        }
+
+        if (!upload && DataCheck.JudgeType(context.Request) is { } wrongType)
         {
             return (LeaveBodyUnread(context, wrongType), null);
         }
@@ -416,7 +424,8 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
             }
         }
 
-        DataResult data = address.Method == "GET" && address.Takes.Count == 1
+        DataResult data = upload ? new DataResult("", null)
+            : address.Method == "GET" && address.Takes.Count == 1
             ? DataCheck.CheckNumber(context.Request.Path.Value ?? "", address.Takes[0])
             : DataCheck.CheckTaken(body.WrittenMemory, address.Takes);
         if (data.Refusal is not null)
@@ -433,6 +442,29 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
         if (JudgeBeforeWork(context, address, person, proof) is { } unavailable)
         {
             return (unavailable, null);
+        }
+
+        if (route is not null && book.Services is { } services)
+        {
+            if (services.Request(route, person, context.Request.Headers, body.WrittenCount) is not { } request)
+            {
+                return (new Refusal(400, "Check the file or request number.", Events.WrongData, "operation input"), null);
+            }
+
+            if (Accounts is not null && person is not null
+                && !await Accounts.ActiveAsync(AccountRoutes.SessionFingerprint(context), person, cancellationToken).ConfigureAwait(false))
+            {
+                return (AccountDenied, null);
+            }
+
+            if (JudgeBeforeWork(context, address, person, proof) is { } prohibited)
+            {
+                return (prohibited, null);
+            }
+
+            proof.WasAsked = true;
+            var answer = await services.AnswerAsync(route, request, body.WrittenMemory, proof, cancellationToken).ConfigureAwait(false);
+            return JudgeBeforeWork(context, address, person, proof) is { } blocked ? (blocked, null) : answer;
         }
 
         if (ReferenceEquals(address, Vitals.Health))
@@ -543,8 +575,22 @@ internal sealed partial class Pipeline(Settings settings, AddressBook book, Peop
             && BrowserProtection.IsPublic(address) && book.Reads?.Handles(address) != true && !AccountRoutes.Own(address)
             && !context.Request.Headers.ContainsKey("Cookie"));
         context.Response.Headers["X-Request-Number"] = number;
-        byte[] bytes = Encoding.UTF8.GetBytes(text);
-        if (bytes.Length > 0)
+        ReadOnlyMemory<byte> bytes;
+        if (refusal is null && proof.Attachment is { } attachment)
+        {
+            foreach (var (key, value) in attachment.Headers)
+            {
+                context.Response.Headers[key] = value;
+            }
+
+            bytes = attachment.Bytes;
+        }
+        else
+        {
+            bytes = Encoding.UTF8.GetBytes(text);
+        }
+
+        if (bytes.Length > 0 && (refusal is not null || proof.Attachment is null))
         {
             context.Response.ContentType = refusal is null ? "application/json; charset=utf-8" : "application/problem+json; charset=utf-8";
         }

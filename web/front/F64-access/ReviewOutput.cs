@@ -124,11 +124,13 @@ internal static class ReviewOutput
         {
             lines.AppendLine(Culture($"    The pixel limit is {file.MaximumPixels}."));
         }
+        lines.AppendLine($"    Signed-in file routes use POST {Quote(file.UploadPath)}, GET {Quote(file.ReadPath)} and DELETE {Quote(file.RemovePath)}.");
         lines.AppendLine($"    Upload requires {Name(file.Upload)}. Download requires {Name(file.Read)}. Removal requires {Name(file.Remove)}.");
     }
 
     private static void DescribeChange(StringBuilder lines, SavedChange change)
     {
+        lines.AppendLine($"    Prepare the request number with signed-in POST {Quote(change.PreparePath)}.");
         lines.AppendLine($"    {Quote(change.Address.Name)} with operation {change.Operation:D}.");
         DescribeAddress(lines, change.Address);
         lines.AppendLine(Culture($"    Keep the answer for {change.RetentionMs} milliseconds, up to {change.MaximumAnswerBytes} bytes."));

@@ -85,6 +85,13 @@ internal sealed class DataEndpoint(IEnumerable<DataOperation> reviewed)
             return;
         }
 
+        await WithSignalAsync(input, output, tag, Refused, stop => RunAsync(call, stop), WriteAsync, cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static async Task WithSignalAsync<T>(Stream input, Stream output, ReadOnlyMemory<byte> tag, T refused,
+        Func<CancellationToken, Task<T>> run,
+        Func<Stream, ReadOnlyMemory<byte>, T, CancellationToken, Task> write, CancellationToken cancellationToken)
+    {
         using CancellationTokenSource channel = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         channel.CancelAfter(TimeSpan.FromSeconds(300));
         using CancellationTokenSource work = CancellationTokenSource.CreateLinkedTokenSource(channel.Token);
@@ -92,26 +99,26 @@ internal sealed class DataEndpoint(IEnumerable<DataOperation> reviewed)
         Task terminal = ReadSignalAsync(channel.Token);
         try
         {
-            DataReply reply;
+            T reply;
             try
             {
                 work.Token.ThrowIfCancellationRequested();
-                reply = await RunAsync(call, work.Token).ConfigureAwait(false);
+                reply = await run(work.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (work.IsCancellationRequested)
             {
-                reply = Refused;
+                reply = refused;
             }
 
             channel.Token.ThrowIfCancellationRequested();
             if (work.IsCancellationRequested)
             {
                 await terminal.ConfigureAwait(false);
-                reply = Refused;
+                reply = refused;
             }
 
             Volatile.Write(ref ready, true);
-            await WriteAsync(output, tag, reply, channel.Token).ConfigureAwait(false);
+            await write(output, tag, reply, channel.Token).ConfigureAwait(false);
             await terminal.ConfigureAwait(false);
         }
         finally

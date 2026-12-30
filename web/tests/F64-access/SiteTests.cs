@@ -311,14 +311,16 @@ internal static class SiteTests
             }
 
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(reviewed, DeclarationJson.Default.PermissionReview), cancellationToken);
-            var proposedFiles = new FileOperations("documents", "attach", "download", "withdraw", "Text", 5, 1);
-            var save = new SavedChange("tally", Guid.NewGuid(), Change with { Path = "/tally" }, 300000, 128);
+            var proposedFiles = new FileOperations("documents", "attach", "download", "withdraw", "Text", 5, 1, "/upload", "/file", "/file");
+            var save = new SavedChange("tally", Guid.NewGuid(), Change with { Path = "/tally" }, 300000, 128, "/prepare");
             var proposedServiceCall = new CallPolicy("lookup", "https://service.example/status", "GET", [], Good.Gives, 0, 256, false);
             var proposedOperations = new OperationPlan([proposedFiles], [save], [proposedServiceCall]);
             var extended = Sample(source with { Operations = proposedOperations });
             Check.True(DeclarationCheck.Validate(extended, new Settings(), out var checkedPlan).Count == 0, "named operations");
             var proposalWithServices = PermissionReview.Proposed(PermissionRules.From(extended, checkedPlan!));
             var descriptionWithServices = PermissionProposal.Prepare(proposalWithServices.Rules, reviewed, then, cancellationToken)!;
+            Check.Contains("/prepare", descriptionWithServices.ActionDescription);
+            Check.Contains("/upload", descriptionWithServices.ActionDescription);
             Check.Contains("Upload requires attach", descriptionWithServices.ActionDescription);
             Check.Contains("300000 milliseconds", descriptionWithServices.ActionDescription);
             Check.Contains("https://service.example/status", descriptionWithServices.ActionDescription);
@@ -331,6 +333,8 @@ internal static class SiteTests
             foreach (var changedOperations in new[]
             {
                 proposedOperations with { Files = [proposedFiles with { Read = "shared" }] },
+                proposedOperations with { Files = [proposedFiles with { RemovePath = "/withdraw" }] },
+                proposedOperations with { Changes = [save with { PreparePath = "/number" }] },
                 proposedOperations with { Changes = [save with { RetentionMs = 300001 }] },
                 proposedOperations with { Calls = [proposedServiceCall with { Address = "https://service.example/changedOperations" }] }
             })
@@ -343,6 +347,8 @@ internal static class SiteTests
             {
                 proposedOperations with { Calls = [proposedServiceCall with { Name = "Documents" }] },
                 proposedOperations with { Changes = [save with { RetentionMs = 0 }] },
+                proposedOperations with { Changes = [save with { PreparePath = "/upload" }] },
+                proposedOperations with { Files = [proposedFiles with { ReadPath = "invalid" }] },
                 proposedOperations with { Files = [proposedFiles with { Read = "" }] },
                 proposedOperations with { Calls = [proposedServiceCall with { Address = "http://service.example/" }] },
             })

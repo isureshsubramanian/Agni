@@ -12,6 +12,8 @@ internal sealed class AddressBook
 
     private AddressBook() { }
 
+    internal ServicePort? Services { get; private set; }
+
     internal ActionReads? Reads { get; private set; }
 
     internal IEnumerable<SiteAddress> All => addresses.Values.Concat(numbered.Values);
@@ -31,8 +33,12 @@ internal sealed class AddressBook
         StartOrder order, Settings settings, CancellationToken cancellationToken) =>
         StartAsync(order, settings, null, cancellationToken);
 
+    internal static Task<(AddressBook Book, IReadOnlyList<string> Problems)> StartAsync(
+        StartOrder order, Settings settings, OpenReads? open, CancellationToken cancellationToken) =>
+        StartAsync(order, settings, open, null, cancellationToken);
+
     internal static async Task<(AddressBook Book, IReadOnlyList<string> Problems)> StartAsync(
-        StartOrder order, Settings settings, OpenReads? open, CancellationToken cancellationToken)
+        StartOrder order, Settings settings, OpenReads? open, DataChannel? channel, CancellationToken cancellationToken)
     {
         if (order.Site.Declarations.ValueKind == System.Text.Json.JsonValueKind.Undefined)
         {
@@ -51,23 +57,43 @@ internal sealed class AddressBook
             return (new AddressBook(), problems);
         }
 
-        if (open is null || !ActionReads.Supported(approved, guestVerifier: true))
+        ActionReads? reads = null;
+        if (approved.Routes.Any())
         {
-            return (new AddressBook(), [ApprovedActions.DatabasePending]);
+            if (open is null || !ActionReads.Supported(approved, guestVerifier: true))
+            {
+                return (new AddressBook(), [ApprovedActions.DatabasePending]);
+            }
+
+            LocalOperations? operations = await open(approved, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (operations is null || !operations.Matches(approved))
+            {
+                return (new AddressBook(), [ApprovedActions.DatabasePending]);
+            }
+
+            reads = new ActionReads(approved, operations);
         }
 
-        LocalOperations? operations = await open(approved, cancellationToken).ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
-        if (operations is null || !operations.Matches(approved))
+        ServicePort? services = null;
+        if (approved.Operations is not null)
         {
-            return (new AddressBook(), [ApprovedActions.DatabasePending]);
+            services = channel is null ? null : new ServicePort(channel, approved);
+            if (services is null || !await services.ReadyAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return (new AddressBook(), ["The approved operations need a matching private service before this website can start."]);
+            }
         }
 
-        var combined = order.Site with { Addresses = [.. order.Site.Addresses, .. approved.Routes.Select(static r => r.Address)] };
+        var combined = order.Site with
+        {
+            Addresses = [.. order.Site.Addresses, .. approved.Routes.Select(static r => r.Address), .. services?.Addresses ?? []],
+        };
         var result = ReadAddresses(combined, settings);
         if (result.Problems.Count == 0)
         {
-            result.Book.Reads = new ActionReads(approved, operations);
+            result.Book.Reads = reads;
+            result.Book.Services = services;
         }
 
         return result;

@@ -37,6 +37,8 @@ internal sealed class Proof(Checks? never = null)
 
     public bool Complete => Needed.All(passed.Contains);
 
+    internal (IReadOnlyDictionary<string, string> Headers, ReadOnlyMemory<byte> Bytes)? Attachment { get; set; }
+
     public bool WasAsked { get; set; }
 
     public string? Working { get; set; }

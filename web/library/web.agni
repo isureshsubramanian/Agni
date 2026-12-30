@@ -219,6 +219,9 @@ pub record FileOperations {
     kind: Text
     maximum_bytes: Int json "maximumBytes"
     maximum_pixels: Int json "maximumPixels"
+    upload_path: Text json "uploadPath"
+    read_path: Text json "readPath"
+    remove_path: Text json "removePath"
 }
 
 pub record SavedChange {
@@ -227,6 +230,7 @@ pub record SavedChange {
     address: Address
     retention_ms: Int json "retentionMs"
     maximum_answer_bytes: Int json "maximumAnswerBytes"
+    prepare_path: Text json "preparePath"
 }
 
 pub record ExternalCall {

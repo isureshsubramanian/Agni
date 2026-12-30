@@ -42,7 +42,9 @@ internal sealed class DeclarationCheck
             return ["Declare at least one action route and leave no route empty."];
         }
 
-        if (declarations.Operations is { } services && !services.Valid(declarations.Routes))
+        if (declarations.Operations is { } services && (!services.Valid(declarations.Routes)
+            || services.Files.Any(file => file.MaximumBytes > settings.AnswerBytes)
+            || services.Changes.Any(change => change.MaximumAnswerBytes > settings.AnswerBytes)))
         {
             return ["Check the named services, their distinct names, approved addresses, fields and limits."];
         }
@@ -50,7 +52,7 @@ internal sealed class DeclarationCheck
         Site combined = site with
         {
             Addresses = [.. site.Addresses, .. declarations.Routes.Select(static route => route.Address),
-                .. (declarations.Operations?.Changes ?? []).Select(static change => change.Address)],
+                .. (declarations.Operations?.Endpoints() ?? []).Select(static entry => entry.Address)],
         };
         IReadOnlyList<string> problems = AddressBook.ReadAddresses(combined, settings).Problems;
         if (problems.Count != 0)

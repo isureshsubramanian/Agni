@@ -30,10 +30,12 @@ internal static class Program
         await using Stream input = Console.OpenStandardInput();
         DataChannel? channel;
         DataChannel? accounts;
+        DataChannel? services;
         try
         {
             channel = DataChannel.Take(requireStop: Environment.GetEnvironmentVariable("AGNIWEB_ACCOUNTS") == "1");
             accounts = DataChannel.Take("AGNIWEB_ACCOUNTS");
+            services = DataChannel.Take("AGNIWEB_SERVICES", requireStop: true);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {
@@ -43,16 +45,17 @@ internal static class Program
 
         await using (channel)
         await using (accounts)
+        await using (services)
         {
             return await StartAsync(input, channel is null ? null : channel.OpenAsync,
-                accounts is null ? null : new AccountPort(accounts), CancellationToken.None).ConfigureAwait(false);
+                accounts is null ? null : new AccountPort(accounts), services, CancellationToken.None).ConfigureAwait(false);
         }
     }
 
     internal static Task<int> StartAsync(Stream input, OpenReads? openReads, CancellationToken cancellationToken) =>
-        StartAsync(input, openReads, null, cancellationToken);
+        StartAsync(input, openReads, null, null, cancellationToken);
 
-    private static async Task<int> StartAsync(Stream input, OpenReads? openReads, AccountPort? accounts, CancellationToken cancellationToken)
+    private static async Task<int> StartAsync(Stream input, OpenReads? openReads, AccountPort? accounts, DataChannel? services, CancellationToken cancellationToken)
     {
         byte[] content;
         try
@@ -114,7 +117,7 @@ internal static class Program
                 return 1;
             }
 
-            (book, addressProblems) = await AddressBook.StartAsync(order, settings, openReads, reviewLimit.Token).ConfigureAwait(false);
+            (book, addressProblems) = await AddressBook.StartAsync(order, settings, openReads, services, reviewLimit.Token).ConfigureAwait(false);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or System.Text.Json.JsonException)
         {
@@ -127,7 +130,7 @@ internal static class Program
             return 1;
         }
 
-        if (book.Reads is not null)
+        if (book.Reads is not null || book.Services is not null)
         {
             order = order with { Site = order.Site with { Addresses = [.. book.All.Where(static a => !ReferenceEquals(a, Vitals.Health))] } };
         }
