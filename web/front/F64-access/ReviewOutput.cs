@@ -19,15 +19,11 @@ internal static class ReviewOutput
         await proposal.WriteLineAsync(prepared.Document.AsMemory(), cancellationToken).ConfigureAwait(false);
     }
 
-    internal static string Describe(PermissionRules current, PermissionRules? previous, CancellationToken cancellationToken)
+    internal static (string Full, string Actions, string Public) Describe(PermissionRules current, PermissionRules? previous,
+        CancellationToken cancellationToken)
     {
-        StringBuilder lines = new();
-        lines.AppendLine("Proposed permissions only. No decision has been recorded.");
-        if (previous is null)
-        {
-            lines.AppendLine("No matching reviewed copy is available for comparison.");
-        }
-
+        string comparison = previous is null ? "No matching reviewed copy is available for comparison." + Environment.NewLine : "";
+        StringBuilder lines = new(comparison);
         if (previous is not null && previous.MostRows != current.MostRows)
         {
             lines.AppendLine(Culture($"The row limit per request changes from {previous.MostRows} to {current.MostRows}."));
@@ -40,17 +36,27 @@ internal static class ReviewOutput
         lines.AppendLine("Action permissions");
         Compare(lines, current.Routes, previous?.Routes, static route => route.Address.Name, DeclarationJson.Default.ActionRoute,
             DescribeRoute, cancellationToken);
+        StringBuilder addresses = new();
         if (current.PublicAddresses.Length != 0 || previous?.PublicAddresses.Length > 0)
         {
-            lines.AppendLine("Public addresses need separate review. Reaching an address alone grants no access to records.");
-            Compare(lines, current.PublicAddresses, previous?.PublicAddresses, static address => address.Name,
+            addresses.AppendLine("Public addresses need separate review. Reaching an address alone grants no access to records.");
+            Compare(addresses, current.PublicAddresses, previous?.PublicAddresses, static address => address.Name,
                 DeclarationJson.Default.SiteAddress, DescribeAddress, cancellationToken);
         }
 
+        string actions = lines.Append(addresses).ToString();
+        lines.Clear();
+        lines.AppendLine("Proposed permissions only. No decision has been recorded.");
+        lines.Append(actions);
         lines.AppendLine("Review the full JSON against the last reviewed copy. Only a person may enter each decision.");
         lines.AppendLine("Use reviewer, at (UTC time) and for (the matching rulesId or publicId) in each applicable review.");
         lines.AppendLine("The operator installs the reviewed file as " + PermissionReview.FileName + ".");
-        return lines.ToString();
+        if (current.PublicAddresses.Length == 0)
+        {
+            addresses.AppendLine("No public addresses are proposed.");
+        }
+
+        return (lines.ToString(), actions, addresses.Insert(0, comparison).ToString());
     }
 
     private static void Compare<T>(StringBuilder lines, T[] current, T[]? previous, Func<T, string> name,

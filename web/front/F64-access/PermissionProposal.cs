@@ -5,18 +5,22 @@ namespace AgniWeb.Front;
 
 internal sealed class PermissionProposal
 {
-    private PermissionProposal(PermissionReview current, string document, string description)
+    private PermissionProposal(PermissionReview current, string document, (string Full, string Actions, string Public) descriptions)
     {
         RulesId = current.RulesId;
         PublicId = current.PublicId;
         Document = document;
-        Description = description;
+        Description = descriptions.Full;
+        ActionDescription = descriptions.Actions;
+        PublicDescription = descriptions.Public;
     }
 
     internal string RulesId { get; }
     internal string PublicId { get; }
     internal string Document { get; }
     internal string Description { get; }
+    internal string ActionDescription { get; }
+    internal string PublicDescription { get; }
 
     internal static PermissionProposal? Prepare(PermissionRules rules, PermissionReview? previous, DateTimeOffset now,
         CancellationToken cancellationToken)
@@ -31,9 +35,9 @@ internal sealed class PermissionProposal
 
         PermissionRules? before = previous is not null && Complete(previous.Rules)
             && PermissionReview.Proposed(previous.Rules).Problem(previous, now) is null ? previous.Rules : null;
-        string description = ReviewOutput.Describe(current.Rules, before, cancellationToken);
+        var descriptions = ReviewOutput.Describe(current.Rules, before, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        return new(current, document, description);
+        return new(current, document, descriptions);
     }
 
     private static bool Complete(PermissionRules rules)

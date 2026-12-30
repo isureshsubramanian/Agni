@@ -10,6 +10,8 @@ public sealed record ApprovalRule(string Change, int PeopleRequired, IReadOnlyLi
 public sealed class ApplicationApprovalPolicy
 {
     public const string ProgramKey = "program-key";
+    public const string Actions = "action-permissions";
+    public const string PublicAddresses = "public-addresses";
     private readonly FrozenDictionary<string, ApprovalRule> rules;
     private volatile bool retired;
 

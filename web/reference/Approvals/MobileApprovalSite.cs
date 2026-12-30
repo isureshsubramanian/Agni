@@ -17,7 +17,7 @@ namespace Agni.ApprovalDemo;
 
 public static class MobileApprovalSite
 {
-    public static async Task RunAsync(ProgramKeyReview review, X509Certificate2 certificate, int port, CancellationToken cancellationToken)
+    public static async Task RunAsync(ChangeReview review, X509Certificate2 certificate, int port, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(review);
         ArgumentNullException.ThrowIfNull(certificate);
@@ -57,7 +57,7 @@ public static class MobileApprovalSite
         }
     }
 
-    private static async Task HandleAsync(HttpContext context, string host, ProgramKeyReview review, CancellationToken cancellationToken)
+    private static async Task HandleAsync(HttpContext context, string host, ChangeReview review, CancellationToken cancellationToken)
     {
         HttpRequest request = context.Request;
         HttpResponse response = context.Response;

@@ -292,8 +292,12 @@ internal static class SiteTests
             {
                 Check.Contains(error, draft.Problem(copy, DateTimeOffset.UtcNow) ?? "");
                 var untrusted = PermissionProposal.Prepare(draft.Rules, copy, then, cancellationToken)!;
-                Check.Contains("No matching reviewed copy", untrusted.Description);
-                Check.DoesNotContain("Previously", untrusted.Description);
+                foreach (string description in new[] { untrusted.Description, untrusted.ActionDescription, untrusted.PublicDescription })
+                {
+                    Check.Contains("No matching reviewed copy", description);
+                    Check.DoesNotContain("Previously", description);
+                }
+
                 Check.Equal(proposal.ToString().TrimEnd(), untrusted.Document);
                 Check.Equal(draft.RulesId, untrusted.RulesId);
                 Check.Equal(draft.PublicId, untrusted.PublicId);
@@ -316,10 +320,33 @@ internal static class SiteTests
             Check.Contains("Write label [text length 1 to 80]", snapshot.Description);
             Check.Contains("label (personal)", snapshot.Description);
             Check.Contains("Public addresses need separate review", snapshot.Description);
+            Check.Contains(snapshot.ActionDescription, snapshot.Description);
+            Check.Contains("membership for space_id", snapshot.ActionDescription);
+            Check.Contains("Write label [text length 1 to 80]", snapshot.ActionDescription);
+            Check.DoesNotContain("row limit", snapshot.PublicDescription);
+            Check.DoesNotContain("Action permissions", snapshot.PublicDescription);
+            Check.DoesNotContain("owner field", snapshot.PublicDescription);
+            foreach (string mobile in new[] { snapshot.ActionDescription, snapshot.PublicDescription })
+            {
+                Check.Contains("Public addresses need separate review", mobile);
+                Check.Contains("Unchanged", mobile);
+                Check.DoesNotContain(person.Reviewer, mobile);
+                Check.DoesNotContain(snapshot.RulesId, mobile);
+                Check.DoesNotContain(snapshot.PublicId, mobile);
+                Check.DoesNotContain("JSON", mobile);
+                Check.DoesNotContain("Use reviewer", mobile);
+                Check.DoesNotContain("operator installs", mobile);
+            }
+
             var reordered = PermissionRules.From(declared, source with { Routes = [.. source.Routes.Reverse()] });
             var equivalent = PermissionProposal.Prepare(reordered, reviewed, then, cancellationToken)!;
             Check.Equal(snapshot.Document, equivalent.Document);
             Check.Equal(snapshot.Description, equivalent.Description);
+            Check.Equal(snapshot.ActionDescription, equivalent.ActionDescription);
+            Check.Equal(snapshot.PublicDescription, equivalent.PublicDescription);
+            var reduced = PermissionProposal.Prepare(reordered with { MostRows = 1 }, reviewed, then, cancellationToken)!;
+            Check.Contains("row limit per request changes from 2 to 1.", reduced.ActionDescription);
+            Check.Equal(snapshot.PublicDescription, reduced.PublicDescription);
             SiteAddress firstPublic = reordered.PublicAddresses[0];
             Field shown = firstPublic.Gives.Single();
             foreach ((SiteAddress revised, string expected) in new[]
@@ -331,9 +358,14 @@ internal static class SiteTests
             {
                 var revisedRules = reordered with { PublicAddresses = [revised, .. reordered.PublicAddresses.Skip(1)] };
                 var change = PermissionProposal.Prepare(revisedRules, reviewed, then, cancellationToken)!;
-                Check.Contains("Previously", change.Description);
-                Check.Contains("  Proposed", change.Description);
-                Check.Contains(expected, change.Description);
+                foreach (string description in new[] { change.Description, change.ActionDescription, change.PublicDescription })
+                {
+                    Check.Contains(firstPublic.Name, description);
+                    Check.Contains("Previously", description);
+                    Check.Contains("  Proposed", description);
+                    Check.Contains(expected, description);
+                }
+
                 Check.True(change.PublicId != snapshot.PublicId && change.RulesId != snapshot.RulesId, expected);
                 Check.DoesNotContain(expected, snapshot.Description);
             }
@@ -341,6 +373,9 @@ internal static class SiteTests
             var noPublic = PermissionProposal.Prepare(reordered with { PublicAddresses = [] }, reviewed, then, cancellationToken)!;
             Check.Contains("Removed", noPublic.Description);
             Check.Contains(firstPublic.Name, noPublic.Description);
+            Check.Contains("Removed", noPublic.PublicDescription);
+            Check.Contains(firstPublic.Name, noPublic.PublicDescription);
+            Check.Contains("No public addresses are proposed.", noPublic.PublicDescription);
             var malformed = reviewed with { Rules = reviewed.Rules with { Routes = [null!] } };
             Check.Contains("No matching reviewed copy", PermissionProposal.Prepare(reordered, malformed, then, cancellationToken)!.Description);
             ActionRoute route = source.Routes[1];

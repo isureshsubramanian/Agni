@@ -6,12 +6,12 @@ using Microsoft.AspNetCore.Http;
 
 namespace AgniWeb.Data.Checks;
 
-public sealed record ReviewStep(string Step, string? Handle = null, JsonElement? Options = null, string? Description = null)
+public sealed record ReviewStep(string Step, string? Handle = null, JsonElement? Options = null, string? Description = null, string? Change = null)
 {
     public override string ToString() => nameof(ReviewStep);
 }
 
-public sealed partial class ProgramKeyReview
+public partial class ChangeReview
 {
     public async Task<ReviewStep?> StartAsync(HttpContext context, CancellationToken cancellationToken)
     {
@@ -36,8 +36,8 @@ public sealed partial class ProgramKeyReview
         }
 
         string? text = step == "approve" ? FormattableString.Invariant(
-            $"Application {policy.Application:N}\nPeople required for this change: {rule.PeopleRequired}\n{proposal.Description}") : null;
-        return new(step, handle, JsonElement.Parse(next.OptionsJson), text);
+            $"Application {policy.Application:N}\nPeople required for this change: {rule.PeopleRequired}\n{description}") : null;
+        return new(step, handle, JsonElement.Parse(next.OptionsJson), text, text is null ? null : rule.Change);
     }
 
     public async Task<ReviewStep?> FinishAsync(HttpContext context, string step, string handle, string credentialJson,
