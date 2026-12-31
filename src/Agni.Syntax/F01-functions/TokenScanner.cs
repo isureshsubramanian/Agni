@@ -64,7 +64,7 @@ internal sealed partial class TokenScanner
             int end = _pos;
             if (_kind != TokenKind.Unknown)
             {
-                RefuseHidden(start, "text", "Delete them. If the program needs one, write it as an escape");
+                RefuseHidden(start, "text", ". If the program needs one, write it as an escape");
             }
 
             SkipTrailingTrivia();
@@ -139,7 +139,7 @@ internal sealed partial class TokenScanner
             _pos++;
         }
 
-        RefuseHidden(start, "comment", "Delete them");
+        RefuseHidden(start, "comment", string.Empty);
     }
 
     private void RefuseHidden(int start, string place, string advice)
@@ -164,7 +164,7 @@ internal sealed partial class TokenScanner
             DiagnosticCodes.HiddenCharacter,
             new TextSpan(start + from, length),
             string.Create(CultureInfo.InvariantCulture,
-                $"This {place} has {hidden.Count} hidden character{(hidden.Count == 1 ? string.Empty : "s")} that a reader cannot see (first: U+{value:X4}). {advice}{escape}."),
+                $"This {place} has {hidden.Count} hidden character{(hidden.Count == 1 ? string.Empty : "s")} that a reader cannot see (first: U+{value:X4}). Delete {(hidden.Count == 1 ? "it" : "them")}{advice}{escape}."),
             Fix(hidden.Count == 1 ? "Delete the hidden character" : "Delete the hidden characters", all, kept.ToString(), machineSafe: false));
     }
 

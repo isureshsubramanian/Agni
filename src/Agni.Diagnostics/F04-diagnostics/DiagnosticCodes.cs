@@ -973,6 +973,16 @@ public static class DiagnosticCodes
         + "send and read those names, so changing one can break them. This is a warning: the program still builds and runs. "
         + "Put the approved names back, or ask a person to approve the file again with 'agni contracts name.agni --approve'.");
 
+    public static readonly DiagnosticCodeInfo MayUseNotApproved = new(
+        "AGNI3050",
+        "Program can use more than approved",
+        "The approval file lists what the whole program may use outside itself: files, the internet, other programs, settings "
+        + "of the computer, or anything when Agni cannot tell. It covers the helper files and the packages too. A helper file or "
+        + "a package can now use something that is not in the approved list. An approval written before Agni 2.5.0 has no list, "
+        + "so the first time everything counts as new. With approvals = \"required\" in agni.toml, a program that uses such a helper "
+        + "file or package also needs an approval of its start file. Remove what was added, or ask a person to look at the list with "
+        + "'agni contracts name.agni' and approve the file again with 'agni contracts name.agni --approve'.");
+
     public static readonly DiagnosticCodeInfo IntentLineMissing = new(
         "AGNI3080",
         "Public function without an intent line",
@@ -2212,6 +2222,7 @@ public static class DiagnosticCodes
         BaselineWithoutSource,
         ExampleRejected,
         JsonNamesNotApproved,
+        MayUseNotApproved,
         IntentLineMissing,
         ExampleChanged,
         ImportantNeedsTwoApprovals,

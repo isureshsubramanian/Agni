@@ -45,4 +45,6 @@ Contract sheet for contracts-shop.agni: 6 functions, 0 type rules, 0 unused type
    fn main()
    Reading. Needs: nothing. Guarantees: nothing.
 
+This program may use: nothing outside itself.
+
 Taken on trust: 0 (one for each .NET binding).

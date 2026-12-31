@@ -28,15 +28,21 @@ internal static class RequiredApprovals
             }
 
             ContractSheet sheet = await DeepWork.RunAsync(() => SheetBuilder.Build(file.Tree, checkedFile: file, program: program), cancellationToken).ConfigureAwait(false);
-            if (!HasSomethingToApprove(sheet))
+            MayUseEntry[] used = file == program.EntryFile
+                ? [.. (await MayUseList.OfAsync(program, file, cancellationToken).ConfigureAwait(false)).Skip(1).Where(static entry => entry.Words.Count > 0)]
+                : [];
+            bool hasPromises = HasSomethingToApprove(sheet);
+            if (!hasPromises && used.Length == 0)
             {
                 continue;
             }
 
-            string why = baseline is { ExamplesOnly: false }
+            string why = !hasPromises
+                ? $"{Path.GetFileName(source.Path)} has no approval that covers what the program may use ({string.Join("; ", used.Select(static entry => entry.Title + ": " + MayUseSheet.Reading(entry)))})"
+                : baseline is { ExamplesOnly: false }
                 ? $"{Path.GetFileName(path)} was written by an Agni version before 2.3.0, so a change by hand would not be noticed"
                 : $"{Path.GetFileName(source.Path)} has promises or rules but no approval";
-            missing.Add(new Diagnostic(DiagnosticCodes.PromiseNotApproved.Code, severity,
+            missing.Add(new Diagnostic((hasPromises ? DiagnosticCodes.PromiseNotApproved : DiagnosticCodes.MayUseNotApproved).Code, severity,
                 $"{why}, and agni.toml says approvals = \"required\". A person reviews the file and runs {CommandHint.Quoted("contracts", ShownPaths.Diagnostic(source.Path), " --approve")}.",
                 new SourceLocation(source, new TextSpan(0, 0))) { HasPosition = false });
         }

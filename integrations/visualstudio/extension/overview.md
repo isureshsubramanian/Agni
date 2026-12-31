@@ -63,6 +63,14 @@ server offers completion and hover for `get`, `set`, `add` and `remove` on a
 
 ## What's new
 
+### 2.5.0
+
+- Now includes Agni 2.5.0.
+- `agni contracts` and `agni audit` show what the whole program may use: files, the internet, other programs, computer settings, or anything when Agni cannot tell. The list covers helper files and packages.
+- An approval now covers this list. When a helper file or a new version of a package can use more, Agni stops until a person approves again.
+- An approval from an older version has no list. If a helper file or a package uses something on it, the program needs one new approval.
+- It is a label and does not block anything while the program runs. For ordinary .NET packages it means "at least this".
+
 ### 2.4.0
 
 - Now includes Agni 2.4.0.

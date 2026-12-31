@@ -58,6 +58,8 @@ internal sealed record AuditLists(
     public int AssumptionCount => Foreign.Count + Holes.Count + AcceptedLower.Count(static item => item.Lowered) + LibraryAssumptions.Count;
 
     public IReadOnlyList<string> LibraryChanges { get; init; } = [];
+
+    public IReadOnlyList<MayUseEntry>? MayUse { get; init; }
 }
 
 internal static class AuditReport
@@ -110,6 +112,7 @@ internal static class AuditReport
         {
             LibraryAssumptions = [.. libraryPromises.Where(static p => p.Verdict != "Guarded")],
             GuardedLibraryPromises = [.. libraryPromises.Where(static p => p.Verdict == "Guarded")],
+            MayUse = await MayUseList.OfAsync(checkedProgram, checkedFile, cancellationToken).ConfigureAwait(false),
             LibraryChanges = baseline is null ? [] :
             [
                 .. current.Except(baseline.LibraryAssumptions).Select(static a => "added library assumption: " + a.Reading),
@@ -121,6 +124,7 @@ internal static class AuditReport
             || d.Code == DiagnosticCodes.BaselineUnreadable.Code
             || d.Code == DiagnosticCodes.BaselineWithoutSource.Code
             || d.Code == DiagnosticCodes.ExampleRejected.Code
+            || d.Code == DiagnosticCodes.MayUseNotApproved.Code
             || d.Code == DiagnosticCodes.JsonNamesNotApproved.Code),
             .. await RequiredApprovals.MissingAsync(checkedProgram, Severity.Error, cancellationToken).ConfigureAwait(false)]);
     }
@@ -150,6 +154,7 @@ internal static class AuditReport
             }
         }
 
+        MayUseSheet.WriteText(text, lists.MayUse, "  ");
         if (lists.Holes.Count == 0)
         {
             text.Append("Proof holes: none\n");
@@ -300,6 +305,7 @@ internal static class AuditReport
         writer.WriteEndArray();
         LibraryAssumption.Write(writer, lists.LibraryAssumptions);
         LibraryAssumption.Write(writer, lists.GuardedLibraryPromises, "guardedLibraryPromises");
+        MayUseSheet.Write(writer, lists.MayUse);
         writer.WriteNumber("assumptionCount", lists.AssumptionCount);
         if (lists.LibraryChanges.Count > 0)
         {

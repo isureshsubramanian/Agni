@@ -74,6 +74,7 @@ internal static class LexerTextTests
                             Diagnostic found = Lex(source).Diagnostics.Single();
                             Check.Equal(DiagnosticCodes.HiddenCharacter.Code, found.Code, source);
                             Check.Contains($" has {count} hidden character", found.Message);
+                            Check.Contains(count == 1 ? "). Delete it." : "). Delete them.", found.Message);
                         }
                     }
 

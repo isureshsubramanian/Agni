@@ -514,6 +514,39 @@ The approval file includes both verdicts in `libraryAssumptions` and counts both
 - `added by assist, waiting for review` in `agni audit`: a person runs `agni contracts --approve`.
 - `Square.area  ensures result >= 0.0 (from Shape)`: an interface promise checked on one record.
 
+## What a program may use
+
+The sheet and `agni audit` list what the whole program may use outside itself: the file, the files it
+uses through `use`, and the packages.
+
+```text
+This program may use:
+   main.agni: nothing
+   prices.agni: files (System.IO.File.Delete)
+   Humanizer.Core 2.14.1: anything (System.Reflection.MethodBase.Invoke, System.Reflection.PropertyInfo.GetValue)
+```
+
+| Word | Meaning |
+|---|---|
+| `files` | reads, writes or deletes files and folders |
+| `internet` | talks to other computers |
+| `other programs` | starts or talks to another program |
+| `computer settings` | reads or changes settings of the computer, such as environment variables and the Windows registry |
+| `anything` | Agni cannot tell, so expect everything |
+
+- The approval file keeps the list. When a helper file or a package gets a new word, `check`, `build` and `run`
+  refuse the program (`AGNI3050`) until a person approves the start file again. Fewer words need no approval.
+  A binding in the file itself is `AGNI3044`, as before.
+- With `approvals = "required"` in `agni.toml`, a start file without an approval also gives `AGNI3050` when a helper file
+  or a package uses anything: a warning in `check`, `run` and `test`, an error in `build` and `audit`.
+- An approval from before 2.5.0 has no list, so everything a helper file or package uses counts as new once.
+- For your own files Agni reads the `foreign` lines. For a package it reads which .NET parts the package file mentions
+  and ignores what the package says about itself. A .NET part Agni does not know counts as `anything`.
+- For an ordinary .NET package the list means **at least** this. A package can hide what it does.
+- It is a label and does not stop anything while the program runs. It says `internet`, not which address.
+- In `--json` it is the `"mayUse"` list: `"file"` or `"package"` (with `"version"` and `"atLeast"`), and `"words"`, each with
+  its `"word"` and up to 20 `"parts"`.
+
 ## Strict builds
 
 With this line in `agni.toml`, `agni build` (also `--pack` and `dotnet build`) and `agni run` prove the program first, as

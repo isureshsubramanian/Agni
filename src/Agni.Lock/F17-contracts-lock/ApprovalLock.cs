@@ -306,6 +306,7 @@ public static class ApprovalLock
                 "The library promises taken on trust have changed. Review them and approve the caller again.", Start(file)) { HasPosition = false });
         }
 
+        MayUseApprovals.Compare(sheet, baseline, file, diagnostics);
         int now = LiveCount(sheet, baseline);
         if (now - newBindings - newLibraryAssumptions > baseline.AssumptionCount)
         {

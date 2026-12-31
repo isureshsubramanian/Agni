@@ -52,6 +52,25 @@ command itself was used wrongly, so they fit straight into scripts and build pip
 The name after `--by` is typed. Agni shows it as "name typed, not checked", because it cannot
 know who typed it. The reviewed commit of the approval file is the real approval.
 
+### What a program may use
+
+`agni contracts main.agni` also shows what the whole program may touch outside itself, with its helper
+files and packages:
+
+```text
+This program may use:
+   main.agni: nothing
+   prices.agni: files (System.IO.File.Delete)
+```
+
+The words are files, internet, other programs, computer settings, and anything when Agni cannot tell. Your approval
+covers this list. When a helper file or a new version of a package can use more, `agni check` and `agni build` stop until a
+person approves again.
+
+It is a label and does not block anything while the program runs. For an ordinary .NET package it means "at least this",
+because a package can hide what it does. To really block something, run the program in a container or
+under a limited user account.
+
 ### What the verdicts mean
 
 | Verdict | Meaning |
