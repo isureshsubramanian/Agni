@@ -39,7 +39,7 @@ internal static class PackageLock
             {
                 problems.Add(Problem(DiagnosticCodes.PackageLockNotUnderstood, shownPath, number,
                     "This line of agni.lock is not a package, an exact version and a sha512- content hash separated by spaces. "
-                    + "Undo the hand edit, or delete agni.lock to have it written again."));
+                    + "Undo the hand edit, or delete agni.lock and run agni add."));
                 continue;
             }
 
@@ -73,6 +73,29 @@ internal static class PackageLock
         }
 
         return changed;
+    }
+
+    internal static IReadOnlyList<string> Changes(IReadOnlyList<LockedPackage> locked, IReadOnlyList<RestoredPackage> restored, bool includeUnused)
+    {
+        var changes = new List<string>();
+        foreach (RestoredPackage package in restored.OrderBy(static p => p.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            LockedPackage[] before = [.. locked.Where(p => string.Equals(p.Name, package.Name, StringComparison.OrdinalIgnoreCase))];
+            if (!before.Any(p => string.Equals(p.Version, package.Version, StringComparison.OrdinalIgnoreCase)))
+            {
+                changes.Add(before.Length == 0
+                    ? $"{package.Name} {package.Version} is new"
+                    : $"{package.Name} was {string.Join(" and ", before.Select(static p => p.Version))} and is now {package.Version}");
+            }
+        }
+
+        if (includeUnused)
+        {
+            changes.AddRange(locked.Where(p => !restored.Any(r => string.Equals(r.Name, p.Name, StringComparison.OrdinalIgnoreCase)))
+                .Select(static p => $"{p.Name} {p.Version} is no longer used"));
+        }
+
+        return changes;
     }
 
     public static string Write(IEnumerable<(string Name, string Version, string Hash)> packages)

@@ -45,6 +45,7 @@ def prepare(work):
             shutil.copyfile(source / file, folder / file)
         ET.ElementTree(config).write(folder / "nuget.config", encoding="utf-8")
         os.environ["AGNI_NUGET_CONFIG"] = str(folder / "nuget.config")
+        run(folder, CLI, "add")
         if name == "library":
             run(folder, CLI, "build", "web.agni", "--pack")
             for package in (folder / "bin").glob("*.nupkg"):

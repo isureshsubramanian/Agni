@@ -87,7 +87,7 @@ internal static class AgniCommandTests
             }),
             ("add help names the package and version option", ["add", "--help"], ExitCodes.Success, static (output, _) =>
             {
-                Check.Contains("Usage: agni add <name>", output);
+                Check.Contains("Usage: agni add [name]", output);
                 Check.Contains("--version <v>", output);
                 Check.Contains("latest stable", output);
                 Check.Contains("--help", output);

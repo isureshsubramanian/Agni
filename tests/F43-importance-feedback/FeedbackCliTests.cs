@@ -183,7 +183,7 @@ internal static class FeedbackCliTests
         await kit.AgniAsync(cancellationToken, "run", Bank).ConfigureAwait(false);
         string flagged = await BaselineAsync(kit, cancellationToken).ConfigureAwait(false);
         ProcessResult again = await kit.AgniAsync(cancellationToken, "run", Bank).ConfigureAwait(false);
-        Check.Equal(70, again.ExitCode, "stopped again");
+        Check.Equal(70, again.ExitCode, "stopped again: " + again.Error);
         Check.Contains("is flagged for re-review", again.Error);
         await kit.AgniAsync(cancellationToken, "check", Bank).ConfigureAwait(false);
         await kit.AgniAsync(cancellationToken, "build", Bank, "--msbuild").ConfigureAwait(false);

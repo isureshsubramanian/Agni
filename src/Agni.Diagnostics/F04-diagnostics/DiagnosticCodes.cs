@@ -80,6 +80,13 @@ public static class DiagnosticCodes
         + "some languages that spelling means a different number. Remove the leading zeros: write 7 or 7.5. "
         + "The number 0 itself, decimals such as 0.5, and 0x and 0b numbers are fine.");
 
+    public static readonly DiagnosticCodeInfo HiddenCharacter = new(
+        "AGNI1012",
+        "Hidden character",
+        "A comment or a text holds a character that a reader cannot see, so the file can say something else to an AI or to the "
+        + "compiler than to a person. Delete it. If a text needs it, write an escape such as \\u{200B}. Characters that languages "
+        + "and emoji need to join letters are allowed where they belong.");
+
     public static readonly DiagnosticCodeInfo UnexpectedToken = new(
         "AGNI1101",
         "Unexpected word or symbol",
@@ -1713,8 +1720,8 @@ public static class DiagnosticCodes
         "AGNI3674",
         "Package content changed",
         "agni.lock records the content hash of every package. The package downloaded now has a different hash, so it is not "
-        + "the package that was used before. Find out why the package changed; delete its line from agni.lock only if the new "
-        + "content is trusted.");
+        + "the package that was used before. Find out why the package changed; delete its line from agni.lock and run agni add only if "
+        + "the new content is trusted.");
 
     public static readonly DiagnosticCodeInfo PackageNoLibrary = new(
         "AGNI3675",
@@ -1726,13 +1733,19 @@ public static class DiagnosticCodes
         "AGNI3676",
         "Lock file line not understood",
         "agni.lock is written by Agni: each line names a package, its exact version and its content hash, as in "
-        + "Humanizer 2.14.1 sha512-... Undo the hand edit, or delete agni.lock to have it written again.");
+        + "Humanizer 2.14.1 sha512-... Undo the hand edit, or delete agni.lock and run agni add.");
 
     public static readonly DiagnosticCodeInfo PackageVersionConflict = new(
         "AGNI3677",
         "Package versions conflict",
         "Two packages need different versions of the same package or library, and the exact versions in agni.toml do not "
         + "agree with them. Change the versions in agni.toml so that every package gets a version it accepts.");
+
+    public static readonly DiagnosticCodeInfo PackageNotLocked = new(
+        "AGNI3678",
+        "Packages differ from the lock file",
+        "agni.lock records the exact version of every package, and only agni add changes it. A package is new or has another version. "
+        + "If a person wants this change, run agni add without a name and keep the new agni.lock with the project.");
 
     public static readonly DiagnosticCodeInfo ForeignObjectCompared = new(
         "AGNI3610",
@@ -2069,6 +2082,7 @@ public static class DiagnosticCodes
         MalformedNumber,
         MisplacedUnderscore,
         LeadingZero,
+        HiddenCharacter,
         UnexpectedToken,
         MissingToken,
         MissingClosingBracket,
@@ -2340,6 +2354,7 @@ public static class DiagnosticCodes
         PackageNoLibrary,
         PackageLockNotUnderstood,
         PackageVersionConflict,
+        PackageNotLocked,
         FileNotWritten,
         RuntimeVersionMixed,
         ForeignGenericBinding,

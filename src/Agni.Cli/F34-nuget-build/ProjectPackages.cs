@@ -160,17 +160,11 @@ internal sealed class ProjectPackages
             return Refused(PackageLock.Problem(DiagnosticCodes.PackageRestoreFailed, ShownPath, 1, unlocked));
         }
 
-        string newLock = PackageLock.Write(restored.Packages.Select(static p => (p.Name, p.Version, p.Hash)));
-        if (!string.Equals(newLock, lockText, StringComparison.Ordinal))
+        IReadOnlyList<string> differences = PackageLock.Changes(locked.Packages, restored.Packages, includeUnused: false);
+        if (differences.Count > 0)
         {
-            try
-            {
-                await File.WriteAllTextAsync(lockPath, newLock, Utf8NoMark, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                return Refused(PackageLock.Problem(DiagnosticCodes.PackageRestoreFailed, shownLock, 1, $"agni.lock could not be written: {exception.Message}"));
-            }
+            return Refused(PackageLock.Problem(DiagnosticCodes.PackageNotLocked, shownLock, 1,
+                $"The packages differ from agni.lock: {string.Join("; ", differences)}. If a person wants this change, run agni add without a name and keep the new agni.lock with the project."));
         }
 
         return await ChooseLibrariesAsync(restored.Packages, used, cancellationToken).ConfigureAwait(false);

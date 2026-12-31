@@ -49,8 +49,30 @@ internal sealed class CliKit : IDisposable
     public string[] FileNames() =>
         [.. Directory.EnumerateFileSystemEntries(Folder).Select(p => Path.GetFileName(p)).Order(StringComparer.Ordinal)];
 
+    private string? _locked;
+
+    private async Task LockPackagesAsync(string[] arguments, CancellationToken cancellationToken)
+    {
+        string project = Path.Combine(Folder, "agni.toml");
+        IReadOnlyDictionary<string, string?> environment = Environment;
+        if (arguments is [] or ["add" or "new" or "fmt", ..] || arguments.Contains("--diff") || environment["AGNI_NUGET_CONFIG"] is null || !File.Exists(project))
+        {
+            return;
+        }
+
+        string text = await File.ReadAllTextAsync(project, cancellationToken).ConfigureAwait(false);
+        if (!text.Contains("[packages]", StringComparison.Ordinal) || (text == _locked && File.Exists(Path.Combine(Folder, "agni.lock"))))
+        {
+            return;
+        }
+
+        _locked = text;
+        await ProcessRun.RunAsync(ProcessRun.DotnetPath(), [Agni.Program, "add"], Folder, environment, cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task<ProcessResult> AgniAsync(CancellationToken cancellationToken, params string[] arguments)
     {
+        await LockPackagesAsync(arguments, cancellationToken).ConfigureAwait(false);
         ProcessResult run = await ProcessRun
             .RunAsync(ProcessRun.DotnetPath(), [Agni.Program, .. arguments], Folder, Environment, cancellationToken)
             .ConfigureAwait(false);

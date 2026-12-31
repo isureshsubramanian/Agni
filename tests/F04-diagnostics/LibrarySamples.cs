@@ -44,7 +44,7 @@ internal static class LibrarySamples
                     break;
                 case "AGNI3632":
                     ChangeDll(kit, "IgnoresAccessChecksToAttribute", "IgnoresAccessChecksToAttributX");
-                    (command, expected) = (["check", "main.agni", "--json"], 2);
+                    (command, expected) = (["add", "--json"], 2);
                     break;
                 default:
                     ProcessResult approved = await kit.AgniAsync(cancellationToken, "contracts", "main.agni", "--approve").ConfigureAwait(false);

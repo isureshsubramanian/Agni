@@ -73,7 +73,7 @@ public static class CommandCatalog
         new("audit", "list promises waiting for re-review", "F33",
             [Report, new("--stops", "<file>", "first flag the promises broken in this stop report (the file AGNI_STOP_REPORT named)"), AuditCommand.Stability], "<file.agni>"),
         new("explain", "explain a result in plain words", "F33", [], "<subject>"),
-        new(AddCommand.Name, "add or update a NuGet package", "F35", [AddCommand.Version], "<name>"),
+        new(AddCommand.Name, "add or update a NuGet package, or lock the listed ones", "F35", [AddCommand.Version], "[name]"),
         new("doc", "produce the reference of a library", "F35", [DocCommand.Out], "<file.agni>"),
         new(McpServer.Name, "serve Agni tools over MCP on standard input and output", "F37", [], ""),
         new("assist", "let an AI model write code, checked and repaired by Agni", "F37", [AssistCommand.Rounds, AssistCommand.Tasks, AssistCommand.Runs], "<file.agni> \"<task>\""),

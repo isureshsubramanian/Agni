@@ -25,6 +25,8 @@ export PATH="$try/tools:$PATH"
 cd "$site"
 rm -rf "$try/tmp"; mkdir -p "$try/tmp"
 
+if [ -n "${AGNI_HERE:-}" ]; then agni add > "$try/lock.txt" 2>&1 || { cat "$try/lock.txt"; exit 1; }; fi
+
 echo "== build"
 start=$(now); agniweb build main.agni > "$try/build.txt" 2>&1; code=$?; echo "first build, with downloads: $(($(now) - start)) ms"
 cat "$try/build.txt"

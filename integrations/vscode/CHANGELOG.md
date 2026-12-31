@@ -1,5 +1,13 @@
 # What changed
 
+## 2.4.0
+
+- Now includes Agni 2.4.0.
+- Every proof is now checked twice, by two separately written checkers. A promise counts as proved only when both accept it.
+- Only `agni add` changes `agni.lock`. When a package does not fit the lock file, Agni stops and shows the difference. Run `agni add` without a name to accept it. Commit `agni.lock` with your project.
+- Agni stops when an unpacked package file is not the one from the downloaded package.
+- Agni refuses characters that a reader cannot see in comments and texts, and offers to delete them. Tamil, Hindi, Arabic and other languages, emoji and flags keep working.
+
 ## 2.3.0
 
 - Now includes Agni 2.3.0.

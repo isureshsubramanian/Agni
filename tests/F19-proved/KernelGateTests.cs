@@ -18,6 +18,7 @@ internal static class KernelGateTests
         CaseRows.RunAsync(
             [
                 ("refused certificate", A_certificate_the_kernel_refuses_never_counts_as_proved),
+                ("both checkers must accept", A_proof_the_second_checker_refuses_never_counts_as_proved),
                 ("wrong goal", A_certificate_for_one_goal_does_not_prove_another),
                 ("reserved names", Certificates_use_only_plain_ascii_names_even_for_agni_names_the_kernel_reserves),
                 ("source obligation locations", Each_obligation_comes_from_the_core_form_with_its_place),
@@ -40,6 +41,24 @@ internal static class KernelGateTests
         }
 
         Check.True(Verifier.Judge(proved.Obligation, proved.Certificate!, ProofKernel.DefaultStepBudget).Proved, "the real certificate is accepted");
+    }
+
+    private static async Task A_proof_the_second_checker_refuses_never_counts_as_proved(CancellationToken cancellationToken)
+    {
+        await Task.Yield();
+        VerificationReport report = Verify(Fee, cancellationToken);
+        ObligationResult proved = report.Results.First(static r => r.Proved && r.Obligation.Kind == ObligationKind.Ensures);
+        string? seen = null;
+        ObligationResult judged = Verifier.Judge(proved.Obligation, proved.Certificate!, ProofKernel.DefaultStepBudget,
+            (goal, _, certificate, _) =>
+            {
+                seen = goal + certificate;
+                return new Agni.Kernel.Second.SecondResult(false, 3, "planted refusal");
+            });
+        Check.Equal(proved.Obligation.Goal.Text + proved.Certificate, seen, "the second checker gets the same goal and proof");
+        Check.True(!judged.Proved, "one checker is not enough");
+        Check.Contains(Verifier.CheckersDisagree, judged.Reason);
+        Check.Contains("step 3: planted refusal", judged.Reason);
     }
 
     private static async Task A_certificate_for_one_goal_does_not_prove_another(CancellationToken cancellationToken)

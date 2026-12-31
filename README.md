@@ -61,7 +61,8 @@ Next, follow [Getting started](docs/getting-started.md). Agni also has extension
   change to it.
 - **AI code meets the same rules.** `agni assist` sends each problem back to the model and writes
   the file only when the code is clean and nothing new is broken.
-- **Proofs are checked again.** A small, separate checker confirms every proof.
+- **Every proof is checked twice.** Two separately written checkers must both accept it before Agni
+  says `Proved`.
 - **It fits into .NET.** Use NuGet packages, and call Agni libraries from C#.
 - **Programs run without .NET installed.** `agni build` makes one native program.
 

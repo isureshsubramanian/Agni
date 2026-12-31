@@ -417,12 +417,37 @@ internal static class PackageTests
         Check.Equal(2, broken.ExitCode, "a hand-edited lock line " + broken.Error);
         Check.True(OnlyProblem(broken.Output).StartsWith("AGNI3676: agni.lock:2:1: ", StringComparison.Ordinal), broken.Output);
 
-        await File.WriteAllTextAsync(lockPath, header, cancellationToken).ConfigureAwait(false);
-        ProcessResult added = await kit.AgniAsync(cancellationToken, "run", "main.agni").ConfigureAwait(false);
-        Check.Equal(0, added.ExitCode, "a package missing from the lock file is added " + added.Error);
-        Check.Equal(good, await File.ReadAllTextAsync(lockPath, cancellationToken).ConfigureAwait(false), "the missing package is locked again");
+        foreach ((string text, string difference) in new[]
+        {
+            (header, "Agni.PackageFixture 1.0.0 is new"),
+            (good.Replace(" 1.0.0 ", " 0.9.0 ", StringComparison.Ordinal), "Agni.PackageFixture was 0.9.0 and is now 1.0.0"),
+        })
+        {
+            await File.WriteAllTextAsync(lockPath, text, cancellationToken).ConfigureAwait(false);
+            ProcessResult differs = await kit.AgniAsync(cancellationToken, "run", "main.agni", "--json").ConfigureAwait(false);
+            Check.Equal(2, differs.ExitCode, "packages that differ from the lock file stop the command " + differs.Error);
+            Check.True(OnlyProblem(differs.Output).StartsWith("AGNI3678: agni.lock:1:1: The packages differ from agni.lock: " + difference + ".", StringComparison.Ordinal), differs.Output);
+            Check.Equal(text, await File.ReadAllTextAsync(lockPath, cancellationToken).ConfigureAwait(false), "only agni add changes the lock file");
+            ProcessResult added = await kit.AgniAsync(cancellationToken, "add").ConfigureAwait(false);
+            Check.Equal(0, added.ExitCode, added.Error);
+            Check.Contains(difference, added.Output);
+            Check.Equal(good, await File.ReadAllTextAsync(lockPath, cancellationToken).ConfigureAwait(false), "agni add locks the listed packages");
+        }
+
+        ProcessResult same = await kit.AgniAsync(cancellationToken, "add").ConfigureAwait(false);
+        Check.Contains("agni.lock needs no change.", same.Output);
 
         string cached = Path.Combine(kit.Folder, "cache", "agni.packagefixture", "1.0.0", "agni.packagefixture.1.0.0.nupkg");
+        string unpacked = Path.Combine(Path.GetDirectoryName(cached)!, "lib", "net11.0", Fixture + ".dll");
+        byte[] library = await File.ReadAllBytesAsync(unpacked, cancellationToken).ConfigureAwait(false);
+        byte[] swapped = [.. library];
+        swapped[^1] ^= 1;
+        await File.WriteAllBytesAsync(unpacked, swapped, cancellationToken).ConfigureAwait(false);
+        ProcessResult swappedRun = await kit.AgniAsync(cancellationToken, "check", "main.agni", "--json").ConfigureAwait(false);
+        Check.Equal(2, swappedRun.ExitCode, "a swapped library stops the command " + swappedRun.Error);
+        Check.Contains("AGNI3674", OnlyProblem(swappedRun.Output));
+        Check.Contains("is not the one in the downloaded package", OnlyProblem(swappedRun.Output));
+        await File.WriteAllBytesAsync(unpacked, library, cancellationToken).ConfigureAwait(false);
         byte[] unsigned = await File.ReadAllBytesAsync(cached, cancellationToken).ConfigureAwait(false);
         byte[] signed = WithSignatureEntry(unsigned);
         await File.WriteAllBytesAsync(cached, signed, cancellationToken).ConfigureAwait(false);
@@ -496,7 +521,7 @@ internal static class PackageTests
         await PlantAsync("agni.toml", Listed).ConfigureAwait(false);
         await PlantAsync("main.agni", Program).ConfigureAwait(false);
         string trusted = Path.Combine(kit.Folder, "nuget.config");
-        ProcessResult locking = await AgniAsync(trusted, "check", "main.agni").ConfigureAwait(false);
+        ProcessResult locking = await AgniAsync(trusted, "add").ConfigureAwait(false);
         Check.Equal(0, locking.ExitCode, "the packages are locked " + locking.Output + locking.Error);
         await PlantAsync("planted.targets", "<Project InitialTargets=\"Planted\"><Target Name=\"Planted\"><WriteLinesToFile File=\"" + marker + "\" Lines=\"ran\" /></Target></Project>").ConfigureAwait(false);
         await PlantAsync("Directory.Build.rsp", "\"-p:CustomAfterMicrosoftCommonTargets=" + Path.Combine(project, "planted.targets") + "\"\n").ConfigureAwait(false);
@@ -586,6 +611,7 @@ internal static class PackageTests
         {
             File.Delete(Path.Combine(project, "nuget.config"));
             string guard = Path.Combine(outside, "guard.txt");
+            File.Delete(Path.Combine(project, ".agni", "add.lock"));
             File.CreateSymbolicLink(Path.Combine(project, ".agni", "add.lock"), guard);
             ProcessResult linkedGuard = await AgniAsync(trusted, "add", Fixture, "--version", "2.0.0").ConfigureAwait(false);
             Check.Equal(2, linkedGuard.ExitCode, "adding does not write through a link " + linkedGuard.Output);

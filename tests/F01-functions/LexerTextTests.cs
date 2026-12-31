@@ -52,6 +52,35 @@ internal static class LexerTextTests
                     Check.Equal(string.Empty, Single("\"\"", TokenKind.TextLiteral).TextValue, "empty text");
                 }),
             (
+                "Hidden characters are refused and joining characters are kept",
+                static () =>
+                {
+                    foreach (string text in (string[])[
+                        "tab\there", "\u0BB5\u0BA3\u0B95\u0BCD\u0B95\u0BAE\u0BCD", "\u0928\u092E\u0938\u094D\u0924\u0947", "\u0915\u094D\u200D\u0937", "\u0645\u06CC\u200C\u062E",
+                        "\u2764\uFE0F\u200D\U0001F525", "\U0001F468\U0001F3FD\u200D\U0001F469\u200D\U0001F467", "1\uFE0F\u20E3", "\u845B\U000E0100", "\u200F\u05E9\u05DC\u05D5\u05DD",
+                        "\U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F",
+                    ])
+                    {
+                        Check.Equal(0, Lex("// " + text + "\n\"" + text + "\"").Diagnostics.Count, "allowed: " + text);
+                    }
+
+                    foreach ((string text, int count) in ((string, int)[])[
+                        ("a\u200Bb", 1), ("a\u202Eb\u202C", 2), ("a\U000E0041\U000E0042\U000E007F", 3), ("a\u200Db", 1), ("\u0915\u200C\u200C", 1),
+                        ("\u2764\uFE0F\uFE01", 1), ("a\u0007", 1), ("\u3164", 1), ("a\u200Fb", 1), ("a\u2028b", 1), ("a\uFEFF\u00AD", 2), ("\U0001F3F4\U000E0041", 1),
+                    ])
+                    {
+                        foreach (string source in (string[])["// " + text, "\"" + text + "\"", "\"{1}" + text + "\""])
+                        {
+                            Diagnostic found = Lex(source).Diagnostics.Single();
+                            Check.Equal(DiagnosticCodes.HiddenCharacter.Code, found.Code, source);
+                            Check.Contains($" has {count} hidden character", found.Message);
+                        }
+                    }
+
+                    SuggestedFix fix = Lex("// pay\u200B Ana\u202E now").Diagnostics.Single().Fixes.Single();
+                    Check.Equal(" Ana", fix.Edits.Single().Replacement, "the fix keeps what a reader sees");
+                }),
+            (
                 "Unknown escape is reported and kept",
                 static () =>
                 {
