@@ -20,6 +20,7 @@ F04-diagnostics/Samples/AGNI1008-decimal-number-too-big.agni => AGNI1008:Error@2
 F04-diagnostics/Samples/AGNI1009-malformed-number.agni => AGNI1009:Error@2:17
 F04-diagnostics/Samples/AGNI1010-misplaced-underscore.agni => AGNI1010:Error@2:19
 F04-diagnostics/Samples/AGNI1011-leading-zero.agni => AGNI1011:Error@2:17
+F04-diagnostics/Samples/AGNI1012-hidden-character.agni => AGNI1012:Error@2:12
 F04-diagnostics/Samples/AGNI1101-unexpected-token.agni => AGNI1101:Error@2:19
 F04-diagnostics/Samples/AGNI1102-missing-token.agni => AGNI1102:Error@1:12
 F04-diagnostics/Samples/AGNI1103-missing-closing-bracket.agni => AGNI1103:Error@2:19
