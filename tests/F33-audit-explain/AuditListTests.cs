@@ -112,6 +112,7 @@ internal static class AuditListTests
         Check.Equal(
             "plain.agni has no baseline (plain.baseline.json), so nothing is approved yet and no promise waits for re-review.\n"
             + ".NET bindings: none\n"
+            + "This program may use: nothing outside itself.\n"
             + "Proof holes: none\n"
             + "Promises accepted below Proved: none\n"
             + "Relied-on unproved promises: none\n"

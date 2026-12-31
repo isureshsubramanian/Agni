@@ -5,6 +5,7 @@ using Agni.Fallbacks;
 using Agni.Lock;
 using Agni.Obligations;
 using Agni.Semantics;
+using Agni.SpecQuality;
 
 namespace Agni.Cli;
 
@@ -90,7 +91,11 @@ internal static class ProgramCommands
         var diagnostics = new List<Diagnostic>(orphaned);
         foreach (CheckedFile file in locked)
         {
-            diagnostics.AddRange(await ApprovalLock.CheckAsync(ContractsCommand.Sheet(checkedProgram, file, program, report), file.Tree.File, cancellationToken, includeWarnings).ConfigureAwait(false));
+            ContractSheet sheet = ContractsCommand.Sheet(checkedProgram, file, program, report) with
+            {
+                MayUse = await MayUseList.OfAsync(checkedProgram, file, cancellationToken).ConfigureAwait(false),
+            };
+            diagnostics.AddRange(await ApprovalLock.CheckAsync(sheet, file.Tree.File, cancellationToken, includeWarnings).ConfigureAwait(false));
         }
 
         return diagnostics;

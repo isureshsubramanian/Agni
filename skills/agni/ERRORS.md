@@ -157,6 +157,7 @@ A folder passed where a source file is expected is a usage error. For example,
 | `AGNI3047` | an approval file whose source is gone | rename the approval file along with the source, or remove the approval file |
 | `AGNI3048` | a person answered no to an example. This is a warning in `check` and an open item in `audit` | run `contracts --examples` and answer yes if the result is correct, or ask a person to approve again once the example changes or no longer runs |
 | `AGNI3049` | the JSON names of a public record or choice differ from the approved ones. A warning in `check`, an open item in `audit` | put the approved names back, or ask a person to approve again |
+| `AGNI3050` | a helper file or a package can now use files, the internet, other programs, computer settings or anything, and no person approved that | remove what was added, or ask a person to read the list with `agni contracts` and approve again |
 | `AGNI3081` | an `--answer` id for an example that changed since it was shown, or a source file that changed or could not be written while saving `yes` | run `--examples` again; a person answers the new ids |
 | `AGNI3140` | `forall` or `exists` outside a promise | write a loop, or move it into a promise |
 | `AGNI3141` | `forall` or `exists` over something that is not a list, a set or a range | go through a range `0..n` or a list |
@@ -701,6 +702,7 @@ A program that uses JSON on a .NET older than 11.0.1 does not start; install the
 | `AGNI3047` | The approval file names a source that is gone. Rename or remove the approval file too. |
 | `AGNI3048` | A person answered no to an example. The answer stays open until a person accepts the result or approves again after the example changes or no longer runs. A no replaces a yes for the same example and removes its unchanged generated test. |
 | `AGNI3049` | The JSON names of a public record or choice are new or changed since approval. Other programs may rely on them: put them back, or ask a person to approve the file again. |
+| `AGNI3050` | A helper file or a package can use more than a person approved. Remove what was added, or ask a person to read the list with `agni contracts` and approve the file again. |
 | `AGNI3080` | A public function lacks an intent line. Describe what it does in the comment above its declaration. |
 | `AGNI3100` | An important function needs two named approvals. With zero names it says `A first person approves with --approve --by <name>.` With one name it says `A second person approves with --approve --by <name>.` |
 | `AGNI3101` | A configured important function cannot be found. Correct the configured name or restore the declaration. |

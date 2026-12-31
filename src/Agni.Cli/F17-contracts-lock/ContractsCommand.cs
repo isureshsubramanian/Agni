@@ -107,7 +107,10 @@ internal static class ContractsCommand
 
         CoreProgram program = await DeepWork.RunAsync(() => LibraryProvided.ForProjectVerification(CoreLowering.Lower(checkedProgram), ProjectTarget.Project), cancellationToken).ConfigureAwait(false);
         VerificationReport report = await Counterexamples.VerifyAsync(program, runMain: false, cancellationToken).ConfigureAwait(false);
-        ContractSheet sheet = Sheet(checkedProgram, checkedProgram.EntryFile, program, report);
+        ContractSheet sheet = Sheet(checkedProgram, checkedProgram.EntryFile, program, report) with
+        {
+            MayUse = await MayUseList.OfAsync(checkedProgram, checkedProgram.EntryFile, cancellationToken).ConfigureAwait(false),
+        };
         if (input.Options.ContainsKey("--diff"))
         {
             return await DiffAsync(source, checkedProgram.EntryFile, sheet, diagnostics, json, output, error, cancellationToken)

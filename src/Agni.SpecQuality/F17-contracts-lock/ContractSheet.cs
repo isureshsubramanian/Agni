@@ -149,5 +149,7 @@ public sealed record ContractSheet(
 
     public IReadOnlyList<SheetLibraryText> LibraryTexts { get; init; } = [];
 
+    public IReadOnlyList<MayUseEntry>? MayUse { get; init; }
+
     public int AssumptionCount => Foreign.Count + ProofHoles + AcceptedLowerCount + LibraryAssumptions.Count;
 }

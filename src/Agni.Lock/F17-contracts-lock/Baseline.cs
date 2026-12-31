@@ -84,6 +84,8 @@ public sealed record Baseline(
 
     public IReadOnlyList<BaselineLibraryText> LibraryTexts { get; init; } = [];
 
+    public IReadOnlyList<BaselineMayUse> MayUse { get; init; } = [];
+
     public bool ProviderPromises { get; init; }
 
     public bool ChecksPromiseText { get; init; }
@@ -218,7 +220,7 @@ public sealed record Baseline(
             or "keeperRules" or "proofHoles" or "libraryAssumptions" or "important" or "reReview"
             or "assistReview" or "approvals" or "quality" or "rejectedExamples" or "approvedExamples" or "examplesOnly"
             or ApprovalSeal.Field or ApprovalStamp.Field
-            or JsonNameSheet.Field;
+            or JsonNameSheet.Field or MayUseSheet.Field;
 
     internal static bool IsUnrelated(string text)
     {
@@ -316,6 +318,7 @@ public sealed record Baseline(
 
         IReadOnlyList<LibraryAssumption> libraries = ReadLibraries(root, problems);
         IReadOnlyList<BaselineJsonType> jsonNames = JsonApprovals.Read(root, problems);
+        IReadOnlyList<BaselineMayUse> mayUse = MayUseApprovals.Read(root, problems);
         IReadOnlyList<BaselineLibraryText> libraryTexts = LibraryTextApprovals.Read(root, [.. root.EnumerateObject().Select(static property => property.Name).Where(static name => !IsOwnField(name))], problems);
         int lower = functions.Sum(static f => f.Promises.Count(static p => p.AcceptedLower));
         int count = -1;
@@ -387,7 +390,7 @@ public sealed record Baseline(
 
         return problems.Count > 0
             ? (null, problems)
-            : (new Baseline(functions, foreign, count) { Sealed = seal == true, LastApproval = lastApproval, ExamplesOnly = examplesOnly, ApprovedExamples = approvedExamples, ProviderPromises = providerPromises, ChecksPromiseText = checksPromiseText, Refines = refines, LibraryAssumptions = libraries, JsonNames = jsonNames, LibraryTexts = libraryTexts, InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, KeeperRules = keeperRules, Important = important, Flags = flags, AssistReview = assistReview, Approvals = approvals, Quality = quality, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
+            : (new Baseline(functions, foreign, count) { Sealed = seal == true, LastApproval = lastApproval, ExamplesOnly = examplesOnly, ApprovedExamples = approvedExamples, ProviderPromises = providerPromises, ChecksPromiseText = checksPromiseText, Refines = refines, LibraryAssumptions = libraries, JsonNames = jsonNames, MayUse = mayUse, LibraryTexts = libraryTexts, InterfaceMembers = interfaceMembers, ProofHoles = holes, TypeFacts = typeFacts, DeclaredTypeRules = declaredTypeRules, KeeperRules = keeperRules, Important = important, Flags = flags, AssistReview = assistReview, Approvals = approvals, Quality = quality, RejectedExamples = root.TryGetProperty("rejectedExamples", out JsonElement rejected) ? rejected.Clone() : null }, problems);
     }
 
     private static List<AssistReviewItem> ReadAssistReview(JsonElement root, List<string> problems)

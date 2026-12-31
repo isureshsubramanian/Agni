@@ -131,6 +131,12 @@ public static class SheetOutput
 
         JsonNameSheet.WriteText(text, sheet.JsonNames);
         LibraryTextSheet.WriteText(text, sheet.LibraryTexts);
+        if (sheet.MayUse is not null)
+        {
+            text.Append('\n');
+            MayUseSheet.WriteText(text, sheet.MayUse, "   ");
+        }
+
         text.Append(CultureInfo.InvariantCulture, $"\nTaken on trust: {sheet.AssumptionCount - guarded.Length} ");
         if (trusted.Length > 0)
         {
@@ -298,6 +304,7 @@ public static class SheetOutput
 
         JsonNameSheet.Write(writer, sheet.JsonNames);
         LibraryTextSheet.Write(writer, sheet.LibraryTexts, forBaseline);
+        MayUseSheet.Write(writer, sheet.MayUse);
         if (forBaseline)
         {
             LibraryAssumption.Write(writer, sheet.LibraryAssumptions);

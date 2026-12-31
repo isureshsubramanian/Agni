@@ -15,4 +15,6 @@ Contract sheet for contracts-trust.agni: 1 function, 0 type rules, 0 unused type
    foreign "System.Math" fn Abs(n: Int) -> Int
    Reading. Calls the .NET method System.Math.Abs. Agni takes what it does on trust: none of it is checked or proved.
 
+This program may use: nothing outside itself.
+
 Taken on trust: 2 (one for each .NET binding).

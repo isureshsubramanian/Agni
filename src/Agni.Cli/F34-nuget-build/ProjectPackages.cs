@@ -1,8 +1,10 @@
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Text;
 using Agni.Core;
 using Agni.Diagnostics;
 using Agni.Emit;
+using Agni.Metadata.MayUse;
 using Agni.Semantics;
 
 namespace Agni.Cli;
@@ -21,6 +23,10 @@ internal sealed class ProjectPackages
     private readonly System.Threading.Lock _gate = new();
 
     private Task<PackagePreparation>? _prepared;
+
+    private HashSet<string> _framework = new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly ConcurrentDictionary<string, IReadOnlyList<(Powers Power, string Part)>> _powers = new(StringComparer.OrdinalIgnoreCase);
 
     public ProjectPackages(ProjectFile project, string fullPath, string shownPath, string text, PackageLibrarySet libraries)
     {
@@ -218,6 +224,7 @@ internal sealed class ProjectPackages
         RestoredPackage[] external = [.. reached.Where(static package => !HandleLibrary.IsBundled(package.Name))];
         string[] withoutLibrary = [.. used.Where(name => byName.TryGetValue(name, out RestoredPackage? p) && p.References.Count == 0 && p.Dependencies.Count == 0)];
         HashSet<string> framework = await FrameworkLibrariesAsync(cancellationToken).ConfigureAwait(false);
+        _framework = framework;
         var references = new Dictionary<string, (string Path, string Package)>(StringComparer.OrdinalIgnoreCase);
         var runtime = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var problems = new List<string>();
@@ -301,6 +308,33 @@ internal sealed class ProjectPackages
             here.Where(static a => a.Kind == "native").Select(static a => a.Source));
         return new PackagePreparation([], withoutLibrary);
     }
+
+    public HashSet<string> LibraryNames() =>
+        new(Reached.SelectMany(LibrariesOf).Select(static path => Path.GetFileNameWithoutExtension(path)).Append("Agni.Runtime"), StringComparer.OrdinalIgnoreCase);
+
+    public async Task<IReadOnlyList<(Powers Power, string Part)>> PowersOfAsync(RestoredPackage package, IReadOnlySet<string> packageLibraries, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        if (_powers.TryGetValue(package.Name, out IReadOnlyList<(Powers Power, string Part)>? known))
+        {
+            return known;
+        }
+
+        var found = new List<(Powers Power, string Part)>();
+        foreach (string library in LibrariesOf(package))
+        {
+            byte[] bytes = await File.ReadAllBytesAsync(library, cancellationToken).ConfigureAwait(false);
+            found.AddRange(PowerReader.Read(bytes, packageLibraries));
+        }
+
+        _powers[package.Name] = found;
+        return found;
+    }
+
+    private IEnumerable<string> LibrariesOf(RestoredPackage package) => package.Assets
+        .Where(asset => asset.Kind == "runtime" && asset.Source.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+            && (asset.Rid is not null || !_framework.Contains(Path.GetFileNameWithoutExtension(asset.Source))))
+        .Select(static asset => asset.Source).Distinct(StringComparer.Ordinal);
 
     private static bool IsBundledAsset(string path)
     {

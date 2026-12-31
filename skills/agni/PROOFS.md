@@ -684,7 +684,7 @@ People approve promises; you do not. When `name.baseline.json` sits next to `nam
 the approval file. `agni check`, `agni build` and `agni run` refuse the file until
 the sheet matches the approved contracts: a changed promise (`AGNI3040`), a new one (`AGNI3041`), a removed one (`AGNI3042`), a
 lower verdict (`AGNI3043`), a new `foreign` binding (`AGNI3044`), more taken on trust
-(`AGNI3045`), or a baseline that cannot be used (`AGNI3046`). A type rule on the sheet is held the same way: a changed rule is `AGNI3040`, a new one `AGNI3041` and a removed
+(`AGNI3045`), a helper file or package that can use more ([`AGNI3050`](PROOF-MESSAGES.md#what-a-program-may-use)), or a baseline that cannot be used (`AGNI3046`). A type rule on the sheet is held the same way: a changed rule is `AGNI3040`, a new one `AGNI3041` and a removed
 one `AGNI3042`. A baseline written before type facts existed has no `"typeFacts"`: it counts as
 approving no type rules, so every type rule on the sheet is reported as new (`AGNI3041`) until a
 person approves the sheet once; `--approve` lists them as added. Spacing and code inside a function do not count, except helpers that promises and type rules call (below).
