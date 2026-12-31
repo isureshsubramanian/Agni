@@ -537,6 +537,8 @@ This program may use:
 - The approval file keeps the list. When a helper file or a package gets a new word, `check`, `build` and `run`
   refuse the program (`AGNI3050`) until a person approves the start file again. Fewer words need no approval.
   A binding in the file itself is `AGNI3044`, as before.
+- With `approvals = "required"` in `agni.toml`, a start file without an approval also gives `AGNI3050` when a helper file
+  or a package uses anything: a warning in `check`, `run` and `test`, an error in `build` and `audit`.
 - An approval from before 2.5.0 has no list, so everything a helper file or package uses counts as new once.
 - For your own files Agni reads the `foreign` lines. For a package it reads which .NET parts the package file mentions
   and ignores what the package says about itself. A .NET part Agni does not know counts as `anything`.

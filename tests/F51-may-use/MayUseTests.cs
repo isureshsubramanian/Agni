@@ -179,6 +179,26 @@ internal static class MayUseTests
         }
     }
 
+    [Test]
+    private static async Task Required_approvals_cover_what_a_program_may_use(CancellationToken cancellationToken)
+    {
+        using CliKit kit = CliKit.Open("f51-required");
+        const string Plain = "use prices\n\nfn main() {\n    print(\"{prices.price(2)}\")\n}\n";
+        await kit.WriteAsync("agni.toml", "name = \"shop\"\napprovals = \"required\"\n", cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("main.agni", Plain, cancellationToken).ConfigureAwait(false);
+        await kit.WriteAsync("prices.agni", Prices, cancellationToken).ConfigureAwait(false);
+        await RunAsync(kit, 0, ["no errors."], cancellationToken, "check", "main.agni").ConfigureAwait(false);
+
+        await kit.WriteAsync("prices.agni", Files + Deleting(Prices), cancellationToken).ConfigureAwait(false);
+        await RunAsync(kit, 0, [], cancellationToken, "contracts", "prices.agni", "--approve").ConfigureAwait(false);
+        const string Missing = "AGNI3050: main.agni has no approval that covers what the program may use (prices.agni: files (System.IO.File.Delete))";
+        await RunAsync(kit, 0, ["warning " + Missing], cancellationToken, "check", "main.agni").ConfigureAwait(false);
+        await RunAsync(kit, 1, ["error " + Missing], cancellationToken, "build", "main.agni").ConfigureAwait(false);
+        await RunAsync(kit, 1, ["error " + Missing], cancellationToken, "audit", "main.agni").ConfigureAwait(false);
+        await RunAsync(kit, 0, [], cancellationToken, "contracts", "main.agni", "--approve").ConfigureAwait(false);
+        await RunAsync(kit, 0, ["no errors."], cancellationToken, "check", "main.agni").ConfigureAwait(false);
+    }
+
     private static string Deleting(string source) =>
         source.Replace("    return", "    Delete(\"orders.txt\")\n    return", StringComparison.Ordinal);
 
