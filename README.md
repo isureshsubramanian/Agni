@@ -93,6 +93,9 @@ test data. Do not deploy it to production or expose it to the public internet. S
 
 ## Help and security
 
+Tried Agni? Tell us [where you got stuck](https://github.com/isureshsubramanian/Agni/discussions/153), or ask anything in
+[Discussions](https://github.com/isureshsubramanian/Agni/discussions).
+
 Found a promise that is `Proved` but not true? Please
 [open an issue](https://github.com/isureshsubramanian/Agni/issues) with the program. We treat it
 as the most serious kind of bug. For a problem an attacker could use, report it privately as
