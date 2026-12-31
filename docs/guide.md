@@ -100,6 +100,8 @@ fn main() {
 
 Projects with packages need a working .NET SDK. Agni uses it to download packages and pins
 them in `agni.lock` with exact versions and content hashes, so every machine builds the same thing.
+Only `agni add` changes that file. After you edit a version in `agni.toml` by hand, run `agni add` without a name;
+until then the other commands stop and show the difference.
 When NuGet lists one of the packages with a known security problem, `agni add` and `agni build`
 print a warning with its severity and a link. The commands still work.
 

@@ -16,9 +16,11 @@ internal static class AddCommand
     public static async Task<int> RunAsync(CommandLineInput input, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         string? version = input.Options.GetValueOrDefault(Version.Name);
-        if (input.Operands is not [string name] || !PackageUses.IsPackageName(name))
+        bool lockOnly = input.Operands.Count == 0 && version is null;
+        string name = lockOnly ? string.Empty : input.Operands.Count == 1 ? input.Operands[0] : string.Empty;
+        if (!lockOnly && !PackageUses.IsPackageName(name))
         {
-            return await RefuseAsync(["Use 'agni add <name> [--version <v>]' with one valid NuGet package name."]).ConfigureAwait(false);
+            return await RefuseAsync(["Use 'agni add <name> [--version <v>]' with one valid NuGet package name, or 'agni add' alone to lock the packages listed in agni.toml."]).ConfigureAwait(false);
         }
 
         if (HandleLibrary.IsBundled(name) || string.Equals(name, HandleLibrary.DatabasePackage, StringComparison.OrdinalIgnoreCase))
@@ -43,6 +45,7 @@ internal static class AddCommand
         string shownLock = ShownPaths.Relative(lockPath);
         var lines = new PackageRestore.PackageLines(shown, string.Empty);
         IReadOnlyList<string> warnings = [];
+        IReadOnlyList<string> lockChanges = [];
         try
         {
             byte[] original = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
@@ -58,8 +61,13 @@ internal static class AddCommand
                 return await SuccessAsync(version, alreadyListed: true).ConfigureAwait(false);
             }
 
+            if (lockOnly && project.Packages.Count == 0)
+            {
+                return await SuccessAsync(string.Empty, alreadyListed: false).ConfigureAwait(false);
+            }
+
             PackageSources sources = PackageSources.For(folder);
-            if ((sources.Problem ?? PackageRestore.LinkProblem(folder) ?? sources.Unlocked(name)) is { } refused)
+            if ((sources.Problem ?? PackageRestore.LinkProblem(folder) ?? sources.Unlocked(lockOnly ? project.Packages[0].Name : name)) is { } refused)
             {
                 return await RefuseAsync([lines.Section(DiagnosticCodes.PackageRestoreFailed, refused)]).ConfigureAwait(false);
             }
@@ -69,7 +77,7 @@ internal static class AddCommand
             Directory.CreateDirectory(workspace);
             try
             {
-                if (version is null)
+                if (version is null && !lockOnly)
                 {
                     ProjectFile probe = project with { Packages = [new ProjectPackage(name, "*")] };
                     RestoreOutcome discovery = await PackageRestore.RestoreInAsync(probe, null, sources, shown, text, name, null, cancellationToken).ConfigureAwait(false);
@@ -91,7 +99,8 @@ internal static class AddCommand
                     }
                 }
 
-                if (Edit(text, shown, name, existing, version) is not { } updated)
+                string? updated = lockOnly ? text : Edit(text, shown, name, existing, version!);
+                if (updated is null)
                 {
                     return await RefuseAsync([lines.Section(DiagnosticCodes.ProjectFileLineNotUnderstood,
                         $"The line of '{name}' under [packages] could not be found to change its version. Write the new version on that line by hand.")]).ConfigureAwait(false);
@@ -126,6 +135,7 @@ internal static class AddCommand
                     return await RefuseAsync(older).ConfigureAwait(false);
                 }
 
+                lockChanges = PackageLock.Changes(locked.Packages, restored.Packages, includeUnused: true);
                 string newLock = PackageLock.Write(restored.Packages.Select(static p => (p.Name, p.Version, p.Hash)));
                 try
                 {
@@ -137,7 +147,7 @@ internal static class AddCommand
                         $"The packages were restored, but Agni could not update '{shown}' and '{shownLock}': {exception.Message}")]).ConfigureAwait(false);
                 }
 
-                return await SuccessAsync(version, alreadyListed: false).ConfigureAwait(false);
+                return await SuccessAsync(version ?? string.Empty, alreadyListed: false).ConfigureAwait(false);
             }
             finally
             {
@@ -160,13 +170,27 @@ internal static class AddCommand
 
         async Task<int> SuccessAsync(string selected, bool alreadyListed)
         {
-            string message = alreadyListed ? $"{name} {selected} is already listed in {shown}." : $"Added {name} {selected} to {shown} and updated {shownLock}.";
+            string changes = lockChanges.Count == 0 ? string.Empty : " Changes: " + string.Join("; ", lockChanges) + ".";
+            string message = lockOnly
+                ? selected.Length == 0 && lockChanges.Count == 0 ? $"{shownLock} needs no change." : $"Updated {shownLock}.{changes}"
+                : alreadyListed ? $"{name} {selected} is already listed in {shown}." : $"Added {name} {selected} to {shown} and updated {shownLock}.{changes}";
             string answer = input.Json ? AgniCommandLine.Json(Name, writer =>
             {
                 writer.WriteBoolean("ok", true);
-                writer.WriteString("status", alreadyListed ? "already-listed" : "added");
-                writer.WriteString("package", name);
-                writer.WriteString("version", selected);
+                writer.WriteString("status", lockOnly ? "locked" : alreadyListed ? "already-listed" : "added");
+                if (!lockOnly)
+                {
+                    writer.WriteString("package", name);
+                    writer.WriteString("version", selected);
+                }
+
+                writer.WriteStartArray("lockChanges");
+                foreach (string change in lockChanges)
+                {
+                    writer.WriteStringValue(change);
+                }
+
+                writer.WriteEndArray();
                 writer.WriteString("message", message);
                 PackageRestore.WriteSecurityWarnings(warnings, writer);
             }) : message;

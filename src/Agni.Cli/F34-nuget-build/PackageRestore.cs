@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
@@ -39,6 +41,8 @@ internal static class PackageRestore
     private static readonly string[] NotFoundCodes = ["NU1101", "NU1102", "NU1103"];
 
     private static readonly string[] ConflictCodes = ["NU1605", "NU1107", "NU1106", "NU1608", "NU1109"];
+
+    private static readonly string[] FileGroups = ["compile", "runtime", "native", "resource", "runtimeTargets"];
 
     private static readonly string[] TargetCodes = ["NU1202", "NU1212", "NU1213"];
 
@@ -430,6 +434,13 @@ internal static class PackageRestore
                 }
             }
 
+            if (File.Exists(nupkg) && await SwappedFileAsync(entry.Value, nupkg, packageFolder, cancellationToken).ConfigureAwait(false) is { } swapped)
+            {
+                problems.Add(lines.Package(DiagnosticCodes.PackageHashChanged, name,
+                    $"The file '{swapped}' of the package '{name}' {version} in '{packageFolder}' is not the one in the downloaded package. Find out why, then delete that folder and run the command again."));
+                continue;
+            }
+
             string[] dependencies = entry.Value.TryGetProperty("dependencies", out JsonElement needed)
                 ? [.. needed.EnumerateObject().Select(static d => d.Name)]
                 : [];
@@ -439,6 +450,62 @@ internal static class PackageRestore
         }
 
         return problems.Count > 0 ? new RestoreOutcome([], problems) : new RestoreOutcome(packages, []);
+    }
+
+    private static async Task<string?> SwappedFileAsync(JsonElement entry, string nupkg, string packageFolder, CancellationToken cancellationToken)
+    {
+        string[] names = [.. FileGroups
+            .Where(group => entry.TryGetProperty(group, out _))
+            .SelectMany(group => entry.GetProperty(group).EnumerateObject().Select(static item => item.Name))
+            .Where(static item => !string.Equals(Path.GetFileName(item), Placeholder, StringComparison.Ordinal))
+            .Distinct(StringComparer.Ordinal)];
+        if (names.Length == 0)
+        {
+            return null;
+        }
+
+        await using ZipArchive archive = await ZipFile.OpenReadAsync(nupkg, cancellationToken).ConfigureAwait(false);
+        var entries = new Dictionary<string, ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (ZipArchiveEntry packed in archive.Entries)
+        {
+            entries.TryAdd(Uri.UnescapeDataString(packed.FullName.Replace('\\', '/')), packed);
+        }
+
+        foreach (string name in names)
+        {
+            if (!SafeRelativePath(name) || !entries.TryGetValue(name, out ZipArchiveEntry? original))
+            {
+                return name;
+            }
+
+            FileStream unpacked;
+            try
+            {
+                unpacked = new FileStream(Path.Combine(packageFolder, name), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 81920, useAsync: true);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            await using (unpacked)
+            {
+                await using Stream packed = await original.OpenAsync(cancellationToken).ConfigureAwait(false);
+                if (unpacked.Length != original.Length)
+                {
+                    return name;
+                }
+
+                byte[] used = await SHA256.HashDataAsync(unpacked, cancellationToken).ConfigureAwait(false);
+                byte[] expected = await SHA256.HashDataAsync(packed, cancellationToken).ConfigureAwait(false);
+                if (!used.AsSpan().SequenceEqual(expected))
+                {
+                    return name;
+                }
+            }
+        }
+
+        return null;
     }
 
     private static string[] Assets(JsonElement entry, string kind, string packageFolder) =>

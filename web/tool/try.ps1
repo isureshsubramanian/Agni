@@ -502,6 +502,11 @@ public static class TryRun
     Set-Env PATH "$tools;$env:PATH"
     Set-Env DOTNET_ROOT ([IO.Path]::GetDirectoryName($dotnet))
 
+    if ($agniHere) {
+        $answer = Invoke-Run $agni 'add' $site
+        if ($answer.Code -ne 0) { throw "agni add failed (exit code $($answer.Code)). $($answer.Text)" }
+    }
+
     Write-Host '== build'
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $answer = Invoke-Run $web 'build main.agni' $site -build

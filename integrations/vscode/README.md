@@ -53,7 +53,7 @@ the arguments of that task in `.vscode/tasks.json`.
   disappear while the file, or a file it uses, has unsaved changes. **Verify Promises** runs the full `agni verify`, which
   tries harder and can prove more.
 - Opening or saving a file runs `agni check`. It keeps proofs in `.agni/cache`, and in a project with
-  packages it downloads them and writes `agni.lock`.
+  packages it downloads them. Only `agni add` changes `agni.lock`.
 - In a file that uses packages, only layout and spelling mistakes of the language show while you type;
   the rest show on save, and verdicts show after **Verify Promises**.
 - The extension starts only in folders you trust, because it runs your programs.

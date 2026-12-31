@@ -543,10 +543,11 @@ Restore errors can include the message from the .NET SDK.
 | `AGNI3671` | Add `Name = "exact version"` under `[packages]`, or correct the name in `use package`. |
 | `AGNI3672` | Correct the package name or version in `agni.toml`, or add the package source to the NuGet settings of this computer (`dotnet nuget add source`). |
 | `AGNI3673` | Projects with packages need a working .NET SDK. Fix the SDK, package source or file problem reported by Agni, then run again. If the message names `AGNI_NUGET_CONFIG`, a person decides whether to trust the package sources of the project. If restore succeeded and Agni could not update `agni.toml` and `agni.lock`, fix the reported file problem and rerun `agni add`. |
-| `AGNI3674` | Find out why the package changed; delete its line from `agni.lock` only if the new content is trusted. |
+| `AGNI3674` | Find out why the package changed; delete its line from `agni.lock` and run `agni add` only if the new content is trusted. For a file that is not the one in the package, delete the named folder. |
 | `AGNI3675` | Use a version of the package that has a library for the target, or another package. |
-| `AGNI3676` | Undo the hand edit of `agni.lock`, or delete `agni.lock` to have it written again. |
+| `AGNI3676` | Undo the hand edit of `agni.lock`, or delete `agni.lock` and run `agni add`. |
 | `AGNI3677` | Change the versions in `agni.toml` so every package gets a version it accepts. |
+| `AGNI3678` | Ask a person whether the new or changed package is wanted. If so, run `agni add` without a name and keep the new `agni.lock`; if not, put the old version back in `agni.toml`. |
 
 ## Generic .NET bindings
 
