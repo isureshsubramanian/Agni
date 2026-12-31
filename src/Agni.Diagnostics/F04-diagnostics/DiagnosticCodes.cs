@@ -80,6 +80,13 @@ public static class DiagnosticCodes
         + "some languages that spelling means a different number. Remove the leading zeros: write 7 or 7.5. "
         + "The number 0 itself, decimals such as 0.5, and 0x and 0b numbers are fine.");
 
+    public static readonly DiagnosticCodeInfo HiddenCharacter = new(
+        "AGNI1012",
+        "Hidden character",
+        "A comment or a text holds a character that a reader cannot see, so the file can say something else to an AI or to the "
+        + "compiler than to a person. Delete it. If a text needs it, write an escape such as \\u{200B}. Characters that languages "
+        + "and emoji need to join letters are allowed where they belong.");
+
     public static readonly DiagnosticCodeInfo UnexpectedToken = new(
         "AGNI1101",
         "Unexpected word or symbol",
@@ -2075,6 +2082,7 @@ public static class DiagnosticCodes
         MalformedNumber,
         MisplacedUnderscore,
         LeadingZero,
+        HiddenCharacter,
         UnexpectedToken,
         MissingToken,
         MissingClosingBracket,

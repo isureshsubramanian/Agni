@@ -62,6 +62,11 @@ internal sealed partial class TokenScanner
             _decodedText = null;
             ScanToken();
             int end = _pos;
+            if (_kind != TokenKind.Unknown)
+            {
+                RefuseHidden(start, "text", "Delete them. If the program needs one, write it as an escape");
+            }
+
             SkipTrailingTrivia();
             _tokens.Add(new Token(
                 _kind,
@@ -128,10 +133,39 @@ internal sealed partial class TokenScanner
 
     private void SkipComment()
     {
+        int start = _pos;
         while (!AtLineEnd(_pos))
         {
             _pos++;
         }
+
+        RefuseHidden(start, "comment", "Delete them");
+    }
+
+    private void RefuseHidden(int start, string place, string advice)
+    {
+        IReadOnlyList<(int Start, int Length, int Value)> hidden = HiddenCharacters.Find(_text.AsSpan(start, _pos - start));
+        if (hidden.Count == 0)
+        {
+            return;
+        }
+
+        var kept = new StringBuilder();
+        for (int i = 0; i + 1 < hidden.Count; i++)
+        {
+            int after = hidden[i].Start + hidden[i].Length;
+            kept.Append(_text, start + after, hidden[i + 1].Start - after);
+        }
+
+        (int from, int length, int value) = hidden[0];
+        TextSpan all = TextSpan.FromBounds(start + from, start + hidden[^1].Start + hidden[^1].Length);
+        string escape = place == "text" ? $", as in \\u{{{value:X}}}" : string.Empty;
+        Report(
+            DiagnosticCodes.HiddenCharacter,
+            new TextSpan(start + from, length),
+            string.Create(CultureInfo.InvariantCulture,
+                $"This {place} has {hidden.Count} hidden character{(hidden.Count == 1 ? string.Empty : "s")} that a reader cannot see (first: U+{value:X4}). {advice}{escape}."),
+            Fix(hidden.Count == 1 ? "Delete the hidden character" : "Delete the hidden characters", all, kept.ToString(), machineSafe: false));
     }
 
     private void ScanToken()

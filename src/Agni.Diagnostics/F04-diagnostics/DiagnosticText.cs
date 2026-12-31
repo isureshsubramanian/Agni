@@ -129,6 +129,8 @@ public static class DiagnosticText
             }
         }
 
+        pointer -= HiddenCharacters.Find(lineText).Where(hidden => hidden.Start < pointer).Sum(static hidden => hidden.Length - 1);
+        lineText = HiddenCharacters.Shown(lineText, static _ => "\uFFFD");
         text.Append("  ").Append(number).Append(" | ").Append(lineText).Append('\n');
         var pad = new StringBuilder();
         foreach (Rune rune in lineText.AsSpan(0, pointer).EnumerateRunes())
@@ -178,6 +180,6 @@ public static class DiagnosticText
             }
         }
 
-        return quoted.Append('"').ToString();
+        return HiddenCharacters.Shown(quoted.Append('"').ToString(), static hidden => string.Create(CultureInfo.InvariantCulture, $"\\u{{{hidden:X}}}"));
     }
 }
