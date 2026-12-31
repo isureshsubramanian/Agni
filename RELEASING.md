@@ -44,7 +44,7 @@ nuget.org **Trusted Publishing**. Instead of a stored password (an "API key"), G
 
 ## Choosing the version
 
-The version lives in one place, `Version` in `Directory.Build.props` (currently `2.4.0`). A release uses the version in the tag instead, so `v1.0.0` publishes 1.0.0 and `v1.1.0-preview.1` publishes 1.1.0-preview.1. Keep `Directory.Build.props` in step with the last release so local builds report the same version. Libraries packed with `agni build --pack` depend on `Agni.Runtime` at this same version.
+The version lives in one place, `Version` in `Directory.Build.props` (currently `2.5.0`). A release uses the version in the tag instead, so `v1.0.0` publishes 1.0.0 and `v1.1.0-preview.1` publishes 1.1.0-preview.1. Keep `Directory.Build.props` in step with the last release so local builds report the same version. Libraries packed with `agni build --pack` depend on `Agni.Runtime` at this same version.
 
 ## Starting a release
 
@@ -60,8 +60,8 @@ eng/release-tests.sh <linux host> <windows host>
 
 It copies the commit to each machine, builds it there and runs all tests. When every test passes on all three, it writes a record: one line per system with the counts and the commit. Then either:
 
-- push a tag that carries the record: `git tag -a v2.4.0 -F <record file>` then `git push origin v2.4.0`; or
-- start it by hand: on GitHub open **Actions → release → Run workflow** and pick the tag (for example `v2.4.0`) under "Use workflow from". Starting it from a branch stops with a message; a release always comes from a tag.
+- push a tag that carries the record: `git tag -a v2.5.0 -F <record file>` then `git push origin v2.5.0`; or
+- start it by hand: on GitHub open **Actions → release → Run workflow** and pick the tag (for example `v2.5.0`) under "Use workflow from". Starting it from a branch stops with a message; a release always comes from a tag.
 
 The workflow then:
 
@@ -103,7 +103,7 @@ A version can be published only once on nuget.org. If a release fails part-way, 
 1. Use the compiler version in `Directory.Build.props`. Add release notes under `## <version>` in `integrations/vscode/CHANGELOG.md` and `### <version>` in `integrations/visualstudio/extension/overview.md`.
 2. From the repository root, run `python3 eng/extension-version.py --write` to update both manifests and the VS Code lockfile. Commit those changes with the notes. Run the command without `--write` to check them.
 3. Run both extensions' tests on your own machines. The publishing workflow runs no tests.
-4. Merge to `main`. For an approved release, push the matching extension tag from there, for example `git tag extensions-2.4.0` and `git push origin extensions-2.4.0`.
+4. Merge to `main`. For an approved release, push the matching extension tag from there, for example `git tag extensions-2.5.0` and `git push origin extensions-2.5.0`.
 
 The workflow checks the tag, both manifests and the lockfile against the compiler version. A mismatch or missing release notes stops publication. It builds each extension in a job that cannot publish, then waits for your approval of `release` before the upload. Each extension gets a signed proof of origin and a signed parts list. The two extensions publish separately. If one fails, run only the failed job again. A version can be published only once.
 
